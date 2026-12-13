@@ -1183,11 +1183,18 @@
   function eachStep(list, step) {
     var outcome = blankOutcome();
     var i = 0;
+    var drop = dropUploads;
     function next() {
+      // Sign-out gave up. Do not start another save in this batch.
+      if (drop !== dropUploads) return Promise.resolve(outcome);
       if (outcome.missing || outcome.auth) return Promise.resolve(outcome);
       if (i >= list.length) return Promise.resolve(outcome);
       var item = list[i++];
-      return Promise.resolve().then(function () { return step(item, outcome); }).then(next, function (err) {
+      return Promise.resolve().then(function () {
+        if (drop !== dropUploads) return;
+        return step(item, outcome);
+      }).then(next, function (err) {
+        if (drop !== dropUploads) return outcome;
         noteFailure(outcome, err);
         if (outcome.missing) return outcome;
         return next();
@@ -1210,13 +1217,16 @@
       return Promise.resolve().then(function () {
         return WBAuth.accountImport(change);
       }).then(function (row) {
-        if (drop !== dropUploads) return;
+        var stale = drop !== dropUploads;
         if (!row || !row.localId) {
+          if (stale) return;
           var soft = new Error('Could not save that workout.');
           soft.permanent = true;
           keepFailure(outcome, key, stamp, soft);
           return;
         }
+        // The server already has this row. Remember it even if sign-out moved on,
+        // so a retry does not send the same workout again.
         clearRejection(key);
         claimed = WBLibrary.rememberClaim(claimed, row.localId);
         writeUserMap(WBLibrary.CLAIM_KEY, libraryUserId, claimed);
@@ -1240,9 +1250,9 @@
       return Promise.resolve().then(function () {
         return WBAuth.accountPush(change);
       }).then(function (row) {
-        if (drop !== dropUploads) return;
         clearRejection(key);
         if (row && row.localId) libraryAck[String(row.localId)] = row.revisedAt;
+        if (drop !== dropUploads) return;
         if (change.deleted && row && !row.deleted && WBLibrary.ms(row.revisedAt) > change.revisedAt) {
           applyLibraryRows([row]);
         }
@@ -1278,7 +1288,6 @@
       if (!call) return;
       var drop = dropUploads;
       return Promise.resolve(call).then(function () {
-        if (drop !== dropUploads) return;
         clearRejection(key);
         clientQueue = WBLibrary.queueDrop(clientQueue, item);
         writeUserMap(WBLibrary.QUEUE_KEY, libraryUserId, clientQueue);
@@ -2777,11 +2786,18 @@
     if ((rows.length && !WBAuth.saveProgramEntry) || (dropIds.length && !WBAuth.deleteProgramEntry)) {
       return Promise.reject(new Error(SIGN_OUT_SAVE));
     }
+    var drop = dropUploads;
     var pending = rows.reduce(function (chain, row) {
-      return chain.then(function () { return WBAuth.saveProgramEntry(row); });
+      return chain.then(function () {
+        if (drop !== dropUploads) return;
+        return WBAuth.saveProgramEntry(row);
+      });
     }, Promise.resolve());
     return dropIds.reduce(function (chain, id) {
-      return chain.then(function () { return WBAuth.deleteProgramEntry((drops[id] && drops[id].ownerId) || '', id); });
+      return chain.then(function () {
+        if (drop !== dropUploads) return;
+        return WBAuth.deleteProgramEntry((drops[id] && drops[id].ownerId) || '', id);
+      });
     }, pending);
   }
   function shareBusy() {
