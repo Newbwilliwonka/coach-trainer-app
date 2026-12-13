@@ -248,6 +248,7 @@ function exercise() {
       var id = a;
       if (!sessionStorage.getItem('wb.caseSeeded')) {
         sessionStorage.setItem('wb.caseSeeded', '1');
+        if (mode === 'signout-hang' || mode === 'signout-fail') localStorage.setItem('sb-test-auth-token', '1');
         if (mode !== 'nosession') localStorage.setItem('wb.libraryOwner.v1', a);
         var body = { version: 4, workouts: [workout], sessions: [], programs: [] };
         localStorage.setItem(storageKey, JSON.stringify(body));
@@ -266,6 +267,7 @@ function exercise() {
         api.TURNSTILE_SITE_KEY = '';
         api.session = function () {
           try { if (sessionStorage.getItem('wb.testSignedOut') === '1') return Promise.resolve(null); } catch (e) {}
+          if ((mode === 'signout-hang' || mode === 'signout-fail') && !localStorage.getItem('sb-test-auth-token')) return Promise.resolve(null);
           if (mode === 'refresh' && window.__expire) return Promise.reject(new Error('JWT expired'));
           return Promise.resolve({ user: { id: id, email: 'a@example.com' } });
         };
@@ -273,6 +275,11 @@ function exercise() {
           window.__refreshed = (window.__refreshed || 0) + 1;
           try { sessionStorage.setItem('wb.testRefreshed', String(window.__refreshed)); } catch (e) {}
           try { if (sessionStorage.getItem('wb.testSignedOut') === '1') return Promise.resolve(null); } catch (e2) {}
+          if ((mode === 'signout-hang' || mode === 'signout-fail') && !localStorage.getItem('sb-test-auth-token')) return Promise.resolve(null);
+          if (mode === 'upload-hang' && window.__blockUpload) {
+            window.__uploadHung = true;
+            return new Promise(function () {});
+          }
           if (mode === 'nosession') return Promise.resolve(null);
           if (mode === 'switch') return Promise.resolve({ user: { id: b, email: 'b@example.com' } });
           return Promise.resolve({ user: { id: id, email: 'a@example.com' } });
@@ -287,6 +294,10 @@ function exercise() {
           });
         };
         api.signOut = function () {
+          window.__signOutStarted = (window.__signOutStarted || 0) + 1;
+          try { sessionStorage.setItem('wb.signOutStarted', String(window.__signOutStarted)); } catch (e0) {}
+          if (mode === 'signout-hang') return new Promise(function () {});
+          if (mode === 'signout-fail') return Promise.reject(new Error('sign out failed'));
           window.__signedOut = (window.__signedOut || 0) + 1;
           try {
             sessionStorage.setItem('wb.testSignedOut', '1');
@@ -332,7 +343,7 @@ function exercise() {
           return Promise.resolve(true);
         };
         api.accountPull = function () {
-          if (mode !== 'inflight') return Promise.resolve([]);
+          if (mode !== 'inflight' && mode !== 'sync-hang') return Promise.resolve([]);
           window.__pullWaiting = true;
           return new Promise(function (resolve) {
             window.__releasePull = function () {
@@ -344,9 +355,11 @@ function exercise() {
           });
         };
         api.accountImport = function (change) {
+          window.__imports = (window.__imports || 0) + 1;
           return Promise.resolve({ localId: change && change.localId, revisedAt: 3, deleted: false });
         };
         api.accountPush = function (change) {
+          window.__pushed = (window.__pushed || 0) + 1;
           return Promise.resolve({ localId: change && change.localId, revisedAt: 4, deleted: false, name: change && change.name, items: change && change.items });
         };
         api.saveProgramEntry = function () { return Promise.resolve(true); };
@@ -632,6 +645,96 @@ function exercise() {
     assert.strictEqual(await extra.$('#signout-save-err'), null);
   }
 
+  // A hung sync or upload must release the busy flag and show Try again on the
+  // page the person is on now. A hung or failed sign-out still clears this device.
+  async function waitSignOutError(extra) {
+    await extra.waitForFunction(function () {
+      var err = document.getElementById('signout-save-err');
+      var retry = document.getElementById('signout-retry');
+      return err && retry && retry.textContent === 'Try again'
+        && err.textContent.indexOf("Couldn't save your data") !== -1
+        && window.__signOutBusy === false
+        && (window.__signedOut || 0) === 0;
+    }, { timeout: 18000 });
+  }
+
+  var syncHang = await openCase('sync-hang');
+  await install(syncHang, 'sync-hang');
+  await syncHang.goto(URL + '?case=sync-hang#/workouts');
+  await syncHang.waitForFunction(function () { return window.__pullWaiting === true; });
+  await clickOut(syncHang);
+  await syncHang.evaluate(function () { location.hash = '#/workouts'; });
+  await waitSignOutError(syncHang);
+  assert.strictEqual(await syncHang.evaluate(function () { return location.hash; }), '#/workouts');
+  assert.ok((await syncHang.evaluate(function () { return localStorage.getItem('wb.data.v1') || ''; })).indexOf('Alpha workout') !== -1);
+  await syncHang.click('#signout-retry');
+  await syncHang.evaluate(function () { window.__releasePull(); });
+  await syncHang.waitForFunction(function () {
+    return location.hash === '#/signin' && window.__signOutBusy === false;
+  }, { timeout: 18000 });
+  assert.ok((await leftover(syncHang)).indexOf('Alpha workout') === -1);
+
+  var uploadHang = await openCase('upload-hang');
+  await install(uploadHang, 'upload-hang');
+  await uploadHang.goto(URL + '?case=upload-hang#/workouts');
+  await uploadHang.waitForFunction(function () {
+    return document.body.innerText.indexOf('Alpha workout') !== -1 && ((window.__pushed || 0) >= 1 || (window.__imports || 0) >= 1);
+  });
+  await uploadHang.evaluate(function () { location.hash = '#/account'; });
+  await uploadHang.waitForSelector('#account-card');
+  await uploadHang.waitForFunction(function () {
+    var mark = String(window.__pushed || 0) + ':' + String(window.__imports || 0) + ':' + String(window.__refreshed || 0);
+    var now = Date.now();
+    if (window.__quietMark !== mark) {
+      window.__quietMark = mark;
+      window.__quietAt = now;
+      return false;
+    }
+    return now - window.__quietAt > 400;
+  });
+  await uploadHang.click('#account-me');
+  await uploadHang.waitForSelector('#menu-signout');
+  await uploadHang.evaluate(function () {
+    window.__blockUpload = true;
+    document.getElementById('menu-signout').click();
+  });
+  await waitSignOutError(uploadHang);
+  assert.strictEqual(await uploadHang.evaluate(function () { return window.__uploadHung === true; }), true);
+  assert.ok((await uploadHang.evaluate(function () { return localStorage.getItem('wb.data.v1') || ''; })).indexOf('Alpha workout') !== -1);
+  await uploadHang.evaluate(function () { window.__blockUpload = false; });
+  await uploadHang.click('#signout-retry');
+  await uploadHang.waitForFunction(function () {
+    return location.hash === '#/signin' && window.__signOutBusy === false;
+  }, { timeout: 18000 });
+  assert.ok((await leftover(uploadHang)).indexOf('Alpha workout') === -1);
+
+  async function localSignOut(extra, mode) {
+    await install(extra, mode);
+    await extra.goto(URL + '?case=' + mode + '#/workouts');
+    await extra.waitForFunction(function () {
+      return document.body.innerText.indexOf('Alpha workout') !== -1 && !!localStorage.getItem('sb-test-auth-token');
+    });
+    await clickOut(extra);
+  }
+  var signHang = await openCase('signout-hang');
+  await localSignOut(signHang, 'signout-hang');
+  await signHang.waitForFunction(function () {
+    return location.hash === '#/signin' && !localStorage.getItem('sb-test-auth-token') && window.__signOutBusy === false;
+  }, { timeout: 22000 });
+  assert.strictEqual(await signHang.evaluate(function () { return sessionStorage.getItem('wb.signOutStarted'); }), '1');
+  assert.strictEqual(await signHang.evaluate(function () { return window.__signedOut || 0; }), 0);
+  assert.ok((await leftover(signHang)).indexOf('Alpha workout') === -1, 'a hung sign-out still clears this device');
+  assert.strictEqual(await signHang.$('#signout-save-err'), null);
+
+  var signFail = await openCase('signout-fail');
+  await localSignOut(signFail, 'signout-fail');
+  await signFail.waitForFunction(function () {
+    return location.hash === '#/signin' && !localStorage.getItem('sb-test-auth-token') && window.__signOutBusy === false;
+  }, { timeout: 8000 });
+  assert.strictEqual(await signFail.evaluate(function () { return sessionStorage.getItem('wb.signOutStarted'); }), '1');
+  assert.ok((await leftover(signFail)).indexOf('Alpha workout') === -1, 'a failed sign-out still clears this device');
+  assert.deepStrictEqual(errors, []);
+
   var copyFree = await openCase('copy-free');
   await installCopy(copyFree, 'free');
   await copyFree.goto(URL + '?case=copy-free#/account');
@@ -667,6 +770,7 @@ function exercise() {
   }), JSON.stringify(editedSaves));
   assert.ok((await leftover(copyEdit)).indexOf('From coach') === -1);
   assert.ok((await leftover(copyEdit)).indexOf('Coach edited') === -1);
+
 
   assert.deepStrictEqual(errors, []);
   console.log('SIGN OUT PRIVACY OK');

@@ -2707,7 +2707,47 @@
     }, function () { return ''; });
   }
   var SIGN_OUT_SAVE = "Couldn't save your data. Connect to the internet and try again.";
+  var SIGN_OUT_WAIT_MS = 12000;
+  var SIGN_OUT_NET_MS = 15000;
   var signOutBusy = false;
+  try { window.__signOutBusy = false; } catch (e) {}
+  function setSignOutBusy(on) {
+    signOutBusy = !!on;
+    try { window.__signOutBusy = signOutBusy; } catch (e) {}
+  }
+  function deadline(promise, ms) {
+    var timer;
+    var timed = new Promise(function (_, reject) {
+      timer = setTimeout(function () {
+        var err = new Error(SIGN_OUT_SAVE);
+        err.timeout = true;
+        reject(err);
+      }, ms);
+    });
+    return Promise.race([
+      Promise.resolve(promise).then(function (value) {
+        clearTimeout(timer);
+        return value;
+      }, function (err) {
+        clearTimeout(timer);
+        throw err;
+      }),
+      timed
+    ]);
+  }
+  function withSignOutNetwork(work) {
+    function arm(ms) {
+      try { if (window.WBAuth && WBAuth.armSignOutNetwork) WBAuth.armSignOutNetwork(ms); } catch (e) {}
+    }
+    arm(SIGN_OUT_NET_MS);
+    return Promise.resolve().then(work).then(function (value) {
+      arm(0);
+      return value;
+    }, function (err) {
+      arm(0);
+      throw err;
+    });
+  }
   function uploadBlocked(outcome) {
     return !!(outcome && (outcome.offline || outcome.auth || outcome.notice || outcome.permanent || outcome.missing));
   }
@@ -2850,7 +2890,7 @@
         });
       }
       var flight = libraryFlight || Promise.resolve();
-      return flight.then(function () { return still(); }).then(function () {
+      return deadline(flight, SIGN_OUT_WAIT_MS).then(function () { return still(); }).then(function () {
         return flushWorkouts();
       }).then(function () { return still(); }).then(function () {
         return flushPrograms();
@@ -2909,7 +2949,16 @@
   function showSignOutError() {
     var old = document.getElementById('signout-save-err');
     if (old) old.remove();
-    if (app) app.insertAdjacentHTML('afterbegin', '<div class="errs" id="signout-save-err">' + esc(SIGN_OUT_SAVE) + '</div>');
+    var host = app || document.body;
+    if (!host) return;
+    host.insertAdjacentHTML('afterbegin', '<div class="errs" id="signout-save-err" role="alert">' + esc(SIGN_OUT_SAVE) + '<br><button type="button" class="sm" id="signout-retry">Try again</button></div>');
+    var retry = document.getElementById('signout-retry');
+    if (!retry) return;
+    retry.onclick = function (e) {
+      if (e && e.preventDefault) e.preventDefault();
+      if (e && e.stopPropagation) e.stopPropagation();
+      signOutFromAccount();
+    };
   }
   function reloadSignedOut() {
     var path = location.pathname || '/';
@@ -2917,12 +2966,15 @@
     try { location.replace(path + '?wbout=1#/signin'); }
     catch (e) {
       signingOut = false;
-      signOutBusy = false;
+      setSignOutBusy(false);
     }
   }
   function finishSignOut() {
+    // An account switch can leave a sync or an upload that never settles.
+    // Stop waiting, clear the busy flag, and say so. If sign-out itself
+    // hangs or fails, drop this device's session anyway.
     signingOut = true;
-    var signedOut = false;
+    var step = 'sync';
     var flight = libraryFlight;
     function stopSync() {
       libraryAgain = false;
@@ -2932,36 +2984,54 @@
     }
     function giveUp(err) {
       signingOut = false;
-      signOutBusy = false;
-      throw err;
+      setSignOutBusy(false);
+      throw err || new Error(SIGN_OUT_SAVE);
     }
-    return Promise.resolve(flight).then(function () {
-      return uploadDeviceData();
-    }).then(function () {
-      return WBAuth.signOut();
-    }).then(function () {
-      signedOut = true;
+    function signOutLocally() {
       stopSync();
-      return wipeDeviceData();
-    }).then(function () {
-      reloadSignedOut();
-    }, function (err) {
-      if (!signedOut) return giveUp(err);
-      stopSync();
+      signingOut = true;
+      signedInNow = false;
+      try { clearStoredAccount(); } catch (e) {}
       return wipeDeviceData().then(function () {
         reloadSignedOut();
       }, function () {
         reloadSignedOut();
       });
+    }
+    return deadline(Promise.resolve(flight), SIGN_OUT_WAIT_MS).then(function () {
+      return withSignOutNetwork(function () {
+        step = 'upload';
+        return deadline(uploadDeviceData(), SIGN_OUT_WAIT_MS).then(function () {
+          step = 'signout';
+          return deadline(WBAuth.signOut(), SIGN_OUT_NET_MS);
+        });
+      });
+    }).then(function () {
+      stopSync();
+      return wipeDeviceData();
+    }).then(function () {
+      reloadSignedOut();
+    }, function (err) {
+      if (step === 'signout') return signOutLocally();
+      return giveUp(err);
     });
   }
   function signOutFromAccount() {
     if (signOutBusy) return;
-    signOutBusy = true;
-    var from = hashPage();
+    setSignOutBusy(true);
+    var old = document.getElementById('signout-save-err');
+    if (old) old.remove();
+    var failed = false;
     finishSignOut().then(function () {}, function () {
-      if (hashPage() !== from) return;
-      showSignOutError();
+      failed = true;
+    }).then(function () {
+      if (!failed) return;
+      try {
+        showSignOutError();
+      } finally {
+        signingOut = false;
+        setSignOutBusy(false);
+      }
     });
   }
   var accountSignOut = document.getElementById('account-signout');
