@@ -225,7 +225,7 @@
   }
   function betaNoteText() {
     return betaPricingOn
-      ? 'Beta pricing for the first 100 members.'
+      ? 'Lifetime beta pricing for the first 100 subscribers'
       : 'Standard monthly pricing.';
   }
   function loadBetaPricing() {

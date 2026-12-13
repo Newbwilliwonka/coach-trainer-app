@@ -110,7 +110,7 @@ const paying = {
     assert.strictEqual(btn.disabled, false);
   });
   assert.strictEqual(offered.foot, "You'll finish payment on Stripe Checkout.");
-  assert.strictEqual(offered.beta, 'Beta pricing for the first 100 members.');
+  assert.strictEqual(offered.beta, 'Lifetime beta pricing for the first 100 subscribers');
   assert.deepStrictEqual(offered.was, ['$19.99', '$39.99', '$59.99']);
   assert.deepStrictEqual(offered.now, ['Free', '$9.99', '$19.99', '$29.99']);
   assert.strictEqual(offered.betaPills, 3);
@@ -262,7 +262,7 @@ const paying = {
     { name: 'Master Trainer', button: 'Upgrade to Master Trainer', billing: '' }
   ]);
   assert.strictEqual(subscribed.subscribe, 0);
-  assert.strictEqual(subscribed.beta, 'Beta pricing for the first 100 members.');
+  assert.strictEqual(subscribed.beta, 'Lifetime beta pricing for the first 100 subscribers');
   assert.strictEqual(subscribed.was, 3);
   assert.strictEqual(subscribed.invite, false);
   assert.strictEqual(subscribed.foot, '');

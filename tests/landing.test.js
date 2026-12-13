@@ -99,7 +99,7 @@ assert.ok(plans.indexOf('landing-plans-chevron') < plans.indexOf('<h2>' + PLANS_
 assert.strictEqual(plans.indexOf('Choose how you want to train'), -1);
 assert.strictEqual(plans.indexOf('Every plan is defined'), -1);
 assert.ok(plans.indexOf('betaNoteText()') !== -1);
-assert.ok(appSrc.indexOf('Beta pricing for the first 100 members.') !== -1);
+assert.ok(appSrc.indexOf('Lifetime beta pricing for the first 100 subscribers') !== -1);
 assert.ok(appSrc.indexOf('Standard monthly pricing.') !== -1);
 assert.ok(appSrc.indexOf('<h2>Choose how you want to train</h2>') !== -1);
 assert.ok(appSrc.indexOf('Every plan is defined by what you can do, now and as the next features arrive.') !== -1);
@@ -470,7 +470,7 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
     assert.ok(seen.text.indexOf(PLANS_HEADING) !== -1);
     assert.strictEqual(seen.text.indexOf('Choose how you want to train'), -1);
     assert.strictEqual(seen.text.indexOf('Every plan is defined'), -1);
-    assert.ok(seen.text.indexOf('Beta pricing for the first 100 members.') !== -1);
+    assert.ok(seen.text.indexOf('Lifetime beta pricing for the first 100 subscribers') !== -1);
     const plansHead = await page.evaluate(function () {
       var mark = document.querySelector('#landing-plans .landing-plans-chevron');
       var title = document.querySelector('#landing-plans h2');
@@ -495,7 +495,7 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
       };
     });
     assert.strictEqual(plansHead.title, PLANS_HEADING);
-    assert.strictEqual(plansHead.beta, 'Beta pricing for the first 100 members.');
+    assert.strictEqual(plansHead.beta, 'Lifetime beta pricing for the first 100 subscribers');
     assert.strictEqual(plansHead.lede, false);
     assert.strictEqual(plansHead.above, true);
     assert.strictEqual(plansHead.afterFeature, 16);

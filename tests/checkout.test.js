@@ -94,7 +94,7 @@ assert.strictEqual(app.indexOf('checkoutWaitActive'), -1);
 assert.ok(app.indexOf("Checkout was canceled. You can subscribe whenever you're ready.") !== -1);
 assert.ok(app.indexOf('Manage billing') !== -1);
 assert.ok(app.indexOf('>Subscribe<') !== -1);
-assert.ok(app.indexOf('Beta pricing for the first 100 members.') !== -1);
+assert.ok(app.indexOf('Lifetime beta pricing for the first 100 subscribers') !== -1);
 assert.ok(app.indexOf('Choosing a plan saves your selection.') === -1);
 assert.ok(!/sold out|beta has ended|Beta ended/i.test(app));
 assert.ok(auth.indexOf("callBilling('create-checkout-session', { plan: planId }, 'Checkout could not be started.')") !== -1);
