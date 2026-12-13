@@ -50,34 +50,6 @@
     if (root.supabase && root.supabase.createClient) return Promise.resolve(root.supabase);
     return Promise.reject(new Error('Could not load sign-in'));
   }
-  // Logout only. Other Supabase calls keep the client's own fetch.
-  var SIGN_OUT_FETCH_MS = 15000;
-  function abortingFetch(base, ms) {
-    return function (input, init) {
-      if (typeof AbortController === 'undefined') return base(input, init);
-      var ctrl = new AbortController();
-      var timer = setTimeout(function () {
-        try { ctrl.abort(); } catch (e) {}
-      }, ms);
-      var next = {};
-      if (init) Object.keys(init).forEach(function (key) { next[key] = init[key]; });
-      var prior = next.signal;
-      if (prior && typeof prior.addEventListener === 'function') {
-        if (prior.aborted) ctrl.abort();
-        else prior.addEventListener('abort', function () { try { ctrl.abort(); } catch (e) {} });
-      }
-      next.signal = ctrl.signal;
-      return Promise.resolve().then(function () {
-        return base(input, next);
-      }).then(function (res) {
-        clearTimeout(timer);
-        return res;
-      }, function (err) {
-        clearTimeout(timer);
-        throw err;
-      });
-    };
-  }
   function db() {
     if (root.__wbTestDb) return Promise.resolve(root.__wbTestDb);
     return loadLib().then(function (lib) {
@@ -641,20 +613,7 @@
       });
     },
     signOut: function () {
-      return db().then(function (c) {
-        var admin = c.auth && c.auth.admin;
-        var prev = admin && admin.fetch;
-        var wrapped = admin && typeof prev === 'function';
-        if (wrapped) admin.fetch = abortingFetch(prev, SIGN_OUT_FETCH_MS);
-        function restore() { if (wrapped && admin.fetch !== prev) admin.fetch = prev; }
-        return c.auth.signOut().then(function (res) {
-          restore();
-          return res;
-        }, function (err) {
-          restore();
-          throw err;
-        });
-      }).then(function (res) {
+      return db().then(function (c) { return c.auth.signOut(); }).then(function (res) {
         if (res.error) throw res.error;
       });
     },
