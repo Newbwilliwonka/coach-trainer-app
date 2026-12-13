@@ -557,12 +557,25 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
       return !!(el && el.isConnected && getComputedStyle(el).display === 'none');
     }), true);
     assert.ok(await signedIn.$('header.bar'));
-    assert.strictEqual(await signedIn.evaluate(function () {
-      return getComputedStyle(document.body, '::after').content;
-    }), 'none');
-    assert.strictEqual(await signedIn.evaluate(function () {
-      return getComputedStyle(document.body, '::before').backgroundImage;
-    }), 'none');
+    assert.deepStrictEqual(await signedIn.evaluate(function () {
+      var before = getComputedStyle(document.body, '::before');
+      var after = getComputedStyle(document.body, '::after');
+      return {
+        account: document.body.classList.contains('wp-account'),
+        field: document.body.classList.contains('field-page'),
+        pad: getComputedStyle(document.querySelector('main#app')).padding,
+        before: before.backgroundImage.indexOf('app-bg-phone') !== -1,
+        after: after.content,
+        blur: after.filter
+      };
+    }), {
+      account: true,
+      field: true,
+      pad: '12px 12px 120px',
+      before: true,
+      after: '""',
+      blur: 'none'
+    });
 
     async function neverShowsLanding(setup, url, ready) {
       const p = await browser.newPage();

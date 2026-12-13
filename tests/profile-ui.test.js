@@ -324,7 +324,7 @@ const ART = '/opt/cursor/artifacts';
   assert.strictEqual(account.editType, 'button');
   assert.strictEqual(account.editText, 'Edit profile');
   assert.strictEqual(account.planText, 'Enthusiast · Edit profile');
-  assert.strictEqual(account.editColor, 'rgb(37, 99, 235)');
+  assert.strictEqual(account.editColor, 'rgb(17, 24, 39)');
   assert.strictEqual(account.editDecoration, 'none');
   assert.ok(account.editBg === 'rgba(0, 0, 0, 0)' || account.editBg === 'transparent');
   assert.strictEqual(account.editSameLine, true);
