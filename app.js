@@ -3839,6 +3839,17 @@
     if (note) h += '<div class="' + (note.isError ? 'errs' : 'card') + '">' + esc(note.text) + '</div>';
     if (message) h += '<div class="' + (isError ? 'errs' : 'card') + '" id="plan-note">' + esc(message) + '</div>';
     if (locked) h += '<p class="mute" id="level-lock">Choose a level to continue.</p>';
+    // Approval removed: someone who picked Enthusiast has to pay for it, or join as a Free Client.
+    if (locked && profile && profile.approval_removed === true && profile.membership === 'none' && profile.intended_plan === 'enthusiast') {
+      h += '<div class="card" id="enthusiast-prompt"><p>Your Enthusiast plan starts once you pay for it. You can pay below, or join as a Free Client instead.</p>';
+      if (profile.can_join_free_client === true) {
+        h += '<p class="mute">You are connected to your trainer. As a Free Client you run their workouts for free.</p>';
+        h += '<button type="button" id="join-free-client" style="width:100%">Join as a Free Client</button>';
+      } else {
+        h += '<p class="mute" id="free-client-needs-invite">A Free Client needs an invite from their trainer. Open your trainer\'s invite link to connect.</p>';
+      }
+      h += '</div>';
+    }
     var holdLine = window.WBMembership && WBMembership.dataHoldLine ? WBMembership.dataHoldLine(profile) : '';
     if (holdLine) h += '<p class="mute" id="plan-ended-hold">' + esc(holdLine) + '</p>';
     h += '<h2>Choose how you want to train</h2>';
@@ -4081,6 +4092,22 @@
       }
       if (e.target.closest('#plan-switch-yes')) return confirmSwitch();
       if (document.getElementById('plan-switch')) return;
+      var joinFree = e.target.closest('#join-free-client');
+      if (joinFree) {
+        if (planBusy || joinFree.disabled || !WBAuth.joinAsFreeClient) return;
+        joinFree.disabled = true;
+        joinFree.textContent = 'Joining…';
+        Promise.resolve(WBAuth.joinAsFreeClient()).then(function () {
+          return WBAuth.profile();
+        }).then(function (fresh) {
+          if (fresh) noteProfile(fresh);
+          if (hashPage() === 'subscriptions') go(designated(fresh) ? '#/account' : '#/subscriptions');
+        }, function (err) {
+          if (hashPage() !== 'subscriptions') return;
+          drawSubscriptions(session, profile, (err && err.message) || 'Could not join as a Free Client.', true, conn, !!locked);
+        });
+        return;
+      }
       if (!session && (nav || e.target.closest('[data-plan]') || e.target.closest('[data-billing]') || e.target.closest('[data-switch]') || e.target.closest('[data-invite="redeem"]'))) return go('#/signin');
       if (nav && nav.dataset.go === 'messages') return go('#/messages');
       if (nav && nav.dataset.go === 'hub') return go('#/hub');

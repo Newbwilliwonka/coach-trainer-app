@@ -32,14 +32,18 @@ const SHOTS = process.env.SHOTS || '';
         api.profile = function () {
           var row;
           if (admin) row = { id: 'admin', email: 'kinisiathletics@gmail.com', membership: 'trainer', access_approved: true, display_name: 'Kinisi Admin', profileReady: true };
+          else if (mode === 'joined') row = { id: 'pat', email: 'pat@example.com', membership: 'free_client', access_approved: false, display_name: 'Pat Lee', profileReady: true };
+          else if (mode === 'picked-e-linked' || mode === 'picked-e-unlinked') row = { id: 'pat', email: 'pat@example.com', membership: 'none', intended_plan: 'enthusiast', access_approved: false, display_name: 'Pat Lee', profileReady: true, can_join_free_client: mode === 'picked-e-linked' };
+          else if (mode === 'picked-t') row = { id: 'pat', email: 'pat@example.com', membership: 'none', intended_plan: 'master_trainer', access_approved: false, display_name: 'Pat Lee', profileReady: true, can_join_free_client: false };
           else if (mode === 'full') row = { id: 'pat', email: 'pat@example.com', membership: 'enthusiast', billing_status: 'active', access_approved: false, display_name: 'Pat Lee', profileReady: true };
           else row = { id: 'pat', email: 'pat@example.com', membership: 'none', intended_plan: 'trainer', access_approved: false, display_name: 'Pat Lee', profileReady: true };
           if (removed) {
             row.approval_removed = true;
-            row.full_access = admin || mode === 'full';
+            row.full_access = admin || mode === 'full' || mode === 'joined';
           }
           return Promise.resolve(row);
         };
+        api.joinAsFreeClient = function () { window.__joined = true; window.__mode = 'joined'; mode = 'joined'; return Promise.resolve({ membership: 'free_client' }); };
         api.accessMode = function () { return Promise.resolve(removed ? { approval_removed: true, full_access: true } : null); };
         api.roster = function () { return Promise.resolve({ role: null, cap: 0, clientCount: 0, canCreate: false, clients: [], invites: [] }); };
         api.myConnection = function () { return Promise.resolve(null); };
@@ -92,6 +96,42 @@ const SHOTS = process.env.SHOTS || '';
   // Account also sends them to Subscriptions.
   r = await open('limited', '#/account');
   await r.p.waitForFunction(function () { return location.hash.indexOf('#/subscriptions') === 0; });
+  await r.p.close();
+
+  // Picked Enthusiast, not paid, linked to a trainer: prompt with the one-tap Free Client button.
+  r = await open('picked-e-linked', '#/workouts');
+  await r.p.waitForSelector('#enthusiast-prompt');
+  const linked = await r.p.evaluate(function () {
+    return { text: document.getElementById('enthusiast-prompt').textContent, join: !!document.getElementById('join-free-client'), subscribe: document.querySelectorAll('button[data-plan]').length, signout: !!document.getElementById('level-signout') };
+  });
+  assert.ok(/pay for it/.test(linked.text) && /Free Client/.test(linked.text));
+  assert.strictEqual(linked.join, true);
+  assert.ok(linked.subscribe >= 1, 'they can still pay');
+  assert.strictEqual(linked.signout, true);
+  await shot(r.p, 'approval-switch-after-enthusiast-linked-390');
+  await r.p.click('#join-free-client');
+  await r.p.waitForFunction(function () { return window.__joined === true; });
+  await r.p.waitForFunction(function () { return location.hash.indexOf('#/account') === 0; });
+  assert.deepStrictEqual(r.errs, []);
+  await r.p.close();
+  // Picked Enthusiast, no invite link: tells them a Free Client needs an invite. No join button.
+  r = await open('picked-e-unlinked', '#/workouts');
+  await r.p.waitForSelector('#enthusiast-prompt');
+  const unlinked = await r.p.evaluate(function () {
+    return { text: document.getElementById('enthusiast-prompt').textContent, join: !!document.getElementById('join-free-client'), needs: !!document.getElementById('free-client-needs-invite') };
+  });
+  assert.strictEqual(unlinked.join, false);
+  assert.strictEqual(unlinked.needs, true);
+  assert.ok(/needs an invite from their trainer/.test(unlinked.text));
+  await shot(r.p, 'approval-switch-after-enthusiast-no-invite-390');
+  await r.p.close();
+  // Picked Master Trainer, not paid: limited screen, no Free Client prompt.
+  r = await open('picked-t', '#/workouts');
+  await r.p.waitForFunction(function () { return location.hash.indexOf('#/subscriptions') === 0 && document.getElementById('level-lock'); });
+  assert.strictEqual(await r.p.$('#enthusiast-prompt'), null);
+  assert.strictEqual(await r.p.$('#access-wait'), null);
+  assert.ok((await r.p.$$('button[data-plan]')).length >= 1);
+  await shot(r.p, 'approval-switch-after-trainer-unpaid-390');
   await r.p.close();
 
   // Switch ON, paid member: straight in, even though access_approved is false.

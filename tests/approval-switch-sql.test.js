@@ -60,7 +60,8 @@ psql(db, null, path.join(root, 'supabase/migrations', name));
 function id(n) { return '00000000-0000-4000-8000-' + String(n).padStart(12, '0'); }
 const P = {
   admin: id(1), oldOk: id(2), paidT: id(3), unpaidT: id(4), compT: id(5), fc: id(6), paidE: id(7),
-  fresh: id(8), fresh2: id(9), fresh3: id(10), lapsedT: id(11), paidMT: id(12), compE: id(13), tester: id(14)
+  fresh: id(8), fresh2: id(9), fresh3: id(10), lapsedT: id(11), paidMT: id(12), compE: id(13), tester: id(14),
+  pickedE: id(20), pickedE2: id(21), pickedE3: id(22), pickedT: id(23), pastDue: id(24), incompleteE: id(25), noBilling: id(26), fcOnly: id(27)
 };
 function q(v) { return "'" + v + "'"; }
 const seed = ["insert into public.admins (email) values ('admin@example.com') on conflict do nothing;"];
@@ -78,7 +79,12 @@ seed.push(
   "update public.profiles set membership = 'enthusiast', complimentary = true where id = " + q(P.compE) + ';',
   "update public.profiles set membership = 'free_client' where id = " + q(P.fc) + ';',
   "update public.profiles set membership = 'enthusiast', billing_status = 'active', stripe_customer_id = 'cus_A7', stripe_subscription_id = 'sub_A7' where id = " + q(P.paidE) + ';',
-  "update public.profiles set membership = 'trainer', billing_status = 'canceled', stripe_customer_id = 'cus_A11', stripe_subscription_id = 'sub_A11' where id = " + q(P.lapsedT) + ';'
+  "update public.profiles set membership = 'trainer', billing_status = 'canceled', stripe_customer_id = 'cus_A11', stripe_subscription_id = 'sub_A11' where id = " + q(P.lapsedT) + ';',
+  "update public.profiles set intended_plan = 'enthusiast' where id in (" + [P.pickedE, P.pickedE2, P.pickedE3].map(q).join(', ') + ');',
+  "update public.profiles set intended_plan = 'master_trainer' where id = " + q(P.pickedT) + ';',
+  "update public.profiles set membership = 'trainer', billing_status = 'past_due', stripe_customer_id = 'cus_A24', stripe_subscription_id = 'sub_A24' where id = " + q(P.pastDue) + ';',
+  "update public.profiles set membership = 'enthusiast', billing_status = 'incomplete', stripe_customer_id = 'cus_A25', stripe_subscription_id = 'sub_A25' where id = " + q(P.incompleteE) + ';',
+  "update public.profiles set membership = 'enthusiast' where id = " + q(P.noBilling) + ';'
 );
 psql(db, seed.join('\n'));
 
@@ -102,6 +108,10 @@ const offExpect = { admin: 't', oldOk: 't', paidT: 'f', unpaidT: 't', compT: 't'
 Object.keys(offExpect).forEach(function (k) { assert.strictEqual(approved(P[k]), offExpect[k], 'off: ' + k); });
 // An unpaid "Trainer" (intended_plan only) can still invite while OFF, as today.
 const offCodeUnpaid = invite(P.unpaidT);
+// A complimentary account with no Trainer role still cannot invite while OFF, as today.
+fails(db, as(P.compE, 'select public.invite_create();'), /Only a Trainer or Master Trainer/);
+// Joining as a Free Client is not available while OFF.
+fails(db, as(P.pickedE, 'select public.join_as_free_client();'), /not available yet/);
 // Admin list and approve tool still work while OFF.
 assert.ok(Number(last(psql(db, as(P.admin, 'select count(*) from public.admin_access_accounts();')))) >= 10);
 psql(db, as(P.admin, 'select public.access_set(' + q(P.fresh3) + ', true);'));
@@ -111,8 +121,8 @@ assert.strictEqual(approved(P.fresh3), 'f');
 // Checkout hold still needs approval while OFF.
 fails(db, 'select public.beta_reservation_hold(' + q(P.fresh) + ", 'trainer');", /after an admin approves/);
 // account_access mirrors the gate.
-assert.strictEqual(last(psql(db, as(P.oldOk, 'select public.account_access()::text;'))), '{"full_access": true, "approval_removed": false}');
-assert.strictEqual(last(psql(db, as(P.paidT, 'select public.account_access()::text;'))), '{"full_access": false, "approval_removed": false}');
+assert.strictEqual(last(psql(db, as(P.oldOk, 'select public.account_access()::text;'))), '{"full_access": true, "approval_removed": false, "can_join_free_client": false}');
+assert.strictEqual(last(psql(db, as(P.paidT, 'select public.account_access()::text;'))), '{"full_access": false, "approval_removed": false, "can_join_free_client": false}');
 
 // Only the admin can flip it. The column is not readable or writable directly.
 fails(db, as(P.paidT, 'select public.set_approval_removed(true);'), /Only the admin/);
@@ -125,8 +135,8 @@ assert.strictEqual(psql(db, 'select public.access_allowed(' + q(P.paidT) + ')::t
 // ---- Switch ON.
 const onExpect = { admin: 't', oldOk: 'f', paidT: 't', unpaidT: 'f', compT: 't', fc: 't', paidE: 't', fresh: 'f', lapsedT: 'f', paidMT: 't', compE: 't' };
 Object.keys(onExpect).forEach(function (k) { assert.strictEqual(approved(P[k]), onExpect[k], 'on: ' + k); });
-assert.strictEqual(last(psql(db, as(P.fresh, 'select public.account_access()::text;'))), '{"full_access": false, "approval_removed": true}');
-assert.strictEqual(last(psql(db, as(P.paidT, 'select public.account_access()::text;'))), '{"full_access": true, "approval_removed": true}');
+assert.strictEqual(last(psql(db, as(P.fresh, 'select public.account_access()::text;'))), '{"full_access": false, "approval_removed": true, "can_join_free_client": false}');
+assert.strictEqual(last(psql(db, as(P.paidT, 'select public.account_access()::text;'))), '{"full_access": true, "approval_removed": true, "can_join_free_client": false}');
 
 // Admin approval list and tool refuse calls.
 fails(db, as(P.admin, 'select count(*) from public.admin_access_accounts();'), /Approval was removed/);
@@ -187,6 +197,61 @@ psql(db, fill.join('\n'));
 fails(db, attach(P.fresh2, fullCode), /That invite could not be used/);
 fails(db, as(P.paidT, 'select public.invite_create();'), /No invite slots left/);
 assert.strictEqual(approved(P.fresh2), 'f');
+
+// ---- Complimentary accounts can invite whoever they want (switch ON), cap 30.
+const compEnthCode = invite(P.compE);
+const rosterComp = last(psql(db, as(P.compE, 'select public.invite_roster()::text;')));
+assert.ok(rosterComp.indexOf('"role": "master_trainer"') !== -1 && rosterComp.indexOf('"cap": 30') !== -1, rosterComp);
+assert.ok(rosterComp.indexOf('"canCreate": true') !== -1);
+const rosterPaid = last(psql(db, as(P.paidMT, 'select public.invite_roster()::text;')));
+assert.ok(rosterPaid.indexOf('"cap": 30') !== -1);
+fails(db, as(P.pickedE, 'select public.invite_roster();'), /waiting for approval/);
+fails(db, as(P.pickedE, 'select public.invite_create();'), /waiting for approval|Only a Trainer/);
+
+// ---- Picked Enthusiast, not paid: no access, until they pay or join as a Free Client.
+assert.strictEqual(approved(P.pickedE), 'f');
+fails(db, as(P.pickedE, 'select public.join_as_free_client();'), /needs an invite from their trainer/);
+assert.strictEqual(membership(P.pickedE), 'none');
+assert.strictEqual(last(psql(db, as(P.pickedE, 'select public.account_access()::text;'))), '{"full_access": false, "approval_removed": true, "can_join_free_client": false}');
+psql(db, attach(P.pickedE, compEnthCode));
+assert.strictEqual(membership(P.pickedE), 'none', 'a picked Enthusiast who uses an invite is linked but still unpaid');
+assert.strictEqual(approved(P.pickedE), 'f', 'linked is not enough: they must pay or join as a Free Client');
+assert.strictEqual(last(psql(db, as(P.pickedE, 'select public.account_access()::text;'))), '{"full_access": false, "approval_removed": true, "can_join_free_client": true}');
+psql(db, as(P.pickedE, 'select public.join_as_free_client();'));
+assert.strictEqual(membership(P.pickedE), 'free_client');
+assert.strictEqual(psql(db, 'select coalesce(intended_plan, \'none\') from public.profiles where id = ' + q(P.pickedE) + ';'), 'none');
+assert.strictEqual(approved(P.pickedE), 't');
+// Running it again is harmless.
+psql(db, as(P.pickedE, 'select public.join_as_free_client();'));
+// A link to a trainer who can no longer invite does not count.
+psql(db, 'insert into public.trainer_clients (trainer_id, client_id) values (' + q(P.lapsedT) + ', ' + q(P.pickedE2) + ');');
+fails(db, as(P.pickedE2, 'select public.join_as_free_client();'), /needs an invite from their trainer/);
+assert.strictEqual(approved(P.pickedE2), 'f');
+// A picked Trainer or Master Trainer who has not paid cannot join as a Free Client, even when linked.
+psql(db, 'insert into public.trainer_clients (trainer_id, client_id) values (' + q(P.compT) + ', ' + q(P.pickedT) + ');');
+fails(db, as(P.pickedT, 'select public.join_as_free_client();'), /cannot join as a client/);
+assert.strictEqual(approved(P.pickedT), 'f');
+fails(db, as(P.unpaidT, 'select public.join_as_free_client();'), /cannot join as a client|needs an invite/);
+// A paid member is not changed by it. Signed out gets nothing.
+fails(db, as(P.paidE, 'select public.join_as_free_client();'), /not available for your plan/);
+fails(db, 'select public.join_as_free_client();', /Sign in first/);
+assert.strictEqual(membership(P.paidE), 'enthusiast');
+
+// ---- Nobody gets in without paying, being complimentary, or coming in as a Free Client by an invite.
+const sneak = { pickedE3: 'f', pickedE2: 'f', pickedT: 'f', unpaidT: 'f', pastDue: 'f', incompleteE: 'f', noBilling: 'f', lapsedT: 'f', fresh2: 'f' };
+Object.keys(sneak).forEach(function (k) { assert.strictEqual(approved(P[k]), sneak[k], 'no sneaking in: ' + k); });
+// Signed-in people cannot write their own way in.
+['membership = \'free_client\'', 'membership = \'trainer\'', 'billing_status = \'active\'', 'complimentary = true', 'access_approved = true', 'stripe_subscription_id = \'sub_FAKE1\''].forEach(function (setter) {
+  const res = run(db, as(P.pickedE3, 'update public.profiles set ' + setter + ' where id = ' + q(P.pickedE3) + ';'));
+  const stillOut = approved(P.pickedE3) === 'f';
+  assert.ok(res.status !== 0 || stillOut, 'self-update must not grant access: ' + setter);
+});
+assert.strictEqual(approved(P.pickedE3), 'f');
+fails(db, as(P.pickedE3, 'insert into public.trainer_clients (trainer_id, client_id) values (' + q(P.compT) + ', ' + q(P.pickedE3) + ');'), /permission denied|row-level security|violates/);
+fails(db, as(P.pickedE3, 'update public.profiles set membership = \'free_client\' where id = ' + q(P.pickedE3) + ';'), /membership changes require/);
+// Without a valid code, a sign-up stays out: bad, used, expired and over-cap codes were refused above.
+assert.strictEqual(membership(P.pickedE3), 'none');
+assert.strictEqual(approved(P.pickedE3), 'f');
 
 // ---- Test discount allowlist.
 assert.strictEqual(psql(db, 'select coalesce(public.billing_test_coupon(' + q(P.tester) + "), 'none');"), 'none', 'starts empty');

@@ -31,6 +31,11 @@
 --     functions stay so the switch can go back OFF. Deleting them is a later
 --     cleanup, after the switch has been ON safely.
 --
+-- A person who picked Enthusiast and has not paid gets no access. If they
+-- are linked to a trainer who can invite, public.join_as_free_client() turns
+-- them into a Free Client in one tap (switch ON only). Anyone picking Trainer
+-- or Master Trainer must pay.
+--
 -- Test discount: private.billing_test_discounts holds the one allowlisted
 -- test account and the Stripe coupon id it may use. It starts empty, so no
 -- one gets a discount. Only the checkout function (service role) reads it
@@ -142,7 +147,9 @@ set search_path = ''
 as $fn$
   select case
     when not private.approval_removed() then public.invite_role(p)
-    when coalesce(p.complimentary, false) then public.invite_role(p)
+    -- A complimentary account can invite whoever it wants. With no Trainer or
+    -- Master Trainer tier to take a cap from, it gets the Master Trainer cap (30).
+    when coalesce(p.complimentary, false) then coalesce(public.invite_role(p), 'master_trainer')
     when p.membership in ('trainer', 'master_trainer')
          and private.paid_plan_active(p) then p.membership
     else null
@@ -211,6 +218,40 @@ as $fn$
   );
 $fn$;
 
+-- True when this person picked Enthusiast (or nothing), has not paid, and is
+-- linked to a trainer who can invite right now. Only then may they join as a
+-- Free Client with one tap. A picked Trainer or Master Trainer never can.
+create or replace function private.can_join_free_client(uid uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $fn$
+  select coalesce(
+    private.approval_removed()
+    and exists (
+      select 1
+      from public.profiles me
+      where me.id = uid
+        and me.membership = 'none'
+        and public.invite_role(me) is null
+    )
+    and exists (
+      select 1
+      from public.trainer_clients c
+      join public.profiles t on t.id = c.trainer_id
+      where c.client_id = uid
+        and c.ended_at is null
+        and private.invite_role_now(t) is not null
+    ),
+    false
+  );
+$fn$;
+
+revoke all on function private.can_join_free_client(uuid) from public, anon;
+grant execute on function private.can_join_free_client(uuid) to authenticated;
+
 -- The signed-in person's own access, for the app's gate.
 create or replace function public.account_access()
 returns jsonb
@@ -221,7 +262,8 @@ set search_path = ''
 as $fn$
   select jsonb_build_object(
     'approval_removed', private.approval_removed(),
-    'full_access', private.is_approved((select auth.uid()))
+    'full_access', private.is_approved((select auth.uid())),
+    'can_join_free_client', private.can_join_free_client((select auth.uid()))
   );
 $fn$;
 
@@ -590,6 +632,121 @@ begin
   );
 end;
 $function$;
+
+-- The invite roster (what the Account page shows a person who can invite)
+-- follows the same role rule as invite_create. Switch OFF: unchanged.
+CREATE OR REPLACE FUNCTION public.invite_roster()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  uid uuid := auth.uid();
+  me public.profiles;
+  role text;
+  cap int;
+  client_count int;
+  open_count int;
+begin
+  if not private.is_approved((select auth.uid())) then
+    raise exception 'Your account is waiting for approval.';
+  end if;
+
+  if uid is null then raise exception 'Sign in first.'; end if;
+  select * into me from public.profiles where id = uid;
+  if not found then raise exception 'Sign in first.'; end if;
+  role := private.invite_role_now(me);
+  if role is null then return jsonb_build_object('role', null); end if;
+  cap := public.invite_cap(role);
+  select count(*) into client_count from public.trainer_clients where trainer_id = uid and ended_at is null;
+  select count(*) into open_count from public.invites
+    where trainer_id = uid and used_at is null and canceled_at is null and expires_at > now();
+  return jsonb_build_object(
+    'role', role,
+    'cap', cap,
+    'clientCount', client_count,
+    'canCreate', (client_count + open_count) < cap,
+    'clients', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', c.client_id,
+        'name', private.shown_name(
+          p.display_name,
+          case
+            when p.membership = 'enthusiast' or p.intended_plan = 'enthusiast' then 'Enthusiast'
+            else 'Client'
+          end
+        ),
+        'avatarPath', p.avatar_path,
+        'membership', p.membership,
+        'plan', case when p.membership = 'enthusiast' or p.intended_plan = 'enthusiast' then 'Enthusiast' else 'Free Client' end
+      ) order by private.shown_name(
+        p.display_name,
+        case
+          when p.membership = 'enthusiast' or p.intended_plan = 'enthusiast' then 'Enthusiast'
+          else 'Client'
+        end
+      ))
+      from public.trainer_clients c
+      join public.profiles p on p.id = c.client_id
+      where c.trainer_id = uid and c.ended_at is null
+    ), '[]'::jsonb),
+    'invites', coalesce((
+      select jsonb_agg(jsonb_build_object('code', i.code, 'expiresAt', i.expires_at) order by i.expires_at)
+      from public.invites i
+      where i.trainer_id = uid and i.used_at is null and i.canceled_at is null and i.expires_at > now()
+    ), '[]'::jsonb)
+  );
+end;
+$function$;
+
+revoke all on function public.invite_roster() from public, anon;
+grant execute on function public.invite_roster() to authenticated;
+
+-- One tap from "picked Enthusiast, not paid, linked to a trainer" to Free
+-- Client. Only with the switch ON. The person must be signed in, have no
+-- plan, not have picked Trainer or Master Trainer, and be linked to a trainer
+-- who can invite right now. It changes nothing else.
+create or replace function public.join_as_free_client()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+declare
+  uid uuid := auth.uid();
+  me public.profiles;
+begin
+  if uid is null then raise exception 'Sign in first.'; end if;
+  if not private.approval_removed() then
+    raise exception 'That is not available yet.';
+  end if;
+  select * into me from public.profiles where id = uid for update;
+  if not found then raise exception 'Sign in first.'; end if;
+  if me.membership = 'free_client' then
+    return jsonb_build_object('membership', 'free_client', 'message', 'You are a Free Client.');
+  end if;
+  if me.membership is distinct from 'none' then
+    raise exception 'That is not available for your plan.';
+  end if;
+  if public.invite_role(me) is not null then
+    raise exception 'A Trainer or Master Trainer cannot join as a client.';
+  end if;
+  if not private.can_join_free_client(uid) then
+    raise exception 'A Free Client needs an invite from their trainer.';
+  end if;
+  perform set_config('app.invite_redeem', 'on', true);
+  update public.profiles
+    set membership = 'free_client',
+        intended_plan = null
+    where id = uid;
+  perform set_config('app.invite_redeem', 'off', true);
+  return jsonb_build_object('membership', 'free_client', 'message', 'You are connected as a Free Client.');
+end;
+$fn$;
+
+revoke all on function public.join_as_free_client() from public, anon;
+grant execute on function public.join_as_free_client() to authenticated;
 
 -- Private test discount allowlist. Starts empty. One row per test account.
 -- coupon_id is a Stripe coupon id in the same mode (test or live) as the key.
