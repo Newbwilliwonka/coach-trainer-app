@@ -62,6 +62,14 @@ grant execute on function auth.uid() to authenticated, anon;
   'supabase/migrations/20261115140000_master_trainer_verification.sql'
 ].forEach(function (rel) { psql('wb_verify_test', null, path.join(root, rel)); });
 
+// Match the live database after PR #201: the admin queue is read through
+// public.admin_verification_queue(), and the old email view was dropped.
+psql('wb_verify_test', null, path.join(root, 'supabase/migrations/20261208203145_admin_rpc_verification_queue_access_accounts.sql'));
+psql('wb_verify_test', `
+drop view if exists public.verification_queue;
+drop view if exists public.access_accounts;
+`);
+
 const assertSql = `
 insert into auth.users (id, email) values
   ('${A}', 'KinisiAthletics@gmail.com'),
@@ -92,6 +100,9 @@ begin
   end if;
   if has_table_privilege('anon', 'public.verification_requests', 'select') then
     raise exception 'anon can read requests';
+  end if;
+  if to_regclass('public.verification_queue') is not null then
+    raise exception 'old verification queue view still exists';
   end if;
 end $$;
 
@@ -140,9 +151,12 @@ begin
   if (select count(*) from public.verification_requests) <> 0 then
     raise exception 'trainer read another request';
   end if;
-  if (select count(*) from public.verification_queue) <> 0 then
+  begin
+    perform 1 from public.admin_verification_queue();
     raise exception 'trainer saw the queue';
-  end if;
+  exception when others then
+    if sqlerrm <> 'not authorized' then raise; end if;
+  end;
   if private.is_admin() then raise exception 'trainer is admin'; end if;
 end $$;
 
@@ -165,16 +179,16 @@ do $$
 declare n int; note text; until date; seen boolean; flagged boolean;
 begin
   if not private.is_admin() then raise exception 'admin was not recognized'; end if;
-  select count(*) into n from public.verification_queue;
+  select count(*) into n from public.admin_verification_queue();
   if n <> 1 then raise exception 'queue count %', n; end if;
-  if (select display_name from public.verification_queue) <> 'Coach Kim' then
+  if (select display_name from public.admin_verification_queue()) <> 'Coach Kim' then
     raise exception 'queue name';
   end if;
-  if (select email from public.verification_queue) <> 'master@example.com' then
+  if (select email from public.admin_verification_queue()) <> 'master@example.com' then
     raise exception 'queue email';
   end if;
-  if (select cert_body from public.verification_queue) <> 'NASM' then raise exception 'queue body'; end if;
-  if (select cert_number from public.verification_queue) <> 'A-100' then raise exception 'queue number'; end if;
+  if (select cert_body from public.admin_verification_queue()) <> 'NASM' then raise exception 'queue body'; end if;
+  if (select cert_number from public.admin_verification_queue()) <> 'A-100' then raise exception 'queue number'; end if;
   begin
     update public.verification_requests set status = 'declined', admin_note = '   ' where user_id = '${M}';
     raise exception 'blank note declined';
@@ -255,6 +269,19 @@ end $$;
 select set_config('request.jwt.claim.sub', '${M}', false);
 insert into public.verification_requests (user_id, cert_body, cert_number, expires_on)
 values ('${M}', 'NASM', 'A-200', current_date + 5);
+
+reset role;
+set role anon;
+select set_config('request.jwt.claim.sub', '', false);
+do $$
+begin
+  begin
+    perform 1 from public.admin_verification_queue();
+    raise exception 'anon called the admin queue';
+  exception when insufficient_privilege then
+    null;
+  end;
+end $$;
 
 reset role;
 select status from public.verification_requests where cert_number = 'A-200';

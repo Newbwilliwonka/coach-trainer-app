@@ -111,6 +111,14 @@ insert into public.shared_dashboards (client_id, trainer_id, trainer_name, as_of
 
 psql('wb_privacy_test', null, path.join(root, 'supabase/migrations/20261116210000_hide_other_emails.sql'));
 
+// Match the live database after PR #201: the admin queue is read through
+// public.admin_verification_queue(), and the old email views were dropped.
+psql('wb_privacy_test', null, path.join(root, 'supabase/migrations/20261208203145_admin_rpc_verification_queue_access_accounts.sql'));
+psql('wb_privacy_test', `
+drop view if exists public.verification_queue;
+drop view if exists public.access_accounts;
+`);
+
 const assertSql = `
 do $$
 declare
@@ -160,9 +168,12 @@ begin
   join pg_attribute a on a.attrelid = c.oid and a.attname = 'email' and not a.attisdropped
   where ns.nspname = 'public'
     and c.relkind in ('v', 'm')
-    and has_table_privilege('authenticated', c.oid, 'select')
-    and c.relname <> 'verification_queue';
+    and has_table_privilege('authenticated', c.oid, 'select');
   if n <> 0 then raise exception 'a view still exposes email'; end if;
+  if to_regclass('public.verification_queue') is not null
+     or to_regclass('public.access_accounts') is not null then
+    raise exception 'an old admin email view still exists';
+  end if;
 
   if (select trainer_name from public.shared_dashboards where client_id = '${C}') <> 'Coach Kim' then
     raise exception 'saved coach email was kept';
@@ -355,16 +366,33 @@ select set_config('request.jwt.claim.sub', '${T}', false);
 do $$
 declare n int;
 begin
-  select count(*) into n from public.verification_queue;
-  if n <> 0 then raise exception 'trainer read the verification queue'; end if;
+  begin
+    select count(*) into n from public.admin_verification_queue();
+    raise exception 'trainer read the verification queue';
+  exception when others then
+    if sqlerrm <> 'not authorized' then raise; end if;
+  end;
 end $$;
 
 select set_config('request.jwt.claim.sub', '${A}', false);
 do $$
 declare seen text;
 begin
-  select email into seen from public.verification_queue where user_id = '${M}';
+  select email into seen from public.admin_verification_queue() where user_id = '${M}';
   if seen <> 'zzmaster@example.com' then raise exception 'admin queue email %', seen; end if;
+end $$;
+
+reset role;
+set role anon;
+select set_config('request.jwt.claim.sub', '', false);
+do $$
+begin
+  begin
+    perform 1 from public.admin_verification_queue();
+    raise exception 'anon called the verification queue';
+  exception when insufficient_privilege then
+    null;
+  end;
 end $$;
 `;
 

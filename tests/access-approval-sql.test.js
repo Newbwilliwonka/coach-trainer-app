@@ -82,6 +82,15 @@ insert into public.exercises (id, name) values ('curl', 'Curl');
 `);
 psql('wb_access_test', null, path.join(root, migration));
 
+// Match the live database after PR #201: the admin lists are read through
+// public.admin_access_accounts() and public.admin_verification_queue(), and
+// the old email views were dropped.
+psql('wb_access_test', null, path.join(root, 'supabase/migrations/20261208203145_admin_rpc_verification_queue_access_accounts.sql'));
+psql('wb_access_test', `
+drop view if exists public.verification_queue;
+drop view if exists public.access_accounts;
+`);
+
 const out = psql('wb_access_test', `
 do $$
 declare
@@ -155,8 +164,16 @@ declare n int; kept text; name text;
 begin
   select count(*) into n from public.exercises;
   if n <> 0 then raise exception 'unapproved read the exercise library'; end if;
-  select count(*) into n from public.access_accounts;
-  if n <> 0 then raise exception 'unapproved read the access list'; end if;
+  if to_regclass('public.access_accounts') is not null
+     or to_regclass('public.verification_queue') is not null then
+    raise exception 'an old admin email view still exists';
+  end if;
+  begin
+    select count(*) into n from public.admin_access_accounts();
+    raise exception 'unapproved read the access list';
+  exception when others then
+    if sqlerrm <> 'not authorized' then raise; end if;
+  end;
   select count(*) into n from public.linked_profile_cards;
   if n <> 0 then raise exception 'unapproved read linked names'; end if;
   begin
@@ -191,12 +208,12 @@ do $$
 declare n int; seen text;
 begin
   perform public.access_set('${NEW}', true);
-  select count(*) into n from public.access_accounts where id = '${NEW}' and approved and email = 'new@example.com';
+  select count(*) into n from public.admin_access_accounts() where id = '${NEW}' and approved and email = 'new@example.com';
   if n <> 1 then raise exception 'admin list missed the new account'; end if;
   perform public.access_set('${NEW}', false);
-  select count(*) into n from public.access_accounts where id = '${NEW}' and approved;
+  select count(*) into n from public.admin_access_accounts() where id = '${NEW}' and approved;
   if n <> 0 then raise exception 'remove access did not clear approval'; end if;
-  select count(*) into n from public.access_accounts where email like '%@%';
+  select count(*) into n from public.admin_access_accounts() where email like '%@%';
   if n < 1 then raise exception 'admin could not see emails'; end if;
 end $$;
 
@@ -332,8 +349,27 @@ select set_config('request.jwt.claim.sub', '${ADMIN}', false);
 do $$
 declare seen text;
 begin
-  select email into seen from public.verification_queue where user_id = '${FAN}';
+  select email into seen from public.admin_verification_queue() where user_id = '${FAN}';
   if seen is distinct from 'fan@example.com' then raise exception 'queue email was %', seen; end if;
+end $$;
+
+reset role;
+set role anon;
+select set_config('request.jwt.claim.sub', '', false);
+do $$
+begin
+  begin
+    perform 1 from public.admin_access_accounts();
+    raise exception 'anon called the access list';
+  exception when insufficient_privilege then
+    null;
+  end;
+  begin
+    perform 1 from public.admin_verification_queue();
+    raise exception 'anon called the verification queue';
+  exception when insufficient_privilege then
+    null;
+  end;
 end $$;
 
 reset role;
