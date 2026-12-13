@@ -50,10 +50,8 @@
     if (root.supabase && root.supabase.createClient) return Promise.resolve(root.supabase);
     return Promise.reject(new Error('Could not load sign-in'));
   }
-  // Sign-out only. Other requests keep the client's normal fetch.
+  // Logout only. Other Supabase calls keep the client's own fetch.
   var SIGN_OUT_FETCH_MS = 15000;
-  var signOutFetchMs = 0;
-  var signOutFetchRestore = null;
   function abortingFetch(base, ms) {
     return function (input, init) {
       if (typeof AbortController === 'undefined') return base(input, init);
@@ -63,7 +61,12 @@
       }, ms);
       var next = {};
       if (init) Object.keys(init).forEach(function (key) { next[key] = init[key]; });
-      if (!next.signal) next.signal = ctrl.signal;
+      var prior = next.signal;
+      if (prior && typeof prior.addEventListener === 'function') {
+        if (prior.aborted) ctrl.abort();
+        else prior.addEventListener('abort', function () { try { ctrl.abort(); } catch (e) {} });
+      }
+      next.signal = ctrl.signal;
       return Promise.resolve().then(function () {
         return base(input, next);
       }).then(function (res) {
@@ -74,33 +77,6 @@
         throw err;
       });
     };
-  }
-  function restoreSignOutFetch() {
-    var slots = signOutFetchRestore;
-    signOutFetchRestore = null;
-    if (!slots) return;
-    slots.forEach(function (slot) {
-      try { slot.obj[slot.key] = slot.prev; } catch (e) {}
-    });
-  }
-  function armSignOutFetch(c, ms) {
-    if (!(ms > 0)) {
-      signOutFetchMs = 0;
-      restoreSignOutFetch();
-      return;
-    }
-    signOutFetchMs = ms;
-    if (signOutFetchRestore || !c) return;
-    var slots = [];
-    function wrap(obj, key) {
-      if (!obj || typeof obj[key] !== 'function') return;
-      slots.push({ obj: obj, key: key, prev: obj[key] });
-      obj[key] = abortingFetch(obj[key], ms);
-    }
-    wrap(c.rest, 'fetch');
-    wrap(c.auth, 'fetch');
-    if (c.auth) wrap(c.auth.admin, 'fetch');
-    if (slots.length) signOutFetchRestore = slots;
   }
   function db() {
     if (root.__wbTestDb) return Promise.resolve(root.__wbTestDb);
@@ -118,7 +94,6 @@
           });
         });
       }
-      if (signOutFetchMs) armSignOutFetch(client, signOutFetchMs);
       return client;
     });
   }
@@ -665,21 +640,20 @@
         return res.data.session || null;
       });
     },
-    // Turns the 15s abort on for fetches this sign-out starts. Passing 0 restores
-    // the client's own fetch. Does not create a client, and does not change
-    // requests that are not part of signing out.
-    armSignOutNetwork: function (ms) {
-      if (!(ms > 0)) {
-        signOutFetchMs = 0;
-        restoreSignOutFetch();
-        return;
-      }
-      armSignOutFetch(client, ms || SIGN_OUT_FETCH_MS);
-    },
     signOut: function () {
       return db().then(function (c) {
-        if (signOutFetchMs) armSignOutFetch(c, signOutFetchMs);
-        return c.auth.signOut();
+        var admin = c.auth && c.auth.admin;
+        var prev = admin && admin.fetch;
+        var wrapped = admin && typeof prev === 'function';
+        if (wrapped) admin.fetch = abortingFetch(prev, SIGN_OUT_FETCH_MS);
+        function restore() { if (wrapped && admin.fetch !== prev) admin.fetch = prev; }
+        return c.auth.signOut().then(function (res) {
+          restore();
+          return res;
+        }, function (err) {
+          restore();
+          throw err;
+        });
       }).then(function (res) {
         if (res.error) throw res.error;
       });

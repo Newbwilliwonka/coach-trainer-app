@@ -667,8 +667,15 @@ function exercise() {
   await waitSignOutError(syncHang);
   assert.strictEqual(await syncHang.evaluate(function () { return location.hash; }), '#/workouts');
   assert.ok((await syncHang.evaluate(function () { return localStorage.getItem('wb.data.v1') || ''; })).indexOf('Alpha workout') !== -1);
-  await syncHang.click('#signout-retry');
   await syncHang.evaluate(function () { window.__releasePull(); });
+  await syncHang.waitForFunction(function () {
+    var err = document.getElementById('signout-save-err');
+    var retry = document.getElementById('signout-retry');
+    var stored = localStorage.getItem('wb.data.v1') || '';
+    return err && retry && window.__signOutBusy === false && (window.__signedOut || 0) === 0
+      && stored.indexOf('Alpha workout') !== -1 && stored.indexOf('Late workout') === -1;
+  });
+  await syncHang.click('#signout-retry');
   await syncHang.waitForFunction(function () {
     return location.hash === '#/signin' && window.__signOutBusy === false;
   }, { timeout: 18000 });

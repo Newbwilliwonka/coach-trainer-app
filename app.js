@@ -841,6 +841,7 @@
   }
   var guests = [], guestStamp = {}, guestGen = {}, applyingLibrary = false, clientScreen = null;
   var libraryFlight = null, libraryAgain = false, libraryPhase = '', libraryDetail = '', libraryOff = false, libraryUserId = '';
+  var libraryGen = 0, uploadGen = 0, dropUploads = 0;
   var librarySwitched = false;
   var libraryResumeAt = 0;
   var libraryAck = {}, pendingDrops = {}, clientQueue = [];
@@ -1205,9 +1206,11 @@
       var stamp = changeStamp(change);
       var held = heldRejection(key, stamp);
       if (held) { rememberHeld(outcome, held); return; }
+      var drop = dropUploads;
       return Promise.resolve().then(function () {
         return WBAuth.accountImport(change);
       }).then(function (row) {
+        if (drop !== dropUploads) return;
         if (!row || !row.localId) {
           var soft = new Error('Could not save that workout.');
           soft.permanent = true;
@@ -1219,6 +1222,7 @@
         writeUserMap(WBLibrary.CLAIM_KEY, libraryUserId, claimed);
         if (row.revisedAt != null) libraryAck[String(row.localId)] = row.revisedAt;
       }, function (err) {
+        if (drop !== dropUploads) return;
         if (libraryMissing(err)) throw err;
         keepFailure(outcome, key, stamp, err);
       });
@@ -1232,15 +1236,18 @@
       var stamp = changeStamp(change);
       var held = heldRejection(key, stamp);
       if (held) { rememberHeld(outcome, held); return; }
+      var drop = dropUploads;
       return Promise.resolve().then(function () {
         return WBAuth.accountPush(change);
       }).then(function (row) {
+        if (drop !== dropUploads) return;
         clearRejection(key);
         if (row && row.localId) libraryAck[String(row.localId)] = row.revisedAt;
         if (change.deleted && row && !row.deleted && WBLibrary.ms(row.revisedAt) > change.revisedAt) {
           applyLibraryRows([row]);
         }
       }, function (err) {
+        if (drop !== dropUploads) return;
         if (libraryMissing(err)) throw err;
         keepFailure(outcome, key, stamp, err);
       });
@@ -1269,11 +1276,14 @@
         ? (item.deleted ? WBAuth.deleteClientCopy(item.localId) : WBAuth.saveClientCopy(item.localId, item.name, item.items))
         : WBAuth.saveClientWorkout(item.ownerId, item.change);
       if (!call) return;
+      var drop = dropUploads;
       return Promise.resolve(call).then(function () {
+        if (drop !== dropUploads) return;
         clearRejection(key);
         clientQueue = WBLibrary.queueDrop(clientQueue, item);
         writeUserMap(WBLibrary.QUEUE_KEY, libraryUserId, clientQueue);
       }, function (err) {
+        if (drop !== dropUploads) return;
         if (libraryMissing(err)) throw err;
         keepFailure(outcome, key, stamp, err);
       });
@@ -1290,8 +1300,9 @@
       }).then(read);
     });
   }
-  function runAccountSync() {
-    if (signingOut) return Promise.resolve();
+  function runAccountSync(gen) {
+    function dropped() { return signingOut || gen !== libraryGen; }
+    if (dropped()) return Promise.resolve();
     if (!window.WBLibrary || !WBAuth.accountPull || !WBAuth.accountImport || !WBAuth.accountPush) return Promise.resolve();
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       if (libraryUserId || libraryOwner()) setLibraryStatus('offline', '');
@@ -1303,7 +1314,7 @@
     try { pending = readSession(); } catch (e) { return Promise.resolve(); }
     var beforeSig = listSig(data.workouts);
     return Promise.resolve(pending).then(function (session) {
-      if (signingOut) return;
+      if (dropped()) return;
       var userId = accountUserId(session);
       if (!userId) return;
       var switching = !!(libraryOwner() && libraryOwner() !== userId);
@@ -1326,28 +1337,28 @@
       // Workouts that arrive from the account are not copied back as if this phone built them.
       if (!readSeed(libraryUserId)) writeUserMap(LIBRARY_SEED_KEY, libraryUserId, WBLibrary.seedIds(null, data.workouts));
       return pullAccount().then(function (rows) {
-        if (signingOut) return { stopped: true };
+        if (dropped()) return { stopped: true };
         try { applyLibraryRows(rows); }
         catch (err) { return { pullError: err }; }
         return { rows: rows };
       }, function (err) {
-        if (signingOut) return { stopped: true };
+        if (dropped()) return { stopped: true };
         return { pullError: err };
       }).then(function (pulled) {
-        if (signingOut || (pulled && pulled.stopped)) return;
+        if (dropped() || (pulled && pulled.stopped)) return;
         var outcome = blankOutcome();
         if (pulled && pulled.pullError) noteFailure(outcome, pulled.pullError);
         if (outcome.missing || outcome.auth || outcome.offline) return outcome;
         return importPending().then(function (imported) {
-          if (signingOut) return;
+          if (dropped()) return;
           mergeOutcome(outcome, imported);
           if (outcome.missing || outcome.auth) return outcome;
           return pushAccountChanges().then(function (pushed) {
-            if (signingOut) return;
+            if (dropped()) return;
             mergeOutcome(outcome, pushed);
             if (outcome.missing || outcome.auth) return outcome;
             return flushClientQueue().then(function (flushed) {
-              if (signingOut) return;
+              if (dropped()) return;
               mergeOutcome(outcome, flushed);
               return outcome;
             });
@@ -1355,12 +1366,12 @@
         });
       });
     }).then(function (outcome) {
-      if (signingOut || !outcome) return;
+      if (dropped() || !outcome) return;
       applyOutcome(outcome);
       // A refused save must not hide workouts the account just sent.
       finishLibraryView(beforeSig);
     }).catch(function (err) {
-      if (signingOut) return;
+      if (dropped()) return;
       if (libraryMissing(err)) { libraryOff = true; setLibraryStatus('', ''); paintLibraryStatus(); return; }
       var outcome = blankOutcome();
       noteFailure(outcome, err);
@@ -1368,16 +1379,20 @@
       finishLibraryView(beforeSig);
     });
   }
+  function finishLibraryFlight(job, gen) {
+    if (libraryFlight !== job) return;
+    libraryFlight = null;
+    if (gen !== libraryGen || signingOut) { libraryAgain = false; return; }
+    if (libraryAgain && !libraryOff) { libraryAgain = false; scheduleAccountSync(); }
+  }
   function scheduleAccountSync() {
     if (signingOut || libraryOff || applyingLibrary || !window.WBLibrary || !WBAuth.accountPull) return;
     if (libraryFlight) { libraryAgain = true; return; }
     libraryAgain = false;
-    libraryFlight = runAccountSync().then(finishSync, finishSync);
-    function finishSync() {
-      libraryFlight = null;
-      if (signingOut) { libraryAgain = false; return; }
-      if (libraryAgain && !libraryOff) { libraryAgain = false; scheduleAccountSync(); }
-    }
+    var gen = libraryGen;
+    var job;
+    job = runAccountSync(gen).then(function () { finishLibraryFlight(job, gen); }, function () { finishLibraryFlight(job, gen); });
+    libraryFlight = job;
   }
   function enqueueClient(item) {
     if (!window.WBLibrary || !item) return;
@@ -2735,19 +2750,6 @@
       timed
     ]);
   }
-  function withSignOutNetwork(work) {
-    function arm(ms) {
-      try { if (window.WBAuth && WBAuth.armSignOutNetwork) WBAuth.armSignOutNetwork(ms); } catch (e) {}
-    }
-    arm(SIGN_OUT_NET_MS);
-    return Promise.resolve().then(work).then(function (value) {
-      arm(0);
-      return value;
-    }, function (err) {
-      arm(0);
-      throw err;
-    });
-  }
   function uploadBlocked(outcome) {
     return !!(outcome && (outcome.offline || outcome.auth || outcome.notice || outcome.permanent || outcome.missing));
   }
@@ -2872,11 +2874,18 @@
     return !!(session && session.user && accountUserId(session) === userId);
   }
   function uploadDeviceData() {
+    var gen = uploadGen;
+    function alive() {
+      if (gen !== uploadGen) throw new Error(SIGN_OUT_SAVE);
+    }
     return loadFiles(['sends.js', 'circuit-history.js', 'media.js']).then(function () {
+      alive();
       return readSignOutSession();
     }, function () {
+      alive();
       return readSignOutSession();
     }).then(function (session) {
+      alive();
       if (!session || !session.user) throw new Error(SIGN_OUT_SAVE);
       if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error(SIGN_OUT_SAVE);
       var userId = accountUserId(session);
@@ -2885,6 +2894,7 @@
       if ((owner && owner !== userId) || (libraryUserId && libraryUserId !== userId)) throw new Error(SIGN_OUT_SAVE);
       if (!libraryUserId) libraryUserId = userId;
       function still() {
+        alive();
         return readSignOutSession().then(function (next) {
           if (!sameSignOutUser(next, userId)) throw new Error(SIGN_OUT_SAVE);
         });
@@ -2951,7 +2961,10 @@
     if (old) old.remove();
     var host = app || document.body;
     if (!host) return;
-    host.insertAdjacentHTML('afterbegin', '<div class="errs" id="signout-save-err" role="alert">' + esc(SIGN_OUT_SAVE) + '<br><button type="button" class="sm" id="signout-retry">Try again</button></div>');
+    // Outside #app so a later redraw cannot remove Try again.
+    var html = '<div class="errs" id="signout-save-err" role="alert">' + esc(SIGN_OUT_SAVE) + '<br><button type="button" class="sm" id="signout-retry">Try again</button></div>';
+    if (app && app.parentNode) app.insertAdjacentHTML('beforebegin', html);
+    else host.insertAdjacentHTML('afterbegin', html);
     var retry = document.getElementById('signout-retry');
     if (!retry) return;
     retry.onclick = function (e) {
@@ -2977,12 +2990,18 @@
     var step = 'sync';
     var flight = libraryFlight;
     function stopSync() {
+      // The in-flight sync and upload keep their promises, but their later
+      // results must not save or redraw over this attempt.
+      libraryGen++;
+      uploadGen++;
+      dropUploads++;
       libraryAgain = false;
       libraryFlight = null;
       stopPushRetry();
       stopShareRetry();
     }
     function giveUp(err) {
+      stopSync();
       signingOut = false;
       setSignOutBusy(false);
       throw err || new Error(SIGN_OUT_SAVE);
@@ -2999,12 +3018,12 @@
       });
     }
     return deadline(Promise.resolve(flight), SIGN_OUT_WAIT_MS).then(function () {
-      return withSignOutNetwork(function () {
-        step = 'upload';
-        return deadline(uploadDeviceData(), SIGN_OUT_WAIT_MS).then(function () {
-          step = 'signout';
-          return deadline(WBAuth.signOut(), SIGN_OUT_NET_MS);
-        });
+      step = 'upload';
+      var upload = uploadDeviceData();
+      upload.then(function () {}, function () {});
+      return deadline(upload, SIGN_OUT_WAIT_MS).then(function () {
+        step = 'signout';
+        return deadline(WBAuth.signOut(), SIGN_OUT_NET_MS);
       });
     }).then(function () {
       stopSync();
