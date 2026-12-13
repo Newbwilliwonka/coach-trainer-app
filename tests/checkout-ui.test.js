@@ -112,11 +112,11 @@ const paying = {
   assert.strictEqual(offered.foot, "You'll finish payment on Stripe Checkout.");
   assert.strictEqual(offered.beta, 'Beta pricing for the first 100 members.');
   assert.deepStrictEqual(offered.was, ['$19.99', '$39.99', '$59.99']);
-  assert.deepStrictEqual(offered.now, ['$9.99', '$19.99', '$29.99']);
+  assert.deepStrictEqual(offered.now, ['Free', '$9.99', '$19.99', '$29.99']);
   assert.strictEqual(offered.betaPills, 3);
   assert.strictEqual(offered.title, 'Change subscription');
-  assert.deepStrictEqual(offered.names, ['Enthusiast', 'Trainer', 'Master Trainer']);
-  assert.strictEqual(offered.firstName, 'Enthusiast');
+  assert.deepStrictEqual(offered.names, ['Free Client', 'Enthusiast', 'Trainer', 'Master Trainer']);
+  assert.strictEqual(offered.firstName, 'Free Client');
   assert.strictEqual(offered.invite, false);
   assert.strictEqual(offered.redeem, false);
   await fresh.screenshot({ path: OUT + '/subscriptions-no-plan.png' });
@@ -256,6 +256,7 @@ const paying = {
   assert.strictEqual(subscribed.color, 'rgb(37, 99, 235)');
   assert.strictEqual(await current.$eval('#title', function (el) { return el.textContent; }), 'Change subscription');
   assert.deepStrictEqual(subscribed.articles, [
+    { name: 'Free Client', button: 'Enter invite code', billing: '' },
     { name: 'Enthusiast', button: 'Switch to Enthusiast', billing: '' },
     { name: 'Trainer', button: 'Manage billing', billing: 'portal' },
     { name: 'Master Trainer', button: 'Upgrade to Master Trainer', billing: '' }
@@ -572,7 +573,7 @@ const paying = {
   assert.strictEqual(offers.up, 'Upgrade to Master Trainer');
   assert.strictEqual(offers.downDir, 'down');
   assert.strictEqual(offers.upDir, 'up');
-  assert.deepStrictEqual(offers.names, ['Enthusiast', 'Trainer', 'Master Trainer']);
+  assert.deepStrictEqual(offers.names, ['Free Client', 'Enthusiast', 'Trainer', 'Master Trainer']);
   assert.strictEqual(offers.manage, 'Manage billing');
 
   await switching.click('#switch-enthusiast');

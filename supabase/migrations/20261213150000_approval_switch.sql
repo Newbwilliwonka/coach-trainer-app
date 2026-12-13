@@ -797,4 +797,43 @@ begin
 end
 $grant$;
 
+-- Create account checks the invite code before any account exists (R327).
+-- Callable signed out. It returns only a short word, never any trainer or invite details.
+-- Words: ok, notFound, used, canceled, expired, cap. It changes nothing.
+create or replace function public.invite_check(p_code text)
+returns text
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $fn$
+declare
+  v_norm text;
+  v_inv public.invites;
+  v_trainer public.profiles;
+  v_active int;
+begin
+  v_norm := public.invite_norm(p_code);
+  if v_norm is null or v_norm !~ '^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$' then
+    return 'notFound';
+  end if;
+  select * into v_inv from public.invites where code = v_norm;
+  if not found then return 'notFound'; end if;
+  if v_inv.canceled_at is not null then return 'canceled'; end if;
+  if v_inv.used_at is not null then return 'used'; end if;
+  if v_inv.expires_at <= now() then return 'expired'; end if;
+  select * into v_trainer from public.profiles where id = v_inv.trainer_id;
+  select count(*) into v_active from public.trainer_clients
+    where trainer_id = v_inv.trainer_id and ended_at is null;
+  if v_active >= public.invite_cap(private.invite_role_now(v_trainer)) then return 'cap'; end if;
+  return 'ok';
+end;
+$fn$;
+
+comment on function public.invite_check(text) is
+  'Read-only check used by Create account. Returns ok, notFound, used, canceled, expired, or cap.';
+
+revoke all on function public.invite_check(text) from public;
+grant execute on function public.invite_check(text) to anon, authenticated;
+
 notify pgrst, 'reload schema';

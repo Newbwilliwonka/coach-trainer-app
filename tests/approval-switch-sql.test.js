@@ -195,6 +195,7 @@ for (let i = 0; i < 15; i++) {
 }
 psql(db, fill.join('\n'));
 fails(db, attach(P.fresh2, fullCode), /That invite could not be used/);
+assert.strictEqual(last(psql(db, 'begin;\nset local role anon;\nselect public.invite_check(' + q(fullCode) + ');\ncommit;\n')), 'cap');
 fails(db, as(P.paidT, 'select public.invite_create();'), /No invite slots left/);
 assert.strictEqual(approved(P.fresh2), 'f');
 
@@ -213,7 +214,24 @@ assert.strictEqual(approved(P.pickedE), 'f');
 fails(db, as(P.pickedE, 'select public.join_as_free_client();'), /needs an invite from their trainer/);
 assert.strictEqual(membership(P.pickedE), 'none');
 assert.strictEqual(last(psql(db, as(P.pickedE, 'select public.account_access()::text;'))), '{"full_access": false, "approval_removed": true, "can_join_free_client": false}');
+// ---- Create account asks first (signed out): invite_check.
+function check(code) {
+  return last(psql(db, 'begin;\nset local role anon;\nselect public.invite_check(' + (code === null ? 'null' : q(code)) + ');\ncommit;\n'));
+}
+assert.strictEqual(check(compEnthCode), 'ok');
+assert.strictEqual(check(compEnthCode.slice(0, 4) + ' - ' + compEnthCode.slice(4).toLowerCase()), 'ok', 'spaces, hyphen and case do not matter');
+assert.strictEqual(check('ZZZZ-2222'), 'notFound');
+assert.strictEqual(check('ABC'), 'notFound');
+assert.strictEqual(check(null), 'notFound');
+const checkExpired = invite(P.paidMT);
+psql(db, 'update public.invites set expires_at = now() - interval \'1 hour\' where code = ' + q(checkExpired) + ';');
+assert.strictEqual(check(checkExpired), 'expired');
+const checkCanceled = invite(P.paidMT);
+psql(db, as(P.paidMT, 'select public.invite_cancel(' + q(checkCanceled) + ');'));
+assert.strictEqual(check(checkCanceled), 'canceled');
+assert.strictEqual(psql(db, 'select has_function_privilege(\'anon\', \'public.invite_check(text)\', \'execute\');'), 't');
 psql(db, attach(P.pickedE, compEnthCode));
+assert.strictEqual(check(compEnthCode), 'used');
 assert.strictEqual(membership(P.pickedE), 'none', 'a picked Enthusiast who uses an invite is linked but still unpaid');
 assert.strictEqual(approved(P.pickedE), 'f', 'linked is not enough: they must pay or join as a Free Client');
 assert.strictEqual(last(psql(db, as(P.pickedE, 'select public.account_access()::text;'))), '{"full_access": false, "approval_removed": true, "can_join_free_client": true}');

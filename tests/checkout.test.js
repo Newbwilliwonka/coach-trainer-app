@@ -75,7 +75,10 @@ assert.strictEqual(app.indexOf('Upgrade subscription'), -1);
   assert.ok(start > 0 && end > start);
   var body = app.slice(start, end);
   assert.strictEqual(body.indexOf('redeemCard'), -1);
-  assert.ok(body.indexOf("if (t.id === 'free_client' || t.inviteOnly) return;") !== -1);
+  // R326: the Free Client card is shown again on Choose a plan, first, with its own invite button.
+  assert.strictEqual(body.indexOf("if (t.id === 'free_client' || t.inviteOnly) return;"), -1);
+  assert.strictEqual(body.indexOf('inviteOnly) return'), -1);
+  assert.ok(body.indexOf('fcInnerHtml()') !== -1);
   var landStart = app.indexOf('function landingPlansHtml(');
   var landEnd = app.indexOf('function fillLandingPlans(');
   assert.ok(landStart > 0 && landEnd > landStart);

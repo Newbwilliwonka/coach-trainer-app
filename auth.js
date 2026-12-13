@@ -964,6 +964,16 @@
     accessMode: function () {
       return db().then(function (c) { return readAccessMode(c); });
     },
+    // Create account: ask before any account exists. Resolves ok, notFound, used, canceled, expired, or cap.
+    // If the live database does not have invite_check yet, or cannot be reached, it resolves ok and sign-up carries on as before.
+    checkInvite: function (code) {
+      return db().then(function (c) {
+        return c.rpc('invite_check', { p_code: code });
+      }).then(function (res) {
+        if (res.error || typeof res.data !== 'string') return 'ok';
+        return res.data;
+      }, function () { return 'ok'; });
+    },
     accessAccounts: function () {
       return db().then(function (c) {
         return c.rpc('admin_access_accounts').order('created_at', { ascending: false });

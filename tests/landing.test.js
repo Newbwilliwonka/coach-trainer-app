@@ -89,7 +89,9 @@ assert.ok(plans.indexOf('t.name') !== -1);
 assert.strictEqual(plans.indexOf('data-plan'), -1);
 assert.ok(plans.indexOf('data-landing-plan') !== -1);
 assert.ok(plans.indexOf('>Subscribe</button>') !== -1);
-assert.ok(plans.indexOf("Free with your trainer\\'s invite code.") !== -1);
+assert.strictEqual(plans.indexOf('invite code.'), -1);
+assert.ok(plans.indexOf('data-landing-join') !== -1);
+assert.ok(plans.indexOf('>Join with invite code</button>') !== -1);
 assert.strictEqual(plans.indexOf('t.cta'), -1);
 assert.ok(plans.indexOf('landing-plans-chevron') !== -1);
 assert.ok(plans.indexOf('<h2>' + PLANS_HEADING + '</h2>') !== -1);
@@ -293,6 +295,7 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
         plans: document.querySelectorAll('#landing [data-plan]').length,
         subscribes: Array.prototype.map.call(landing.querySelectorAll('[data-landing-plan]'), function (el) { return el.getAttribute('data-landing-plan'); }),
         freeInvite: landing.innerText.indexOf("Free with your trainer's invite code.") !== -1,
+        joinBtn: Array.prototype.map.call(landing.querySelectorAll('[data-landing-join]'), function (el) { return el.textContent; }),
         overflow: doc.scrollWidth - doc.clientWidth,
         bar: (function () {
           var bar = landing.querySelector('.landing-bar');
@@ -319,7 +322,8 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
     assert.deepStrictEqual(seen.names, Mem.TIERS.map(function (t) { return t.name; }));
     assert.strictEqual(seen.plans, 0);
     assert.deepStrictEqual(seen.subscribes, ['enthusiast', 'trainer', 'master_trainer']);
-    assert.strictEqual(seen.freeInvite, true);
+    assert.strictEqual(seen.freeInvite, false);
+    assert.deepStrictEqual(seen.joinBtn, ['Join with invite code']);
     assert.ok(seen.overflow <= 1, 'horizontal overflow ' + seen.overflow);
     assert.strictEqual(seen.bar.brand, 'Coach Trainer App');
     assert.strictEqual(seen.bar.link, 'Sign up / Sign in');

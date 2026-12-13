@@ -98,34 +98,30 @@ const SHOTS = process.env.SHOTS || '';
   await r.p.waitForFunction(function () { return location.hash.indexOf('#/subscriptions') === 0; });
   await r.p.close();
 
-  // Picked Enthusiast, not paid, linked to a trainer: prompt with the one-tap Free Client button.
-  r = await open('picked-e-linked', '#/workouts');
-  await r.p.waitForSelector('#enthusiast-prompt');
-  const linked = await r.p.evaluate(function () {
-    return { text: document.getElementById('enthusiast-prompt').textContent, join: !!document.getElementById('join-free-client'), subscribe: document.querySelectorAll('button[data-plan]').length, signout: !!document.getElementById('level-signout') };
-  });
-  assert.ok(/pay for it/.test(linked.text) && /Free Client/.test(linked.text));
-  assert.strictEqual(linked.join, true);
-  assert.ok(linked.subscribe >= 1, 'they can still pay');
-  assert.strictEqual(linked.signout, true);
-  await shot(r.p, 'approval-switch-after-enthusiast-linked-390');
-  await r.p.click('#join-free-client');
-  await r.p.waitForFunction(function () { return window.__joined === true; });
-  await r.p.waitForFunction(function () { return location.hash.indexOf('#/account') === 0; });
-  assert.deepStrictEqual(r.errs, []);
-  await r.p.close();
-  // Picked Enthusiast, no invite link: tells them a Free Client needs an invite. No join button.
-  r = await open('picked-e-unlinked', '#/workouts');
-  await r.p.waitForSelector('#enthusiast-prompt');
-  const unlinked = await r.p.evaluate(function () {
-    return { text: document.getElementById('enthusiast-prompt').textContent, join: !!document.getElementById('join-free-client'), needs: !!document.getElementById('free-client-needs-invite') };
-  });
-  assert.strictEqual(unlinked.join, false);
-  assert.strictEqual(unlinked.needs, true);
-  assert.ok(/needs an invite from their trainer/.test(unlinked.text));
-  await shot(r.p, 'approval-switch-after-enthusiast-no-invite-390');
-  await r.p.close();
-  // Picked Master Trainer, not paid: limited screen, no Free Client prompt.
+  // Picked Enthusiast, not paid: no pay-or-join note card. Choose a plan shows the Free Client card first.
+  for (const mode of ['picked-e-linked', 'picked-e-unlinked']) {
+    r = await open(mode, '#/workouts');
+    await r.p.waitForFunction(function () { return location.hash.indexOf('#/subscriptions') === 0 && document.getElementById('level-lock'); });
+    const picked = await r.p.evaluate(function () {
+      return {
+        prompt: !!document.getElementById('enthusiast-prompt'),
+        join: !!document.getElementById('join-free-client'),
+        first: document.querySelector('.sales .card.plan h3').textContent,
+        open: !!document.getElementById('fc1-open'),
+        subscribe: document.querySelectorAll('button[data-plan]').length,
+        signout: !!document.getElementById('level-signout')
+      };
+    });
+    assert.strictEqual(picked.prompt, false, 'the note card is gone');
+    assert.strictEqual(picked.join, false);
+    assert.strictEqual(picked.first, 'Free Client');
+    assert.strictEqual(picked.open, true);
+    assert.ok(picked.subscribe >= 1, 'they can still pay');
+    assert.strictEqual(picked.signout, true);
+    assert.deepStrictEqual(r.errs, []);
+    await r.p.close();
+  }
+  // Picked Master Trainer, not paid: limited screen, no note card.
   r = await open('picked-t', '#/workouts');
   await r.p.waitForFunction(function () { return location.hash.indexOf('#/subscriptions') === 0 && document.getElementById('level-lock'); });
   assert.strictEqual(await r.p.$('#enthusiast-prompt'), null);

@@ -268,6 +268,7 @@
       pendingCheckoutSuccess = false;
       return 'Payment received, your plan is activating.';
     }
+    if (page === 'subscriptions' && value === 'cancel') clearPlanPick();
     if (page === 'subscriptions' && value === 'cancel') return "Checkout was canceled. You can subscribe whenever you're ready.";
     return '';
   }
@@ -1907,6 +1908,11 @@
           return renderSign('up', "Passwords don't match.", true);
         }
       }
+      // The invite code is checked before any account exists (R327).
+      if (create && enteredCode && !WBInvites.codeIsWellFormed(enteredCode)) {
+        if (keepAuthForm(WBInvites.MSG.notFound)) return;
+        return renderSign('up', WBInvites.MSG.notFound, true);
+      }
       if (captchaBlocksSubmit()) {
         showCaptchaNote(CAPTCHA_FAILED);
         syncAuthSubmit();
@@ -1914,9 +1920,19 @@
       }
       authBusy = true; b.disabled = true;
       var startedOn = hashPage();
-      var op = b.dataset.auth === 'up'
-        ? WBAuth.signUp(email, password, captchaOn() ? captchaToken : '', enteredCode)
-        : (captchaOn() ? WBAuth.signIn(email, password, captchaToken) : WBAuth.signIn(email, password));
+      var inviteGate = (b.dataset.auth === 'up' && enteredCode && WBAuth.checkInvite)
+        ? Promise.resolve().then(function () { return WBAuth.checkInvite(enteredCode); }).then(function (kind) { return kind; }, function () { return 'ok'; })
+        : Promise.resolve('ok');
+      var op = inviteGate.then(function (kind) {
+        if (kind !== 'ok') {
+          var bad = new Error(WBInvites.MSG[kind] || WBInvites.MSG.notFound);
+          bad.inviteChecked = true;
+          throw bad;
+        }
+        return b.dataset.auth === 'up'
+          ? WBAuth.signUp(email, password, captchaOn() ? captchaToken : '', enteredCode)
+          : (captchaOn() ? WBAuth.signIn(email, password, captchaToken) : WBAuth.signIn(email, password));
+      });
       op.then(function (result) {
         if (!finishAuthAttempt(startedOn)) return;
         captchaHold = true;
@@ -1929,6 +1945,13 @@
         afterSignIn();
       }).catch(function (err) {
         if (!finishAuthAttempt(startedOn)) return;
+        if (err && err.inviteChecked) {
+          // No account was made and the captcha token is unused. Keep the form as typed.
+          b.disabled = false;
+          syncAuthSubmit();
+          if (keepAuthForm(err.message)) return;
+          return renderSign('up', err.message, true);
+        }
         resetCaptchaAfterAttempt();
         renderSign(startedOn === 'join' ? 'up' : 'in', authErrorText(err), true);
       });
@@ -3684,7 +3707,7 @@
         h += '</ul>';
       }
       if (t.paysInApp) h += '<button type="button" class="pri" data-landing-plan="' + esc(t.id) + '" style="width:100%;margin-top:16px">Subscribe</button>';
-      else if (t.inviteOnly) h += '<p class="invite">Free with your trainer\'s invite code.</p>';
+      else if (t.inviteOnly) h += '<button type="button" class="pri lp1-join" data-landing-join="1">Join with invite code</button>';
       h += '</article>';
     });
     h += '</div></div>';
@@ -3723,6 +3746,8 @@
     if (!landingEl || landingEl.getAttribute('data-plan-clicks')) return;
     landingEl.setAttribute('data-plan-clicks', '1');
     landingEl.addEventListener('click', function (e) {
+      var joinBtn = e.target.closest && e.target.closest('[data-landing-join]');
+      if (joinBtn) return go('#/join');
       var b = e.target.closest && e.target.closest('[data-landing-plan]');
       if (!b || !window.WBMembership) return;
       var id = b.getAttribute('data-landing-plan') || '';
@@ -3826,6 +3851,80 @@
       showSignInNotice((e && e.message) || 'Could not reach sign-in', true);
     });
   }
+  // ---- Free Client card on Choose a plan (R326, Desi's fc2 Option A) ----
+  var fc = { open: false, code: '', error: '', ok: '', busy: false };
+  function fcReset() { fc = { open: false, code: '', error: '', ok: '', busy: false }; }
+  function fcInnerHtml() {
+    if (!fc.open) {
+      return '<div class="fc1-actions"><button type="button" class="pri fc1-open" id="fc1-open" aria-expanded="false" aria-controls="fc1-box">Enter invite code</button></div>';
+    }
+    var done = !!fc.ok;
+    var h = '<div class="fc1-box" id="fc1-box"><label for="fc1-code">Trainer invite code</label><div class="fc1-row">';
+    h += '<input id="fc1-code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX" value="' + esc(fc.code) + '"' + (fc.error ? ' aria-invalid="true" aria-describedby="fc1-err" class="is-bad"' : '') + (fc.busy || done ? ' readonly' : '') + '>';
+    h += '<button type="button" class="pri fc1-join" id="fc1-join"' + (fc.busy || done ? ' disabled' : '') + '>' + (fc.busy ? 'Checking…' : 'Join as a Free Client') + '</button></div>';
+    if (fc.error) h += '<div class="fc1-err" id="fc1-err" role="alert"><span class="fc1-icon" aria-hidden="true">!</span><span><strong>Error:</strong> ' + esc(fc.error) + '</span></div>';
+    if (fc.ok) h += '<div class="fc1-ok" id="fc1-ok" role="status"><span aria-hidden="true">✓</span> ' + esc(fc.ok) + '</div>';
+    if (!done) h += '<button type="button" class="fc1-cancel" id="fc1-cancel">Cancel</button>';
+    h += '</div>';
+    return h;
+  }
+  function fcPaint(focus) {
+    var host = document.getElementById('fc1');
+    if (!host) return;
+    host.innerHTML = fcInnerHtml();
+    if (focus) {
+      var input = document.getElementById('fc1-code');
+      if (input) input.focus();
+    }
+  }
+  function fcMessage(err) {
+    var text = String(err && err.message || '').replace(/^\s+|\s+$/g, '') || 'That invite could not be used.';
+    var outcome = String((err && (err.inviteOutcome || err.hint)) || (err && err.cause && err.cause.hint) || '');
+    var MSGS = WBInvites.MSG;
+    var byOutcome = { invite_invalid: MSGS.notFound, invite_used: MSGS.used, invite_canceled: MSGS.canceled, invite_expired: MSGS.expired, invite_full: MSGS.cap, invite_trainer: MSGS.trainerClient, invite_connected: MSGS.already };
+    if (byOutcome[outcome]) text = byOutcome[outcome];
+    var codeProblem = text === MSGS.notFound || text === MSGS.used || text === MSGS.canceled || text === MSGS.expired;
+    return codeProblem ? text + ' Check the code from your trainer and try again.' : text;
+  }
+  // The existing invite redeem, then (approval removed) the one-tap Free Client switch for someone who picked a plan but has not paid.
+  function fcJoin(profile) {
+    if (fc.busy || fc.ok) return;
+    var input = document.getElementById('fc1-code');
+    var code = WBInvites.normalizeCode(input ? input.value : fc.code);
+    fc.code = WBInvites.formatCode(code);
+    if (!code) { fc.error = 'Enter an invite code.'; fcPaint(true); return; }
+    fc.error = '';
+    fc.busy = true;
+    fcPaint(false);
+    var redeemed = null;
+    Promise.resolve().then(function () {
+      return WBAuth.redeemInvite(code);
+    }).then(function (res) {
+      redeemed = res;
+      releaseInvite(code);
+      return WBAuth.profile();
+    }).then(function (fresh) {
+      if (fresh && fresh.approval_removed === true && fresh.membership === 'none' && fresh.can_join_free_client === true && WBAuth.joinAsFreeClient) {
+        return Promise.resolve(WBAuth.joinAsFreeClient()).then(function () { return WBAuth.profile(); });
+      }
+      return fresh;
+    }).then(function (fresh) {
+      var asFree = !!(fresh && fresh.membership === 'free_client') || !!(redeemed && redeemed.membership === 'free_client');
+      fc.busy = false;
+      fc.ok = asFree ? "Invite code accepted. You're in as a Free Client." : ((redeemed && redeemed.message) || 'Invite code accepted.');
+      if (fresh) noteProfile(fresh);
+      if (hashPage() !== 'subscriptions') return;
+      fcPaint(false);
+      setTimeout(function () {
+        if (hashPage() !== 'subscriptions') return;
+        if (designated(fresh)) go('#/account');
+      }, 900);
+    }, function (err) {
+      fc.busy = false;
+      fc.error = fcMessage(err);
+      if (hashPage() === 'subscriptions') fcPaint(true);
+    });
+  }
   function drawSubscriptions(session, profile, message, isError, conn, locked) {
     if (!message && pendingCheckoutNotice) {
       message = pendingCheckoutNotice;
@@ -3839,17 +3938,6 @@
     if (note) h += '<div class="' + (note.isError ? 'errs' : 'card') + '">' + esc(note.text) + '</div>';
     if (message) h += '<div class="' + (isError ? 'errs' : 'card') + '" id="plan-note">' + esc(message) + '</div>';
     if (locked) h += '<p class="mute" id="level-lock">Choose a level to continue.</p>';
-    // Approval removed: someone who picked Enthusiast has to pay for it, or join as a Free Client.
-    if (locked && profile && profile.approval_removed === true && profile.membership === 'none' && profile.intended_plan === 'enthusiast') {
-      h += '<div class="card" id="enthusiast-prompt"><p>Your Enthusiast plan starts once you pay for it. You can pay below, or join as a Free Client instead.</p>';
-      if (profile.can_join_free_client === true) {
-        h += '<p class="mute">You are connected to your trainer. As a Free Client you run their workouts for free.</p>';
-        h += '<button type="button" id="join-free-client" style="width:100%">Join as a Free Client</button>';
-      } else {
-        h += '<p class="mute" id="free-client-needs-invite">A Free Client needs an invite from their trainer. Open your trainer\'s invite link to connect.</p>';
-      }
-      h += '</div>';
-    }
     var holdLine = window.WBMembership && WBMembership.dataHoldLine ? WBMembership.dataHoldLine(profile) : '';
     if (holdLine) h += '<p class="mute" id="plan-ended-hold">' + esc(holdLine) + '</p>';
     h += '<h2>Choose how you want to train</h2>';
@@ -3860,7 +3948,6 @@
     if (returned) h += '<div class="card" id="checkout-note">' + esc(returned) + '</div>';
     if (titleEl) titleEl.textContent = 'Change subscription';
     WBMembership.TIERS.forEach(function (t) {
-      if (t.id === 'free_client' || t.inviteOnly) return;
       h += '<article class="card plan' + (t.recommended ? ' recommended' : '') + '">';
       h += '<div class="row"><h3 class="grow">' + esc(t.name) + '</h3>';
       var pills = '';
@@ -3883,7 +3970,7 @@
         h += '</ul>';
       }
       if (t.inviteOnly) {
-        if (t.cta) h += '<p class="invite">' + esc(t.cta) + '</p>';
+        h += '<div id="fc1">' + fcInnerHtml() + '</div>';
       } else if (currentId && t.id === currentId && stripePaid(profile)) {
         h += '<button class="pri" data-billing="portal" style="width:100%;margin-top:16px">Manage billing</button>';
       } else if (stripePaid(profile) && currentId && t.paysInApp && t.id !== currentId) {
@@ -4092,22 +4179,9 @@
       }
       if (e.target.closest('#plan-switch-yes')) return confirmSwitch();
       if (document.getElementById('plan-switch')) return;
-      var joinFree = e.target.closest('#join-free-client');
-      if (joinFree) {
-        if (planBusy || joinFree.disabled || !WBAuth.joinAsFreeClient) return;
-        joinFree.disabled = true;
-        joinFree.textContent = 'Joining…';
-        Promise.resolve(WBAuth.joinAsFreeClient()).then(function () {
-          return WBAuth.profile();
-        }).then(function (fresh) {
-          if (fresh) noteProfile(fresh);
-          if (hashPage() === 'subscriptions') go(designated(fresh) ? '#/account' : '#/subscriptions');
-        }, function (err) {
-          if (hashPage() !== 'subscriptions') return;
-          drawSubscriptions(session, profile, (err && err.message) || 'Could not join as a Free Client.', true, conn, !!locked);
-        });
-        return;
-      }
+      if (e.target.closest('#fc1-open')) { fc.open = true; fc.error = ''; fc.ok = ''; fcPaint(true); return; }
+      if (e.target.closest('#fc1-cancel')) { if (!fc.busy) { fcReset(); fcPaint(false); } return; }
+      if (e.target.closest('#fc1-join')) { fcJoin(profile); return; }
       if (!session && (nav || e.target.closest('[data-plan]') || e.target.closest('[data-billing]') || e.target.closest('[data-switch]') || e.target.closest('[data-invite="redeem"]'))) return go('#/signin');
       if (nav && nav.dataset.go === 'messages') return go('#/messages');
       if (nav && nav.dataset.go === 'hub') return go('#/hub');
@@ -6975,6 +7049,7 @@
       clearCardDirty();
     }
     accessWaitOn = false;
+    if (hashPage() !== 'subscriptions') fcReset();
     capturePlayedSession();
     if (hashPage() !== 'workouts') {
       drillReq++;

@@ -1714,3 +1714,22 @@ body.wp-account #trainer-link-row{position:relative;margin-top:18px}
 body.wp-account #trainer-link-row::before{
   content:"";position:absolute;left:0;right:0;top:-10px;height:1px;background:#e5e7eb;pointer-events:none
 }
+
+/* Free Client card on Choose a plan and the landing plans. Appearance from the approved fc1 / fc2 / lp1 mockups. */
+.plan .fc1-actions{margin:16px 0 2px}
+.plan button.fc1-open,.plan button.lp1-join{width:auto;height:40px;min-height:40px;padding:0 16px;border-radius:4px;font-size:15px;font-weight:700;margin:16px 0 2px;display:inline-block}
+.plan .fc1-actions button.fc1-open{margin:0}
+.plan button.fc1-open{box-shadow:var(--w18-pri)}
+.plan button.lp1-join{font-size:14px}
+.fc1-box{margin-top:16px;padding-top:12px;border-top:1px solid #e5e7eb}
+.fc1-box label{margin:0 0 6px;font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#374151}
+.fc1-row{display:flex;align-items:stretch;gap:12px}
+.fc1-row input{width:140px;min-width:0;flex:none;height:44px;min-height:44px;padding:0 10px;border-radius:4px;border:1px solid #6b7280;font:700 16px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em;text-transform:uppercase}
+.fc1-row input.is-bad{border-color:#b91c1c;box-shadow:0 0 0 1px #b91c1c inset}
+.fc1-row button.fc1-join{height:44px;min-height:44px;padding:0 14px;border-radius:4px;font-size:15px;font-weight:700;box-shadow:var(--w18-pri);flex:none}
+.fc1-row button.fc1-join:disabled{opacity:.7}
+.fc1-err,.fc1-ok{display:flex;gap:10px;align-items:flex-start;margin-top:12px;padding:10px 12px;border-radius:4px;font-size:14px;line-height:1.4}
+.fc1-err{background:#fef2f2;border:1px solid #fecaca;color:#991b1b}
+.fc1-ok{background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46}
+.fc1-icon{flex:none;width:20px;height:20px;border-radius:50%;background:#b91c1c;color:#fff;font-weight:800;font-size:13px;line-height:20px;text-align:center}
+.plan button.fc1-cancel{display:block;width:82px;min-width:82px;height:40px;min-height:40px;margin:12px 0 0;padding:0;border-radius:4px;background:#e5e7eb;color:#111827;font-size:14px;font-weight:700;box-shadow:var(--w18-gray)}
