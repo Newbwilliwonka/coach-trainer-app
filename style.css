@@ -1444,10 +1444,10 @@ html.wb-app body.field-page::after{
   }
 }
 body.field-page main{padding-left:24px;padding-right:24px;padding-bottom:108px}
-body.field-page label,
-body.field-page .sec,
-body.field-page .drill-lap-head{color:#1f2937}
-body.field-page .empty{color:#1f2937}
+body.field-page:not(.wp-account) label,
+body.field-page:not(.wp-account) .sec,
+body.field-page:not(.wp-account) .drill-lap-head{color:#1f2937}
+body.field-page:not(.wp-account) .empty{color:#1f2937}
 body.field-page .home-tile-tier{font-size:13px;font-weight:600;color:#374151}
 body.field-page #home-tiles{
   justify-content:space-evenly;gap:0;margin-bottom:12px;margin-left:-24px;margin-right:-24px;width:calc(100% + 48px)
@@ -1456,9 +1456,7 @@ body.field-page #home-actions{
   position:relative;display:flex;align-items:center;justify-content:space-evenly;gap:0;
   margin:0 -24px 12px;width:calc(100% + 48px)
 }
-body.field-page #home-actions::before{
-  content:"";position:absolute;left:24px;right:24px;top:-6.5px;height:1px;background:#6b7280
-}
+body.field-page #home-actions::before{content:none}
 body.field-page #home-tiles:empty + #home-actions::before{content:none}
 body.field-page #home-tiles .home-link,
 body.field-page #home-actions .home-link{
@@ -1525,7 +1523,6 @@ body.field-page #level-dismiss{
 }
 body.field-page #level-note::after{content:"";display:block;height:1px;background:#6b7280;margin:0 0 12px}
 body.field-page:has(#level-note) #home-tiles:not(:empty){margin-bottom:24px}
-body.field-page:has(#level-note) #home-tiles:not(:empty) + #home-actions::before{top:-12.5px}
 #new-workout[data-wp18b-back]{min-width:121.9px;justify-content:center;gap:6px}
 #new-workout[data-wp18b-back] svg{width:18px;height:18px}
 
@@ -1657,4 +1654,63 @@ body.wp-exercise .wp18b-pair [data-a=clearphoto]{
   background:#e5e7eb!important;color:#111827!important;border:0!important;border-radius:0 4px 4px 0!important;
   border-left:1px solid #4b5563!important;
   box-shadow:inset 1px 0 0 #d1d5db,var(--w18-gray)!important
+}
+
+/* Own Account page (wp19). Photo background comes from field-page. Side padding stays 12px. */
+body.field-page.wp-account main#app{padding:12px 12px 120px}
+body.wp-account .account-page .card{
+  background:transparent;border-radius:0;box-shadow:0 -1px 0 rgba(17,24,39,.28)
+}
+body.wp-account #account-card,
+body.wp-account #redeem:has(#trainer-id),
+body.wp-account #share-card{box-shadow:none}
+body.wp-account #invites .card.flat{
+  background:transparent;border-color:transparent;border-radius:0;box-shadow:none;margin-top:8px
+}
+body.wp-account #account-card .mute,
+body.wp-account #trainer-meta,
+body.wp-account #share-card .mute,
+body.wp-account #invites .mute,
+body.wp-account .client-row .mute{color:#374151}
+body.wp-account button.client-fold-h .chev{border-right-color:#4b5563;border-bottom-color:#4b5563}
+body.wp-account #profile-edit{
+  position:relative;z-index:0;display:inline-block;height:40px;min-height:40px;margin:0 0 0 2px;padding:0 10px;
+  border:0;border-radius:0;background:transparent;color:#111827;font-size:13px;font-weight:700;
+  line-height:40px;vertical-align:baseline;box-shadow:none
+}
+body.wp-account #profile-edit::before{
+  content:"";position:absolute;left:0;right:0;top:9px;height:22px;border-radius:4px;background:#dbeafe;
+  box-shadow:0 0 0 1px #6b7280 inset,0 1px 0 rgba(255,255,255,.65) inset,0 1px 2px rgba(17,24,39,.16),0 3px 6px rgba(17,24,39,.10);
+  z-index:-1;pointer-events:none
+}
+body.wp-account #invites button:not(.pri):not(.danger):not(.avatar){
+  background:#dbeafe;color:#111827;border:0;border-radius:4px;
+  box-shadow:0 0 0 1px #6b7280 inset,0 1px 0 rgba(255,255,255,.65) inset,0 1px 2px rgba(17,24,39,.16),0 3px 6px rgba(17,24,39,.10)
+}
+body.wp-account #client-metrics-save,
+body.wp-account #client-goals-save,
+body.wp-account #client-bio-save,
+body.wp-account #invites>button.pri,
+body.wp-account #redeem>button.pri{
+  background:#2563eb;color:#fff;border:0;border-radius:4px;
+  box-shadow:0 1px 0 rgba(255,255,255,.35) inset,0 -3px 0 rgba(0,0,0,.28) inset,0 2px 4px rgba(17,24,39,.35)
+}
+body.wp-account .account-page input:not([type=checkbox]):not([type=radio]):not([type=file]),
+body.wp-account .account-page select,
+body.wp-account .account-page textarea{border-radius:4px;border:1px solid #6b7280;background:#fff}
+body.wp-account #redeem>#trainer-id{margin-top:16px}
+body.wp-account #share-slot{margin-top:-10px}
+body.wp-account #share-card{position:relative;padding-top:9px;padding-bottom:9px}
+body.wp-account #redeem:has(#trainer-id){position:relative;padding-top:9px;padding-bottom:9px}
+body.wp-account #redeem:has(#trainer-id)::before,
+body.wp-account #redeem:has(#trainer-id)::after,
+body.wp-account #share-card::after{
+  content:"";position:absolute;left:14px;right:14px;height:1px;background:#e5e7eb;pointer-events:none
+}
+body.wp-account #redeem:has(#trainer-id)::before{top:0}
+body.wp-account #redeem:has(#trainer-id)::after,
+body.wp-account #share-card::after{bottom:0}
+body.wp-account #trainer-link-row{position:relative;margin-top:18px}
+body.wp-account #trainer-link-row::before{
+  content:"";position:absolute;left:0;right:0;top:-10px;height:1px;background:#e5e7eb;pointer-events:none
 }

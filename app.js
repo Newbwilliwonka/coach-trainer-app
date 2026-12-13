@@ -2834,10 +2834,12 @@
     var builder = !playing && !bare && parts[0] === 'w' && parts[2] !== 'ex' && !!document.querySelector('main#app .dock');
     var exercise = !playing && !bare && parts[0] === 'w' && parts[2] === 'ex' && !!document.querySelector('main#app .ex-form');
     var plan = !playing && !bare && document.body.classList.contains('wp-plan');
-    var on = !playing && !bare && (page === 'workouts' || (page === 'drills' && setup) || builder || exercise || plan);
+    var account = !playing && !bare && ownAccountPage();
+    var on = !playing && !bare && (page === 'workouts' || (page === 'drills' && setup) || builder || exercise || plan || account);
     document.body.classList.toggle('field-page', on);
     document.body.classList.toggle('wp-builder', builder);
     document.body.classList.toggle('wp-exercise', exercise);
+    document.body.classList.toggle('wp-account', account);
   }
   function signedInCircuitId() {
     if (!window.WBAuth || !WBAuth.session) return Promise.resolve('');
