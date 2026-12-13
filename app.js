@@ -1217,16 +1217,15 @@
       return Promise.resolve().then(function () {
         return WBAuth.accountImport(change);
       }).then(function (row) {
-        var stale = drop !== dropUploads;
+        // The claim map is the copy from when this batch started. Writing it
+        // after sign-out moved on would replace newer claims.
+        if (drop !== dropUploads) return;
         if (!row || !row.localId) {
-          if (stale) return;
           var soft = new Error('Could not save that workout.');
           soft.permanent = true;
           keepFailure(outcome, key, stamp, soft);
           return;
         }
-        // The server already has this row. Remember it even if sign-out moved on,
-        // so a retry does not send the same workout again.
         clearRejection(key);
         claimed = WBLibrary.rememberClaim(claimed, row.localId);
         writeUserMap(WBLibrary.CLAIM_KEY, libraryUserId, claimed);
@@ -1250,9 +1249,9 @@
       return Promise.resolve().then(function () {
         return WBAuth.accountPush(change);
       }).then(function (row) {
+        if (drop !== dropUploads) return;
         clearRejection(key);
         if (row && row.localId) libraryAck[String(row.localId)] = row.revisedAt;
-        if (drop !== dropUploads) return;
         if (change.deleted && row && !row.deleted && WBLibrary.ms(row.revisedAt) > change.revisedAt) {
           applyLibraryRows([row]);
         }
@@ -1288,6 +1287,7 @@
       if (!call) return;
       var drop = dropUploads;
       return Promise.resolve(call).then(function () {
+        if (drop !== dropUploads) return;
         clearRejection(key);
         clientQueue = WBLibrary.queueDrop(clientQueue, item);
         writeUserMap(WBLibrary.QUEUE_KEY, libraryUserId, clientQueue);
