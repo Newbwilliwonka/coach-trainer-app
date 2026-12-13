@@ -1665,7 +1665,7 @@ body.wp-account #account-card,
 body.wp-account #redeem:has(#trainer-id),
 body.wp-account #share-card{box-shadow:none}
 body.wp-account #invites .card.flat{
-  background:transparent;border-color:transparent;border-radius:0;box-shadow:none
+  background:transparent;border-color:transparent;border-radius:0;box-shadow:none;margin-top:8px
 }
 body.wp-account #account-card .mute,
 body.wp-account #trainer-meta,
@@ -1674,7 +1674,7 @@ body.wp-account #invites .mute,
 body.wp-account .client-row .mute{color:#374151}
 body.wp-account button.client-fold-h .chev{border-right-color:#4b5563;border-bottom-color:#4b5563}
 body.wp-account #profile-edit{
-  position:relative;z-index:0;display:inline-block;height:40px;min-height:40px;margin:0;padding:0 10px;
+  position:relative;z-index:0;display:inline-block;height:40px;min-height:40px;margin:0 0 0 2px;padding:0 10px;
   border:0;border-radius:0;background:transparent;color:#111827;font-size:13px;font-weight:700;
   line-height:40px;vertical-align:baseline;box-shadow:none
 }
@@ -1700,8 +1700,8 @@ body.wp-account .account-page select,
 body.wp-account .account-page textarea{border-radius:4px;border:1px solid #6b7280;background:#fff}
 body.wp-account #redeem>#trainer-id{margin-top:16px}
 body.wp-account #share-slot{margin-top:-10px}
-body.wp-account #share-card{position:relative;padding-bottom:6px}
-body.wp-account #redeem:has(#trainer-id){position:relative}
+body.wp-account #share-card{position:relative;padding-top:9px;padding-bottom:9px}
+body.wp-account #redeem:has(#trainer-id){position:relative;padding-top:9px;padding-bottom:9px}
 body.wp-account #redeem:has(#trainer-id)::before,
 body.wp-account #redeem:has(#trainer-id)::after,
 body.wp-account #share-card::after{
@@ -1710,7 +1710,7 @@ body.wp-account #share-card::after{
 body.wp-account #redeem:has(#trainer-id)::before{top:0}
 body.wp-account #redeem:has(#trainer-id)::after,
 body.wp-account #share-card::after{bottom:0}
-body.wp-account #trainer-link-row{position:relative}
+body.wp-account #trainer-link-row{position:relative;margin-top:18px}
 body.wp-account #trainer-link-row::before{
-  content:"";position:absolute;left:0;right:0;top:-7px;height:1px;background:#e5e7eb;pointer-events:none
+  content:"";position:absolute;left:0;right:0;top:-10px;height:1px;background:#e5e7eb;pointer-events:none
 }
