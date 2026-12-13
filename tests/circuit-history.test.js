@@ -114,7 +114,7 @@ function appSlice(startMark, endMark) {
 const signOutSrc = appSlice('function signOutFromAccount()', 'var accountSignOut');
 const abandonSrc = appSlice('function abandonReset()', 'function holdRecovery');
 const levelSrc = appSlice("closest('#level-signout')", "closest('#plan-switch-no')");
-const idSrc = appSlice('function signedInCircuitId()', 'function uploadBlocked');
+const idSrc = appSlice('function signedInCircuitId()', 'function finishSignOut');
 [signOutSrc, abandonSrc, levelSrc, idSrc].forEach(function (src) {
   assert.ok(src.indexOf('libraryOwner(') < 0);
   assert.ok(src.indexOf('circuitUserId') < 0);
