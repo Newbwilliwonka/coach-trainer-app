@@ -64,6 +64,13 @@ function lockEligibleOf(invoice, subscription) {
   return false
 }
 
+// A $0 invoice (the private 100%-off test discount) never takes a first-100
+// Beta seat. A missing total is not treated as $0.
+function freeInvoice(invoice) {
+  const total = invoice && invoice.total
+  return typeof total === 'number' && total <= 0
+}
+
 function subscriptionPrice(subscription) {
   const items = subscription && subscription.items && subscription.items.data
   const item = items && items[0]
@@ -511,7 +518,7 @@ async function dispatch(stripe, db, event, log) {
       p_customer_id: customerId,
       p_subscription_id: paidSubId,
       p_period_end: period,
-      p_beta: parsed.tier === 'beta' && lockEligibleOf(object, periodSource)
+      p_beta: parsed.tier === 'beta' && lockEligibleOf(object, periodSource) && !freeInvoice(object)
     })
     const payer = row.stripe_customer_id || customerId
     let keptId = paidSubId

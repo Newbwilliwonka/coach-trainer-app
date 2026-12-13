@@ -501,6 +501,9 @@
     // Never write undefined over it. With no loaded flag, the account is not approved.
     if (prior && Object.prototype.hasOwnProperty.call(prior, 'access_approved')) next.access_approved = prior.access_approved;
     else next.access_approved = false;
+    // Approval removed: a valid invite makes a Free Client with full access.
+    // The next profile read confirms it from the server.
+    if (prior && prior.approval_removed === true && res.membership === 'free_client') next.full_access = true;
     cachedProfile = next;
   }
   var inviteRedeemFlight = null, inviteSettled = '', inviteTriedRoute = -1, inviteTriedCode = '';
@@ -1598,7 +1601,7 @@
       if (!session) return goSignedOutHome();
       WBAuth.profile().then(function (profile) {
         if (hashPage() !== from) return;
-        go(WBMembership.hasDesignated(profile) ? '#/account' : '#/subscriptions');
+        go(designated(profile) ? '#/account' : '#/subscriptions');
       }).catch(function () { if (hashPage() === from) go('#/subscriptions'); });
     }).catch(function () { if (hashPage() === from) go('#/signin'); });
   }
@@ -1621,7 +1624,7 @@
           clearPlanPick();
           return go('#/subscriptions');
         }
-        if (profile && profile.access_approved !== true) return go('#/account');
+        if (profile && profile.approval_removed !== true && profile.access_approved !== true) return go('#/account');
         startPickedCheckout(pick);
       }, function () {
         if (onAuthPage()) startPickedCheckout(pick);
@@ -2112,12 +2115,22 @@
       if (location.hash !== hash) location.hash = hash;
     }
   }
+  // A plan the person can use. Once approval is removed (approval_removed on
+  // the profile), someone without full access is treated like an account with
+  // no plan: Subscriptions and Sign out only. While approval is on, this is
+  // exactly WBMembership.hasDesignated.
+  function designated(profile) {
+    if (!WBMembership.hasDesignated(profile)) return false;
+    return !(profile && profile.approval_removed === true && profile.full_access !== true);
+  }
   function accessApproved(profile, session) {
     var email = session && session.user && session.user.email;
     if (!email && profile) email = profile.email;
     if (window.WBProfile && WBProfile.isAdminEmail(email)) return true;
     // No profile yet: the gate still sends them to Subscriptions.
     if (!profile) return true;
+    // Approval removed: nobody waits for approval. designated() decides.
+    if (profile.approval_removed === true) return true;
     if (profile.access_approved === false) return false;
     if (profile.access_approved === true) return true;
     // A redeem cache is only a plan. A missing flag there is not approval.
@@ -2198,7 +2211,7 @@
         accessWaitOn = false;
         if (page === 'admin') return renderAdmin();
         var checkoutReturn = hashParam('checkout') === 'success' && (page === 'account' || page === 'subscriptions');
-        if (gate.known && !WBMembership.hasDesignated(profile) && !checkoutReturn) return go('#/subscriptions');
+        if (gate.known && !designated(profile) && !checkoutReturn) return go('#/subscriptions');
         syncHeaderSignOut();
         levelNoteOn = false;
         noteNavSection();
@@ -2777,7 +2790,7 @@
     var player = page === 'play' || page === 'view' || document.body.classList.contains('playing');
     var gate = page === 'subscriptions' && (
       !!document.getElementById('level-lock') ||
-      !(window.WBMembership && WBMembership.hasDesignated(cachedProfile))
+      !(window.WBMembership && designated(cachedProfile))
     );
     var links = document.getElementById('nav-links');
     var me = document.getElementById('account-me');
@@ -3792,7 +3805,7 @@
         var shown = profile || cachedProfile;
         if (window.WBProfile && WBProfile.needsName(shown)) return go(nameGateHash());
         if (!accessApproved(profile, session)) return renderAccessWait();
-        var locked = !WBMembership.hasDesignated(shown);
+        var locked = !designated(shown);
         backBtn.hidden = locked;
         var connP = WBAuth.myConnection ? WBAuth.myConnection() : Promise.resolve(null);
         connP.then(function (conn) {
@@ -3955,7 +3968,7 @@
     function redrawBilling(shown) {
       var page = hashPage();
       if (page === 'subscriptions') {
-        var nowLocked = !WBMembership.hasDesignated(shown);
+        var nowLocked = !designated(shown);
         backBtn.hidden = nowLocked;
         drawSubscriptions(session, shown, '', false, conn, nowLocked);
         return;
@@ -4119,7 +4132,7 @@
         }
         var shown = fresh || profile;
         if (fresh) noteProfile(fresh);
-        var nowLocked = !WBMembership.hasDesignated(shown);
+        var nowLocked = !designated(shown);
         backBtn.hidden = nowLocked;
         planBusy = false;
         drawSubscriptions(session, shown, text, true, conn, nowLocked);
@@ -4153,7 +4166,7 @@
         }, function () { return profile; });
       }).then(function (profile) {
         if (!profile || !ownAccountPage()) return;
-        if (!WBMembership.hasDesignated(profile) && hashParam('checkout') !== 'success') return go('#/subscriptions');
+        if (!designated(profile) && hashParam('checkout') !== 'success') return go('#/subscriptions');
         var rosterP = WBAuth.roster ? WBAuth.roster() : Promise.resolve({ role: null });
         var connP = WBAuth.myConnection ? WBAuth.myConnection() : Promise.resolve(null);
         Promise.all([
@@ -5962,6 +5975,11 @@
     badge.textContent = String(count);
     badge.setAttribute('aria-label', count === 1 ? '1 pending' : (count + ' pending'));
   }
+  // null while approval is on (or the switch cannot be read).
+  function adminAccessMode() {
+    if (!WBAuth.accessMode) return Promise.resolve(null);
+    return Promise.resolve().then(function () { return WBAuth.accessMode(); }).then(function (mode) { return mode; }, function () { return null; });
+  }
   function pendingTotal(queue, accounts) {
     var n = Array.isArray(queue) ? queue.length : 0;
     (Array.isArray(accounts) ? accounts : []).forEach(function (row) {
@@ -5975,8 +5993,11 @@
     var accessP = WBAuth.accessAccounts ? Promise.resolve().then(function () { return WBAuth.accessAccounts(); }) : Promise.resolve([]);
     Promise.all([
       queueP.then(function (rows) { return rows; }, function () { return []; }),
-      accessP.then(function (rows) { return rows; }, function () { return []; })
+      accessP.then(function (rows) { return rows; }, function () { return []; }),
+      adminAccessMode()
     ]).then(function (pair) {
+      // Approval removed: no one is waiting, so no approval count.
+      if (pair[2] && pair[2].approval_removed === true) pair[1] = [];
       if (token !== routeToken || hashPage() !== 'account') return;
       var base = pendingTotal(pair[0], pair[1]);
       paintPendingCount(base);
@@ -6015,10 +6036,12 @@
         : Promise.resolve(null);
       Promise.all([
         queueP.then(function (rows) { return rows; }, function (err) { return { __err: err }; }),
-        accessP.then(function (rows) { return rows; }, function (err) { return { __err: err }; })
+        accessP.then(function (rows) { return rows; }, function (err) { return { __err: err }; }),
+        adminAccessMode()
       ]).then(function (pair) {
         if (hashPage() !== 'admin' || location.hash !== requested) return;
-        drawAdmin(pair[0], pair[1]);
+        // Approval removed: the approval list and tool are hidden.
+        drawAdmin(pair[0], pair[2] && pair[2].approval_removed === true ? { __removed: true } : pair[1]);
         if (window.WBFeedback) WBFeedback.loadAdmin();
         if (!WBAuth.hubReports) return paintHubReports(null);
         Promise.resolve().then(function () { return WBAuth.hubReports(); }).then(function (rows) {
@@ -6082,16 +6105,19 @@
     var accountRows = Array.isArray(accounts) ? accounts : [];
     var h = '<div class="admin-page">';
     h += '<section id="beta-pricing-section"><div class="sec">Beta pricing</div><div id="beta-pricing-body"><p class="mute" id="beta-pricing-loading">Loading…</p></div></section>';
-    h += '<section id="access-section">';
-    if (accounts && accounts.__err) {
-      h += '<div class="errs" id="access-admin-error">' + esc((accounts.__err && accounts.__err.message) || 'Could not load accounts.') + '</div>';
-    } else if (accounts == null) {
-      h += '<div class="card" id="access-unavailable"><div class="name">Not available yet</div><p class="mute">Access approval is not available yet. Apply the access SQL in the Supabase SQL editor.</p></div>';
-    } else {
-      h += '<div class="sec">Access · Waiting for approval</div><div id="access-waiting">' + accessCards(accountRows, true) + '</div>';
-      h += '<div class="sec">Access · Approved</div><div id="access-approved">' + accessCards(accountRows, false) + '</div>';
+    // Approval removed: no approval list and no approve or remove buttons.
+    if (!(accounts && accounts.__removed)) {
+      h += '<section id="access-section">';
+      if (accounts && accounts.__err) {
+        h += '<div class="errs" id="access-admin-error">' + esc((accounts.__err && accounts.__err.message) || 'Could not load accounts.') + '</div>';
+      } else if (accounts == null) {
+        h += '<div class="card" id="access-unavailable"><div class="name">Not available yet</div><p class="mute">Access approval is not available yet. Apply the access SQL in the Supabase SQL editor.</p></div>';
+      } else {
+        h += '<div class="sec">Access · Waiting for approval</div><div id="access-waiting">' + accessCards(accountRows, true) + '</div>';
+        h += '<div class="sec">Access · Approved</div><div id="access-approved">' + accessCards(accountRows, false) + '</div>';
+      }
+      h += '</section>';
     }
-    h += '</section>';
     h += '<section id="verifications-section"><div class="sec">Verifications</div>';
     if (!WBAuth.verificationQueue || queue == null) {
       h += '<div class="card" id="verify-wait"><div class="name">Not available yet</div><p class="mute">Verification is not available yet. Apply the verification SQL in the Supabase SQL editor.</p></div>';

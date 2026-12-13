@@ -31,6 +31,12 @@ const authed = withSupabase({ auth: 'user', cors: 'disabled' }, async (req, ctx)
         testMode: env.testMode,
         userId: userId,
         db: {
+          approvalRemoved: async function () {
+            // public.approval_removed() is false until the approval switch is turned on.
+            const { data, error } = await ctx.supabaseAdmin.rpc('approval_removed')
+            if (error) return false
+            return data === true
+          },
           loadProfile: async function (id: string) {
             const { data, error } = await ctx.supabaseAdmin
               .from('profiles')

@@ -269,6 +269,27 @@
     row.verified_until = data.verified_until || null;
     return row;
   }
+  // The approval switch. While it is off nothing is added to the row, so the
+  // app keeps the access_approved gate. Once approval is removed the row gets
+  // approval_removed true and full_access from the server's rule.
+  function readAccessMode(c) {
+    if (!c || typeof c.rpc !== 'function') return Promise.resolve(null);
+    return Promise.resolve().then(function () { return c.rpc('account_access'); }).then(function (res) {
+      var data = res && !res.error ? res.data : null;
+      if (!data || data.approval_removed !== true) return null;
+      return { approval_removed: true, full_access: data.full_access === true };
+    }, function () { return null; });
+  }
+  function withAccessMode(c, row) {
+    if (!row) return Promise.resolve(row);
+    return readAccessMode(c).then(function (mode) {
+      if (mode) {
+        row.approval_removed = true;
+        row.full_access = mode.full_access;
+      }
+      return row;
+    });
+  }
   function attachProfileExtras(c, userId, row) {
     return Promise.all([
       withVerified(c, userId, row),
@@ -659,7 +680,7 @@
           if (res.error) throw res.error;
           var user = userOf(res.data.session);
           if (!user) return null;
-          return loadProfileRow(c, user);
+          return loadProfileRow(c, user).then(function (row) { return withAccessMode(c, row); });
         });
       });
     },
@@ -929,6 +950,9 @@
         if (res.error) throw verificationError(res.error);
         return res.data || [];
       }, function (err) { throw verificationError(err); });
+    },
+    accessMode: function () {
+      return db().then(function (c) { return readAccessMode(c); });
     },
     accessAccounts: function () {
       return db().then(function (c) {

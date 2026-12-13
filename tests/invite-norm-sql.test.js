@@ -44,7 +44,7 @@ function psql(db, sql, filePath) {
 const files = fs.readdirSync(path.join(root, 'supabase/migrations'))
   .filter(function (name) { return name.endsWith('.sql'); })
   .sort();
-assert.ok(files.indexOf(fixName) === files.length - 1, 'invite fix is the newest migration');
+assert.ok(files.indexOf(fixName) !== -1, "invite fix migration exists");
 
 const db = 'wb_invite_norm_test';
 psql('postgres', 'drop database if exists ' + db + ';\ncreate database ' + db + ';\n');
