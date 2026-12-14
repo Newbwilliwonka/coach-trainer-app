@@ -4114,11 +4114,13 @@
       if (!target) return;
       var higher = btn.getAttribute('data-switch-dir') === 'up';
       var price = WBMembership.payable(target, chargedBeta(profile));
-      var label = price ? price.label : '';
-      var title = (higher ? 'Upgrade to ' : 'Switch to ') + target.name + ', ' + label + ' / month';
+      var label = price && price.label ? price.label : '';
+      var monthly = label ? label + ' / month' : '';
+      var title = (higher ? 'Upgrade to ' : 'Switch to ') + target.name + (monthly ? ', ' + monthly : '');
+      var now = monthly ? 'Starts now, ' + monthly + '.' : 'Starts now.';
       var body = higher
-        ? 'Starts now. Today your card is charged only the difference for the rest of this billing month.'
-        : 'Starts now. Your remaining plan will be credited towards your next bills.';
+        ? now + ' Today your card is charged only the difference for the rest of this billing month.'
+        : now + ' Your remaining plan will be credited towards your next bills.';
       var yes = higher ? 'Confirm upgrade' : 'Confirm switch';
       var h = '<div class="pl-modal" id="plan-switch" role="dialog" aria-modal="true" aria-labelledby="plan-switch-title" aria-describedby="plan-switch-body" tabindex="-1" data-target="' + target.id + '">';
       h += '<div class="card"><h3 id="plan-switch-title">' + esc(title) + '</h3>';
