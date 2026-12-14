@@ -245,6 +245,7 @@ const chosen = { membership: 'none', intended_plan: 'enthusiast' };
   await invited.waitForSelector('#invite-code');
   await invited.evaluate(() => {
     window.__redeemed = 0;
+    window.WBAuth.checkInvite = function () { return Promise.resolve('ok'); };
     window.WBAuth.signUp = function (email, password, captcha, code) {
       window.__signupCode = code;
       return Promise.resolve({ session: { user: { id: 'new2', email: 'invited@example.com' } }, needsConfirmation: false });
@@ -359,6 +360,7 @@ const chosen = { membership: 'none', intended_plan: 'enthusiast' };
   await invitedOffline.goto(URL + '#/join');
   await invitedOffline.waitForSelector('#invite-code');
   await invitedOffline.evaluate(() => {
+    window.WBAuth.checkInvite = function () { return Promise.resolve('ok'); };
     window.WBAuth.signUp = function () { return Promise.resolve({ session: { user: { id: 'inv', email: 'inv@example.com' } }, needsConfirmation: false }); };
     window.WBAuth.profile = function () { return Promise.reject(new Error('membership storage is not ready')); };
     window.WBAuth.redeemInvite = function () {
@@ -416,7 +418,7 @@ const chosen = { membership: 'none', intended_plan: 'enthusiast' };
   await consumed.type('#acct-email', 'used@example.com');
   await consumed.type('#acct-pass', 'secret1234');
   await consumed.click('[data-auth=in]');
-  await consumed.waitForFunction(() => window.__redeemed === 1 && location.hash === '#/account');
+  await consumed.waitForFunction(() => location.hash === '#/account' && window.__redeemed === 0 && !sessionStorage.getItem('wb.invite') && document.getElementById('account-card'));
   assert.strictEqual(await consumed.evaluate(() => sessionStorage.getItem('wb.invite')), null);
   await consumed.evaluate(() => { location.hash = '#/subscriptions'; });
   await consumed.waitForFunction(() => location.hash === '#/subscriptions' && document.body.innerText.indexOf('Choose how you want to train') !== -1 && !document.getElementById('invite-code'));
@@ -440,7 +442,7 @@ const chosen = { membership: 'none', intended_plan: 'enthusiast' };
   await consumed.type('#acct-email', 'used@example.com');
   await consumed.type('#acct-pass', 'secret1234');
   await consumed.click('[data-auth=in]');
-  await consumed.waitForFunction(() => location.hash === '#/account' && window.__redeemed === 1);
+  await consumed.waitForFunction(() => location.hash === '#/account' && window.__redeemed === 0 && !sessionStorage.getItem('wb.invite') && document.getElementById('account-card'));
 
   const card = await open(
     { user: { id: 'card', email: 'card@example.com' } },

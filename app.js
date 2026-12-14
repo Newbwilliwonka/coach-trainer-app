@@ -404,14 +404,44 @@
   syncTitleButton();
 
   function onAuthPage() { var p = hashPage(); return p === 'signin' || p === 'join' || p === 'reset'; }
-  var INVITE_KEY = 'wb.invite', TRAINER_KEY = 'wb.trainer', pendingInviteNotice = null;
+  var INVITE_KEY = 'wb.invite', INVITE_USER_KEY = 'wb.inviteUser', INVITE_EMAIL_KEY = 'wb.inviteEmail';
+  var TRAINER_KEY = 'wb.trainer', pendingInviteNotice = null;
   function pendingCode() { try { return sessionStorage.getItem(INVITE_KEY) || ''; } catch (e) { return ''; } }
+  function inviteOwnerId() { try { return sessionStorage.getItem(INVITE_USER_KEY) || ''; } catch (e) { return ''; } }
+  function inviteOwnerEmail() { try { return sessionStorage.getItem(INVITE_EMAIL_KEY) || ''; } catch (e) { return ''; } }
+  function clearInviteOwner() {
+    try {
+      sessionStorage.removeItem(INVITE_USER_KEY);
+      sessionStorage.removeItem(INVITE_EMAIL_KEY);
+    } catch (e) {}
+  }
+  // The sign-up that submitted the code. A later account must not inherit it.
+  function bindInviteOwner(who) {
+    who = who || {};
+    var id = who.id ? String(who.id) : '';
+    var email = who.email ? String(who.email).replace(/^\s+|\s+$/g, '').toLowerCase() : '';
+    try {
+      if (id) sessionStorage.setItem(INVITE_USER_KEY, id);
+      else sessionStorage.removeItem(INVITE_USER_KEY);
+      if (email) sessionStorage.setItem(INVITE_EMAIL_KEY, email);
+      else sessionStorage.removeItem(INVITE_EMAIL_KEY);
+    } catch (e) {}
+  }
   // inviteArrival is the code taken from this visit's URL. It stays until the
   // stored code is cleared, so sign-in routing still works after the param is gone.
   var inviteArrival = '', releasedInvites = {};
   function rememberCode(code) {
-    try { if (code) sessionStorage.setItem(INVITE_KEY, code); else sessionStorage.removeItem(INVITE_KEY); } catch (e) {}
+    var prev = '';
+    try { prev = sessionStorage.getItem(INVITE_KEY) || ''; } catch (e) {}
+    try { if (code) sessionStorage.setItem(INVITE_KEY, code); else sessionStorage.removeItem(INVITE_KEY); } catch (e2) {}
+    if (!code || code !== prev) clearInviteOwner();
     if (!code) inviteArrival = '';
+  }
+  // A code already claimed by a submitted sign-up stays saved for that person's
+  // confirm-email return. It is not offered in a later create-account form.
+  function inviteCodeForForm() {
+    if (inviteOwnerId() || inviteOwnerEmail()) return '';
+    return pendingCode();
   }
   function linkInviteCode() {
     var code = '';
@@ -431,6 +461,8 @@
       return;
     }
     rememberCode(code);
+    // A fresh link is a new entry. It does not keep a previous sign-up's claim.
+    clearInviteOwner();
     inviteArrival = code;
     stripInviteFromUrl();
   }
@@ -519,11 +551,38 @@
     if (!WBAuth.forgetInviteCode) return Promise.resolve();
     return Promise.resolve().then(function () { return WBAuth.forgetInviteCode(); }).then(function () {}, function () {});
   }
-  // One auto-redeem path. The code may be in this tab or in the auth user
-  // from sign-up. A waiting-for-approval error keeps it for the next sign-in.
-  function redeemStoredInvite(session) {
+  function sessionEmail(session) {
+    var user = session && session.user;
+    return user && user.email ? String(user.email).replace(/^\s+|\s+$/g, '').toLowerCase() : '';
+  }
+  // A saved code belongs to this sign-up, the account created with it, or the
+  // invite link opened on this visit. It does not belong to any other account.
+  function storedCodeOwnedBy(session) {
+    var code = pendingCode();
+    if (!code || !session || !session.user) return '';
+    var id = session.user.id ? String(session.user.id) : '';
+    var email = sessionEmail(session);
+    if (id && inviteOwnerId() === id) return code;
+    if (email && inviteOwnerEmail() === email) return code;
+    var fromAccount = inviteCodeFromSession(session);
+    if (fromAccount && fromAccount === code) return code;
+    if (inviteArrival && inviteArrival === code) return code;
+    return '';
+  }
+  function dropForeignInvite(session) {
     var stored = pendingCode();
-    var code = stored || inviteCodeFromSession(session);
+    if (!stored || !session || !session.user) return;
+    if (storedCodeOwnedBy(session)) return;
+    releaseInvite(stored);
+  }
+  // One auto-redeem path. A code saved in this tab is applied only to the
+  // sign-up that entered it. The auth user's own sign-up code still applies
+  // after the confirm-email round trip, including on another device.
+  // A waiting-for-approval error keeps the code for that same account.
+  function redeemStoredInvite(session) {
+    dropForeignInvite(session);
+    var stored = pendingCode();
+    var code = (session && session.user) ? (stored || inviteCodeFromSession(session)) : '';
     if (!code || !WBAuth.redeemInvite) return Promise.resolve();
     if (inviteSettled === code) {
       if (!stored) return forgetServerInvite();
@@ -1870,7 +1929,7 @@
     h += '<label for="acct-email">Email</label><input id="acct-email" type="email" autocomplete="username">';
     h += '<label for="acct-pass">Password</label><input id="acct-pass" type="password" autocomplete="' + (create ? 'new-password' : 'current-password') + '">';
     if (create) h += '<label for="confirm-pass">Confirm password</label><input id="confirm-pass" type="password" autocomplete="new-password">';
-    if (create) h += '<label for="invite-code">Invite code</label><input id="invite-code" autocomplete="off" value="' + esc(WBInvites.formatCode(pendingCode())) + '">';
+    if (create) h += '<label for="invite-code">Invite code</label><input id="invite-code" autocomplete="off" value="' + esc(WBInvites.formatCode(inviteCodeForForm())) + '">';
     h += captchaHtml();
     h += '<div class="actions"><button class="pri" data-auth="' + (create ? 'up' : 'in') + '" style="width:100%"' + (authBusy || captchaBlocksSubmit() ? ' disabled' : '') + '>' + (create ? 'Create account' : 'Sign in') + '</button></div>';
     if (!create) h += '<button class="linkish" data-auth="forgot">Forgot password?</button>';
@@ -1891,10 +1950,12 @@
       var emailEl = document.getElementById('acct-email'), passEl = document.getElementById('acct-pass'), codeEl = document.getElementById('invite-code');
       var email = emailEl ? emailEl.value.trim() : '', password = passEl ? passEl.value : '';
       var enteredCode = '';
-      // Sign-in has no code box. Leave a captured code in place for the fallback redeem.
+      // Sign-in has no code box. A code saved for one sign-up stays for that
+      // sign-up. An empty create-account field must not wipe it.
       if (create && codeEl) {
         enteredCode = WBInvites.normalizeCode(codeEl.value);
-        rememberCode(enteredCode);
+        if (enteredCode) rememberCode(enteredCode);
+        else if (!inviteOwnerId() && !inviteOwnerEmail()) rememberCode('');
       }
       // New passwords must be at least 10 characters. Signing in still allows
       // a shorter password that was already saved, so those accounts are not locked out.
@@ -1943,6 +2004,13 @@
         if (!finishAuthAttempt(startedOn)) return;
         captchaHold = true;
         resetCaptchaAfterAttempt();
+        if (b.dataset.auth === 'up' && enteredCode) {
+          var createdUser = result && result.session && result.session.user;
+          bindInviteOwner({
+            id: createdUser && createdUser.id,
+            email: (createdUser && createdUser.email) || email
+          });
+        }
         if (b.dataset.auth === 'up' && result.needsConfirmation) {
           var pickedName = planPickTier();
           var follow = pickedName ? ' You chose ' + pickedName.name + '.' : '';
@@ -2779,6 +2847,12 @@
       var input = document.getElementById('invite-code');
       var code = WBInvites.normalizeCode(input ? input.value : '');
       rememberCode(code);
+      if (code) {
+        bindInviteOwner({
+          id: cachedProfile && cachedProfile.id,
+          email: cachedProfile && cachedProfile.email
+        });
+      }
       if (!code) { pendingInviteNotice = { text: 'Enter an invite code.', isError: true }; redraw(); return true; }
       var shareBox = document.getElementById('share-link');
       var share = shareBox ? !!shareBox.checked : undefined;
@@ -2996,10 +3070,12 @@
   }
   function finishSignOut() {
     // Leave immediately. Unsent edits are already tagged for this account.
-    // Do not wait on a sync or an upload.
+    // Do not wait on a sync or an upload. Drop a saved invite before the
+    // reload, because sessionStorage would otherwise survive it.
     signingOut = true;
     signedInNow = false;
     signOutBusy = true;
+    rememberCode('');
     holdUnsentForSignOut();
     libraryAgain = false;
     libraryFlight = null;
@@ -5783,6 +5859,7 @@
     // until the reload, so an in-flight account pull cannot save over the wipe.
     signingOut = true;
     signedInNow = false;
+    rememberCode('');
     deleteBusy = false;
     libraryAgain = false;
     var sheet = document.getElementById('delete-account-sheet');
@@ -7176,7 +7253,7 @@
     if (!recoverySettled && !recoveryPhase && recoveryLocked()) return resumeRecovery(token);
     // Sign-in, create-account, and forgot/reset password stay reachable with no session.
     // A signed-out visit that carries an invite code opens create-account with the code filled in.
-    // Sign-in has no code box. A stored code is still redeemed after sign-in.
+    // Sign-in has no code box. A stored code is redeemed only for the sign-up that entered it.
     // A bare visit with no invite keeps the public landing.
     // Any other signed-out visit, including #/subscriptions, opens the landing page.
     // Recovery links are claimed above. A failed session check still opens sign-in.
@@ -7218,6 +7295,7 @@
       }
       signedInNow = true;
       hideLanding();
+      dropForeignInvite(session);
       if (page === 'subscriptions') return renderSubscriptions();
       openSignedIn(token, requested, page);
     }).catch(function (err) {
