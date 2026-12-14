@@ -46,6 +46,17 @@ const authed = withSupabase({ auth: 'user', cors: 'disabled' }, async (req, ctx)
         userId: userId,
         plan: planFromBody(body),
         db: {
+          approvalRemoved: async function () {
+            // public.approval_removed() is false until the approval switch is turned on.
+            const { data, error } = await admin.rpc('approval_removed')
+            if (error) return false
+            return data === true
+          },
+          testCoupon: async function (id: string) {
+            const { data, error } = await admin.rpc('billing_test_coupon', { p_profile: id })
+            if (error) return null
+            return typeof data === 'string' ? data : null
+          },
           loadProfile: async function (id: string) {
             const { data, error } = await admin
               .from('profiles')

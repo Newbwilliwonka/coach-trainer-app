@@ -235,11 +235,10 @@ assert.ok(Mem.payable(byId.trainer, true).cents > Mem.payable(byId.enthusiast, t
   var hubAt = body.indexOf("'<div class=\"hub\">");
   var soonAt = body.indexOf('>Coming soon<');
   assert.ok(listAt > 0 && hubAt > listAt && soonAt > hubAt);
-  assert.strictEqual(body.indexOf("if (t.inviteOnly) h += '<p class=\"invite\">'"), -1);
+  assert.strictEqual(body.indexOf("'<p class=\"invite\">'"), -1, 'no "Free with your trainer\'s invite code." line');
   var inviteOnlyAt = body.lastIndexOf('if (t.inviteOnly)');
-  var inviteAt = body.indexOf("'<p class=\"invite\">'");
-  assert.ok(inviteOnlyAt > soonAt && inviteAt > inviteOnlyAt);
-  assert.ok(body.slice(inviteOnlyAt, inviteAt).indexOf('if (t.cta)') !== -1);
+  var cardAt = body.indexOf('fcInnerHtml()', inviteOnlyAt);
+  assert.ok(inviteOnlyAt > soonAt && cardAt > inviteOnlyAt);
 })();
 
 console.log('MEMBERSHIP OK');

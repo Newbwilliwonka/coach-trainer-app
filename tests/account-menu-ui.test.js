@@ -111,12 +111,12 @@ const names = { free_client: 'Free Client', enthusiast: 'Enthusiast', trainer: '
       return location.hash.indexOf('#/subscriptions') === 0
         && document.getElementById('title').textContent === 'Change subscription'
         && document.body.innerText.indexOf('Choose how you want to train') !== -1
-        && document.querySelectorAll('#app article.plan h3').length === 3;
+        && document.querySelectorAll('#app article.plan h3').length === 4;
     });
     const namesOnPage = await page.$$eval('#app article.plan h3', function (els) {
       return els.map(function (el) { return el.textContent; });
     });
-    assert.deepStrictEqual(namesOnPage, PAID_PLANS, label);
+    assert.deepStrictEqual(namesOnPage, ['Free Client'].concat(PAID_PLANS), label);
   }
 
   const tiers = ['free_client', 'enthusiast', 'trainer', 'master_trainer'];
@@ -224,7 +224,7 @@ const names = { free_client: 'Free Client', enthusiast: 'Enthusiast', trainer: '
   });
   assert.deepStrictEqual(await menuPage.$$eval('#app article.plan h3', function (els) {
     return els.map(function (el) { return el.textContent; });
-  }), ['Enthusiast', 'Trainer', 'Master Trainer']);
+  }), ['Free Client', 'Enthusiast', 'Trainer', 'Master Trainer']);
   await menuPage.click('#account-me');
   await menuPage.click('#menu-signout');
   await menuPage.waitForFunction(function () {

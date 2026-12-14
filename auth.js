@@ -269,6 +269,28 @@
     row.verified_until = data.verified_until || null;
     return row;
   }
+  // The approval switch. While it is off nothing is added to the row, so the
+  // app keeps the access_approved gate. Once approval is removed the row gets
+  // approval_removed true and full_access from the server's rule.
+  function readAccessMode(c) {
+    if (!c || typeof c.rpc !== 'function') return Promise.resolve(null);
+    return Promise.resolve().then(function () { return c.rpc('account_access'); }).then(function (res) {
+      var data = res && !res.error ? res.data : null;
+      if (!data || data.approval_removed !== true) return null;
+      return { approval_removed: true, full_access: data.full_access === true, can_join_free_client: data.can_join_free_client === true };
+    }, function () { return null; });
+  }
+  function withAccessMode(c, row) {
+    if (!row) return Promise.resolve(row);
+    return readAccessMode(c).then(function (mode) {
+      if (mode) {
+        row.approval_removed = true;
+        row.full_access = mode.full_access;
+        row.can_join_free_client = mode.can_join_free_client;
+      }
+      return row;
+    });
+  }
   function attachProfileExtras(c, userId, row) {
     return Promise.all([
       withVerified(c, userId, row),
@@ -659,7 +681,7 @@
           if (res.error) throw res.error;
           var user = userOf(res.data.session);
           if (!user) return null;
-          return loadProfileRow(c, user);
+          return loadProfileRow(c, user).then(function (row) { return withAccessMode(c, row); });
         });
       });
     },
@@ -929,6 +951,28 @@
         if (res.error) throw verificationError(res.error);
         return res.data || [];
       }, function (err) { throw verificationError(err); });
+    },
+    // Approval removed: a linked, unpaid Enthusiast becomes a Free Client.
+    joinAsFreeClient: function () {
+      return db().then(function (c) {
+        return c.rpc('join_as_free_client');
+      }).then(function (res) {
+        if (res.error) throw new Error(String(res.error.message || 'Could not join as a Free Client.'));
+        return res.data || {};
+      });
+    },
+    accessMode: function () {
+      return db().then(function (c) { return readAccessMode(c); });
+    },
+    // Create account: ask before any account exists. Resolves ok, notFound, used, canceled, expired, or cap.
+    // If the live database does not have invite_check yet, or cannot be reached, it resolves ok and sign-up carries on as before.
+    checkInvite: function (code) {
+      return db().then(function (c) {
+        return c.rpc('invite_check', { p_code: code });
+      }).then(function (res) {
+        if (res.error || typeof res.data !== 'string') return 'ok';
+        return res.data;
+      }, function () { return 'ok'; });
     },
     accessAccounts: function () {
       return db().then(function (c) {

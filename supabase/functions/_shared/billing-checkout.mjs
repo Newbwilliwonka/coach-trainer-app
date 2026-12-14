@@ -1,4 +1,5 @@
 import { BillingError, assertStripeKeyAllowed } from './billing-guard.mjs'
+import { approvalRemoved, testCoupon, waitingForApproval } from './billing-access.mjs'
 import {
   BETA_LOCK_LIMIT,
   CANCEL_URL,
@@ -90,10 +91,12 @@ async function listOpen(stripe, customerId) {
   return rows
 }
 
-function sameOffer(session, plan, tier, lockEligible) {
+function sameOffer(session, plan, tier, lockEligible, discounted) {
   const meta = (session && session.metadata) || {}
-  if (!meta.plan) return true
+  // A session with no plan metadata cannot be proven to match this offer.
+  if (!meta.plan) return false
   if (meta.plan !== plan) return false
+  if ((meta.test_discount === 'true') !== (discounted === true)) return false
   if (meta.tier && meta.tier !== tier) return false
   const flag = lockEligible ? 'true' : 'false'
   if (meta.lock_eligible && meta.lock_eligible !== flag) return false
@@ -175,12 +178,12 @@ function sleep(ms) {
   return new Promise(function (resolve) { setTimeout(resolve, ms) })
 }
 
-async function waitForOffer(stripe, customerId, plan, tier, lockEligible, step, limit) {
+async function waitForOffer(stripe, customerId, plan, tier, lockEligible, step, limit, discounted) {
   const started = Date.now()
   do {
     const open = byCreated(await listOpen(stripe, customerId))
     for (let i = 0; i < open.length; i++) {
-      if (sameOffer(open[i], plan, tier, lockEligible) && open[i].url) return open[i].url
+      if (sameOffer(open[i], plan, tier, lockEligible, discounted) && open[i].url) return open[i].url
     }
     if (Date.now() - started >= limit) return null
     await sleep(step)
@@ -219,7 +222,10 @@ export function planFromBody(body) {
 
 // Locked members keep the Beta price until the 14-day grace expires.
 // Everyone else pays Beta only while Beta pricing is on.
-export async function priceOffer(db, profile, nowMs) {
+// A test-discount checkout is never a Beta offer and never holds a first-100
+// seat: it gets the standard tier, no lock, and reads no Beta counter.
+export async function priceOffer(db, profile, nowMs, discounted) {
+  if (discounted === true) return { tier: 'standard', lockEligible: false }
   let tier = 'standard'
   if (betaLockValid(profile, nowMs)) {
     tier = 'beta'
@@ -245,7 +251,7 @@ export async function createCheckoutSession(input) {
 
   const profile = await db.loadProfile(userId)
   if (!profile) throw new BillingError('That account was not found.', 404)
-  if (profile.access_approved !== true) {
+  if (waitingForApproval(profile, await approvalRemoved(db))) {
     throw new BillingError('Checkout opens after an admin approves the account.', 403)
   }
   if (profile.complimentary === true) {
@@ -256,7 +262,12 @@ export async function createCheckoutSession(input) {
   }
 
   const now = typeof input.now === 'function' ? input.now() : Date.now()
-  const offer = await priceOffer(db, profile, now)
+  // The private test discount is only for an allowlisted test account. A
+  // discounted checkout gets no Beta offer and never counts toward the
+  // first-100 Beta lock, so it is decided before the offer is priced.
+  const coupon = await testCoupon(db, userId)
+  const discounted = !!coupon
+  const offer = await priceOffer(db, profile, now, discounted)
   const tier = offer.tier
   const lockEligible = offer.lockEligible
 
@@ -279,7 +290,7 @@ export async function createCheckoutSession(input) {
         ownClaim = true
         claimToken = claim.token || null
       } else {
-        const waiting = await waitForOffer(stripe, customer, plan, tier, lockEligible, timing.step, timing.limit)
+        const waiting = await waitForOffer(stripe, customer, plan, tier, lockEligible, timing.step, timing.limit, discounted)
         if (waiting) return { status: 200, body: { url: waiting } }
         throw new BillingError(STARTING, 409)
       }
@@ -292,7 +303,7 @@ export async function createCheckoutSession(input) {
     const same = []
     const other = []
     for (let i = 0; i < open.length; i++) {
-      if (sameOffer(open[i], plan, tier, lockEligible)) same.push(open[i])
+      if (sameOffer(open[i], plan, tier, lockEligible, discounted)) same.push(open[i])
       else other.push(open[i])
     }
     if (same.length) {
@@ -309,7 +320,16 @@ export async function createCheckoutSession(input) {
       tier: tier,
       lock_eligible: lockEligible ? 'true' : 'false'
     }
-    const session = await stripe.checkout.sessions.create({
+    if (discounted) metadata.test_discount = 'true'
+    const subscriptionMetadata = {
+      user_id: userId,
+      supabase_user_id: userId,
+      plan: plan,
+      tier: tier,
+      lock_eligible: lockEligible ? 'true' : 'false'
+    }
+    if (discounted) subscriptionMetadata.test_discount = 'true'
+    const params = {
       mode: 'subscription',
       customer: customer,
       client_reference_id: userId,
@@ -322,15 +342,12 @@ export async function createCheckoutSession(input) {
       managed_payments: { enabled: false },
       metadata: metadata,
       subscription_data: {
-        metadata: {
-          user_id: userId,
-          supabase_user_id: userId,
-          plan: plan,
-          tier: tier,
-          lock_eligible: lockEligible ? 'true' : 'false'
-        }
+        metadata: subscriptionMetadata
       }
-    })
+    }
+    // Promotion codes stay off. There is no public code box.
+    if (discounted) params.discounts = [{ coupon: coupon }]
+    const session = await stripe.checkout.sessions.create(params)
     if (!session || !session.id || !session.url) throw new BillingError('Checkout could not be started.', 502)
     open = await listOpen(stripe, customer)
     if (session.status !== 'complete') {

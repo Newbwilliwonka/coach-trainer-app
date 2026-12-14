@@ -3,6 +3,7 @@ import { isPlan, lookupKey } from './billing-plans.mjs'
 import { priceOffer } from './billing-checkout.mjs'
 import { resolvePricePlan } from './billing-price.mjs'
 import { syncAppliedSubscription } from './billing-webhook.mjs'
+import { approvalRemoved, testCoupon, waitingForApproval } from './billing-access.mjs'
 
 // Stripe allows four properties in an expand path. Prefixing the payment
 // intent with latest_invoice makes five, so the update only expands the
@@ -158,7 +159,7 @@ export async function changeSubscription(input) {
 
   const profile = await input.db.loadProfile(userId)
   if (!profile) throw new BillingError('That account was not found.', 404)
-  if (profile.access_approved !== true) {
+  if (waitingForApproval(profile, await approvalRemoved(input.db))) {
     throw new BillingError('Plan changes open after an admin approves the account.', 403)
   }
   if (profile.complimentary === true) {
@@ -170,7 +171,10 @@ export async function changeSubscription(input) {
   if (!customerId) throw new BillingError(NO_SUB, 409)
 
   const now = typeof input.now === 'function' ? input.now() : Date.now()
-  const offer = await priceOffer(input.db, profile, now)
+  // The allowlisted test account gets no Beta offer and never counts toward
+  // the first-100 Beta lock.
+  const discounted = !!(await testCoupon(input.db, userId))
+  const offer = await priceOffer(input.db, profile, now, discounted)
   const tier = offer.tier
   const lockEligible = offer.lockEligible
   let ownClaim = false

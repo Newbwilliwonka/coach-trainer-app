@@ -27,7 +27,14 @@ assert.ok(appSrc.indexOf('WBAuth.startCheckout(plan)') !== -1);
     await page.goto(URL, { waitUntil: 'networkidle0' });
     await page.waitForSelector('[data-landing-plan="trainer"]');
     assert.strictEqual(await page.$('#landing [data-landing-plan="free_client"]'), null);
-    assert.ok((await page.$eval('#landing', function (el) { return el.innerText; })).indexOf("Free with your trainer's invite code.") !== -1);
+    const landingText = await page.$eval('#landing', function (el) { return el.innerText; });
+    assert.strictEqual(landingText.indexOf("Free with your trainer's invite code."), -1);
+    assert.ok(await page.$('#landing [data-landing-join]'));
+    await page.click('#landing [data-landing-join]');
+    await page.waitForFunction(function () { return location.hash === '#/join' && document.getElementById('invite-code'); });
+    assert.strictEqual(await page.$('#plan-pick'), null);
+    await page.evaluate(function () { location.hash = ''; });
+    await page.waitForSelector('[data-landing-plan="trainer"]');
     await page.click('[data-landing-plan="trainer"]');
     await page.waitForFunction(function () {
       var note = document.getElementById('plan-pick');

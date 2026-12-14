@@ -1116,7 +1116,7 @@ async function main() {
   const reuseStripe = stripeMock();
   reuseStripe.checkout.sessions.list = async function (params) {
     reuseStripe.calls.push(['sessions.list', params]);
-    return { data: [{ id: 'cs_open_1', status: 'open', url: 'https://checkout.stripe.com/c/pay/cs_open_1' }] };
+    return { data: [{ id: 'cs_open_1', status: 'open', url: 'https://checkout.stripe.com/c/pay/cs_open_1', metadata: { plan: 'trainer', tier: 'beta', lock_eligible: 'true' } }] };
   };
   reuseStripe.checkout.sessions.expire = async function () {
     throw new Error('must not expire');
@@ -3164,15 +3164,218 @@ async function main() {
   assert.ok(checkoutSrc.indexOf('plan_ended_at') !== -1);
   assert.ok(changeSrc.indexOf('plan_ended_at') !== -1);
   assert.ok(checkoutSrc.indexOf('profile.access_approved !== true') === -1);
-  assert.ok(fs.readFileSync(path.join(shared, 'billing-checkout.mjs'), 'utf8').indexOf('profile.access_approved !== true') !== -1);
-  assert.ok(fs.readFileSync(path.join(shared, 'billing-change.mjs'), 'utf8').indexOf('profile.access_approved !== true') !== -1);
-  assert.ok(fs.readFileSync(path.join(shared, 'billing-portal.mjs'), 'utf8').indexOf('profile.access_approved !== true') !== -1);
+  // The approval check lives in billing-access.mjs and every billing entry point uses it.
+  assert.ok(fs.readFileSync(path.join(shared, 'billing-access.mjs'), 'utf8').indexOf('profile.access_approved !== true') !== -1);
+  assert.ok(fs.readFileSync(path.join(shared, 'billing-checkout.mjs'), 'utf8').indexOf('waitingForApproval(profile, await approvalRemoved(db))') !== -1);
+  assert.ok(fs.readFileSync(path.join(shared, 'billing-change.mjs'), 'utf8').indexOf('waitingForApproval(profile, await approvalRemoved(input.db))') !== -1);
+  assert.ok(fs.readFileSync(path.join(shared, 'billing-portal.mjs'), 'utf8').indexOf('waitingForApproval(profile, await approvalRemoved(input.db))') !== -1);
   assert.ok(/\[functions\.set-beta-mode\][\s\S]*verify_jwt = true/.test(config));
 
   const webhookBody = fs.readFileSync(path.join(shared, 'billing-webhook.mjs'), 'utf8');
   assert.ok(webhookBody.indexOf('TODO(email): Send the end-of-plan email once an email service is chosen.') !== -1);
   assert.ok(webhookBody.indexOf("your plan ended; we'll keep your data for 2 weeks so you can rejoin.") !== -1);
   assert.ok(!/pm_card_|tok_visa|card\[number\]/.test(webhookBody));
+
+  // ---- Approval switch, private test discount, and $0 first-100 rule.
+  {
+  const access = await import(path.join(shared, 'billing-access.mjs'));
+  assert.strictEqual(await access.approvalRemoved(null), false);
+  assert.strictEqual(await access.approvalRemoved({}), false);
+  assert.strictEqual(await access.approvalRemoved({ approvalRemoved: async function () { throw new Error('down'); } }), false);
+  assert.strictEqual(await access.approvalRemoved({ approvalRemoved: async function () { return 'true'; } }), false);
+  assert.strictEqual(await access.approvalRemoved({ approvalRemoved: async function () { return true; } }), true);
+  assert.strictEqual(access.waitingForApproval({ access_approved: false }, false), true);
+  assert.strictEqual(access.waitingForApproval({ access_approved: true }, false), false);
+  assert.strictEqual(access.waitingForApproval({ access_approved: false }, true), false);
+
+  function withSwitch(db, on, coupon) {
+    db.approvalRemoved = async function () { db.calls.push(['approvalRemoved']); return on; };
+    if (coupon !== undefined) {
+      db.testCoupon = async function (id) { db.calls.push(['testCoupon', id]); return id === USER ? coupon : null; };
+    }
+    return db;
+  }
+  // Switch OFF: an unapproved account is still blocked, before any Stripe call.
+  const offStripe = stripeMock();
+  await assert.rejects(function () {
+    return checkout.createCheckoutSession({
+      stripe: offStripe,
+      db: withSwitch(dbMock({ profile: { access_approved: false, beta_locked: false, stripe_customer_id: null } }), false),
+      userId: USER, plan: 'trainer', secretKey: TEST_KEY, testMode: 'true'
+    });
+  }, /approves the account/);
+  assert.deepStrictEqual(offStripe.calls, []);
+  // Switch ON: the same unapproved account can check out and pay.
+  const onStripe = stripeMock();
+  const onDb = withSwitch(dbMock({ profile: { access_approved: false, beta_locked: false, stripe_customer_id: 'cus_Existing1' }, betaCount: 12 }), true, null);
+  const onCreated = await checkout.createCheckoutSession({
+    stripe: onStripe, db: onDb, userId: USER, plan: 'trainer', secretKey: TEST_KEY, testMode: 'true', waitMs: 0, waitForMs: 0
+  });
+  assert.strictEqual(onCreated.status, 200);
+  const onParams = onStripe.calls.filter(function (row) { return row[0] === 'sessions.create'; })[0][1];
+  assert.strictEqual(onParams.discounts, undefined, 'no discount without the allowlist');
+  assert.strictEqual(onParams.allow_promotion_codes, undefined, 'no public code box');
+  assert.strictEqual(onParams.metadata.lock_eligible, 'true');
+  assert.strictEqual(onParams.metadata.test_discount, undefined);
+  // The test discount applies only to the allowlisted account, and that checkout is never lock eligible.
+  const freeStripe = stripeMock();
+  const freeDb = withSwitch(dbMock({ profile: { access_approved: true, beta_locked: false, stripe_customer_id: 'cus_Existing1' }, betaCount: 12 }), false, 'TESTFREE100');
+  await checkout.createCheckoutSession({
+    stripe: freeStripe, db: freeDb, userId: USER, plan: 'trainer', secretKey: TEST_KEY, testMode: 'true', waitMs: 0, waitForMs: 0
+  });
+  const freeParams = freeStripe.calls.filter(function (row) { return row[0] === 'sessions.create'; })[0][1];
+  assert.deepStrictEqual(freeParams.discounts, [{ coupon: 'TESTFREE100' }]);
+  assert.strictEqual(freeParams.allow_promotion_codes, undefined);
+  assert.strictEqual(freeParams.metadata.lock_eligible, 'false');
+  assert.strictEqual(freeParams.metadata.test_discount, 'true');
+  assert.strictEqual(freeParams.subscription_data.metadata.lock_eligible, 'false');
+  assert.strictEqual(freeParams.subscription_data.metadata.test_discount, 'true');
+  const otherStripe = stripeMock();
+  const OTHER = '55555555-5555-4555-8555-555555555555';
+  await checkout.createCheckoutSession({
+    stripe: otherStripe,
+    db: withSwitch(dbMock({ profile: { access_approved: true, beta_locked: false, stripe_customer_id: 'cus_Existing1' }, betaCount: 12 }), false, 'TESTFREE100'),
+    userId: OTHER, plan: 'trainer', secretKey: TEST_KEY, testMode: 'true', waitMs: 0, waitForMs: 0
+  });
+  const otherParams = otherStripe.calls.filter(function (row) { return row[0] === 'sessions.create'; })[0][1];
+  assert.strictEqual(otherParams.discounts, undefined, 'someone else gets no discount');
+  assert.strictEqual(otherParams.metadata.lock_eligible, 'true');
+  // A malformed coupon value or a failed read gives no discount.
+  assert.strictEqual(await access.testCoupon({ testCoupon: async function () { return 'bad code;'; } }, USER), null);
+  assert.strictEqual(await access.testCoupon({ testCoupon: async function () { throw new Error('down'); } }, USER), null);
+  assert.strictEqual(await access.testCoupon({}, USER), null);
+  // An open undiscounted session is not reused for the discounted checkout.
+  const reuseStripe = stripeMock();
+  reuseStripe.checkout.sessions.list = async function (params) {
+    reuseStripe.calls.push(['sessions.list', params]);
+    if (params.status !== 'open') return { data: [] };
+    return { data: [{ id: 'cs_old', url: 'https://checkout.stripe.com/c/pay/cs_old', status: 'open', created: 1, metadata: { plan: 'trainer', tier: 'beta', lock_eligible: 'false' } }] };
+  };
+  reuseStripe.checkout.sessions.retrieve = async function (id) { return { id: id, status: 'open' }; };
+  reuseStripe.checkout.sessions.expire = async function (id) { reuseStripe.calls.push(['sessions.expire', id]); return { id: id, status: 'expired' }; };
+  await checkout.createCheckoutSession({
+    stripe: reuseStripe,
+    db: withSwitch(dbMock({ profile: { access_approved: true, beta_locked: false, stripe_customer_id: 'cus_Existing1' }, betaCount: 12 }), false, 'TESTFREE100'),
+    userId: USER, plan: 'trainer', secretKey: TEST_KEY, testMode: 'true', waitMs: 0, waitForMs: 0
+  });
+  assert.ok(names(reuseStripe.calls).indexOf('sessions.create') !== -1, 'a new discounted session is made');
+  assert.ok(names(reuseStripe.calls).indexOf('sessions.expire') !== -1, 'the old undiscounted one is closed');
+
+  // Bugbot round 1: a test-discount checkout is never a Beta offer and never reads or holds a first-100 seat.
+  for (const profileRow of [
+    { access_approved: true, beta_locked: false, stripe_customer_id: 'cus_Existing1' },
+    { access_approved: true, beta_locked: true, stripe_customer_id: 'cus_Existing1' }
+  ]) {
+    const freeBetaStripe = stripeMock();
+    const freeBetaDb = withSwitch(dbMock({ profile: profileRow, betaCount: 3, betaEnabled: true }), false, 'TESTFREE100');
+    await checkout.createCheckoutSession({
+      stripe: freeBetaStripe, db: freeBetaDb, userId: USER, plan: 'trainer', secretKey: TEST_KEY, testMode: 'true', waitMs: 0, waitForMs: 0
+    });
+    const freeBetaParams = freeBetaStripe.calls.filter(function (row) { return row[0] === 'sessions.create'; })[0][1];
+    assert.strictEqual(freeBetaParams.metadata.tier, 'standard', 'no Beta offer for the test discount');
+    assert.strictEqual(freeBetaParams.metadata.lock_eligible, 'false');
+    assert.strictEqual(freeBetaParams.subscription_data.metadata.tier, 'standard');
+    assert.strictEqual(freeBetaParams.subscription_data.metadata.lock_eligible, 'false');
+    assert.ok(freeBetaStripe.calls.some(function (row) { return row[0] === 'prices.list' && row[1].lookup_keys[0] === 'trainer_standard_monthly'; }), 'standard price');
+    assert.ok(!freeBetaStripe.calls.some(function (row) { return row[0] === 'prices.list' && /beta/.test(row[1].lookup_keys[0]); }), 'no Beta price lookup');
+    assert.strictEqual(names(freeBetaDb.calls).indexOf('beta_paid_count'), -1, 'no first-100 counter read');
+    assert.strictEqual(names(freeBetaDb.calls).indexOf('beta_mode_enabled'), -1);
+  }
+  // Sessions are reused only when plan and test_discount both match. No plan metadata is never reusable.
+  async function reuseCase(sessionMeta, coupon) {
+    const stripe = stripeMock();
+    stripe.checkout.sessions.list = async function (params) {
+      stripe.calls.push(['sessions.list', params]);
+      if (params.status !== 'open') return { data: [] };
+      return { data: [{ id: 'cs_old', url: 'https://checkout.stripe.com/c/pay/cs_old', status: 'open', created: 1, metadata: sessionMeta }] };
+    };
+    stripe.checkout.sessions.retrieve = async function (id) { return { id: id, status: 'open' }; };
+    stripe.checkout.sessions.expire = async function (id) { stripe.calls.push(['sessions.expire', id]); return { id: id, status: 'expired' }; };
+    const res = await checkout.createCheckoutSession({
+      stripe: stripe,
+      db: withSwitch(dbMock({ profile: { access_approved: true, beta_locked: false, stripe_customer_id: 'cus_Existing1' }, betaCount: 12 }), false, coupon),
+      userId: USER, plan: 'trainer', secretKey: TEST_KEY, testMode: 'true', waitMs: 0, waitForMs: 0
+    });
+    return { stripe: stripe, res: res, reused: names(stripe.calls).indexOf('sessions.create') === -1 };
+  }
+  const noPlanFull = await reuseCase({}, null);
+  assert.strictEqual(noPlanFull.reused, false, 'a session with no plan metadata is not reused');
+  assert.ok(names(noPlanFull.stripe.calls).indexOf('sessions.expire') !== -1);
+  const noPlanFree = await reuseCase({}, 'TESTFREE100');
+  assert.strictEqual(noPlanFree.reused, false, 'the test account is not sent to a session with no plan metadata');
+  const fullPriceForFree = await reuseCase({ plan: 'trainer', tier: 'beta', lock_eligible: 'true' }, 'TESTFREE100');
+  assert.strictEqual(fullPriceForFree.reused, false, 'the test account is not sent back to a full-price session');
+  const freeForFull = await reuseCase({ plan: 'trainer', tier: 'standard', lock_eligible: 'false', test_discount: 'true' }, null);
+  assert.strictEqual(freeForFull.reused, false, 'an ordinary account is not sent to a discounted session');
+  const freeForFree = await reuseCase({ plan: 'trainer', tier: 'standard', lock_eligible: 'false', test_discount: 'true' }, 'TESTFREE100');
+  assert.strictEqual(freeForFree.reused, true, 'plan and test_discount both match: reused');
+  assert.deepStrictEqual(freeForFree.res.body, { url: 'https://checkout.stripe.com/c/pay/cs_old' });
+  const fullForFull = await reuseCase({ plan: 'trainer', tier: 'beta', lock_eligible: 'true' }, null);
+  assert.strictEqual(fullForFull.reused, true, 'an ordinary matching session is still reused');
+  // Plan change: the allowlisted account gets the standard price, no lock, and no Beta counter read.
+  const freeChangeStripe = changeStripe([subOn('trainer', 'standard')]);
+  const freeChangeDb = changeDb({ id: USER, access_approved: true, complimentary: false, beta_locked: true, stripe_customer_id: 'cus_Existing1' }, { betaCount: 3, betaEnabled: true });
+  freeChangeDb.testCoupon = async function (id) { return id === USER ? 'TESTFREE100' : null; };
+  const freeChange = await change.changeSubscription({
+    stripe: freeChangeStripe, db: freeChangeDb, userId: USER, plan: 'master_trainer', secretKey: TEST_KEY, testMode: 'true'
+  });
+  assert.deepStrictEqual(freeChange.body, { status: 'ok' });
+  assert.deepStrictEqual(freeChangeStripe.calls[1][1].lookup_keys, ['master_trainer_standard_monthly']);
+  const freeChangeUpdate = freeChangeStripe.calls.filter(function (row) { return row[0] === 'subscriptions.update'; })[0];
+  assert.strictEqual(freeChangeUpdate[2].metadata.tier, 'standard');
+  assert.strictEqual(freeChangeUpdate[2].metadata.lock_eligible, 'false');
+  assert.strictEqual(names(freeChangeDb.calls).indexOf('beta_paid_count'), -1);
+
+  // Portal: blocked while OFF, open once approval is removed.
+  await assert.rejects(function () {
+    return portal.createPortalSession({
+      stripe: stripeMock(), secretKey: TEST_KEY, testMode: 'true', userId: USER,
+      db: withSwitch(dbMock({ profile: { access_approved: false, stripe_customer_id: 'cus_Existing1' } }), false)
+    });
+  }, /approves the account/);
+  const portalOn = await portal.createPortalSession({
+    stripe: stripeMock(), secretKey: TEST_KEY, testMode: 'true', userId: USER,
+    db: withSwitch(dbMock({ profile: { access_approved: false, stripe_customer_id: 'cus_Existing1' } }), true)
+  });
+  assert.strictEqual(portalOn.status, 200);
+  // Plan change: blocked while OFF; once ON the approval check is skipped.
+  await assert.rejects(function () {
+    return change.changeSubscription({
+      stripe: stripeMock(), secretKey: TEST_KEY, testMode: 'true', userId: USER, plan: 'trainer',
+      db: withSwitch(dbMock({ profile: { access_approved: false, stripe_customer_id: null } }), false)
+    });
+  }, /approves the account/);
+  await assert.rejects(function () {
+    return change.changeSubscription({
+      stripe: stripeMock(), secretKey: TEST_KEY, testMode: 'true', userId: USER, plan: 'trainer',
+      db: withSwitch(dbMock({ profile: { access_approved: false, stripe_customer_id: null } }), true)
+    });
+  }, function (err) { return !/approves the account/.test(err.message); });
+
+  // Webhook: a $0 paid invoice never takes a first-100 seat. A paid one still can.
+  async function grantFor(total) {
+    const ev = paidInvoice();
+    if (total !== undefined) ev.data.object.total = total;
+    const evDb = eventDb();
+    await webhook.handleWebhook({
+      stripe: stripeMock(), secretKey: TEST_KEY, testMode: 'true', webhookSecret: 'whsec_' + 'example',
+      rawBody: JSON.stringify(ev), signature: 'good', log: function () {},
+      constructEvent: function (raw) { return JSON.parse(raw); },
+      db: evDb
+    });
+    return evDb.calls.filter(function (row) { return row[0] === 'billing_write'; })[0][1];
+  }
+  assert.strictEqual((await grantFor(0)).p_beta, false, '$0 invoice is not lock eligible');
+  assert.strictEqual((await grantFor(0)).p_action, 'grant', '$0 invoice still grants the plan');
+  assert.strictEqual((await grantFor(999)).p_beta, true);
+  assert.strictEqual((await grantFor(undefined)).p_beta, true, 'a missing total is not $0');
+
+  const indexSrc = fs.readFileSync(path.join(__dirname, '..', 'supabase/functions/create-checkout-session/index.ts'), 'utf8');
+  assert.ok(indexSrc.indexOf("rpc('billing_test_coupon'") !== -1);
+  assert.ok(indexSrc.indexOf("rpc('approval_removed')") !== -1);
+  assert.ok(indexSrc.indexOf('allow_promotion_codes') === -1);
+  assert.ok(fs.readFileSync(path.join(shared, 'billing-checkout.mjs'), 'utf8').indexOf('allow_promotion_codes:') === -1);
+  }
 
   console.log('stripe functions ok');
 }

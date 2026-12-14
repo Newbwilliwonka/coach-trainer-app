@@ -1,4 +1,4 @@
-// Hosted Checkout for an approved, signed-in person.
+// Hosted Checkout for a signed-in person (approved, while approval is still on).
 // The browser sends a plan id only. Price ids are resolved here by lookup key.
 // Do not deploy until William says so. No Stripe key belongs in this file.
 import { withSupabase } from 'npm:@supabase/server@1'
@@ -49,6 +49,18 @@ const authed = withSupabase({ auth: 'user', cors: 'disabled' }, async (req, ctx)
           safeLog(function (safe: Record<string, string>) { console.log(JSON.stringify(safe)) }, fields)
         },
         db: {
+          approvalRemoved: async function () {
+            // public.approval_removed() is false until the approval switch is turned on.
+            const { data, error } = await admin.rpc('approval_removed')
+            if (error) return false
+            return data === true
+          },
+          testCoupon: async function (id: string) {
+            // Set only for an allowlisted test account. Everyone else gets null.
+            const { data, error } = await admin.rpc('billing_test_coupon', { p_profile: id })
+            if (error) return null
+            return typeof data === 'string' ? data : null
+          },
           loadProfile: async function (id: string) {
             const { data, error } = await admin
               .from('profiles')

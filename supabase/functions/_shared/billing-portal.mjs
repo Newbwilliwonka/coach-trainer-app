@@ -1,12 +1,13 @@
 import { BillingError, assertStripeKeyAllowed } from './billing-guard.mjs'
 import { PORTAL_RETURN_URL } from './billing-plans.mjs'
+import { approvalRemoved, waitingForApproval } from './billing-access.mjs'
 
 export async function createPortalSession(input) {
   assertStripeKeyAllowed(input.secretKey, input.testMode)
   if (!input.userId) throw new BillingError('That account was not found.', 401)
   const profile = await input.db.loadProfile(input.userId)
   if (!profile) throw new BillingError('That account was not found.', 404)
-  if (profile.access_approved !== true) {
+  if (waitingForApproval(profile, await approvalRemoved(input.db))) {
     throw new BillingError('The billing page opens after an admin approves the account.', 403)
   }
   const customer = profile.stripe_customer_id

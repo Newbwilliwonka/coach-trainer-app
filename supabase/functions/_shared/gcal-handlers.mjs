@@ -90,6 +90,10 @@ export function supabaseDb(admin) {
       return data || null
     },
     async approved(userId) {
+      // Once approval is removed, access is the same full-access rule the
+      // database uses (paid, complimentary, or Free Client by invite).
+      const mode = await admin.rpc('access_allowed', { p_user: userId })
+      if (!mode.error && mode.data && mode.data.approval_removed === true) return mode.data.allowed === true
       const { data, error } = await admin.from('profiles').select('access_approved').eq('id', userId).maybeSingle()
       fail(error, 'Could not connect Google Calendar.')
       return !!(data && data.access_approved === true)
