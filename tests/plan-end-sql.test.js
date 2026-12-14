@@ -42,6 +42,9 @@ const FREE = '55555555-5555-4555-8555-555555555555';
 const RECENT = '66666666-6666-4666-8666-666666666666';
 const ACTIVE = '77777777-7777-4777-8777-777777777777';
 const FREEOLD = '88888888-8888-4888-8888-888888888888';
+const COMP = '12121212-1212-4121-8121-121212121212';
+const REG = '13131313-1313-4131-8131-131313131313';
+const HELD = '14141414-1414-4141-8141-141414141414';
 const DB = 'wb_plan_end_test';
 
 function psql(db, sql, filePath) {
@@ -91,7 +94,10 @@ insert into auth.users (id, email) values
   ('${FREE}', 'free@example.com'),
   ('${RECENT}', 'recent@example.com'),
   ('${ACTIVE}', 'active@example.com'),
-  ('${FREEOLD}', 'freeold@example.com');
+  ('${FREEOLD}', 'freeold@example.com'),
+  ('${COMP}', 'comp@example.com'),
+  ('${REG}', 'reg@example.com'),
+  ('${HELD}', 'held@example.com');
 update public.profiles set access_approved = true, membership = 'none', display_name = 'Payer', intended_plan = 'trainer' where id = '${PAYER}';
 update public.profiles set access_approved = true, membership = 'trainer', display_name = 'Early' where id = '${EARLY}';
 update public.profiles set access_approved = true, membership = 'none', display_name = 'Linked' where id = '${LINKED}';
@@ -100,12 +106,67 @@ update public.profiles set access_approved = true, membership = 'free_client', d
 update public.profiles set access_approved = true, membership = 'none', display_name = 'Recent' where id = '${RECENT}';
 update public.profiles set access_approved = true, membership = 'trainer', display_name = 'Active' where id = '${ACTIVE}';
 update public.profiles set access_approved = true, membership = 'free_client', display_name = 'Free Old' where id = '${FREEOLD}';
+update public.profiles set access_approved = true, membership = 'master_trainer', display_name = 'Comp', complimentary = true where id = '${COMP}';
+update public.profiles set access_approved = true, membership = 'none', display_name = 'Reg' where id = '${REG}';
+update public.profiles set access_approved = true, membership = 'none', display_name = 'Held', complimentary = true where id = '${HELD}';
 `);
 
 psql(DB, `
 reset role;
 select set_config('request.jwt.claim.role', '', false);
 select set_config('request.jwt.claim.sub', '', false);
+
+create or replace function pg_temp.arm_comp(p_id uuid)
+returns void
+language plpgsql
+as $arm$
+begin
+  update public.profiles
+    set complimentary = true,
+        membership = 'master_trainer',
+        billing_status = 'active',
+        stripe_customer_id = 'cus_compkeep1',
+        stripe_subscription_id = 'sub_compkeep1',
+        current_period_end = now() + interval '20 days',
+        plan_ended_at = null,
+        access_approved = true,
+        beta_locked = true,
+        intended_plan = 'master_trainer'
+  where id = p_id;
+end
+$arm$;
+
+create or replace function pg_temp.assert_comp_kept(p_id uuid, p_result jsonb, p_label text)
+returns void
+language plpgsql
+as $arm$
+declare
+  row public.profiles;
+begin
+  if p_result ->> 'membership' is distinct from 'master_trainer'
+     or (p_result ->> 'complimentary')::boolean is not true
+     or coalesce((p_result ->> 'newly_ended')::boolean, false)
+     or p_result ->> 'plan_ended_at' is not null
+     or p_result ->> 'billing_status' is distinct from 'canceled'
+     or coalesce((p_result ->> 'applied')::boolean, true) is not true then
+    raise exception '% dropped the complimentary plan: %', p_label, p_result;
+  end if;
+  select * into row from public.profiles where id = p_id;
+  if row.membership is distinct from 'master_trainer'
+     or row.complimentary is not true
+     or row.plan_ended_at is not null
+     or row.access_approved is not true
+     or row.beta_locked is not true
+     or row.billing_status is distinct from 'canceled'
+     or row.stripe_subscription_id is distinct from 'sub_compkeep1'
+     or row.intended_plan is distinct from 'master_trainer' then
+    raise exception '% stored row changed: membership=% status=% ended=% sub=% approved=% beta=% intended=%',
+      p_label, row.membership, row.billing_status, row.plan_ended_at,
+      row.stripe_subscription_id, row.access_approved, row.beta_locked, row.intended_plan;
+  end if;
+end
+$arm$;
+
 do $$
 declare
   result jsonb;
@@ -225,6 +286,143 @@ begin
     raise exception 'complimentary coach was ended: %', result;
   end if;
 
+  -- Complimentary account that already has a Stripe subscription. Each call
+  -- is one way a subscription end reaches apply_stripe_membership:
+  --   end + null period: subscription.updated past_due/unpaid, and a failed renewal
+  --   end + past period: customer.subscription.deleted
+  --   past_due action: older callers, remapped to end
+  --   sync past_due / unpaid / canceled: customer.subscription.updated
+  perform pg_temp.arm_comp('${COMP}'::uuid);
+  result := public.apply_stripe_membership(
+    '${COMP}'::uuid, 'end', null, 'canceled', 'cus_compkeep1', 'sub_compkeep1', null, null
+  );
+  perform pg_temp.assert_comp_kept('${COMP}'::uuid, result, 'end null period');
+
+  perform pg_temp.arm_comp('${COMP}'::uuid);
+  result := public.apply_stripe_membership(
+    '${COMP}'::uuid, 'end', null, 'canceled', 'cus_compkeep1', 'sub_compkeep1',
+    now() - interval '1 minute', null
+  );
+  perform pg_temp.assert_comp_kept('${COMP}'::uuid, result, 'end deleted subscription');
+
+  perform pg_temp.arm_comp('${COMP}'::uuid);
+  result := public.apply_stripe_membership(
+    '${COMP}'::uuid, 'past_due', null, null, 'cus_compkeep1', 'sub_compkeep1', null, null
+  );
+  perform pg_temp.assert_comp_kept('${COMP}'::uuid, result, 'past_due action');
+
+  perform pg_temp.arm_comp('${COMP}'::uuid);
+  result := public.billing_write(
+    '${COMP}'::uuid, 'sync', null, 'past_due', 'cus_compkeep1', 'sub_compkeep1',
+    now() + interval '10 days', false
+  );
+  perform pg_temp.assert_comp_kept('${COMP}'::uuid, result, 'sync past_due');
+
+  perform pg_temp.arm_comp('${COMP}'::uuid);
+  result := public.billing_write(
+    '${COMP}'::uuid, 'sync', null, 'unpaid', 'cus_compkeep1', 'sub_compkeep1',
+    now() - interval '1 day', false
+  );
+  perform pg_temp.assert_comp_kept('${COMP}'::uuid, result, 'sync unpaid');
+
+  perform pg_temp.arm_comp('${COMP}'::uuid);
+  result := public.billing_write(
+    '${COMP}'::uuid, 'sync', null, 'canceled', 'cus_compkeep1', 'sub_compkeep1',
+    now() - interval '1 day', false
+  );
+  perform pg_temp.assert_comp_kept('${COMP}'::uuid, result, 'sync canceled');
+
+  perform pg_temp.arm_comp('${COMP}'::uuid);
+  update public.profiles
+    set plan_ended_at = now() - interval '20 days'
+  where id = '${COMP}';
+  result := public.apply_stripe_membership(
+    '${COMP}'::uuid, 'end', null, 'canceled', 'cus_compkeep1', 'sub_compkeep1', null, null
+  );
+  perform pg_temp.assert_comp_kept('${COMP}'::uuid, result, 'end clears an old hold');
+
+  perform pg_temp.arm_comp('${COMP}'::uuid);
+  result := public.apply_stripe_membership(
+    '${COMP}'::uuid, 'end', null, 'canceled', 'cus_compkeep1', 'sub_someoneelse', null, null
+  );
+  if coalesce((result ->> 'applied')::boolean, true)
+     or result ->> 'membership' is distinct from 'master_trainer'
+     or result ->> 'billing_status' is distinct from 'active'
+     or result ->> 'plan_ended_at' is not null
+     or result ->> 'stripe_subscription_id' is distinct from 'sub_compkeep1' then
+    raise exception 'a different subscription ended the complimentary plan: %', result;
+  end if;
+
+  -- Already dropped to none with a hold stamp. The next end must not leave
+  -- the purge queued. Membership stays none; the old plan is not invented.
+  update public.profiles
+    set complimentary = true,
+        membership = 'none',
+        billing_status = 'canceled',
+        stripe_customer_id = 'cus_heldkeep1',
+        stripe_subscription_id = 'sub_heldkeep1',
+        plan_ended_at = now() - interval '20 days',
+        access_approved = true,
+        intended_plan = null
+  where id = '${HELD}';
+  result := public.apply_stripe_membership(
+    '${HELD}'::uuid, 'end', null, 'canceled', 'cus_heldkeep1', 'sub_heldkeep1',
+    now() - interval '1 minute', null
+  );
+  if result ->> 'membership' is distinct from 'none'
+     or result ->> 'plan_ended_at' is not null
+     or (result ->> 'complimentary')::boolean is not true
+     or coalesce((result ->> 'newly_ended')::boolean, false) then
+    raise exception 'held complimentary account stayed queued: %', result;
+  end if;
+  if (select plan_ended_at from public.profiles where id = '${HELD}') is not null
+     or (select membership from public.profiles where id = '${HELD}') is distinct from 'none'
+     or (select access_approved from public.profiles where id = '${HELD}') is not true then
+    raise exception 'held complimentary row stayed queued';
+  end if;
+
+  -- Paid account, same end and sync calls, still ends immediately.
+  result := public.apply_stripe_membership(
+    '${REG}'::uuid, 'grant', 'trainer', null, 'cus_regpay001', 'sub_regpay001',
+    now() + interval '20 days', null
+  );
+  result := public.apply_stripe_membership(
+    '${REG}'::uuid, 'end', null, 'canceled', 'cus_regpay001', 'sub_regpay001', null, null
+  );
+  if result ->> 'membership' is distinct from 'none'
+     or result ->> 'billing_status' is distinct from 'canceled'
+     or coalesce((result ->> 'newly_ended')::boolean, false) is not true
+     or result ->> 'plan_ended_at' is null
+     or coalesce((result ->> 'complimentary')::boolean, false) then
+    raise exception 'paid end no longer clears the plan: %', result;
+  end if;
+  result := public.apply_stripe_membership(
+    '${REG}'::uuid, 'grant', 'trainer', null, 'cus_regpay001', 'sub_regpay002',
+    now() + interval '20 days', null
+  );
+  result := public.billing_write(
+    '${REG}'::uuid, 'sync', null, 'past_due', 'cus_regpay001', 'sub_regpay002',
+    now() + interval '10 days', false
+  );
+  if result ->> 'membership' is distinct from 'none'
+     or result ->> 'billing_status' is distinct from 'canceled'
+     or result ->> 'plan_ended_at' is null then
+    raise exception 'paid sync past_due kept the plan: %', result;
+  end if;
+  result := public.apply_stripe_membership(
+    '${REG}'::uuid, 'grant', 'enthusiast', null, 'cus_regpay001', 'sub_regpay003',
+    now() + interval '20 days', null
+  );
+  result := public.billing_write(
+    '${REG}'::uuid, 'sync', null, 'canceled', 'cus_regpay001', 'sub_regpay003',
+    now() - interval '1 day', false
+  );
+  if result ->> 'membership' is distinct from 'none'
+     or result ->> 'billing_status' is distinct from 'canceled'
+     or result ->> 'plan_ended_at' is null then
+    raise exception 'paid sync canceled kept the plan: %', result;
+  end if;
+
   update public.profiles
     set complimentary = false, membership = 'trainer', billing_status = null,
         stripe_customer_id = null, stripe_subscription_id = null
@@ -263,7 +461,9 @@ begin
     ('${RECENT}', 'w_recent', 'Recent workout'),
     ('${ACTIVE}', 'w_active', 'Active workout'),
     ('${FREE}', 'w_free', 'Free workout'),
-    ('${FREEOLD}', 'w_freeold', 'Free old workout');
+    ('${FREEOLD}', 'w_freeold', 'Free old workout'),
+    ('${COMP}', 'w_comp', 'Complimentary workout'),
+    ('${HELD}', 'w_held', 'Held workout');
   insert into public.trainer_clients (trainer_id, client_id) values ('${OLD}', '${FREE}');
   insert into public.messages (id, trainer_id, client_id, sender_id, body)
   values ('99999999-9999-4999-8999-999999999999', '${OLD}', '${FREE}', '${OLD}', 'See you Thursday');
@@ -364,6 +564,22 @@ begin
   if n <> 1 then raise exception 'free client with an old timestamp was cleaned'; end if;
   if (select membership from public.profiles where id = '${FREEOLD}') is distinct from 'free_client' then
     raise exception 'marked free client was changed';
+  end if;
+  select count(*) into n from public.account_workouts where owner_id = '${COMP}';
+  if n <> 1 then raise exception 'complimentary workout was purged'; end if;
+  if (select membership from public.profiles where id = '${COMP}') is distinct from 'master_trainer' then
+    raise exception 'purge changed the complimentary plan';
+  end if;
+  if (select plan_ended_at from public.profiles where id = '${COMP}') is not null then
+    raise exception 'purge left a complimentary hold stamp';
+  end if;
+  select count(*) into n from public.account_workouts where owner_id = '${HELD}';
+  if n <> 1 then raise exception 'held complimentary workout was purged'; end if;
+  if (select membership from public.profiles where id = '${HELD}') is distinct from 'none' then
+    raise exception 'held complimentary membership was rewritten';
+  end if;
+  if (select plan_ended_at from public.profiles where id = '${HELD}') is not null then
+    raise exception 'held complimentary account stayed queued for purge';
   end if;
 
   perform private.purge_ended_account('${FREE}'::uuid);
