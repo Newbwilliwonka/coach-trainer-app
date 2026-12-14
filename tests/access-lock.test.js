@@ -475,6 +475,41 @@ const chosen = { membership: 'none', intended_plan: 'enthusiast' };
   assert.strictEqual(await card.evaluate(() => sessionStorage.getItem('wb.invite')), null);
   assert.strictEqual(await card.evaluate(() => window.__cardRedeemed), 1);
 
+  const joinLink = await open(
+    { user: { id: 'join-link', email: 'join@example.com' } },
+    { id: 'join-link', email: 'join@example.com', membership: 'none', intended_plan: null, access_approved: true, profileReady: true, display_name: 'Jo' }
+  );
+  await joinLink.goto(URL + '?invite=ABCD2345#/join');
+  await joinLink.waitForFunction(() => {
+    return location.hash === '#/join'
+      && sessionStorage.getItem('wb.invite') === 'ABCD2345'
+      && sessionStorage.getItem('wb.inviteUser') === 'join-link'
+      && !new URLSearchParams(location.search).get('invite');
+  });
+  await joinLink.evaluate(() => {
+    window.__joinRedeemed = 0;
+    window.WBAuth.profile = function () {
+      return Promise.resolve({
+        id: 'join-link', email: 'join@example.com', membership: 'free_client',
+        intended_plan: null, access_approved: true, profileReady: true, display_name: 'Jo'
+      });
+    };
+    window.WBAuth.myConnection = function () { return Promise.resolve(null); };
+    window.WBAuth.roster = function () { return Promise.resolve({ role: null }); };
+    window.WBAuth.redeemInvite = function () {
+      window.__joinRedeemed++;
+      return Promise.resolve({ membership: 'free_client', message: 'You are connected as a Free Client.' });
+    };
+    location.hash = '#/account';
+  });
+  await joinLink.waitForFunction(() => {
+    return window.__joinRedeemed === 1
+      && !sessionStorage.getItem('wb.invite')
+      && document.body.innerText.indexOf('You are connected as a Free Client') !== -1;
+  });
+  await joinLink.evaluate(() => { location.hash = '#/account?join-again=1'; });
+  await joinLink.waitForFunction(() => location.hash === '#/account?join-again=1' && window.__joinRedeemed === 1 && !sessionStorage.getItem('wb.invite'));
+
   const slow = await open(
     { user: { id: 'slow-gate', email: 'kinisiathletics@gmail.com' } },
     { id: 'slow-gate', email: 'kinisiathletics@gmail.com', membership: 'none', intended_plan: null, access_approved: true }

@@ -427,15 +427,22 @@
       else sessionStorage.removeItem(INVITE_EMAIL_KEY);
     } catch (e) {}
   }
-  // inviteArrival is the code taken from this visit's URL. It stays until the
-  // stored code is cleared, so sign-in routing still works after the param is gone.
-  var inviteArrival = '', releasedInvites = {};
+  // inviteArrival only steers the first screen to create-account. inviteVisit is
+  // the same code for the rest of this page, so #/join can clear the steering
+  // flag without forgetting who the link belongs to. Both die when the code is
+  // cleared, including on sign-out, which reloads the page.
+  var inviteArrival = '', inviteVisit = '', inviteVisitChecked = false, inviteOpenedSignedOut = false, releasedInvites = {};
   function rememberCode(code) {
     var prev = '';
     try { prev = sessionStorage.getItem(INVITE_KEY) || ''; } catch (e) {}
     try { if (code) sessionStorage.setItem(INVITE_KEY, code); else sessionStorage.removeItem(INVITE_KEY); } catch (e2) {}
     if (!code || code !== prev) clearInviteOwner();
-    if (!code) inviteArrival = '';
+    if (!code) {
+      inviteArrival = '';
+      inviteVisit = '';
+      inviteVisitChecked = false;
+      inviteOpenedSignedOut = false;
+    }
   }
   // A code already claimed by a submitted sign-up stays saved for that person's
   // confirm-email return. It is not offered in a later create-account form.
@@ -464,6 +471,9 @@
     // A fresh link is a new entry. It does not keep a previous sign-up's claim.
     clearInviteOwner();
     inviteArrival = code;
+    inviteVisit = code;
+    inviteVisitChecked = false;
+    inviteOpenedSignedOut = false;
     stripInviteFromUrl();
   }
   function releaseInvite(code) {
@@ -567,11 +577,45 @@
     var fromAccount = inviteCodeFromSession(session);
     if (fromAccount && fromAccount === code) return code;
     if (inviteArrival && inviteArrival === code) return code;
+    if (inviteVisit === code && !inviteOpenedSignedOut) {
+      // Still deciding who opened the link, or it was this signed-in person.
+      if (!inviteVisitChecked) return code;
+      if (!inviteOwnerId() && !inviteOwnerEmail()) return code;
+      if (id && inviteOwnerId() === id) return code;
+      if (email && inviteOwnerEmail() === email) return code;
+    }
     return '';
+  }
+  // The first session read after the link decides the owner. A person already
+  // signed in owns it. A signed-out open stays unowned until that sign-up.
+  function finishInviteVisitCheck(session) {
+    var code = inviteVisit;
+    if (!code || pendingCode() !== code || inviteVisitChecked) return;
+    inviteVisitChecked = true;
+    if (!session || !session.user) {
+      inviteOpenedSignedOut = true;
+      return;
+    }
+    if (!inviteOwnerId() && !inviteOwnerEmail()) {
+      bindInviteOwner({ id: session.user.id, email: session.user.email });
+    }
+  }
+  function noteInviteVisitSession() {
+    var code = inviteVisit;
+    if (!code || pendingCode() !== code || inviteVisitChecked) return;
+    var pending;
+    try { pending = WBAuth.session ? WBAuth.session() : Promise.resolve(null); }
+    catch (e) { return; }
+    Promise.resolve(pending).then(function (session) {
+      if (inviteVisit !== code || pendingCode() !== code) return;
+      finishInviteVisitCheck(session);
+    }, function () {});
   }
   function dropForeignInvite(session) {
     var stored = pendingCode();
     if (!stored || !session || !session.user) return;
+    // The visit check is still in flight. Leave the code until it finishes.
+    if (inviteVisit === stored && !inviteVisitChecked) return;
     if (storedCodeOwnedBy(session)) return;
     releaseInvite(stored);
   }
@@ -580,6 +624,7 @@
   // after the confirm-email round trip, including on another device.
   // A waiting-for-approval error keeps the code for that same account.
   function redeemStoredInvite(session) {
+    if (inviteVisit && pendingCode() === inviteVisit && !inviteVisitChecked) return Promise.resolve();
     dropForeignInvite(session);
     var stored = pendingCode();
     var code = (session && session.user) ? (stored || inviteCodeFromSession(session)) : '';
@@ -7271,8 +7316,8 @@
     // page is open, a later hash without ?invite= can show Subscriptions.
     if (page === 'signin' && inviteArrival) return go('#/join');
     if (page === 'signin' || page === 'join') inviteArrival = '';
-    if (page === 'signin') return renderSign('in');
-    if (page === 'join') return renderSign('up');
+    if (page === 'signin') { renderSign('in'); noteInviteVisitSession(); return; }
+    if (page === 'join') { renderSign('up'); noteInviteVisitSession(); return; }
     if (page === 'forgot') return renderForgot();
     if (page === 'reset') {
       recoveryPhase = 'invalid';
@@ -7289,12 +7334,14 @@
       if (token !== routeToken || location.hash !== requested) return;
       if (!session) {
         signedInNow = false;
+        finishInviteVisitCheck(null);
         if (publicRoot && !recoveryNow && (location.hash === '' || location.hash === '#')) return showLanding();
         hideLanding();
         return goSignedOutHome();
       }
       signedInNow = true;
       hideLanding();
+      finishInviteVisitCheck(session);
       dropForeignInvite(session);
       if (page === 'subscriptions') return renderSubscriptions();
       openSignedIn(token, requested, page);
