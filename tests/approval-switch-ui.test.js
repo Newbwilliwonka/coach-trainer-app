@@ -98,6 +98,19 @@ const SHOTS = process.env.SHOTS || '';
   await r.p.waitForFunction(function () { return location.hash.indexOf('#/subscriptions') === 0; });
   await r.p.close();
 
+  // Switch ON, no plan: Admin is behind the same lock. They land on Subscriptions, never on the admin page.
+  r = await open('limited', '#/admin');
+  await r.p.waitForFunction(function () { return location.hash.indexOf('#/subscriptions') === 0 && document.getElementById('level-lock'); });
+  assert.strictEqual(await r.p.$('#verify-admin-denied'), null, 'the admin page never opened');
+  assert.strictEqual(await r.p.$('#access-section'), null);
+  assert.strictEqual(await r.p.$('#verifications-section'), null);
+  await r.p.close();
+  // Switch ON, someone with a plan who is not the admin: the page still refuses them.
+  r = await open('full', '#/admin');
+  await r.p.waitForSelector('#verify-admin-denied');
+  assert.strictEqual(await r.p.$('#verifications-section'), null);
+  await r.p.close();
+
   // Picked Enthusiast, not paid: no pay-or-join note card. Choose a plan shows the Free Client card first.
   for (const mode of ['picked-e-linked', 'picked-e-unlinked']) {
     r = await open(mode, '#/workouts');

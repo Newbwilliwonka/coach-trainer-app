@@ -2232,9 +2232,13 @@
         closeProfileSheet(true);
         if (!accessApproved(gate.profile, session)) return renderAccessWait();
         accessWaitOn = false;
-        if (page === 'admin') return renderAdmin();
+        // The admin skips the plan lock, found by the same admin check renderAdmin uses.
+        // Everyone else meets the no-plan lock first, then renderAdmin's own denial.
+        var adminMail = (session && session.user && session.user.email) || (profile && profile.email);
+        if (page === 'admin' && window.WBProfile && WBProfile.isAdminEmail(adminMail)) return renderAdmin();
         var checkoutReturn = hashParam('checkout') === 'success' && (page === 'account' || page === 'subscriptions');
         if (gate.known && !designated(profile) && !checkoutReturn) return go('#/subscriptions');
+        if (page === 'admin') return renderAdmin();
         syncHeaderSignOut();
         levelNoteOn = false;
         noteNavSection();

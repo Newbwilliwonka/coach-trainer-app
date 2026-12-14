@@ -171,10 +171,12 @@ export async function changeSubscription(input) {
   if (!customerId) throw new BillingError(NO_SUB, 409)
 
   const now = typeof input.now === 'function' ? input.now() : Date.now()
-  const offer = await priceOffer(input.db, profile, now)
+  // The allowlisted test account gets no Beta offer and never counts toward
+  // the first-100 Beta lock.
+  const discounted = !!(await testCoupon(input.db, userId))
+  const offer = await priceOffer(input.db, profile, now, discounted)
   const tier = offer.tier
-  // The allowlisted test account never counts toward the first-100 Beta lock.
-  const lockEligible = (await testCoupon(input.db, userId)) ? false : offer.lockEligible
+  const lockEligible = offer.lockEligible
   let ownClaim = false
   let claimToken = null
   try {

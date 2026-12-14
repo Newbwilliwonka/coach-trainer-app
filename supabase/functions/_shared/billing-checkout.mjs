@@ -93,7 +93,8 @@ async function listOpen(stripe, customerId) {
 
 function sameOffer(session, plan, tier, lockEligible, discounted) {
   const meta = (session && session.metadata) || {}
-  if (!meta.plan) return true
+  // A session with no plan metadata cannot be proven to match this offer.
+  if (!meta.plan) return false
   if (meta.plan !== plan) return false
   if ((meta.test_discount === 'true') !== (discounted === true)) return false
   if (meta.tier && meta.tier !== tier) return false
@@ -221,7 +222,10 @@ export function planFromBody(body) {
 
 // Locked members keep the Beta price until the 14-day grace expires.
 // Everyone else pays Beta only while Beta pricing is on.
-export async function priceOffer(db, profile, nowMs) {
+// A test-discount checkout is never a Beta offer and never holds a first-100
+// seat: it gets the standard tier, no lock, and reads no Beta counter.
+export async function priceOffer(db, profile, nowMs, discounted) {
+  if (discounted === true) return { tier: 'standard', lockEligible: false }
   let tier = 'standard'
   if (betaLockValid(profile, nowMs)) {
     tier = 'beta'
@@ -258,13 +262,14 @@ export async function createCheckoutSession(input) {
   }
 
   const now = typeof input.now === 'function' ? input.now() : Date.now()
-  const offer = await priceOffer(db, profile, now)
-  const tier = offer.tier
   // The private test discount is only for an allowlisted test account. A
-  // discounted checkout never counts toward the first-100 Beta lock.
+  // discounted checkout gets no Beta offer and never counts toward the
+  // first-100 Beta lock, so it is decided before the offer is priced.
   const coupon = await testCoupon(db, userId)
   const discounted = !!coupon
-  const lockEligible = discounted ? false : offer.lockEligible
+  const offer = await priceOffer(db, profile, now, discounted)
+  const tier = offer.tier
+  const lockEligible = offer.lockEligible
 
   const timing = waitTiming(input)
   let ownClaim = false
