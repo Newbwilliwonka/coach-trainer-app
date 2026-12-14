@@ -2292,7 +2292,6 @@
     if (token !== routeToken) return;
     confirmPhase = '';
     confirmSettled = true;
-    if (WBAuth.clearConfirmPending) WBAuth.clearConfirmPending();
     if (result && result.kind === 'signed-in') {
       signedInNow = true;
       replaceAuthHash('#/signin');

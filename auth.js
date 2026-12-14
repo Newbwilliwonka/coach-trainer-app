@@ -249,7 +249,9 @@
       });
     }
     if (!checkout) return invoke();
-    return within(sessionForCheckout(fallback).then(invoke), 25000, fallback);
+    // The invoke timeout aborts the request. Do not reject sooner than that,
+    // or a retry can start a second Checkout while the first one is still open.
+    return sessionForCheckout(fallback).then(invoke);
   }
   function withListing(c, userId, row) {
     if (!row || !userId) return Promise.resolve(row);
@@ -431,10 +433,9 @@
     };
   }
   function arrivalKind() {
-    // A confirm-email link can carry type=signup, or the same ?code= / error
-    // shape as a reset when this browser just created the account. Claim it
-    // before the reset page does.
-    if (confirmArrivalNow()) return 'confirm';
+    // Only an explicit confirm type is a sign-up link. A bare ?code= stays a
+    // password reset, including after a failed sign-up.
+    if (isConfirmType(arrival.type)) return 'confirm';
     // Expired links often arrive as only error/error_code, with no type left.
     // Claim those before a sign-in redirect can erase the hash.
     if (arrival.error || arrival.errorCode || arrival.errorDescription) return 'error';
@@ -454,42 +455,9 @@
     return { kind: 'invalid', message: 'This reset link is invalid or has expired.' };
   }
   // Signup confirmation is type=signup (or type=email). A password reset is
-  // type=recovery. A bare ?code= is a reset only when this browser asked for
-  // one. Confirmation links must not fall through to the reset page.
+  // type=recovery, or a bare ?code= with no confirm type.
   function isConfirmType(type) {
     return type === 'signup' || type === 'email' || type === 'invite' || type === 'magiclink';
-  }
-  function confirmPendingFlag() {
-    try { return sessionStorage.getItem('wb.confirm.pending') === '1'; } catch (e) { return false; }
-  }
-  function markConfirmPending() {
-    try { sessionStorage.setItem('wb.confirm.pending', '1'); } catch (e) {}
-  }
-  function clearConfirmPending() {
-    try { sessionStorage.removeItem('wb.confirm.pending'); } catch (e) {}
-  }
-  function latestVerifierIsRecovery() {
-    try {
-      var i;
-      for (i = 0; i < localStorage.length; i++) {
-        var key = localStorage.key(i) || '';
-        if (!/-code-verifier$/.test(key) || key.indexOf('-flow-') !== -1) continue;
-        var raw = localStorage.getItem(key) || '';
-        var val = raw;
-        try {
-          var parsed = JSON.parse(raw);
-          if (typeof parsed === 'string') val = parsed;
-        } catch (e) {}
-        if (String(val).indexOf('/recovery') !== -1) return true;
-      }
-    } catch (e2) {}
-    return false;
-  }
-  function confirmArrivalNow() {
-    if (isConfirmType(arrival.type)) return true;
-    if (latestVerifierIsRecovery() || !confirmPendingFlag()) return false;
-    if (arrival.code) return true;
-    return !!(arrival.error || arrival.errorCode || arrival.errorDescription);
   }
   function looksLikeJwt(token) {
     return typeof token === 'string' && token.length > 20 && token.split('.').length === 3;
@@ -721,7 +689,6 @@
         // read as a password reset. The reset email keeps REDIRECT unchanged.
         var options = { emailRedirectTo: REDIRECT + '?type=signup' };
         if (captchaToken) options.captchaToken = captchaToken;
-        markConfirmPending();
         // The code is stored on the new auth user so a database trigger can
         // link the trainer before email confirmation or admin approval.
         var code = root.WBInvites ? root.WBInvites.normalizeCode(inviteCode) : '';
@@ -766,7 +733,6 @@
     // Same redirect as email confirmation. coachtrainerapp.com/** is already allowed.
     requestPasswordReset: function (email, captchaToken) {
       return db().then(function (c) {
-        clearConfirmPending();
         var options = { redirectTo: REDIRECT };
         if (captchaToken) options.captchaToken = captchaToken;
         return c.auth.resetPasswordForEmail(String(email || '').trim(), options);
@@ -791,7 +757,6 @@
       return kind === 'confirm' ? '' : kind;
     },
     confirmArrival: function () { return arrivalKind() === 'confirm' ? 'confirm' : ''; },
-    clearConfirmPending: clearConfirmPending,
     // Classify the link after the client has had a chance to read it.
     // 'recovery' shows the new-password form, 'signed-in' is an email
     // confirmation (or other non-recovery code), 'invalid' is an expired link.

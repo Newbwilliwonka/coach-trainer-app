@@ -247,16 +247,6 @@ assert.ok(src.indexOf('updateUser({ password: password })') !== -1, 'updateUser'
     return location.hash === '#/signin' && h && h.textContent === 'Sign in' && document.body.innerText.indexOf('Set a new password') === -1 && document.body.innerText.indexOf('invalid or has expired') === -1;
   });
 
-  const signupSameBrowser = await open({});
-  await signupSameBrowser.evaluateOnNewDocument(function () {
-    sessionStorage.setItem('wb.confirm.pending', '1');
-  });
-  await signupSameBrowser.goto(URL + '?code=signup-code');
-  await signupSameBrowser.waitForFunction(() => {
-    var h = document.querySelector('h2');
-    return location.hash === '#/signin' && h && h.textContent === 'Sign in' && document.body.innerText.indexOf('invalid or has expired') === -1;
-  });
-
   const weak = await open({
     session: { user: { id: '11111111-1111-4111-8111-111111111111', email: 'ada@example.com' } },
     profile: none,
