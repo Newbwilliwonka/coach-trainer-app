@@ -419,6 +419,30 @@ const data = M.emptyData();
   assert.strictEqual(carried.name, 'Goblet squat');
   assert.strictEqual(carried.pace, 9.5);
 
+  // A redraw between pointerdown and click must not drop the tap or select twice.
+  await open(full, '#/play/');
+  const forced = await p.evaluate(() => {
+    const input = document.querySelector('[data-cd-in="pace"]');
+    input.focus();
+    input.value = '8.5';
+    const tile = document.querySelector('[data-sel="1"]');
+    const root = document.getElementById('app');
+    tile.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 1, clientX: 30, clientY: 40 }));
+    WBPlayer.redraw();
+    root.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, pointerId: 1, clientX: 30, clientY: 40 }));
+    const later = document.querySelector('[data-sel="2"]');
+    if (later) later.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    const S = window.__wbPlayer;
+    return {
+      idx: S.idx,
+      name: document.querySelector('.pl-info .pl-name').textContent,
+      pace: S.results[0].pace
+    };
+  });
+  assert.strictEqual(forced.idx, 1, JSON.stringify(forced));
+  assert.strictEqual(forced.name, 'Goblet squat');
+  assert.strictEqual(forced.pace, 8.5);
+
   assert.deepStrictEqual(errs, []);
   console.log('CARDIO RESTORE OK');
   await b.close();
