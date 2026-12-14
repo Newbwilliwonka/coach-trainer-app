@@ -349,7 +349,7 @@
       return advance();
     }
   }
-  function select(i) { if (!S || i === S.idx) return; enterStep(i); }
+  function select(i) { if (i === S.idx) return; enterStep(i); }
   // Rest end in seconds from Start, for a timer run. Matches the schedule built by timerSchedule.
   function timerRestEndSec() {
     var set = S.queue[S.idx].set;
@@ -769,9 +769,21 @@
       '<button type="button" data-cd="' + field + '" data-d="' + delta + '" aria-label="Increase ' + esc(label) + '">+</button></div></div>';
   }
   var cardioCommit = false;
-  var carouselTap = null;
-  var carouselTapSkip = false;
-  function commitCardioInput(el, opts) {
+  // Write a typed Cardio number into the live set as each character lands.
+  // No paint here: the caret stays, and a later blur or carousel tap cannot drop it.
+  function writeCardioInput(el) {
+    if (cardioCommit || !S || !el || !window.WBCardio || !el.isConnected) return;
+    var field = el.getAttribute('data-cd-in');
+    if (!field) return;
+    var parsed = field === 'rpe' ? WBCardio.rpeValue(el.value) : WBCardio.tenth(el.value);
+    if (!parsed.ok || parsed.value == null) return;
+    var patch = {};
+    patch[field] = parsed.value;
+    cardioCommit = true;
+    WBCardio.applyLive(res(S.idx), cardioElapsedMs(), patch, now());
+    cardioCommit = false;
+  }
+  function commitCardioInput(el) {
     if (cardioCommit || !S || !el || !window.WBCardio || !el.isConnected) return;
     var field = el.getAttribute('data-cd-in');
     if (!field) return;
@@ -787,9 +799,8 @@
     cardioCommit = true;
     var changed = WBCardio.applyLive(r, cardioElapsedMs(), patch, now());
     cardioCommit = false;
-    if (changed) {
-      if (!(opts && opts.silent)) render();
-    } else show();
+    if (changed) render();
+    else show();
   }
   function adjustCardio(field, delta) {
     if (!S || !window.WBCardio) return;
@@ -1049,10 +1060,7 @@
       S.notesOpen[nk] = !S.notesOpen[nk];
       return render();
     }
-    if (b.dataset.sel) {
-      if (carouselTapSkip) { carouselTapSkip = false; return; } // pointerup already selected this tap
-      return select(+b.dataset.sel);
-    }
+    if (b.dataset.sel) return select(+b.dataset.sel);
     if (b.dataset.wedit != null) {
       var wsi = b.dataset.si != null ? +b.dataset.si : S.idx;
       if (res(wsi).unit === 'bodyweight') return;
@@ -1101,7 +1109,10 @@
     }
     else if (a === 'exit') S.onExit();
   }
-  function onInput(e) { var f = e.target.dataset.f; if (!f) return; var si = e.target.dataset.si != null ? +e.target.dataset.si : S.idx, v = M.num(e.target.value); res(si)[f] = v === null || isNaN(v) ? null : Math.max(0, v); }
+  function onInput(e) {
+    if (e.target.getAttribute && e.target.getAttribute('data-cd-in')) { writeCardioInput(e.target); return; }
+    var f = e.target.dataset.f; if (!f) return; var si = e.target.dataset.si != null ? +e.target.dataset.si : S.idx, v = M.num(e.target.value); res(si)[f] = v === null || isNaN(v) ? null : Math.max(0, v);
+  }
 
   var api = {
     mount: function (root, w, data, persist, onExit, opts) {
@@ -1134,31 +1145,6 @@
         var step = ev.target && ev.target.closest && ev.target.closest('[data-cd]');
         if (step) ev.preventDefault();
       };
-      // Remember the tile on pointerdown and save a focused Cardio value with
-      // no paint. pointerup selects that index even if a redraw replaced the tile.
-      // The following click must not select again.
-      root.onpointerdown = function (ev) {
-        if (!S || !S.root) return;
-        var tile = ev.target && ev.target.closest && ev.target.closest('[data-sel]');
-        if (!tile || !S.root.contains(tile)) return;
-        var idx = +tile.getAttribute('data-sel');
-        if (!isFinite(idx)) return;
-        carouselTap = { idx: idx, pointerId: ev.pointerId, x: ev.clientX, y: ev.clientY };
-        var active = document.activeElement;
-        if (active && active.hasAttribute && active.hasAttribute('data-cd-in') && S.root.contains(active)) commitCardioInput(active, { silent: true });
-      };
-      root.onpointerup = function (ev) {
-        if (!carouselTap || !S) return;
-        if (ev.pointerId != null && carouselTap.pointerId != null && ev.pointerId !== carouselTap.pointerId) return;
-        var dx = ev.clientX - carouselTap.x, dy = ev.clientY - carouselTap.y;
-        var idx = carouselTap.idx;
-        carouselTap = null;
-        if (dx * dx + dy * dy > 100) return; // a drag scrolls the carousel; it is not a tap
-        carouselTapSkip = true;
-        select(idx);
-        setTimeout(function () { carouselTapSkip = false; }, 0); // drop the guard if this tap never clicks
-      };
-      root.onpointercancel = function () { carouselTap = null; };
       document.addEventListener('visibilitychange', onVis);
       enterStep(0); tick();
       window.__wbPlayer = S; // for tests / debugging

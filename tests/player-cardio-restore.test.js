@@ -399,49 +399,49 @@ const data = M.emptyData();
   console.log('PREVIEW', pv.w.toFixed(1) + 'x' + pv.h.toFixed(1), 'pause-width-was-logged-above');
 
   await open(full, '#/play/');
-  await p.focus('[data-cd-in="pace"]');
-  await p.evaluate(() => {
+  const typedPace = await p.evaluate(() => {
     const input = document.querySelector('[data-cd-in="pace"]');
+    const page = document.querySelector('.pl');
     input.focus();
+    page.dataset.mark = 'stay';
+    input.value = '9';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
     input.value = '9.5';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    return {
+      focused: document.activeElement === input,
+      connected: input.isConnected,
+      marked: document.querySelector('.pl').dataset.mark === 'stay',
+      value: input.value,
+      pace: window.__wbPlayer.results[window.__wbPlayer.idx].pace,
+      idx: window.__wbPlayer.idx
+    };
   });
+  assert.strictEqual(typedPace.focused, true);
+  assert.strictEqual(typedPace.connected, true);
+  assert.strictEqual(typedPace.marked, true);
+  assert.strictEqual(typedPace.value, '9.5');
+  assert.strictEqual(typedPace.pace, 9.5);
+  assert.strictEqual(typedPace.idx, 0);
   await p.click('[data-sel="1"]');
   await p.waitForFunction(() => window.__wbPlayer.idx === 1);
   const carried = await p.evaluate(() => {
     const S = window.__wbPlayer;
-    return {
-      idx: S.idx,
-      name: document.querySelector('.pl-info .pl-name').textContent,
-      pace: S.results[0].pace
-    };
+    return { idx: S.idx, name: document.querySelector('.pl-info .pl-name').textContent, pace: S.results[0].pace };
   });
   assert.strictEqual(carried.idx, 1);
   assert.strictEqual(carried.name, 'Goblet squat');
   assert.strictEqual(carried.pace, 9.5);
 
-  // A redraw between pointerdown and click must not drop the tap or select twice.
   await open(full, '#/play/');
-  const forced = await p.evaluate(() => {
-    const input = document.querySelector('[data-cd-in="pace"]');
-    input.focus();
-    input.value = '8.5';
-    const tile = document.querySelector('[data-sel="1"]');
-    const root = document.getElementById('app');
-    tile.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerId: 1, clientX: 30, clientY: 40 }));
-    WBPlayer.redraw();
-    root.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, pointerId: 1, clientX: 30, clientY: 40 }));
-    const later = document.querySelector('[data-sel="2"]');
-    if (later) later.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-    const S = window.__wbPlayer;
-    return {
-      idx: S.idx,
-      name: document.querySelector('.pl-info .pl-name').textContent,
-      pace: S.results[0].pace
-    };
-  });
-  assert.strictEqual(forced.idx, 1, JSON.stringify(forced));
-  assert.strictEqual(forced.name, 'Goblet squat');
-  assert.strictEqual(forced.pace, 8.5);
+  await p.click('[data-sel="1"]', { button: 'right' });
+  await wait(80);
+  const right = await p.evaluate(() => ({
+    idx: window.__wbPlayer.idx,
+    name: document.querySelector('.pl-info .pl-name').textContent
+  }));
+  assert.strictEqual(right.idx, 0);
+  assert.strictEqual(right.name, 'Treadmill run');
 
   assert.deepStrictEqual(errs, []);
   console.log('CARDIO RESTORE OK');
