@@ -769,6 +769,136 @@ const ART = '/opt/cursor/artifacts';
   assert.strictEqual(await secondUp.evaluate(function () { return window.__signups[0].code; }), 'ABCD2345');
   await secondUp.close();
 
+  const pendingRead = await page();
+  await pendingRead.evaluateOnNewDocument(function () {
+    window.__account = null;
+    window.__redeemed = 0;
+    var gate = new Promise(function (resolve) { window.__releaseVisit = resolve; });
+    var current;
+    function patch(api) {
+      if (!api || api.__pendingRead) return api;
+      api.__pendingRead = true;
+      api.TURNSTILE_SITE_KEY = '';
+      api.checkInvite = function () { return Promise.resolve('ok'); };
+      api.session = function () {
+        if (window.__account) return Promise.resolve(window.__account);
+        return gate;
+      };
+      api.profile = function () {
+        var s = window.__account;
+        if (!s || !s.user) return Promise.resolve(null);
+        return Promise.resolve({
+          id: s.user.id, email: s.user.email, membership: 'enthusiast',
+          access_approved: true, profileReady: true, display_name: 'Blair', intended_plan: 'enthusiast'
+        });
+      };
+      api.myConnection = function () { return Promise.resolve(null); };
+      api.roster = function () { return Promise.resolve({ role: null, clients: [], invites: [] }); };
+      api.signIn = function (email) {
+        window.__signedInAs = email;
+        window.__account = { user: { id: 'racer', email: email, user_metadata: {} } };
+        return Promise.resolve({ session: window.__account });
+      };
+      api.redeemInvite = function (code) {
+        window.__redeemed = (window.__redeemed || 0) + 1;
+        window.__redeemCode = code;
+        return Promise.resolve({ membership: 'free_client', message: 'You are connected as a Free Client.' });
+      };
+      api.forgetInviteCode = function () { return Promise.resolve(false); };
+      return api;
+    }
+    Object.defineProperty(window, 'WBAuth', {
+      configurable: true, enumerable: true,
+      get: function () { return current; },
+      set: function (v) { current = patch(v); }
+    });
+  });
+  await pendingRead.goto(URL + '?invite=ABCD2345#/join', { waitUntil: 'domcontentloaded' });
+  await pendingRead.waitForFunction(function () {
+    var field = document.getElementById('invite-code');
+    return field && field.value === 'ABCD-2345'
+      && sessionStorage.getItem('wb.invite') === 'ABCD2345'
+      && !sessionStorage.getItem('wb.inviteUser')
+      && !sessionStorage.getItem('wb.inviteEmail');
+  });
+  await pendingRead.click('[data-auth=switch]');
+  await pendingRead.waitForSelector('[data-auth=in]');
+  await pendingRead.type('#acct-email', 'racer@example.com');
+  await pendingRead.type('#acct-pass', 'secret1234');
+  await pendingRead.click('[data-auth=in]');
+  await pendingRead.waitForFunction(function () {
+    return window.__signedInAs === 'racer@example.com'
+      && window.__redeemed === 0
+      && sessionStorage.getItem('wb.invite') === 'ABCD2345'
+      && !sessionStorage.getItem('wb.inviteUser')
+      && document.getElementById('account-card');
+  });
+  await pendingRead.close();
+
+  const failedRead = await page();
+  await failedRead.evaluateOnNewDocument(function () {
+    window.__account = null;
+    window.__redeemed = 0;
+    var current;
+    function patch(api) {
+      if (!api || api.__failedRead) return api;
+      api.__failedRead = true;
+      api.TURNSTILE_SITE_KEY = '';
+      api.checkInvite = function () { return Promise.resolve('ok'); };
+      api.session = function () {
+        if (window.__account) return Promise.resolve(window.__account);
+        return Promise.reject(new Error('session failed'));
+      };
+      api.profile = function () {
+        var s = window.__account;
+        if (!s || !s.user) return Promise.resolve(null);
+        return Promise.resolve({
+          id: s.user.id, email: s.user.email, membership: 'enthusiast',
+          access_approved: true, profileReady: true, display_name: 'Blair', intended_plan: 'enthusiast'
+        });
+      };
+      api.myConnection = function () { return Promise.resolve(null); };
+      api.roster = function () { return Promise.resolve({ role: null, clients: [], invites: [] }); };
+      api.signIn = function (email) {
+        window.__signedInAs = email;
+        window.__account = { user: { id: 'fail-user', email: email, user_metadata: {} } };
+        return Promise.resolve({ session: window.__account });
+      };
+      api.redeemInvite = function (code) {
+        window.__redeemed = (window.__redeemed || 0) + 1;
+        window.__redeemCode = code;
+        return Promise.resolve({ membership: 'free_client', message: 'You are connected as a Free Client.' });
+      };
+      api.forgetInviteCode = function () { return Promise.resolve(false); };
+      return api;
+    }
+    Object.defineProperty(window, 'WBAuth', {
+      configurable: true, enumerable: true,
+      get: function () { return current; },
+      set: function (v) { current = patch(v); }
+    });
+  });
+  await failedRead.goto(URL + '?invite=ABCD2345#/join', { waitUntil: 'domcontentloaded' });
+  await failedRead.waitForFunction(function () {
+    var field = document.getElementById('invite-code');
+    return field && field.value === 'ABCD-2345'
+      && sessionStorage.getItem('wb.invite') === 'ABCD2345'
+      && !sessionStorage.getItem('wb.inviteUser');
+  });
+  await failedRead.click('[data-auth=switch]');
+  await failedRead.waitForSelector('[data-auth=in]');
+  await failedRead.type('#acct-email', 'fail@example.com');
+  await failedRead.type('#acct-pass', 'secret1234');
+  await failedRead.click('[data-auth=in]');
+  await failedRead.waitForFunction(function () {
+    return window.__signedInAs === 'fail@example.com'
+      && window.__redeemed === 0
+      && sessionStorage.getItem('wb.invite') === 'ABCD2345'
+      && sessionStorage.getItem('wb.inviteUser') !== 'fail-user'
+      && document.getElementById('account-card');
+  });
+  await failedRead.close();
+
   assert.deepStrictEqual(errs, []);
   await b.close();
   console.log('signup invite ui ok');

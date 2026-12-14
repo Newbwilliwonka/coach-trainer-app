@@ -431,7 +431,7 @@
   // the same code for the rest of this page, so #/join can clear the steering
   // flag without forgetting who the link belongs to. Both die when the code is
   // cleared, including on sign-out, which reloads the page.
-  var inviteArrival = '', inviteVisit = '', inviteVisitChecked = false, inviteOpenedSignedOut = false, releasedInvites = {};
+  var inviteArrival = '', inviteVisit = '', inviteVisitChecked = false, inviteVisitReading = false, inviteVisitFailed = false, inviteOpenedSignedOut = false, releasedInvites = {};
   function rememberCode(code) {
     var prev = '';
     try { prev = sessionStorage.getItem(INVITE_KEY) || ''; } catch (e) {}
@@ -441,6 +441,8 @@
       inviteArrival = '';
       inviteVisit = '';
       inviteVisitChecked = false;
+      inviteVisitReading = false;
+      inviteVisitFailed = false;
       inviteOpenedSignedOut = false;
     }
   }
@@ -473,6 +475,8 @@
     inviteArrival = code;
     inviteVisit = code;
     inviteVisitChecked = false;
+    inviteVisitReading = false;
+    inviteVisitFailed = false;
     inviteOpenedSignedOut = false;
     stripInviteFromUrl();
   }
@@ -577,20 +581,27 @@
     var fromAccount = inviteCodeFromSession(session);
     if (fromAccount && fromAccount === code) return code;
     if (inviteArrival && inviteArrival === code) return code;
-    if (inviteVisit === code && !inviteOpenedSignedOut) {
-      // Still deciding who opened the link, or it was this signed-in person.
-      if (!inviteVisitChecked) return code;
+    if (inviteVisit === code && !inviteOpenedSignedOut && !inviteVisitFailed && !inviteVisitReading) {
+      // A finished read with no owner is the signed-out open. A pending or
+      // failed read is not an owner and is not redeemed.
+      if (!inviteVisitChecked) return '';
       if (!inviteOwnerId() && !inviteOwnerEmail()) return code;
       if (id && inviteOwnerId() === id) return code;
       if (email && inviteOwnerEmail() === email) return code;
     }
     return '';
   }
-  // The first session read after the link decides the owner. A person already
-  // signed in owns it. A signed-out open stays unowned until that sign-up.
-  function finishInviteVisitCheck(session) {
+  // The first successful session read after the link decides the owner.
+  // While that read is pending or has failed, nobody is bound and nothing is redeemed.
+  function finishInviteVisitCheck(session, failed) {
     var code = inviteVisit;
     if (!code || pendingCode() !== code || inviteVisitChecked) return;
+    if (inviteVisitReading || inviteVisitFailed) return;
+    if (failed) {
+      inviteVisitChecked = true;
+      inviteVisitFailed = true;
+      return;
+    }
     inviteVisitChecked = true;
     if (!session || !session.user) {
       inviteOpenedSignedOut = true;
@@ -602,20 +613,26 @@
   }
   function noteInviteVisitSession() {
     var code = inviteVisit;
-    if (!code || pendingCode() !== code || inviteVisitChecked) return;
+    if (!code || pendingCode() !== code || inviteVisitChecked || inviteVisitReading) return;
     var pending;
     try { pending = WBAuth.session ? WBAuth.session() : Promise.resolve(null); }
-    catch (e) { return; }
+    catch (e) { finishInviteVisitCheck(null, true); return; }
+    inviteVisitReading = true;
     Promise.resolve(pending).then(function (session) {
-      if (inviteVisit !== code || pendingCode() !== code) return;
-      finishInviteVisitCheck(session);
-    }, function () {});
+      inviteVisitReading = false;
+      if (inviteVisit !== code || pendingCode() !== code || inviteVisitChecked) return;
+      finishInviteVisitCheck(session, false);
+    }, function () {
+      inviteVisitReading = false;
+      if (inviteVisit !== code || pendingCode() !== code || inviteVisitChecked) return;
+      finishInviteVisitCheck(null, true);
+    });
   }
   function dropForeignInvite(session) {
     var stored = pendingCode();
     if (!stored || !session || !session.user) return;
-    // The visit check is still in flight. Leave the code until it finishes.
-    if (inviteVisit === stored && !inviteVisitChecked) return;
+    // Pending: leave the code. Failed: leave it unbound. Do not hand it to this account.
+    if (inviteVisit === stored && (inviteVisitReading || inviteVisitFailed || !inviteVisitChecked)) return;
     if (storedCodeOwnedBy(session)) return;
     releaseInvite(stored);
   }
@@ -624,7 +641,10 @@
   // after the confirm-email round trip, including on another device.
   // A waiting-for-approval error keeps the code for that same account.
   function redeemStoredInvite(session) {
-    if (inviteVisit && pendingCode() === inviteVisit && !inviteVisitChecked) return Promise.resolve();
+    var visitCode = inviteVisit && pendingCode() === inviteVisit;
+    if (visitCode && (inviteVisitReading || inviteVisitFailed || !inviteVisitChecked)) {
+      if (!(inviteVisitFailed && (inviteOwnerId() || inviteOwnerEmail() || inviteCodeFromSession(session)))) return Promise.resolve();
+    }
     dropForeignInvite(session);
     var stored = pendingCode();
     var code = (session && session.user) ? (stored || inviteCodeFromSession(session)) : '';
@@ -7334,14 +7354,15 @@
       if (token !== routeToken || location.hash !== requested) return;
       if (!session) {
         signedInNow = false;
-        finishInviteVisitCheck(null);
+        if (!inviteVisitReading && !inviteVisitFailed) finishInviteVisitCheck(null);
         if (publicRoot && !recoveryNow && (location.hash === '' || location.hash === '#')) return showLanding();
         hideLanding();
         return goSignedOutHome();
       }
       signedInNow = true;
       hideLanding();
-      finishInviteVisitCheck(session);
+      // A visit read still running, or one that failed, must not bind this account.
+      if (!inviteVisitReading && !inviteVisitFailed) finishInviteVisitCheck(session);
       dropForeignInvite(session);
       if (page === 'subscriptions') return renderSubscriptions();
       openSignedIn(token, requested, page);
