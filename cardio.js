@@ -151,6 +151,33 @@
     if (!state) return state;
     state.clockBase = usedMs(state);
     delete state.adjustAt;
+    delete state.adjustHold;
+    delete state.adjustFrom;
+    delete state.adjustOpened;
+    return state;
+  }
+  function windowOpen(state, now) {
+    if (state.adjustHold) return true;
+    return state.adjustAt != null && (now - state.adjustAt) <= 1500;
+  }
+  // Focusing a field marks where a new segment would start and holds the window
+  // open for the whole edit. The running segment stays put until a value changes,
+  // so focusing a field and leaving it unchanged does not split the workout.
+  function beginField(state, elapsedMs, nowMs) {
+    if (!state) return state;
+    var now = nowMs == null ? wallNow() : Number(nowMs);
+    if (!windowOpen(state, now)) {
+      state.adjustFrom = elapsedMs;
+      delete state.adjustOpened;
+    }
+    state.adjustHold = true;
+    return state;
+  }
+  // Leaving a field starts the 1.5s gap. A focus or tap inside that gap joins.
+  function endField(state, nowMs) {
+    if (!state) return state;
+    state.adjustHold = false;
+    state.adjustAt = nowMs == null ? wallNow() : Number(nowMs);
     return state;
   }
   // Player clock, including the test offset. The 1.5s adjust window uses this,
@@ -178,21 +205,35 @@
     if (state.rpeOn && state.rpe !== next.rpe) changed = true;
     if (!changed) return false;
     var now = nowMs == null ? wallNow() : Number(nowMs);
-    var within = state.adjustAt != null && (now - state.adjustAt) <= 1500;
+    var within = windowOpen(state, now);
     if (!within) {
-      var ms = activeMs(state, elapsedMs);
+      delete state.adjustFrom;
+      delete state.adjustOpened;
+    }
+    // A typed group starts at the first field focus. A tap with no open group
+    // starts at the tap. Later changes in the same window only update values.
+    if (!(within && state.adjustOpened)) {
+      var boundary = within && state.adjustFrom != null ? state.adjustFrom : elapsedMs;
+      var ms = activeMs(state, boundary);
       if (ms >= 1) state.segments.push(snap(state, ms));
+      state.adjustOpened = true;
     }
     if (state.paceOn) state.pace = next.pace;
     if (state.levelOn) state.level = next.level;
     if (state.rpeOn) state.rpe = next.rpe;
-    state.adjustAt = now;
+    if (!state.adjustHold) state.adjustAt = now;
     return true;
   }
   function seal(state, elapsedMs) {
     var ms = activeMs(state, elapsedMs);
     if (ms >= 1) state.segments.push(snap(state, ms));
-    if (state) delete state.adjustAt;
+    if (state) {
+      delete state.adjustAt;
+      delete state.adjustHold;
+      delete state.adjustFrom;
+      delete state.adjustOpened;
+      delete state.cardioDraft;
+    }
     return state;
   }
   function totalMs(state) {
@@ -588,6 +629,8 @@
     liveState: liveState,
     activeMs: activeMs,
     noteClock: noteClock,
+    beginField: beginField,
+    endField: endField,
     applyLive: applyLive,
     seal: seal,
     totalMs: totalMs,

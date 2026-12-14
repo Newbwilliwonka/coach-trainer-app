@@ -404,6 +404,7 @@ const data = M.emptyData();
     const page = document.querySelector('.pl');
     input.focus();
     page.dataset.mark = 'stay';
+    const before = document.querySelector('.cd-detail').textContent;
     input.value = '9';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.value = '9.5';
@@ -414,6 +415,8 @@ const data = M.emptyData();
       marked: document.querySelector('.pl').dataset.mark === 'stay',
       value: input.value,
       pace: window.__wbPlayer.results[window.__wbPlayer.idx].pace,
+      detail: document.querySelector('.cd-detail').textContent,
+      before: before,
       idx: window.__wbPlayer.idx
     };
   });
@@ -421,8 +424,21 @@ const data = M.emptyData();
   assert.strictEqual(typedPace.connected, true);
   assert.strictEqual(typedPace.marked, true);
   assert.strictEqual(typedPace.value, '9.5');
-  assert.strictEqual(typedPace.pace, 9.5);
+  assert.strictEqual(typedPace.pace, 7.5);
+  assert.strictEqual(typedPace.detail, typedPace.before);
   assert.strictEqual(typedPace.idx, 0);
+  await p.keyboard.press('Enter');
+  const painted = await p.evaluate(() => document.querySelector('.cd-detail').textContent);
+  assert.ok(painted.indexOf('9.5') >= 0, painted);
+  await p.evaluate(() => {
+    const input = document.querySelector('[data-cd-in="level"]');
+    input.focus();
+    input.value = '4';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.blur();
+  });
+  const blurred = await p.evaluate(() => document.querySelector('.cd-detail').textContent);
+  assert.ok(blurred.indexOf('9.5') >= 0 && blurred.indexOf('Incline 4') >= 0, blurred);
   await p.click('[data-sel="1"]');
   await p.waitForFunction(() => window.__wbPlayer.idx === 1);
   const carried = await p.evaluate(() => {
@@ -432,6 +448,27 @@ const data = M.emptyData();
   assert.strictEqual(carried.idx, 1);
   assert.strictEqual(carried.name, 'Goblet squat');
   assert.strictEqual(carried.pace, 9.5);
+
+  await open(shortW, '#/play/');
+  await p.click('.pl-screen');
+  await p.waitForFunction(() => window.__wbPlayer.running);
+  await advance(2000);
+  await p.evaluate(() => {
+    const input = document.querySelector('[data-cd-in="pace"]');
+    input.focus();
+    input.value = '8';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.value = '8.5';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await advance(7000);
+  await p.waitForFunction(() => window.__wbPlayer.phase === 'complete');
+  const endedTyped = await p.evaluate(() => {
+    const segs = window.__wbPlayer.results[0].segments;
+    return { paces: segs.map(function (seg) { return seg.pace; }), last: segs[segs.length - 1].pace };
+  });
+  assert.strictEqual(endedTyped.last, 8.5, JSON.stringify(endedTyped));
+  assert.ok(endedTyped.paces.indexOf(8) < 0, JSON.stringify(endedTyped));
 
   await open(full, '#/play/');
   await p.click('[data-sel="1"]', { button: 'right' });

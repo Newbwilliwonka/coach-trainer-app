@@ -148,6 +148,7 @@
     if (!S || S.idx == null || !window.WBCardio) return;
     var ex = exOf(S.idx);
     if (!ex || ex.mode !== 'cardio') return;
+    flushCardioDraft(false);
     var r = res(S.idx);
     WBCardio.seal(r, cardioElapsedMs());
     if (andLog && WBCardio.totalMs(r) >= 1) log(S.idx);
@@ -231,6 +232,7 @@
     logResting(); S.running = false; if (S.run) { S.nodes = []; S.run = null; } S.phase = 'complete'; S.prompt = true; render();
   }
   function togglePause() {
+    if (S && exOf(S.idx).mode === 'cardio') flushCardioDraft(false);
     if (!(S.phase === 'work' || S.phase === 'rest' || S.phase === 'standoff') || (S.phase === 'work' && exOf(S.idx).mode === 'reps' && cfg(S.idx).repsType !== 'static')) return;
     if (S.running) { S.acc += now() - S.t0; S.running = false; stopTones(); }
     else { S.t0 = now(); S.running = true; S.toneMark = runMs(); scheduleTones(); }
@@ -263,7 +265,7 @@
       }
       if (ex.mode === 'stopwatch') { r.laps = []; r.durationMs = 0; delete r.eventResults; } // redo starts unmarked
       // First tap only. Pause and resume keep the baseline already stored on the result.
-      if (ex.mode === 'cardio' && window.WBCardio) WBCardio.noteClock(r);
+      if (ex.mode === 'cardio' && window.WBCardio) { flushCardioDraft(false); WBCardio.noteClock(r); }
       startTimer('work'); return render();
     }
     if (ex.mode === 'stopwatch' && S.phase === 'work') {
@@ -349,7 +351,7 @@
       return advance();
     }
   }
-  function select(i) { if (i === S.idx) return; enterStep(i); }
+  function select(i) { if (!S || i === S.idx) return; enterStep(i); }
   // Rest end in seconds from Start, for a timer run. Matches the schedule built by timerSchedule.
   function timerRestEndSec() {
     var set = S.queue[S.idx].set;
@@ -769,36 +771,60 @@
       '<button type="button" data-cd="' + field + '" data-d="' + delta + '" aria-label="Increase ' + esc(label) + '">+</button></div></div>';
   }
   var cardioCommit = false;
-  // Write a typed Cardio number into the live set as each character lands.
-  // No paint here: the caret stays, and a later blur or carousel tap cannot drop it.
-  function writeCardioInput(el) {
-    if (cardioCommit || !S || !el || !window.WBCardio || !el.isConnected) return;
-    var field = el.getAttribute('data-cd-in');
-    if (!field) return;
-    var parsed = field === 'rpe' ? WBCardio.rpeValue(el.value) : WBCardio.tenth(el.value);
-    if (!parsed.ok || parsed.value == null) return;
-    var patch = {};
-    patch[field] = parsed.value;
-    cardioCommit = true;
-    WBCardio.applyLive(res(S.idx), cardioElapsedMs(), patch, now());
-    cardioCommit = false;
+  function cardioShown(r, field, formatted) {
+    if (r.cardioDraft && r.cardioDraft[field] != null) return String(r.cardioDraft[field]);
+    return formatted;
   }
-  function commitCardioInput(el) {
-    if (cardioCommit || !S || !el || !window.WBCardio || !el.isConnected) return;
+  // Keystrokes stay a draft. The caret is not disturbed and no prefix is applied.
+  function writeCardioInput(el) {
+    if (!S || !el || !el.isConnected) return;
     var field = el.getAttribute('data-cd-in');
     if (!field) return;
     var r = res(S.idx);
-    var parsed = field === 'rpe' ? WBCardio.rpeValue(el.value) : WBCardio.tenth(el.value);
+    if (!r.cardioDraft) r.cardioDraft = {};
+    r.cardioDraft[field] = el.value;
+  }
+  function flushCardioDraft(andRender) {
+    if (cardioCommit || !S || S.idx == null || !window.WBCardio) return false;
+    var ex = exOf(S.idx);
+    if (!ex || ex.mode !== 'cardio') return false;
+    var r = res(S.idx);
+    var active = document.activeElement;
+    var activeField = active && active.getAttribute && S.root && S.root.contains(active) ? active.getAttribute('data-cd-in') : '';
+    if (activeField) {
+      if (!r.cardioDraft) r.cardioDraft = {};
+      r.cardioDraft[activeField] = active.value;
+    }
+    var changed = false;
+    if (r.cardioDraft) {
+      ['pace', 'level', 'rpe'].forEach(function (field) {
+        if (r.cardioDraft[field] == null) return;
+        var parsed = field === 'rpe' ? WBCardio.rpeValue(r.cardioDraft[field]) : WBCardio.tenth(r.cardioDraft[field]);
+        if (!parsed.ok || parsed.value == null) return;
+        var patch = {};
+        patch[field] = parsed.value;
+        cardioCommit = true;
+        if (WBCardio.applyLive(r, cardioElapsedMs(), patch, now())) changed = true;
+        cardioCommit = false;
+      });
+      delete r.cardioDraft;
+    }
+    if (r.adjustHold) WBCardio.endField(r, now());
+    if (changed && andRender) render();
+    return changed;
+  }
+  function commitCardioInput(el) {
+    if (!S || !el || !window.WBCardio || !el.isConnected) return;
+    var field = el.getAttribute('data-cd-in');
+    if (!field) return;
+    var r = res(S.idx);
+    if (!r.cardioDraft) r.cardioDraft = {};
+    r.cardioDraft[field] = el.value;
+    var changed = flushCardioDraft(false);
     function show() {
       if (!el.isConnected) return;
       el.value = field === 'pace' ? WBCardio.formatPace(r.pace) : field === 'level' ? WBCardio.formatLevel(r.level) : WBCardio.formatRpe(r.rpe);
     }
-    if (!parsed.ok || parsed.value == null) { show(); return; }
-    var patch = {};
-    patch[field] = parsed.value;
-    cardioCommit = true;
-    var changed = WBCardio.applyLive(r, cardioElapsedMs(), patch, now());
-    cardioCommit = false;
     if (changed) render();
     else show();
   }
@@ -832,9 +858,9 @@
     var cdStatus = r.logged ? '<span class="pl-ok">✓ Logged</span>' : (S.track === false ? '<span class="pl-untracked">Not tracked</span>' : '<span class="mute">Tracking</span>');
     var round = st.of > 1 ? ' · ' + st.set + '/' + st.of : '';
     h += '<div class="cd-controls pl-track"><div class="pl-th"><span><b>' + esc(ex.name) + '</b>' + round + '</span>' + cdStatus + '</div><div class="pl-fields">';
-    if (r.paceOn) h += cardioStep('pace', 'Pace (' + (r.paceUnit === 'kph' ? 'kph' : 'mph') + ')', C.formatPace(r.pace), 0.5, true);
-    if (r.rpeOn) h += cardioStep('rpe', 'RPE (1–10)', C.formatRpe(r.rpe), 1, false);
-    if (r.levelOn) h += cardioStep('level', C.kindLabel(r.levelKind), C.formatLevel(r.level), 1, true);
+    if (r.paceOn) h += cardioStep('pace', 'Pace (' + (r.paceUnit === 'kph' ? 'kph' : 'mph') + ')', cardioShown(r, 'pace', C.formatPace(r.pace)), 0.5, true);
+    if (r.rpeOn) h += cardioStep('rpe', 'RPE (1–10)', cardioShown(r, 'rpe', C.formatRpe(r.rpe)), 1, false);
+    if (r.levelOn) h += cardioStep('level', C.kindLabel(r.levelKind), cardioShown(r, 'level', C.formatLevel(r.level)), 1, true);
     h += '<div class="cd-note">Live changes in the tracker<br>are listed as segments.</div>';
     h += '</div></div>';
     h += agendaHtml(i);
@@ -1113,6 +1139,26 @@
     if (e.target.getAttribute && e.target.getAttribute('data-cd-in')) { writeCardioInput(e.target); return; }
     var f = e.target.dataset.f; if (!f) return; var si = e.target.dataset.si != null ? +e.target.dataset.si : S.idx, v = M.num(e.target.value); res(si)[f] = v === null || isNaN(v) ? null : Math.max(0, v);
   }
+  function onCardioFocusIn(ev) {
+    var t = ev.target;
+    if (!t || !t.getAttribute || !t.getAttribute('data-cd-in') || !S || !window.WBCardio) return;
+    var ex = exOf(S.idx);
+    if (!ex || ex.mode !== 'cardio') return;
+    WBCardio.beginField(res(S.idx), cardioElapsedMs(), now());
+  }
+  function onCardioFocusOut(ev) {
+    var t = ev.target;
+    if (!t || !t.hasAttribute || !t.hasAttribute('data-cd-in')) return;
+    commitCardioInput(t);
+  }
+  function bindCardioFocus(root, removeOnly) {
+    if (!root) return;
+    root.removeEventListener('focusin', onCardioFocusIn);
+    root.removeEventListener('focusout', onCardioFocusOut);
+    if (removeOnly) return;
+    root.addEventListener('focusin', onCardioFocusIn);
+    root.addEventListener('focusout', onCardioFocusOut);
+  }
 
   var api = {
     mount: function (root, w, data, persist, onExit, opts) {
@@ -1130,11 +1176,8 @@
       S = { root: root, w: play, data: data, persist: persist, onExit: onExit, queue: M.buildPlayQueue(play), results: {}, startedAt: Date.now(), acc: 0, running: false, nodes: [], track: !(opts && opts.track === false), programId: opts && opts.programId || null, reschedule: opts && opts.reschedule || null };
       document.body.classList.add('playing');
       root.onclick = onClick; root.oninput = onInput; root.onchange = onInput;
-      root.onfocusout = function (ev) {
-        var t = ev.target;
-        if (!t || !t.hasAttribute || !t.hasAttribute('data-cd-in')) return;
-        commitCardioInput(t);
-      };
+      // Chrome does not call the onfocusin / onfocusout properties. Listeners do.
+      bindCardioFocus(root);
       root.onkeydown = function (ev) {
         var t = ev.target;
         if (!t || !t.hasAttribute || !t.hasAttribute('data-cd-in') || ev.key !== 'Enter') return;
@@ -1153,7 +1196,7 @@
     step: function () { if (S) tick(true); },
     redraw: function () { if (S) render(); },
     selectStep: function (i) { if (S && i >= 0 && i < S.queue.length) select(i); },
-    unmount: function () { if (!S) return; stopTones(); cancelAnimationFrame(S.raf); if (S.upnextTimer) clearTimeout(S.upnextTimer); S.running = false; document.removeEventListener('visibilitychange', onVis); WBClock.unlockScreen(); S = null; },
+    unmount: function () { if (!S) return; stopTones(); cancelAnimationFrame(S.raf); if (S.upnextTimer) clearTimeout(S.upnextTimer); S.running = false; document.removeEventListener('visibilitychange', onVis); bindCardioFocus(S.root, true); WBClock.unlockScreen(); S = null; },
     requestEnd: function () {
       if (!S) return; if (S.done) return S.onExit();
       if (S.track === false) {

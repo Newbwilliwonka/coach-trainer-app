@@ -243,6 +243,119 @@ function liveRun() {
   assert.strictEqual(s.pace, 7);
 })();
 
+// R340: a typed field stays one segment however long it takes. Prefixes are not applied.
+(function slowTypeOneField() {
+  const s = liveRun();
+  C.beginField(s, 5000, 10000);
+  C.applyLive(s, 9000, { pace: 8.5 }, 16000);
+  assert.strictEqual(s.segments.length, 1);
+  assert.strictEqual(s.segments[0].ms, 5000);
+  assert.strictEqual(s.segments[0].pace, 6);
+  assert.ok(!s.segments.some(function (seg) { return seg.pace === 8; }));
+  assert.strictEqual(s.pace, 8.5);
+  C.endField(s, 16000);
+  C.seal(s, 9000);
+  assert.strictEqual(s.segments.length, 2);
+  assert.strictEqual(s.segments[1].pace, 8.5);
+  assert.strictEqual(s.segments[1].ms, 4000);
+  assert.strictEqual(s.adjustHold, undefined);
+  assert.strictEqual(s.cardioDraft, undefined);
+})();
+(function threeFieldsOneSegment() {
+  const s = liveRun();
+  C.beginField(s, 5000, 0);
+  C.applyLive(s, 8000, { pace: 7 }, 3000);
+  C.endField(s, 3000);
+  C.beginField(s, 9000, 4000);
+  C.applyLive(s, 12000, { level: 4 }, 7000);
+  C.endField(s, 7000);
+  C.beginField(s, 13000, 8000);
+  C.applyLive(s, 16000, { rpe: 8 }, 11000);
+  C.endField(s, 11000);
+  C.seal(s, 16000);
+  assert.strictEqual(s.segments.length, 2);
+  assert.strictEqual(s.segments[1].pace, 7);
+  assert.strictEqual(s.segments[1].level, 4);
+  assert.strictEqual(s.segments[1].rpe, 8);
+  assert.strictEqual(s.segments[1].ms, 11000);
+})();
+(function fieldGapOpensSegment() {
+  const s = liveRun();
+  C.beginField(s, 5000, 0);
+  C.applyLive(s, 8000, { pace: 7 }, 3000);
+  C.endField(s, 3000);
+  C.beginField(s, 11000, 6000);
+  C.applyLive(s, 14000, { level: 4 }, 9000);
+  C.endField(s, 9000);
+  C.seal(s, 14000);
+  assert.strictEqual(s.segments.length, 3);
+  assert.strictEqual(s.segments[1].pace, 7);
+  assert.strictEqual(s.segments[1].level, 2);
+  assert.strictEqual(s.segments[2].level, 4);
+  assert.strictEqual(s.segments[2].pace, 7);
+})();
+(function tapAndFieldJoin() {
+  const s = liveRun();
+  C.applyLive(s, 5000, { pace: 6.5 }, 10000);
+  C.beginField(s, 6000, 11000);
+  C.applyLive(s, 8000, { level: 5 }, 13000);
+  C.endField(s, 13000);
+  C.seal(s, 8000);
+  assert.strictEqual(s.segments.length, 2);
+  assert.strictEqual(s.segments[0].pace, 6);
+  assert.strictEqual(s.segments[1].pace, 6.5);
+  assert.strictEqual(s.segments[1].level, 5);
+  assert.strictEqual(s.segments[1].ms, 3000);
+})();
+// The new segment starts when the first field is focused, not when the number is committed.
+(function segmentStartsAtFirstFocus() {
+  const s = liveRun();
+  C.beginField(s, 4000, 0);
+  C.applyLive(s, 9000, { pace: 8.5 }, 5000);
+  assert.strictEqual(s.segments.length, 1);
+  assert.strictEqual(s.segments[0].ms, 4000);
+  assert.strictEqual(s.segments[0].pace, 6);
+  assert.strictEqual(s.pace, 8.5);
+  C.endField(s, 5000);
+  C.seal(s, 9000);
+  assert.strictEqual(s.segments[1].ms, 5000);
+  assert.strictEqual(s.segments[1].pace, 8.5);
+  assert.strictEqual(s.adjustFrom, undefined);
+  assert.strictEqual(s.adjustOpened, undefined);
+})();
+// Leaving the first field unchanged still marks its focus. The next field, inside 1.5s, continues from that time.
+(function unchangedFieldStillMarksTheStart() {
+  const s = liveRun();
+  C.beginField(s, 4000, 0);
+  C.endField(s, 1000);
+  C.beginField(s, 5500, 2000);
+  C.applyLive(s, 9000, { level: 4 }, 5000);
+  C.endField(s, 5000);
+  C.seal(s, 9000);
+  assert.strictEqual(s.segments.length, 2);
+  assert.strictEqual(s.segments[0].ms, 4000);
+  assert.strictEqual(s.segments[0].level, 2);
+  assert.strictEqual(s.segments[1].level, 4);
+  assert.strictEqual(s.segments[1].ms, 5000);
+})();
+(function focusWithoutChangeDoesNotSplit() {
+  const s = liveRun();
+  C.beginField(s, 4000, 0);
+  C.endField(s, 3000);
+  C.seal(s, 10000);
+  assert.strictEqual(s.segments.length, 1);
+  assert.strictEqual(s.segments[0].ms, 10000);
+  assert.strictEqual(s.segments[0].pace, 6);
+  const later = liveRun();
+  C.beginField(later, 2000, 0);
+  C.endField(later, 1000);
+  C.applyLive(later, 8000, { pace: 7 }, 4000);
+  assert.strictEqual(later.segments.length, 1);
+  assert.strictEqual(later.segments[0].ms, 8000);
+  assert.strictEqual(later.segments[0].pace, 6);
+  assert.strictEqual(later.pace, 7);
+})();
+
 const planned = { timeSec: 1200, pace: 6, paceUnit: 'mph', level: 2, levelKind: 'incline', rpe: 6 };
 const sample = [
   { sec: 300, pace: 4, paceUnit: 'mph', level: 1, levelKind: 'incline', rpe: 3 },
