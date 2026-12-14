@@ -98,6 +98,8 @@ assert.ok(app.indexOf('Lifetime beta pricing for the first 100 subscribers') !==
 assert.ok(app.indexOf('Choosing a plan saves your selection.') === -1);
 assert.ok(!/sold out|beta has ended|Beta ended/i.test(app));
 assert.ok(auth.indexOf("callBilling('create-checkout-session', { plan: planId }, 'Checkout could not be started.')") !== -1);
+assert.ok(auth.indexOf('opts.timeout = 20000') !== -1);
+assert.ok(auth.indexOf('checkoutFlight') !== -1);
 assert.ok(auth.indexOf("callBilling('create-portal-session', {}, 'The billing page could not be opened.')") !== -1);
 assert.ok(auth.indexOf("c.functions.invoke('change-subscription', { body: { plan: planId } })") !== -1);
 assert.ok(app.indexOf('Starts now. Today your card is charged only the difference for the rest of this billing month.') !== -1);

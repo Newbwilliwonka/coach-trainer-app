@@ -147,6 +147,7 @@ const paying = {
   await fresh.evaluate(function () { document.querySelector('[data-plan=enthusiast]').click(); });
   assert.deepStrictEqual(await fresh.evaluate(function () { return window.__calls; }), ['trainer']);
   await fresh.screenshot({ path: OUT + '/subscriptions-starting.png' });
+  await fresh.screenshot({ path: OUT + '/checkout-loading-390.png' });
   await fresh.evaluate(function () { window.__gate.resolve('https://checkout.stripe.com/c/pay/cs_test_trainer'); });
   await waitHit(fresh, 'https://checkout.stripe.com/c/pay/cs_test_trainer');
 
@@ -183,6 +184,8 @@ const paying = {
     name: 'create-checkout-session',
     body: { plan: 'enthusiast' }
   });
+  await refused.evaluate(function () { window.scrollTo(0, 0); });
+  await refused.screenshot({ path: OUT + '/checkout-error-retry-390.png' });
 
   await refused.evaluate(function () {
     window.__wbTestDb.functions.invoke = function () {
