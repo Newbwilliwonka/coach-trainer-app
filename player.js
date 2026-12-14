@@ -854,7 +854,7 @@
         (lg ? '<i class="pl-ck">✓</i>' : '') + (upcoming ? '<span class="pl-tile-next">Next</span>' : '') + '<span class="pl-tile-name">' + esc(e2.name) + '</span><span class="pl-frame">' + carouselMedia(e2) + '</span></span></button>';
     }
     carHtml += '</div>';
-    h += '<div class="pl-stage">' + carHtml + '<div class="pl-main"><div class="pl-screen ' + (resting ? 'is-rest' : '') + (timedWork ? ' is-work' : '') + (sw ? ' is-static' : '') + (choose ? ' is-choose' : '') + (interval ? ' is-interval' : '') + '"' + (sw || choose ? '' : ' data-p="primary" role="button" aria-label="' + esc(primaryLabel(ex)) + '"') + '>' + (sw ? '' : '<div class="pl-hint">' + esc(hint(ex)) + '</div>') +
+    h += '<div class="pl-stage">' + carHtml + '<div class="pl-main"><div class="pl-screen ' + (resting ? 'is-rest' : '') + (timedWork ? ' is-work' : '') + (sw ? ' is-static' : '') + (choose ? ' is-choose' : '') + (interval ? ' is-interval' : '') + '"' + (sw || choose ? '' : ' data-p="primary" role="button" aria-label="' + esc(primaryLabel(ex)) + '"') + '>' + (sw ? '' : '<div class="pl-hint">' + (hint(ex) ? '<span class="pl-hint-t">' + esc(hint(ex)) + '</span>' : '') + '</div>') +
       (resting || sw ? '' : '<div class="pl-media" aria-hidden="true">' + playerMedia(ex) + '</div>') +
       (resting ? '<div class="pl-rest-veil" id="rest-veil" aria-hidden="true"></div>' : '') +
       '<div class="pl-top">' + (repsTag ? '' : '<span class="pl-chip">' + esc(chip) + '</span>') + (st.groupId ? '<span class="pl-chip ss">Superset</span>' : '') + '</div>' + previewTag() +

@@ -450,7 +450,8 @@ body.playing #nav-links,body.playing #me-slot,body.playing #account-me,body.play
 .pl-paused .pl-resume{left:calc(50% - 14px);margin-left:0}
 .pl-paused .pl-skip{left:calc(50% + 56px)}
 .pl-hint{position:absolute;top:auto;left:auto;right:12px;bottom:12px;transform:none;box-sizing:border-box;height:20px;display:inline-flex;align-items:center;text-align:center;font-size:12px;line-height:12px;font-weight:700;color:#111827;background:#e5e7eb;border:0;border-radius:4px;padding:0 10px;pointer-events:none;z-index:3}
-.pl-screen:has(#pv-not-tracked) .pl-hint{max-width:calc(100% - 190px);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.pl-screen:has(#pv-not-tracked) .pl-hint{max-width:calc(100% - 190px)}
+.pl-screen:has(#pv-not-tracked) .pl-hint-t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pl-hint:empty{display:none}
 .pl-flash{display:none}
 @keyframes plf{0%{opacity:0;transform:scale(.7)}20%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1.25)}}
