@@ -880,10 +880,10 @@ const ART = '/opt/cursor/artifacts';
   });
   await failedRead.goto(URL + '?invite=ABCD2345#/join', { waitUntil: 'domcontentloaded' });
   await failedRead.waitForFunction(function () {
-    var field = document.getElementById('invite-code');
-    return field && field.value === 'ABCD-2345'
-      && sessionStorage.getItem('wb.invite') === 'ABCD2345'
-      && !sessionStorage.getItem('wb.inviteUser');
+    return location.hash === '#/join'
+      && !sessionStorage.getItem('wb.invite')
+      && !sessionStorage.getItem('wb.inviteUser')
+      && !sessionStorage.getItem('wb.inviteEmail');
   });
   await failedRead.click('[data-auth=switch]');
   await failedRead.waitForSelector('[data-auth=in]');
@@ -893,8 +893,10 @@ const ART = '/opt/cursor/artifacts';
   await failedRead.waitForFunction(function () {
     return window.__signedInAs === 'fail@example.com'
       && window.__redeemed === 0
-      && sessionStorage.getItem('wb.invite') === 'ABCD2345'
-      && sessionStorage.getItem('wb.inviteUser') !== 'fail-user'
+      && !window.__redeemCode
+      && !sessionStorage.getItem('wb.invite')
+      && !sessionStorage.getItem('wb.inviteUser')
+      && !sessionStorage.getItem('wb.inviteEmail')
       && document.getElementById('account-card');
   });
   await failedRead.close();
