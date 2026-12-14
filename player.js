@@ -153,7 +153,15 @@
     WBCardio.seal(r, cardioElapsedMs());
     if (andLog && WBCardio.totalMs(r) >= 1) log(S.idx);
   }
-  function logRound(i) { roundMembers(i).forEach(log); } // final rest / interrupt logs remaining members
+  function cardioUnstarted(r) {
+    return !!(r && r.mode === 'cardio' && r.clockBase == null && !(r.segments && r.segments.length));
+  }
+  function logRound(i) { // final rest / interrupt logs remaining members
+    roundMembers(i).forEach(function (mi) {
+      if (cardioUnstarted(res(mi))) return; // never tapped: leave it unlogged
+      log(mi);
+    });
+  }
   function logResting() { if (S.phase === 'rest') logRound(S.idx); } // rest end/interrupt/End-during-rest
   function logOnLeave() {
     // Non-final SS: log this member as the next in the round initiates. Non-SS / final-no-rest unchanged.
@@ -166,8 +174,7 @@
     var q = S.queue[S.idx]; if (!q || !q.groupId) return;
     roundMembers(S.idx).forEach(function (mi) {
       var r = S.results[mi];
-      if (!r || r.logged) return;
-      if (r.mode === 'cardio' && r.clockBase == null && !(r.segments && r.segments.length)) return;
+      if (!r || r.logged || cardioUnstarted(r)) return;
       log(mi);
     });
   }
@@ -496,7 +503,7 @@
     if (!s.results.length) h += '<p class="mute">Nothing was logged.</p>';
     else h += '<p class="mute" data-save-note></p>';
     s.results.forEach(function (r) {
-      h += '<div class="pl-row"><div class="grow"><b>' + esc(r.name) + '</b> <span class="mute">' + (r.mode === 'stopwatch' ? 'attempt ' : r.mode === 'cardio' ? 'cardio ' : 'set ') + (r.mode === 'cardio' ? '' : r.set + '/' + r.of) + '</span><div class="mute">' + esc(resultLine(r)) + '</div>' +
+      h += '<div class="pl-row"><div class="grow"><b>' + esc(r.name) + '</b> <span class="mute">' + (r.mode === 'stopwatch' ? 'attempt ' : r.mode === 'cardio' ? 'cardio ' : 'set ') + (r.mode === 'cardio' ? (r.of > 1 ? r.set + '/' + r.of : '') : r.set + '/' + r.of) + '</span><div class="mute">' + esc(resultLine(r)) + '</div>' +
         (r.laps && r.laps.length ? '<div class="pl-laps sm">' + r.laps.map(function (l, k) { return '<span>L' + (k + 1) + ' ' + M.formatStopwatch(l.lapMs) + '</span>'; }).join('') + '</div>' : '') +
         eventSummaryHtml(r) + '</div></div>';
     });
@@ -764,11 +771,31 @@
     if (S.track !== false) return '';
     return '<span class="tag" id="pv-not-tracked"><svg class="pl-eye" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>Preview, not tracked</span>';
   }
-  function cardioStep(field, label, value, delta, deci) {
+  function cardioStep(field, label, value, delta, deci, si) {
+    var at = ' data-si="' + si + '"';
     return '<div class="pl-f"><span>' + esc(label) + '</span><div class="pl-step">' +
-      '<button type="button" data-cd="' + field + '" data-d="-' + delta + '" aria-label="Decrease ' + esc(label) + '">−</button>' +
-      '<input class="' + (deci ? 'cd-deci' : 'cd-int') + '" data-cd-in="' + field + '" inputmode="' + (deci ? 'decimal' : 'numeric') + '" aria-label="' + esc(label) + '" value="' + esc(value) + '" autocomplete="off" autocorrect="off" spellcheck="false">' +
-      '<button type="button" data-cd="' + field + '" data-d="' + delta + '" aria-label="Increase ' + esc(label) + '">+</button></div></div>';
+      '<button type="button" data-cd="' + field + '" data-d="-' + delta + '"' + at + ' aria-label="Decrease ' + esc(label) + '">−</button>' +
+      '<input class="' + (deci ? 'cd-deci' : 'cd-int') + '" data-cd-in="' + field + '"' + at + ' inputmode="' + (deci ? 'decimal' : 'numeric') + '" aria-label="' + esc(label) + '" value="' + esc(value) + '" autocomplete="off" autocorrect="off" spellcheck="false">' +
+      '<button type="button" data-cd="' + field + '" data-d="' + delta + '"' + at + ' aria-label="Increase ' + esc(label) + '">+</button></div></div>';
+  }
+  function cardioFieldsHtml(r, si) {
+    var C = window.WBCardio, h = '';
+    if (!C || !r) return h;
+    if (r.paceOn) h += cardioStep('pace', 'Pace (' + (r.paceUnit === 'kph' ? 'kph' : 'mph') + ')', cardioShown(r, 'pace', C.formatPace(r.pace)), 0.5, true, si);
+    if (r.rpeOn) h += cardioStep('rpe', 'RPE (1–10)', cardioShown(r, 'rpe', C.formatRpe(r.rpe)), 1, false, si);
+    if (r.levelOn) h += cardioStep('level', C.kindLabel(r.levelKind), cardioShown(r, 'level', C.formatLevel(r.level)), 1, true, si);
+    h += '<div class="cd-note">Live changes in the tracker<br>are listed as segments.</div>';
+    return h;
+  }
+  function cardioSi(el) {
+    if (el && el.getAttribute && el.getAttribute('data-si') != null && el.getAttribute('data-si') !== '') return +el.getAttribute('data-si');
+    return S.idx;
+  }
+  // Shared-rest edits land on a Cardio that already finished. The live step is the other member.
+  function sealedCardioEdit(si) {
+    if (!S || si == null || si === S.idx || S.phase !== 'rest') return false;
+    var ex = exOf(si);
+    return !!(ex && ex.mode === 'cardio');
   }
   var cardioCommit = false;
   function cardioShown(r, field, formatted) {
@@ -780,22 +807,25 @@
     if (!S || !el || !el.isConnected) return;
     var field = el.getAttribute('data-cd-in');
     if (!field) return;
-    var r = res(S.idx);
+    var r = res(cardioSi(el));
     if (!r.cardioDraft) r.cardioDraft = {};
     r.cardioDraft[field] = el.value;
   }
-  function flushCardioDraft(andRender) {
-    if (cardioCommit || !S || S.idx == null || !window.WBCardio) return false;
-    var ex = exOf(S.idx);
+  function flushCardioDraft(andRender, si) {
+    if (cardioCommit || !S || !window.WBCardio) return false;
+    if (si == null) si = S.idx;
+    var ex = exOf(si);
     if (!ex || ex.mode !== 'cardio') return false;
-    var r = res(S.idx);
+    var r = res(si);
     var active = document.activeElement;
-    var activeField = active && active.getAttribute && S.root && S.root.contains(active) ? active.getAttribute('data-cd-in') : '';
+    var activeField = '';
+    if (active && active.getAttribute && S.root && S.root.contains(active) && cardioSi(active) === si) activeField = active.getAttribute('data-cd-in') || '';
     if (activeField) {
       if (!r.cardioDraft) r.cardioDraft = {};
       r.cardioDraft[activeField] = active.value;
     }
     var changed = false;
+    var sealed = sealedCardioEdit(si);
     if (r.cardioDraft) {
       ['pace', 'level', 'rpe'].forEach(function (field) {
         if (r.cardioDraft[field] == null) return;
@@ -804,12 +834,12 @@
         var patch = {};
         patch[field] = parsed.value;
         cardioCommit = true;
-        if (WBCardio.applyLive(r, cardioElapsedMs(), patch, now())) changed = true;
+        if (sealed ? WBCardio.reviseLast(r, patch) : WBCardio.applyLive(r, cardioElapsedMs(), patch, now())) changed = true;
         cardioCommit = false;
       });
       delete r.cardioDraft;
     }
-    if (r.adjustHold) WBCardio.endField(r, now());
+    if (!sealed && r.adjustHold) WBCardio.endField(r, now());
     if (changed && andRender) render();
     return changed;
   }
@@ -817,10 +847,11 @@
     if (!S || !el || !window.WBCardio || !el.isConnected) return;
     var field = el.getAttribute('data-cd-in');
     if (!field) return;
-    var r = res(S.idx);
+    var si = cardioSi(el);
+    var r = res(si);
     if (!r.cardioDraft) r.cardioDraft = {};
     r.cardioDraft[field] = el.value;
-    var changed = flushCardioDraft(false);
+    var changed = flushCardioDraft(false, si);
     function show() {
       if (!el.isConnected) return;
       el.value = field === 'pace' ? WBCardio.formatPace(r.pace) : field === 'level' ? WBCardio.formatLevel(r.level) : WBCardio.formatRpe(r.rpe);
@@ -828,17 +859,20 @@
     if (changed) render();
     else show();
   }
-  function adjustCardio(field, delta) {
+  function adjustCardio(field, delta, si) {
     if (!S || !window.WBCardio) return;
-    var input = S.root.querySelector('[data-cd-in="' + field + '"]');
+    if (si == null) si = S.idx;
+    var input = S.root.querySelector('[data-cd-in="' + field + '"][data-si="' + si + '"]');
+    if (!input) input = S.root.querySelector('[data-cd-in="' + field + '"]');
     if (input) commitCardioInput(input);
     if (!S) return;
-    var r = res(S.idx);
+    var r = res(si);
     var patch = {};
     if (field === 'pace') patch.pace = WBCardio.stepPace(r.pace, delta);
     else if (field === 'level') patch.level = WBCardio.stepLevel(r.level, delta);
     else patch.rpe = WBCardio.stepRpe(r.rpe, delta);
-    WBCardio.applyLive(r, cardioElapsedMs(), patch, now());
+    if (sealedCardioEdit(si)) WBCardio.reviseLast(r, patch);
+    else WBCardio.applyLive(r, cardioElapsedMs(), patch, now());
     render();
   }
   function renderCardio() {
@@ -850,7 +884,7 @@
     h += '<div class="pl-screen" data-p="primary" role="button" aria-label="' + esc(primaryLabel(ex)) + '">';
     h += '<div class="pl-hint" id="cd-tap">' + (hint(ex) ? '<span class="pl-hint-t">' + esc(hint(ex)) + '</span>' : '') + '</div>';
     h += '<div class="pl-media" aria-hidden="true">' + playerMedia(ex) + '</div>';
-    h += '<div class="pl-top"><span class="pl-chip">Cardio</span></div>' + previewTag();
+    h += '<div class="pl-top"><span class="pl-chip">Cardio</span>' + (st.groupId ? '<span class="pl-chip ss">Superset</span>' : '') + '</div>' + previewTag();
     h += '<div class="pl-ro" id="ro">' + readout() + '</div>';
     h += '<div class="pl-bar"><i id="pg"></i></div></div>';
     h += '<div class="pl-info"><div class="pl-name">' + esc(ex.name) + '</div>' + metaHtml(i) + '</div>';
@@ -858,10 +892,7 @@
     var cdStatus = r.logged ? '<span class="pl-ok">✓ Logged</span>' : (S.track === false ? '<span class="pl-untracked">Not tracked</span>' : '<span class="mute">Tracking</span>');
     var round = st.of > 1 ? ' · ' + st.set + '/' + st.of : '';
     h += '<div class="cd-controls pl-track"><div class="pl-th"><span><b>' + esc(ex.name) + '</b>' + round + '</span>' + cdStatus + '</div><div class="pl-fields">';
-    if (r.paceOn) h += cardioStep('pace', 'Pace (' + (r.paceUnit === 'kph' ? 'kph' : 'mph') + ')', cardioShown(r, 'pace', C.formatPace(r.pace)), 0.5, true);
-    if (r.rpeOn) h += cardioStep('rpe', 'RPE (1–10)', cardioShown(r, 'rpe', C.formatRpe(r.rpe)), 1, false);
-    if (r.levelOn) h += cardioStep('level', C.kindLabel(r.levelKind), cardioShown(r, 'level', C.formatLevel(r.level)), 1, true);
-    h += '<div class="cd-note">Live changes in the tracker<br>are listed as segments.</div>';
+    h += cardioFieldsHtml(r, i);
     h += '</div></div>';
     h += agendaHtml(i);
     h += '<div class="cd-sofar"><div class="cd-kicker">Segments so far</div><div id="cd-list">';
@@ -932,6 +963,14 @@
     // tracking bar — during a shared superset rest, stack every round member's fields
     function trackBlock(mi) {
       var exT = exOf(mi), stT = S.queue[mi], rT = res(mi), out = '';
+      if (exT.mode === 'cardio') {
+        var roundBit = stT.of > 1 ? ' · ' + stT.set + '/' + stT.of : '';
+        var unstarted = cardioUnstarted(rT);
+        var cdStatus = rT.logged ? '<span class="pl-ok">✓ Logged</span>' : ((S.track === false || unstarted) ? '<span class="pl-untracked">Not tracked</span>' : '<span class="mute">Tracking</span>');
+        out += '<div class="pl-th"><span><b>' + esc(exT.name) + '</b>' + roundBit + '</span>' + cdStatus + '</div>';
+        out += '<div class="pl-fields">' + cardioFieldsHtml(rT, mi) + '</div>';
+        return out;
+      }
       var phrase = exT.mode === 'stopwatch' ? 'Attempt' : (stT.set + '/' + stT.of);
       var status = rT.logged ? '<span class="pl-ok">✓ Logged</span>' : (S.track === false ? '<span class="pl-untracked">Not tracked</span>' : '<span class="mute">Tracking</span>');
       out += '<div class="pl-th"><span><b>' + esc(exT.name) + '</b> · ' + phrase + '</span>' + status + '</div>';
@@ -949,10 +988,11 @@
       return out;
     }
     h += '<div class="pl-track">';
-    if (S.phase === 'rest' && st.groupId && mems.length > 1) mems.forEach(function (mi) { h += '<div class="pl-track-g">' + trackBlock(mi) + '</div>'; });
+    if (S.phase === 'rest' && st.groupId && mems.length > 1) mems.forEach(function (mi) { h += '<div class="pl-track-g' + (exOf(mi).mode === 'cardio' ? ' cd' : '') + '">' + trackBlock(mi) + '</div>'; });
     else h += trackBlock(i);
     h += '</div>';
     h += agendaHtml(i);
+    if (resting && st.groupId && mems.length > 1) h += restSegmentsHtml(mems);
     // Workout list: name and notes only. Tapping a row does not change the exercise.
     h += '<div class="pl-list"><div class="pl-car-h">Workout</div>';
     S.w.items.forEach(function (it) {
@@ -971,6 +1011,26 @@
     if (cu) car.scrollLeft += cu.getBoundingClientRect().left - car.getBoundingClientRect().left - 12; // keep current in view
     armUpnext();
     tick(true);
+  }
+  function restSegmentsHtml(mems) {
+    var C = window.WBCardio;
+    if (!C) return '';
+    var cardios = [];
+    mems.forEach(function (mi) {
+      if (exOf(mi).mode !== 'cardio') return;
+      if (!(res(mi).segments && res(mi).segments.length)) return;
+      cardios.push(mi);
+    });
+    var named = cardios.length > 1, html = '';
+    cardios.forEach(function (mi) {
+      var exT = exOf(mi), rT = res(mi);
+      html += '<div class="cd-sofar"><div class="cd-kicker">' + esc(named ? 'Segments so far · ' + exT.name : 'Segments so far') + '</div>';
+      (rT.segments || []).forEach(function (seg, n) {
+        html += '<div class="cd-row"><span class="cd-n">' + (n + 1) + '</span><span class="cd-time">' + M.fmtTime(Math.floor((seg.ms || 0) / 1000)) + '</span><span class="cd-detail">' + esc(C.detail(seg)) + '</span></div>';
+      });
+      html += '</div>';
+    });
+    return html;
   }
   function eventSummaryHtml(r) {
     var ex = S.w.items.filter(function (x) { return x.id === r.exerciseId; })[0];
@@ -1071,7 +1131,7 @@
       if (S.root.querySelector('.pl-sw-weight-edit')) render();
     }, 0);
     var b = e.target.closest('button,[data-p]'); if (!b || b.disabled) return;
-    if (b.dataset.cd) { adjustCardio(b.dataset.cd, Number(b.dataset.d)); return; }
+    if (b.dataset.cd) { adjustCardio(b.dataset.cd, Number(b.dataset.d), b.dataset.si != null && b.dataset.si !== '' ? +b.dataset.si : S.idx); return; }
     if (b.dataset.pf) { // stopwatch event pass/fail — does not touch the clock or lap times
       var si = b.dataset.si != null ? +b.dataset.si : S.idx, rr = res(si);
       rr.eventResults = rr.eventResults || {};
@@ -1142,9 +1202,11 @@
   function onCardioFocusIn(ev) {
     var t = ev.target;
     if (!t || !t.getAttribute || !t.getAttribute('data-cd-in') || !S || !window.WBCardio) return;
-    var ex = exOf(S.idx);
+    var si = cardioSi(t);
+    if (sealedCardioEdit(si) || si !== S.idx) return;
+    var ex = exOf(si);
     if (!ex || ex.mode !== 'cardio') return;
-    WBCardio.beginField(res(S.idx), cardioElapsedMs(), now());
+    WBCardio.beginField(res(si), cardioElapsedMs(), now());
   }
   function onCardioFocusOut(ev) {
     var t = ev.target;

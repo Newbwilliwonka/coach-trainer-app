@@ -1349,11 +1349,16 @@ html.legal-page main.legal-main{max-width:720px;margin:0 auto;padding:28px 20px 
 .cd .pl-meta>span{white-space:nowrap}
 .cd-controls.pl-track{display:block;margin-top:0}
 .cd-note{box-sizing:border-box;width:100%;max-width:166px;min-width:0;height:54px;align-self:end;display:flex;align-items:center;font-size:13px;font-weight:400;line-height:1.4;color:#374151}
-.cd .pl-step{box-sizing:border-box;width:100%;max-width:166px;min-width:0;height:54px;gap:0;justify-content:space-between;align-items:center;padding:0 6px;background:#fff;border:1px solid #d1d5db;border-radius:4px;box-shadow:none;overflow:hidden}
-.cd .pl-step button{box-sizing:border-box;flex:1 1 48px;width:48px;max-width:48px;min-width:0;height:40px;min-height:40px;padding:0;background:#e5e7eb;color:#111827;border:0;border-radius:4px;box-shadow:none;font-size:22px;font-weight:700;line-height:1}
-.cd .pl-step button:active{background:#d1d5db}
+.cd .pl-step,
+.pl-track-g.cd .pl-step{box-sizing:border-box;width:100%;max-width:166px;min-width:0;height:54px;gap:0;justify-content:space-between;align-items:center;padding:0 6px;background:#fff;border:1px solid #d1d5db;border-radius:4px;box-shadow:none;overflow:hidden}
+.cd .pl-step button,
+.pl-track-g.cd .pl-step button{box-sizing:border-box;flex:1 1 48px;width:48px;max-width:48px;min-width:0;height:40px;min-height:40px;padding:0;background:#e5e7eb;color:#111827;border:0;border-radius:4px;box-shadow:none;font-size:22px;font-weight:700;line-height:1}
+.cd .pl-step button:active,
+.pl-track-g.cd .pl-step button:active{background:#d1d5db}
 .cd .pl-step input.cd-deci,
-.cd .pl-step input.cd-int{box-sizing:border-box;flex:1 1 56px;width:56px;min-width:0;max-width:56px;height:52px;min-height:52px;padding:0;background:transparent;border:0;border-radius:0;color:#111827;text-align:center;font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+.cd .pl-step input.cd-int,
+.pl-track-g.cd .pl-step input.cd-deci,
+.pl-track-g.cd .pl-step input.cd-int{box-sizing:border-box;flex:1 1 56px;width:56px;min-width:0;max-width:56px;height:52px;min-height:52px;padding:0;background:transparent;border:0;border-radius:0;color:#111827;text-align:center;font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
 .cd-kicker{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#374151;margin:16px 0 8px}
 .cd-row{box-sizing:border-box;display:flex;align-items:center;gap:10px;height:44px;background:transparent;border:0;border-radius:0;border-bottom:1px solid #9ca3af;padding:0 12px;margin:0 0 8px}
 .cd-row.is-now{background:transparent;border-bottom:0;border-radius:4px;outline:2px solid #60a5fa;outline-offset:-2px}

@@ -236,6 +236,33 @@
     }
     return state;
   }
+  // A finished Cardio, edited during the shared rest. Live values and the last
+  // sealed segment's settings change. No new segment, no new times, no tally window.
+  function reviseLast(state, patch) {
+    if (!state) return false;
+    patch = patch || {};
+    var next = {
+      pace: Object.prototype.hasOwnProperty.call(patch, 'pace') ? patch.pace : state.pace,
+      level: Object.prototype.hasOwnProperty.call(patch, 'level') ? patch.level : state.level,
+      rpe: Object.prototype.hasOwnProperty.call(patch, 'rpe') ? patch.rpe : state.rpe
+    };
+    var changed = false;
+    if (state.paceOn && !samePace(state.pace, next.pace)) changed = true;
+    if (state.levelOn && !sameLevel(state.level, next.level)) changed = true;
+    if (state.rpeOn && state.rpe !== next.rpe) changed = true;
+    if (!changed) return false;
+    if (state.paceOn) state.pace = next.pace;
+    if (state.levelOn) state.level = next.level;
+    if (state.rpeOn) state.rpe = next.rpe;
+    var segs = state.segments || [];
+    if (segs.length) {
+      var last = segs[segs.length - 1];
+      if (state.paceOn) last.pace = state.pace;
+      if (state.levelOn) last.level = state.level;
+      if (state.rpeOn) last.rpe = state.rpe;
+    }
+    return true;
+  }
   function totalMs(state) {
     return usedMs(state);
   }
@@ -633,6 +660,7 @@
     endField: endField,
     applyLive: applyLive,
     seal: seal,
+    reviseLast: reviseLast,
     totalMs: totalMs,
     detail: detail,
     paceText: paceText,
