@@ -88,7 +88,7 @@ data.workouts.push(rx);
   assert.strictEqual(laid.radius, '4px');
   assert.strictEqual(laid.label, '700 13px rgb(17, 24, 39)');
   assert.ok(laid.narrow, JSON.stringify(laid));
-  assert.ok(laid.count.indexOf('Set 1/1') !== -1 && laid.count.indexOf('Log') === -1, laid.count);
+  assert.ok(laid.count.indexOf('Wall sit · 1/1') !== -1 && laid.count.indexOf('Set ') === -1 && laid.count.indexOf('Log') === -1, laid.count);
   assert.strictEqual(laid.next, '800 13px rgb(17, 24, 39) rgba(0, 0, 0, 0)');
   assert.strictEqual(laid.title, 'center');
   assert.ok(laid.endW < 180 && laid.endW > 80, JSON.stringify(laid));
@@ -128,6 +128,7 @@ data.workouts.push(rx);
         top: r.top - screen.top,
         left: r.left - screen.left,
         rightGap: screen.right - r.right,
+        bottomGap: screen.bottom - r.bottom,
         bg: cs.backgroundColor,
         color: cs.color
       };
@@ -141,14 +142,16 @@ data.workouts.push(rx);
   assert.ok(tags.ss.h >= 18 && tags.ss.h <= 22, JSON.stringify(tags.ss));
   assert.ok(tags.pv.h >= 18 && tags.pv.h <= 22, JSON.stringify(tags.pv));
   assert.ok(tags.ss.top + tags.ss.h <= 34, JSON.stringify(tags.ss));
-  assert.ok(tags.ss.left >= 10 && tags.ss.left <= 14, JSON.stringify(tags.ss));
-  assert.ok(tags.pv.rightGap >= 10 && tags.pv.rightGap <= 14, JSON.stringify(tags.pv));
-  assert.ok(tags.pv.rightGap < tags.ss.rightGap, JSON.stringify(tags));
+  assert.ok(Math.abs(tags.ss.rightGap - 12) <= 1, JSON.stringify(tags.ss));
+  assert.ok(Math.abs(tags.pv.left - 12) <= 1, JSON.stringify(tags.pv));
+  assert.ok(Math.abs(tags.pv.bottomGap - 12) <= 1, JSON.stringify(tags.pv));
+  assert.ok(tags.pv.top > 40, JSON.stringify(tags.pv));
   assert.ok(Math.abs(tags.hint.rightGap - 12) <= 1, JSON.stringify(tags.hint));
+  assert.ok(Math.abs(tags.hint.h - 20) <= 1, JSON.stringify(tags.hint));
   assert.strictEqual(tags.ss.bg, 'rgb(220, 38, 38)');
   assert.strictEqual(tags.ss.color, 'rgb(255, 255, 255)');
-  assert.strictEqual(tags.pv.bg, 'rgb(229, 231, 235)');
-  assert.strictEqual(tags.pv.color, 'rgb(17, 24, 39)');
+  assert.strictEqual(tags.pv.bg, 'rgb(17, 24, 39)');
+  assert.strictEqual(tags.pv.color, 'rgb(255, 255, 255)');
   await p.click('[data-p=primary]');
   await wait(40);
   await p.click('[data-p=primary]');

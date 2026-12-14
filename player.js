@@ -93,7 +93,10 @@
     var q = S.queue[i]; if (!q.groupId) return true;
     var n = S.queue[i + 1]; return !n || n.groupId !== q.groupId || n.set !== q.set;
   }
-  function effectiveRest(i) { return isFinalInRound(i) ? (cfg(i).restSec > 0 ? cfg(i).restSec : 0) : 0; }
+  function effectiveRest(i) {
+    if (exOf(i).mode === 'intervals') return 0; // stored restSec is ignored; Interval never rests
+    return isFinalInRound(i) ? (cfg(i).restSec > 0 ? cfg(i).restSec : 0) : 0;
+  }
   function roundMembers(i) {
     var q = S.queue[i]; if (!q.groupId) return [i];
     var out = []; for (var j = 0; j < S.queue.length; j++) if (S.queue[j].groupId === q.groupId && S.queue[j].set === q.set) out.push(j);
@@ -116,6 +119,7 @@
     if (S.phase === 'standoff') return 'Get ready';
     if (S.phase === 'rest') return 'Rest';
     if (S.phase === 'complete') return 'Set complete';
+    if ((S.phase === 'ready' || S.phase === 'work') && (ex.modeConfig || {}).repsType === 'static') return 'Static';
     if (S.phase === 'work' && ex.mode !== 'reps') return ex.mode === 'intervals' ? 'Interval' : 'Work';
     if (S.phase === 'ready') return ex.mode === 'intervals' ? 'Interval' : 'Ready';
     return repsBubble(ex);
@@ -284,7 +288,7 @@
       advance();
       return;
     }
-    if (S.run && S.run.r > 0) {
+    if (S.run && S.run.r > 0 && ex.mode !== 'intervals') {
       log(S.idx);
       startTimer('rest');
       scheduleTones();
@@ -649,43 +653,22 @@
     if (prev != null && next === prev + 1) S.upnextSlide = { n: (S.upnextGen = (S.upnextGen || 0) + 1) };
     else S.upnextSlide = null;
   }
-  function weightPhrase(ex) {
-    var w = ex.weight || {};
-    if (w.unit === 'bodyweight') return 'Bodyweight';
-    if (w.value != null) return w.value + ' ' + w.unit;
-    return '';
-  }
-  function repsPhrase(ex) {
-    var c = ex.modeConfig || {};
-    if (ex.mode === 'stopwatch') return c.lapsEnabled ? c.lapCount + (c.lapCount === 1 ? ' lap' : ' laps') : '';
-    if (ex.mode === 'reps' && c.repsType === 'static') return 'Static hold';
-    if (c.repsType === 'number') return Number(c.count) === 1 ? '1 rep' : c.count + ' reps';
-    if (c.repsType === 'range') return c.min + '\u2013' + c.max + ' reps';
-    if (c.repsType) return M.repsText(c);
-    return '';
-  }
-  // Old info line under the title. Rest is green, and only when this step actually rests.
+  // Info line under the title. "Current" while working, "Completed" only in a real rest.
+  // Weight and reps stay in the steppers. Rest, when entered, sits on the right with no joiner.
   function metaHtml(i) {
     var ex = exOf(i), c = ex.modeConfig || {};
     if (ex.mode === 'cardio') return '<div class="pl-meta">' + esc(M.fmtTime(c.timeSec || 0) + ' cardio') + '</div>';
     if (ex.mode === 'stopwatch') return '';
-    var parts = [];
-    var w = weightPhrase(ex);
-    if (w) parts.push(esc(w));
-    var reps = repsPhrase(ex);
-    if (reps) parts.push(esc(reps));
-    if (ex.mode === 'intervals') {
-      if (c.workSec) parts.push(esc(M.fmtTime(c.workSec)));
-    } else if (ex.mode === 'timer') {
-      if (c.workSec != null) parts.push(esc(M.fmtTime(c.workSec) + ' work'));
-    }
     var showRest = ex.mode !== 'intervals' && isFinalInRound(i) && c.restSec > 0;
-    if (!parts.length && !showRest) return '';
-    var html = parts.join(' \u00b7 ');
-    if (showRest) {
-      var rest = '<span class="pl-meta-rest">' + esc(M.fmtTime(c.restSec) + ' rest') + '</span>';
-      html = html ? html + ' \u00b7 ' + rest : rest;
+    var bits = [(S.phase === 'rest' && showRest) ? 'Completed' : 'Current'];
+    if (c.repsType === 'static') bits.push('Static');
+    if (ex.mode === 'intervals') {
+      if (c.workSec) bits.push(M.fmtTime(c.workSec) + ' Interval');
+    } else if (ex.mode === 'timer') {
+      if (c.workSec != null) bits.push(M.fmtTime(c.workSec) + ' work');
     }
+    var html = '<span>' + esc(bits.join(' \u00b7 ')) + '</span>';
+    if (showRest) html += '<span class="pl-meta-rest">' + esc(M.fmtTime(c.restSec) + ' rest') + '</span>';
     return '<div class="pl-meta">' + html + '</div>';
   }
   function lastSetHtml() {
@@ -811,7 +794,7 @@
     var ready = S.phase === 'ready';
     var tap = ready ? 'Tap to start' : (S.running ? 'Tap to pause' : 'Tap to resume');
     var h = '<div class="pl cd"><div class="cd-clock"' + (ready ? ' data-p="primary"' : '') + '>';
-    h += '<div class="pl-top"><span class="pl-chip">Cardio</span>' + previewTag() + '</div>';
+    h += '<div class="pl-top"><span class="pl-chip">Cardio</span></div>' + previewTag();
     h += '<div class="pl-ro" id="ro">' + readout() + '</div>';
     h += '<button type="button" class="cd-tap' + (ready ? ' is-ready' : '') + '" data-p="primary" id="cd-tap">' + tap + '</button>';
     h += '<div class="pl-bar"><i id="pg"></i></div></div>';
@@ -844,7 +827,7 @@
     var i = S.idx, st = S.queue[i], ex = exOf(i), c = ex.modeConfig, r = res(i);
     if (ex.mode === 'cardio') return renderCardio();
     var chip = statusChip(ex);
-    var repsTag = ex.mode === 'reps' && chip === repsBubble(ex);
+    var repsTag = ex.mode === 'reps' && c.repsType !== 'static' && chip === repsBubble(ex);
     var showRO = S.phase === 'rest' || !(ex.mode === 'reps' && c.repsType !== 'static');
     var h = '<div class="pl">';
     // stage: visual screen + side carousel. Stopwatch taps live on .pl-go.
@@ -874,7 +857,7 @@
     h += '<div class="pl-stage">' + carHtml + '<div class="pl-main"><div class="pl-screen ' + (resting ? 'is-rest' : '') + (timedWork ? ' is-work' : '') + (sw ? ' is-static' : '') + (choose ? ' is-choose' : '') + (interval ? ' is-interval' : '') + '"' + (sw || choose ? '' : ' data-p="primary" role="button" aria-label="' + esc(primaryLabel(ex)) + '"') + '>' + (sw ? '' : '<div class="pl-hint">' + esc(hint(ex)) + '</div>') +
       (resting || sw ? '' : '<div class="pl-media" aria-hidden="true">' + playerMedia(ex) + '</div>') +
       (resting ? '<div class="pl-rest-veil" id="rest-veil" aria-hidden="true"></div>' : '') +
-      '<div class="pl-top">' + (repsTag ? '' : '<span class="pl-chip">' + esc(chip) + '</span>') + (st.groupId ? '<span class="pl-chip ss">Superset</span>' : '') + previewTag() + '</div>' +
+      '<div class="pl-top">' + (repsTag ? '' : '<span class="pl-chip">' + esc(chip) + '</span>') + (st.groupId ? '<span class="pl-chip ss">Superset</span>' : '') + '</div>' + previewTag() +
       (showRO ? '<div class="pl-ro" id="ro">' + readout() + '</div>' : '');
     if (!sw && pausedIntervalWork()) h += pausedWorkControls();
     h += '<div class="pl-bar"><i id="pg"></i></div></div>'; // end screen
@@ -884,7 +867,7 @@
     // tracking bar — during a shared superset rest, stack every round member's fields
     function trackBlock(mi) {
       var exT = exOf(mi), stT = S.queue[mi], rT = res(mi), out = '';
-      var phrase = exT.mode === 'stopwatch' ? 'Attempt' : (exT.mode === 'intervals' ? 'Interval ' + stT.set + '/' + stT.of : 'Set ' + stT.set + '/' + stT.of);
+      var phrase = exT.mode === 'stopwatch' ? 'Attempt' : (stT.set + '/' + stT.of);
       var status = rT.logged ? '<span class="pl-ok">✓ Logged</span>' : (S.track === false ? '<span class="pl-untracked">Not tracked</span>' : '<span class="mute">Tracking</span>');
       out += '<div class="pl-th"><span><b>' + esc(exT.name) + '</b> · ' + phrase + '</span>' + status + '</div>';
       out += '<div class="pl-fields">';

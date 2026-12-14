@@ -68,7 +68,7 @@ assert.ok(plate.indexOf('#fff') === -1 && plate.indexOf('#ffffff') === -1, 'play
 assert.ok(/\.cd-clock\{[^}]*background:#fff/.test(css), 'cardio clock window is not white');
 assert.ok(css.indexOf('radial-gradient(120% 90% at 30% 20%,#1e293b') === -1, 'cardio clock still uses the dark gradient');
 assert.ok(css.indexOf('.cd .pl-chip:not(.ss)') !== -1, 'cardio clock chips are not the dark chip rule');
-assert.ok(/\.cd \.pl-ro\{[^}]*color:#2563eb/.test(css), 'cardio digits are not blue');
+assert.ok(/\.cd \.pl-ro\{[^}]*color:#111827/.test(css), 'cardio digits are not black');
 
 assert.ok(html.indexOf('<meta name="theme-color" content="#111827">') !== -1, 'theme-color left the dark header bar');
 assert.ok(!/theme-color[^>]*prefers-color-scheme/.test(html), 'theme-color switches with the color scheme');
@@ -175,7 +175,7 @@ function plateOf() {
     assert.strictEqual(cardio.clock, 'rgb(255, 255, 255)');
     assert.strictEqual(cardio.chip, 'rgb(17, 24, 39)');
     assert.strictEqual(cardio.chipText, 'rgb(255, 255, 255)');
-    assert.strictEqual(cardio.digits, 'rgb(37, 99, 235)');
+    assert.strictEqual(cardio.digits, 'rgb(17, 24, 39)');
     await page.screenshot({ path: path.join(SHOTS, 'player-dark-cardio.png'), fullPage: true });
   } else {
     await page.click('[data-sel="2"]');
@@ -189,7 +189,7 @@ function plateOf() {
     });
     assert.strictEqual(cardio.clock, 'rgb(255, 255, 255)');
     assert.strictEqual(cardio.chip, 'rgb(17, 24, 39)');
-    assert.strictEqual(cardio.digits, 'rgb(37, 99, 235)');
+    assert.strictEqual(cardio.digits, 'rgb(17, 24, 39)');
   }
 
   await openPlayer('light');

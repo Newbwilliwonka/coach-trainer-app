@@ -426,7 +426,8 @@ function workout(name, items) {
   assert.strictEqual(s.results[0].reps, 8);
   assert.strictEqual(!!(s.results[1] && s.results[1].logged), false);
   assert.strictEqual(s.run, true);
-  assert.ok((await p.$eval('.pl-th', e => e.textContent)).includes('Set 1/3'));
+  assert.strictEqual(await p.$eval('.pl-th span', e => e.textContent), 'Wall sit · 1/3');
+  assert.ok(!/Set \d+\/\d+|Interval \d+\/\d+/.test(await p.$eval('.pl-track', e => e.textContent)));
   assert.strictEqual(await p.$eval('[data-f=workSec]', e => e.value), '15');
   await p.screenshot({ path: SHOT + '/timer-rest-after-skip.png', fullPage: true });
   await click('[data-st=workSec][data-d="5"]');
