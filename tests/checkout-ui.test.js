@@ -603,7 +603,7 @@ const paying = {
   assert.ok(downDialog.klass.indexOf('pl-modal') !== -1);
   assert.strictEqual(downDialog.focused, 'plan-switch');
   assert.strictEqual(downDialog.title, 'Switch to Enthusiast, $9.99 / month');
-  assert.strictEqual(downDialog.body, 'Starts now. Your remaining plan will be credited towards your next bills.');
+  assert.strictEqual(downDialog.body, 'Starts now, $9.99 / month. Your remaining plan will be credited towards your next bills.');
   assert.strictEqual(downDialog.yes, 'Confirm switch');
   assert.strictEqual(downDialog.no, 'Not now');
   await switching.click('#plan-switch-no');
@@ -620,7 +620,7 @@ const paying = {
     };
   });
   assert.strictEqual(upDialog.title, 'Upgrade to Master Trainer, $29.99 / month');
-  assert.strictEqual(upDialog.body, 'Starts now. Today your card is charged only the difference for the rest of this billing month.');
+  assert.strictEqual(upDialog.body, 'Starts now, $29.99 / month. Today your card is charged only the difference for the rest of this billing month.');
   assert.strictEqual(upDialog.yes, 'Confirm upgrade');
   assert.strictEqual(upDialog.no, 'Not now');
   await switching.screenshot({ path: OUT + '/subscriptions-switch.png' });
@@ -734,9 +734,56 @@ const paying = {
   await standard.click('#switch-master_trainer');
   await standard.waitForFunction(function () {
     var title = document.getElementById('plan-switch-title');
+    var body = document.getElementById('plan-switch-body');
     var label = window.WBMembership.tier('master_trainer').priceLabel;
-    return title && title.textContent === 'Upgrade to Master Trainer, ' + label + ' / month'
+    var monthly = label + ' / month';
+    return title && body
+      && title.textContent === 'Upgrade to Master Trainer, ' + monthly
+      && body.textContent === 'Starts now, ' + monthly + '. Today your card is charged only the difference for the rest of this billing month.'
       && label !== window.WBMembership.tier('master_trainer').standardPriceLabel;
+  });
+
+  const standardOff = await open(Object.assign({}, paying, { membership: 'enthusiast', intended_plan: 'enthusiast', beta_locked: false }));
+  await standardOff.evaluate(function () {
+    window.WBAuth.betaPricing = function () { return Promise.resolve(false); };
+  });
+  await show(standardOff, '#/subscriptions');
+  await standardOff.waitForFunction(function () {
+    var card = document.getElementById('switch-trainer') && document.getElementById('switch-trainer').closest('article');
+    var now = card && card.querySelector('.now');
+    return now && now.textContent === window.WBMembership.tier('trainer').standardPriceLabel;
+  });
+  await standardOff.click('#switch-trainer');
+  await standardOff.waitForFunction(function () {
+    var title = document.getElementById('plan-switch-title');
+    var body = document.getElementById('plan-switch-body');
+    var label = window.WBMembership.tier('trainer').standardPriceLabel;
+    var monthly = label + ' / month';
+    return title && body
+      && title.textContent === 'Upgrade to Trainer, ' + monthly
+      && body.textContent === 'Starts now, ' + monthly + '. Today your card is charged only the difference for the rest of this billing month.';
+  });
+
+  const lockedOff = await open(Object.assign({}, paying, { membership: 'enthusiast', intended_plan: 'enthusiast', beta_locked: true }));
+  await lockedOff.evaluate(function () {
+    window.WBAuth.betaPricing = function () { return Promise.resolve(false); };
+  });
+  await show(lockedOff, '#/subscriptions');
+  await lockedOff.waitForFunction(function () {
+    var card = document.getElementById('switch-trainer') && document.getElementById('switch-trainer').closest('article');
+    var now = card && card.querySelector('.now');
+    return now && now.textContent === window.WBMembership.tier('trainer').standardPriceLabel;
+  });
+  await lockedOff.click('#switch-trainer');
+  await lockedOff.waitForFunction(function () {
+    var title = document.getElementById('plan-switch-title');
+    var body = document.getElementById('plan-switch-body');
+    var label = window.WBMembership.tier('trainer').priceLabel;
+    var monthly = label + ' / month';
+    return title && body
+      && label !== window.WBMembership.tier('trainer').standardPriceLabel
+      && title.textContent === 'Upgrade to Trainer, ' + monthly
+      && body.textContent === 'Starts now, ' + monthly + '. Today your card is charged only the difference for the rest of this billing month.';
   });
 
   const compSwitch = await open(Object.assign({}, paying, { complimentary: true, stripe_customer_id: 'cus_comp' }));
