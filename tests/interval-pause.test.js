@@ -176,8 +176,8 @@ function workout(name, items) {
     return { bg: cs.backgroundColor, color: cs.color, w: box.width, h: box.height, gw: svg.width, gh: svg.height };
   }));
   assert.deepStrictEqual(intervalIcons, [
-    { bg: 'rgba(0, 0, 0, 0)', color: 'rgb(17, 24, 39)', w: 56, h: 56, gw: 28, gh: 28 },
-    { bg: 'rgba(0, 0, 0, 0)', color: 'rgb(17, 24, 39)', w: 56, h: 56, gw: 28, gh: 28 }
+    { bg: 'rgba(0, 0, 0, 0)', color: 'rgb(17, 24, 39)', w: 28, h: 28, gw: 28, gh: 28 },
+    { bg: 'rgba(0, 0, 0, 0)', color: 'rgb(17, 24, 39)', w: 28, h: 28, gw: 28, gh: 28 }
   ]);
   await p.screenshot({ path: SHOT + '/interval-paused-plain-icons.png', fullPage: true });
 
@@ -363,7 +363,7 @@ function workout(name, items) {
     }
     return { resume: box('.pl-resume'), skip: box('.pl-skip') };
   });
-  assert.deepStrictEqual(timerBtns, { resume: { w: 56, h: 56 }, skip: { w: 56, h: 56 } });
+  assert.deepStrictEqual(timerBtns, { resume: { w: 28, h: 28 }, skip: { w: 28, h: 28 } });
   assert.strictEqual(s.results[0].logged, false);
   assert.strictEqual(s.results[0].workSec, 30);
   assert.strictEqual(s.results[0].reps, 8);
@@ -379,8 +379,8 @@ function workout(name, items) {
     return { bg: cs.backgroundColor, color: cs.color, w: box.width, h: box.height, gw: svg.width, gh: svg.height };
   }));
   assert.deepStrictEqual(timerIcons, [
-    { bg: 'rgba(0, 0, 0, 0)', color: 'rgb(17, 24, 39)', w: 56, h: 56, gw: 28, gh: 28 },
-    { bg: 'rgba(0, 0, 0, 0)', color: 'rgb(17, 24, 39)', w: 56, h: 56, gw: 28, gh: 28 }
+    { bg: 'rgba(0, 0, 0, 0)', color: 'rgb(17, 24, 39)', w: 28, h: 28, gw: 28, gh: 28 },
+    { bg: 'rgba(0, 0, 0, 0)', color: 'rgb(17, 24, 39)', w: 28, h: 28, gw: 28, gh: 28 }
   ]);
   await p.screenshot({ path: SHOT + '/timer-paused-plain-icons.png', fullPage: true });
 
@@ -426,7 +426,8 @@ function workout(name, items) {
   assert.strictEqual(s.results[0].reps, 8);
   assert.strictEqual(!!(s.results[1] && s.results[1].logged), false);
   assert.strictEqual(s.run, true);
-  assert.ok((await p.$eval('.pl-th', e => e.textContent)).includes('Set 1/3'));
+  assert.strictEqual(await p.$eval('.pl-th span', e => e.textContent), 'Wall sit · 1/3');
+  assert.ok(!/Set \d+\/\d+|Interval \d+\/\d+/.test(await p.$eval('.pl-track', e => e.textContent)));
   assert.strictEqual(await p.$eval('[data-f=workSec]', e => e.value), '15');
   await p.screenshot({ path: SHOT + '/timer-rest-after-skip.png', fullPage: true });
   await click('[data-st=workSec][data-d="5"]');

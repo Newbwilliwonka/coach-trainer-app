@@ -308,7 +308,7 @@ button.settings-row{width:100%;height:auto;min-height:64px;margin:0;border:0;bac
   .settings-upgrade{font-size:12px}
 }
 .tag{display:inline-block;background:#eff6ff;color:var(--pri);border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700}
-#pv-not-tracked{box-sizing:border-box;height:20px;margin-left:auto;flex:none;display:inline-flex;align-items:center;gap:5px;background:#e5e7eb;color:#111827;border:0;border-radius:4px;padding:0 8px;text-transform:none;letter-spacing:0;font-size:12px;line-height:12px;font-weight:700}
+#pv-not-tracked{position:absolute;left:12px;bottom:12px;z-index:3;box-sizing:border-box;height:20px;margin:0;flex:none;display:inline-flex;align-items:center;gap:5px;background:#111827;color:#fff;border:0;border-radius:4px;padding:0 8px;text-transform:none;letter-spacing:0;font-size:12px;line-height:12px;font-weight:700}
 .pl-eye{display:block;flex:none}
 .invite{margin:14px 0 0;font-weight:600}
 .foot{text-align:center;color:var(--mute);font-size:13px;margin:4px 0 28px}
@@ -327,18 +327,18 @@ body.playing #nav-links,body.playing #me-slot,body.playing #account-me,body.play
 .pl-hint,.pl-top,.pl-ro,.pl-bar,.pl-paused{z-index:3}
 .pl-media .ex-gif{position:absolute;inset:0;width:100%;height:100%;max-height:none;object-fit:contain;border-radius:0;background:transparent}
 .pl-media .media-note{position:relative;z-index:1;color:#374151;font-size:13px;letter-spacing:0;text-transform:none;padding:12px 16px 0;text-align:center}
-/* Mode chip alone keeps the 12px inset. Superset and Preview sit on the window corners so they miss the centered animation. The bottom-right tap hint stays inset. */
+/* Mode chip stays top left. The Superset pill sits top right. Preview sits bottom left. The bottom-right tap hint stays inset. */
 .pl-top{position:absolute;top:12px;left:12px;right:12px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .pl-chip{box-sizing:border-box;height:20px;display:inline-flex;align-items:center;background:#111827;backdrop-filter:none;color:#fff;border:1px solid #111827;border-radius:999px;padding:0 10px;font-size:12px;line-height:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
-.pl-chip.ss{background:#dc2626;color:#fff;border:0;padding:0 10px;margin:0;backdrop-filter:none}
+.pl-chip.ss{background:#dc2626;color:#fff;border:0;padding:0 10px;margin:0;margin-left:auto;backdrop-filter:none}
 .is-rest .pl-chip:not(.ss){background:#111827;color:#fff;border-color:#111827;text-transform:none;letter-spacing:0}
-.pl-ro{position:absolute;left:0;right:0;top:52%;transform:translateY(-50%);text-align:center;font-weight:700;font-size:clamp(36px,11vw,56px);line-height:1;font-family:var(--wb-digit-font);color:#2563eb;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.pl-ro{position:absolute;left:0;right:0;top:52%;transform:translateY(-50%);text-align:center;font-weight:700;font-size:clamp(36px,11vw,56px);line-height:1;font-family:var(--wb-digit-font);color:#111827;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
 .pl-screen:not(.is-rest) .pl-ro{color:#111827}
 .pl-name{font-size:28px;font-weight:800;color:var(--ink);line-height:1.15;word-break:break-word}
 .pl-info{position:relative;background:transparent;color:inherit;border-radius:0;box-shadow:none;padding:14px 0 0;overflow:visible}
 .pl-info .pl-name{color:var(--ink)}
-.pl-meta{margin-top:4px;font-size:15px;font-weight:400;line-height:1.35;color:#374151}
-.pl-meta-rest{color:#126d49;font-weight:700}
+.pl-meta{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-top:8px;font-size:15px;font-weight:400;line-height:1.35;color:#374151}
+.pl-meta-rest{margin-left:auto;white-space:nowrap;color:#126d49;font-weight:700}
 .pl-rest-veil{position:absolute;top:0;bottom:0;right:0;width:100%;background:#d1fae5;pointer-events:none;z-index:1}
 .pl-bar{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(255,255,255,.08)}
 .pl-bar i{display:block;height:100%;width:0;background:#38bdf8}
@@ -356,7 +356,7 @@ body.playing #nav-links,body.playing #me-slot,body.playing #account-me,body.play
 .pl-stillbox:has(.pl-tile-next) .pl-tile-name{align-items:flex-end;padding-bottom:6px}
 .pl-ci .pl-frame{position:absolute;inset:0;z-index:1;display:flex;align-items:center;justify-content:center;overflow:hidden;background:transparent}
 .pl-ci .pl-frame img,.pl-ci .pl-frame .ex-gif{width:100%;height:100%;object-fit:cover;border-radius:0;display:block;position:absolute;inset:0}
-.pl-set{order:2;margin-top:4px;font-size:11px;font-weight:600;line-height:1.15;color:#6b7280;text-align:center}
+.pl-set{order:2;margin-top:4px;min-height:2.3em;font-size:11px;font-weight:600;line-height:1.15;color:#6b7280;text-align:center}
 .pl-miss{color:#6b7280;font-size:10px;font-weight:700;line-height:1.15;text-align:center;padding:4px}
 .pl-ci em,.pl-li em{font-style:normal;font-size:10px;font-weight:700;color:#6b7280}
 .pl-ci.end{color:#64748b;font-size:12px;align-items:center;justify-content:center}
@@ -446,10 +446,12 @@ body.playing #nav-links,body.playing #me-slot,body.playing #account-me,body.play
 .pl-screen.is-static,.pl-screen.is-choose{cursor:default}
 .pl-go{display:block;width:100%;min-height:99px;border-radius:16px;background:#38bdf8;color:#04121f;font-size:18px;font-weight:700}
 .pl-paused{position:absolute;z-index:3;left:0;right:0;top:calc(52% + 36px);height:56px;pointer-events:none}
-.pl-paused .pl-resume,.pl-paused .pl-skip{pointer-events:auto;position:absolute;top:0;width:56px;height:56px;min-width:56px;min-height:56px;padding:0;border:0;border-radius:50%;display:flex;align-items:center;justify-content:center;background:transparent;color:#111827}
-.pl-paused .pl-resume{left:50%;margin-left:-28px}
-.pl-paused .pl-skip{left:calc(50% + 42px)}
-.pl-hint{position:absolute;top:auto;left:auto;right:12px;bottom:12px;transform:none;text-align:center;font-size:13px;font-weight:700;color:#111827;background:#e5e7eb;border:0;border-radius:4px;padding:5px 10px;pointer-events:none;z-index:3}
+.pl-paused .pl-resume,.pl-paused .pl-skip{pointer-events:auto;position:absolute;top:14px;box-sizing:border-box;width:28px;height:28px;min-width:28px;min-height:28px;padding:0;border:0;border-radius:0;display:flex;align-items:center;justify-content:center;background:transparent;color:#111827}
+.pl-paused .pl-resume{left:calc(50% - 14px);margin-left:0}
+.pl-paused .pl-skip{left:calc(50% + 56px)}
+.pl-hint{position:absolute;top:auto;left:auto;right:12px;bottom:12px;transform:none;box-sizing:border-box;height:20px;display:inline-flex;align-items:center;text-align:center;font-size:12px;line-height:12px;font-weight:700;color:#111827;background:#e5e7eb;border:0;border-radius:4px;padding:0 10px;pointer-events:none;z-index:3}
+.pl-screen:has(#pv-not-tracked) .pl-hint{max-width:calc(100% - 190px)}
+.pl-screen:has(#pv-not-tracked) .pl-hint-t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:20px}
 .pl-hint:empty{display:none}
 .pl-flash{display:none}
 @keyframes plf{0%{opacity:0;transform:scale(.7)}20%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1.25)}}
@@ -465,7 +467,7 @@ body.playing #nav-links,body.playing #me-slot,body.playing #account-me,body.play
 .warn{background:#eff6ff;color:#1e40af;border:1px solid #bfdbfe;border-radius:12px;padding:8px 12px;font-size:13px;font-weight:600;margin-bottom:10px;line-height:1.35;text-align:center}
 .time.is-off{opacity:.45}
 .time.is-off input{pointer-events:none;background:#0b1220}
-.is-work .pl-ro{top:52%} /* work digits use .pl-ro's #2563eb; the spot stays on .pl-ro */
+.is-work .pl-ro{top:52%} /* work digits stay on .pl-ro; colour is #111827 */
 .is-interval .pl-ro{top:52%} /* ready, get-ready, and the running interval; size stays on .pl-ro */
 .is-static .pl-ro{top:52%} /* stopwatch clock; color and size stay on .pl-ro */
 .is-rest .pl-ro{top:52%;color:#126d49}
@@ -1348,7 +1350,7 @@ html.legal-page main.legal-main{max-width:720px;margin:0 auto;padding:28px 20px 
 .cd .pl-top{position:absolute;top:12px;left:12px;right:12px}
 .cd .pl-chip:not(.ss),
 .cd #pv-not-tracked{background:#111827;color:#fff;border-color:#111827}
-.cd .pl-ro{position:static;transform:none;font-size:64px;line-height:1;color:#2563eb}
+.cd .pl-ro{position:static;transform:none;font-size:64px;line-height:1;color:#111827}
 .cd-tap{background:#111827;color:#fff;border:0;border-radius:999px;font-size:13px;font-weight:700;min-height:0;height:auto;padding:5px 10px;margin-top:6px}
 .cd-tap.is-ready{position:absolute;right:12px;bottom:12px;z-index:3;margin:0}
 .cd .pl-bar{position:absolute;left:0;right:0;bottom:0;background:rgba(17,24,39,.12)}

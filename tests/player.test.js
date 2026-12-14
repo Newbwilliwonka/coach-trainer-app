@@ -28,7 +28,7 @@ const data = M.emptyData(); data.workouts.push(w);
     track: document.querySelector('.pl-th b') && document.querySelector('.pl-th b').textContent, ro: document.getElementById('ro') && document.getElementById('ro').textContent, results: S.results }; });
   await click('[data-a=play]');
   let s = await st(); assert.strictEqual(s.name, 'Goblet squat');
-  assert.strictEqual(await p.$eval('.pl-info .pl-meta', e => e.textContent), '135 lb · 10 reps');
+  assert.strictEqual(await p.$eval('.pl-info .pl-meta', e => e.textContent), 'Current');
   assert.ok(!/Set \d+ of/.test(await p.$eval('.pl-info', e => e.textContent)));
   assert.strictEqual(await p.$eval('.pl-chip.ss', e => e.textContent), 'Superset');
   assert.strictEqual(await p.$eval('.pl-hint', e => e.textContent), 'Tap for next');
@@ -178,7 +178,8 @@ const data = M.emptyData(); data.workouts.push(w);
   assert.strictEqual(s.idx, 4); assert.strictEqual(s.name, 'Bike sprints');
   // intervals: ready shows mm:ss; carousel says Interval; Start -> 5s standoff -> auto-run all intervals -> stop
   assert.ok(!/Interval \d+ of|Set \d+ of/.test(await p.$eval('.pl-info', e => e.textContent)));
-  assert.ok((await p.$eval('.pl-th', e => e.textContent)).includes('Interval 1/2'));
+  assert.strictEqual(await p.$eval('.pl-th span', e => e.textContent), 'Bike sprints · 1/2');
+  assert.ok(!/Interval \d+\/\d+|Set \d+\/\d+/.test(await p.$eval('.pl-track', e => e.textContent)));
   assert.ok((await p.$eval('.pl-th', e => e.textContent)).indexOf('Log') === -1);
   assert.strictEqual(await p.$eval('.pl-chip', e => e.textContent), 'Interval');
   await p.screenshot({ path: '/workspace/player-v2.png' });
@@ -197,7 +198,8 @@ const data = M.emptyData(); data.workouts.push(w);
   await adv(10000); s = await st(); assert.strictEqual(s.idx, 5); assert.strictEqual(s.phase, 'work'); // auto-advanced, no tap
   assert.ok(await p.$('.pl-agenda .pl-upnext')); // the next exercise is a different one, and it stays on the list
   assert.ok(s.results[4].logged); assert.strictEqual(s.results[4].reps, 14);
-  assert.ok((await p.$eval('.pl-th', e => e.textContent)).includes('Interval 2/2'));
+  assert.strictEqual(await p.$eval('.pl-th span', e => e.textContent), 'Bike sprints · 2/2');
+  assert.ok(!/Interval \d+\/\d+|Set \d+\/\d+/.test(await p.$eval('.pl-track', e => e.textContent)));
   assert.ok((await p.$eval('.pl-th', e => e.textContent)).indexOf('Log') === -1);
   assert.ok(!/Interval \d+ of/.test(await p.$eval('.pl-info', e => e.textContent)));
   await adv(20100); s = await st(); assert.strictEqual(s.idx, 6); assert.ok(s.results[5].logged); assert.strictEqual(s.name, 'Jump rope');
