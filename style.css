@@ -1346,20 +1346,8 @@ html.legal-page main.legal-main{max-width:720px;margin:0 auto;padding:28px 20px 
 .cd-opt .seg button{font-size:12px;padding:0 4px}
 .ex-form input.deci{width:8ch;max-width:8ch;flex:0 0 8ch;padding:0 4px;height:36px;min-height:36px;text-align:center;font-variant-numeric:tabular-nums}
 .ex-form input.rpe{width:4.5ch;max-width:4.5ch;min-width:4.5ch;padding:0 2px;height:36px;min-height:36px;text-align:center;font-variant-numeric:tabular-nums}
-.cd-clock{position:relative;border-radius:20px;overflow:hidden;background:#fff;box-shadow:none;min-height:220px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:48px 16px 28px}
-.cd .pl-top{position:absolute;top:12px;left:12px;right:12px}
-.cd .pl-chip:not(.ss),
-.cd #pv-not-tracked{background:#111827;color:#fff;border-color:#111827}
-.cd .pl-ro{position:static;transform:none;font-size:64px;line-height:1;color:#111827}
-.cd-tap{background:#111827;color:#fff;border:0;border-radius:999px;font-size:13px;font-weight:700;min-height:0;height:auto;padding:5px 10px;margin-top:6px}
-.cd-tap.is-ready{position:absolute;right:12px;bottom:12px;z-index:3;margin:0}
-.cd .pl-bar{position:absolute;left:0;right:0;bottom:0;background:rgba(17,24,39,.12)}
-.cd .pl-bar i{background:#111827}
-.cd-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-top:14px}
-.cd-head b{font-size:28px;font-weight:800;line-height:1.15;color:var(--ink);word-break:break-word}
-.cd-head span{color:#4b5563;font-size:13px;font-weight:400}
+.cd .pl-meta>span{white-space:nowrap}
 .cd-controls.pl-track{display:block;margin-top:0}
-.cd .cd-controls.pl-track>.pl-th{justify-content:flex-end;min-height:21px;align-items:center}
 .cd-note{box-sizing:border-box;width:100%;max-width:166px;min-width:0;height:54px;align-self:end;display:flex;align-items:center;font-size:13px;font-weight:400;line-height:1.4;color:#374151}
 .cd .pl-step{box-sizing:border-box;width:100%;max-width:166px;min-width:0;height:54px;gap:0;justify-content:space-between;align-items:center;padding:0 6px;background:#fff;border:1px solid #d1d5db;border-radius:4px;box-shadow:none;overflow:hidden}
 .cd .pl-step button{box-sizing:border-box;flex:1 1 48px;width:48px;max-width:48px;min-width:0;height:40px;min-height:40px;padding:0;background:#e5e7eb;color:#111827;border:0;border-radius:4px;box-shadow:none;font-size:22px;font-weight:700;line-height:1}

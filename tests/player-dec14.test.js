@@ -350,9 +350,12 @@ const near = (n, want, msg) => assert.ok(Math.abs(n - want) <= 1, msg + ' ' + n)
   assert.strictEqual(s.roColor, BLACK);
   assert.strictEqual(s.chips[0].t, 'Cardio');
   near(s.chips[0].x, 24, 'cardio pill left');
-  assert.ok(s.tap && s.tap.fs === '13px', JSON.stringify(s.tap));
-  assert.ok(s.tap.pad.indexOf('5px') === 0, s.tap.pad);
-  assert.ok(!s.ths.length, 'cardio header unchanged');
+  assert.ok(s.tap && s.tap.fs === '12px', JSON.stringify(s.tap));
+  assert.strictEqual(s.tap.pad, '0px 10px');
+  near(s.tap.h, 20, 'cardio tap height');
+  assert.strictEqual(s.ths[0], 'Treadmill run');
+  assert.deepStrictEqual(s.kids, ['Current', 'Total time 10:00', 'Segment 1 · 0:00']);
+  assert.strictEqual(s.car[0], 'Cardio 1/1');
   await open(cardioW, '#/view/');
   s = await read();
   assert.strictEqual(s.roColor, BLACK);

@@ -65,10 +65,13 @@ const plate = css.slice(plateStart, css.indexOf('/* Messages */'));
 assert.ok(plate.indexOf('filter:') === -1, 'player plate adds a filter the approved plate does not use');
 assert.ok(plate.indexOf('#fff') === -1 && plate.indexOf('#ffffff') === -1, 'player page plate is painted white');
 
-assert.ok(/\.cd-clock\{[^}]*background:#fff/.test(css), 'cardio clock window is not white');
+assert.ok(/\.pl-screen\{[^}]*background:#fff/.test(css), 'media window is not white');
 assert.ok(css.indexOf('radial-gradient(120% 90% at 30% 20%,#1e293b') === -1, 'cardio clock still uses the dark gradient');
-assert.ok(css.indexOf('.cd .pl-chip:not(.ss)') !== -1, 'cardio clock chips are not the dark chip rule');
-assert.ok(/\.cd \.pl-ro\{[^}]*color:#111827/.test(css), 'cardio digits are not black');
+assert.ok(/\.pl-chip\{[^}]*background:#111827/.test(css), 'mode chip is not the dark chip');
+assert.ok(/\.pl-ro\{[^}]*color:#111827/.test(css), 'player digits are not black');
+assert.strictEqual(css.indexOf('.cd-clock'), -1, 'old cardio clock box css remains');
+assert.strictEqual(css.indexOf('.cd-tap'), -1, 'old cardio tap css remains');
+assert.strictEqual(css.indexOf('.cd-head'), -1, 'old cardio head css remains');
 
 assert.ok(html.indexOf('<meta name="theme-color" content="#111827">') !== -1, 'theme-color left the dark header bar');
 assert.ok(!/theme-color[^>]*prefers-color-scheme/.test(html), 'theme-color switches with the color scheme');
@@ -165,9 +168,9 @@ function plateOf() {
     await page.waitForFunction(function () { return document.querySelector('.pl-name') && document.querySelector('.pl-name').textContent === 'Wall sit'; });
     await page.screenshot({ path: path.join(SHOTS, 'player-dark-hold.png'), fullPage: true });
     await page.click('[data-sel="2"]');
-    await page.waitForSelector('.cd-clock');
+    await page.waitForSelector('.pl.cd .pl-screen');
     const cardio = await page.evaluate(function () {
-      var clock = getComputedStyle(document.querySelector('.cd-clock'));
+      var clock = getComputedStyle(document.querySelector('.pl.cd .pl-screen'));
       var chip = getComputedStyle(document.querySelector('.cd .pl-chip'));
       var digits = getComputedStyle(document.querySelector('.cd .pl-ro'));
       return { clock: clock.backgroundColor, chip: chip.backgroundColor, chipText: chip.color, digits: digits.color };
@@ -179,10 +182,10 @@ function plateOf() {
     await page.screenshot({ path: path.join(SHOTS, 'player-dark-cardio.png'), fullPage: true });
   } else {
     await page.click('[data-sel="2"]');
-    await page.waitForSelector('.cd-clock');
+    await page.waitForSelector('.pl.cd .pl-screen');
     const cardio = await page.evaluate(function () {
       return {
-        clock: getComputedStyle(document.querySelector('.cd-clock')).backgroundColor,
+        clock: getComputedStyle(document.querySelector('.pl.cd .pl-screen')).backgroundColor,
         chip: getComputedStyle(document.querySelector('.cd .pl-chip')).backgroundColor,
         digits: getComputedStyle(document.querySelector('.cd .pl-ro')).color
       };

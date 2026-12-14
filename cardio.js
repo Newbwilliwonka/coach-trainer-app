@@ -150,9 +150,49 @@
   function noteClock(state) {
     if (!state) return state;
     state.clockBase = usedMs(state);
+    delete state.adjustAt;
+    delete state.adjustHold;
+    delete state.adjustFrom;
+    delete state.adjustOpened;
     return state;
   }
-  function applyLive(state, elapsedMs, patch) {
+  function windowOpen(state, now) {
+    if (state.adjustHold) return true;
+    return state.adjustAt != null && (now - state.adjustAt) <= 1500;
+  }
+  // Focusing a field marks where a new segment would start and holds the window
+  // open for the whole edit. The running segment stays put until a value changes,
+  // so focusing a field and leaving it unchanged does not split the workout.
+  function beginField(state, elapsedMs, nowMs) {
+    if (!state) return state;
+    var now = nowMs == null ? wallNow() : Number(nowMs);
+    if (!windowOpen(state, now)) {
+      state.adjustFrom = elapsedMs;
+      delete state.adjustOpened;
+    }
+    state.adjustHold = true;
+    return state;
+  }
+  // Leaving a field starts the 1.5s gap. A focus or tap inside that gap joins.
+  function endField(state, nowMs) {
+    if (!state) return state;
+    state.adjustHold = false;
+    state.adjustAt = nowMs == null ? wallNow() : Number(nowMs);
+    return state;
+  }
+  // Player clock, including the test offset. The 1.5s adjust window uses this,
+  // not the workout elapsed time, so a pause does not freeze the window.
+  function wallNow() {
+    var off = 0;
+    var g = typeof globalThis !== 'undefined' ? globalThis : {};
+    if (g.__wbClockOffset) off += g.__wbClockOffset;
+    var base = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    return base + off;
+  }
+  // The first changing tap closes the running segment and opens a 1.5s window.
+  // Further changes inside that window only update the live values and renew it.
+  // adjustAt is not part of a segment and is removed when the step is sealed.
+  function applyLive(state, elapsedMs, patch, nowMs) {
     patch = patch || {};
     var next = {
       pace: Object.prototype.hasOwnProperty.call(patch, 'pace') ? patch.pace : state.pace,
@@ -164,16 +204,36 @@
     if (state.levelOn && !sameLevel(state.level, next.level)) changed = true;
     if (state.rpeOn && state.rpe !== next.rpe) changed = true;
     if (!changed) return false;
-    var ms = activeMs(state, elapsedMs);
-    if (ms >= 1) state.segments.push(snap(state, ms));
+    var now = nowMs == null ? wallNow() : Number(nowMs);
+    var within = windowOpen(state, now);
+    if (!within) {
+      delete state.adjustFrom;
+      delete state.adjustOpened;
+    }
+    // A typed group starts at the first field focus. A tap with no open group
+    // starts at the tap. Later changes in the same window only update values.
+    if (!(within && state.adjustOpened)) {
+      var boundary = within && state.adjustFrom != null ? state.adjustFrom : elapsedMs;
+      var ms = activeMs(state, boundary);
+      if (ms >= 1) state.segments.push(snap(state, ms));
+      state.adjustOpened = true;
+    }
     if (state.paceOn) state.pace = next.pace;
     if (state.levelOn) state.level = next.level;
     if (state.rpeOn) state.rpe = next.rpe;
+    if (!state.adjustHold) state.adjustAt = now;
     return true;
   }
   function seal(state, elapsedMs) {
     var ms = activeMs(state, elapsedMs);
     if (ms >= 1) state.segments.push(snap(state, ms));
+    if (state) {
+      delete state.adjustAt;
+      delete state.adjustHold;
+      delete state.adjustFrom;
+      delete state.adjustOpened;
+      delete state.cardioDraft;
+    }
     return state;
   }
   function totalMs(state) {
@@ -569,6 +629,8 @@
     liveState: liveState,
     activeMs: activeMs,
     noteClock: noteClock,
+    beginField: beginField,
+    endField: endField,
     applyLive: applyLive,
     seal: seal,
     totalMs: totalMs,
