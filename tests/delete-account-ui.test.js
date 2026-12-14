@@ -169,7 +169,7 @@ const paid = { billing_status: 'active', stripe_customer_id: 'cus_paid', complim
   await beta.click('#delete-password');
   await beta.type('#delete-password', 'secret');
   await beta.type('#delete-confirm', 'delete');
-  assert.strictEqual(await beta.$eval('#delete-account-go', function (el) { return el.disabled; }), true);
+  await beta.waitForFunction(function () { return document.getElementById('delete-account-go').disabled === false; });
   await beta.click('#delete-confirm', { clickCount: 3 });
   await beta.evaluate(function () { document.getElementById('delete-confirm').value = ''; });
   await beta.type('#delete-confirm', 'DELETE');
@@ -338,6 +338,184 @@ const paid = { billing_status: 'active', stripe_customer_id: 'cus_paid', complim
       && JSON.stringify(localStorage).indexOf('Restored Secret') === -1;
   });
   await race.close();
+
+  const phrase = await open(profile('enthusiast', paid), '#/account/settings', {});
+  await openSheet(phrase);
+  const confirmAttrs = await phrase.$eval('#delete-confirm', function (el) {
+    return {
+      name: el.getAttribute('name'),
+      autocomplete: el.getAttribute('autocomplete'),
+      autocorrect: el.getAttribute('autocorrect'),
+      autocapitalize: el.getAttribute('autocapitalize'),
+      spellcheck: el.getAttribute('spellcheck'),
+      type: el.type
+    };
+  });
+  assert.strictEqual(confirmAttrs.autocomplete, 'off');
+  assert.strictEqual(confirmAttrs.autocorrect, 'off');
+  assert.strictEqual(confirmAttrs.autocapitalize, 'characters');
+  assert.strictEqual(confirmAttrs.spellcheck, 'false');
+  assert.strictEqual(confirmAttrs.type, 'text');
+  assert.ok(confirmAttrs.name && !/email|user|login/i.test(confirmAttrs.name), confirmAttrs.name);
+  assert.strictEqual(await phrase.$eval('#delete-password', function (el) {
+    return el.getAttribute('autocomplete');
+  }), 'current-password');
+  assert.strictEqual(await phrase.$eval('#delete-account-title', function (el) { return el.textContent; }), 'Delete account');
+  assert.strictEqual(await phrase.$eval('label[for="delete-password"]', function (el) { return el.textContent; }), 'Password');
+  assert.strictEqual(await phrase.$eval('label[for="delete-confirm"]', function (el) { return el.textContent; }), 'Type DELETE to confirm');
+
+  async function goBox(page) {
+    return page.$eval('#delete-account-go', function (el) {
+      var r = el.getBoundingClientRect();
+      var s = getComputedStyle(el);
+      return {
+        disabled: el.disabled,
+        label: el.textContent,
+        bg: s.backgroundColor,
+        color: s.color,
+        opacity: s.opacity,
+        w: Math.round(r.width),
+        h: Math.round(r.height),
+        x: r.left + r.width / 2,
+        y: r.top + r.height / 2
+      };
+    });
+  }
+  async function tapGo(page) {
+    var box = await goBox(page);
+    await page.mouse.click(box.x, box.y);
+    return box;
+  }
+  function deletedBody(page) {
+    return page.evaluate(function () {
+      try { return JSON.parse(sessionStorage.getItem('wb.deletedBody') || 'null'); } catch (e) { return null; }
+    });
+  }
+
+  await phrase.type('#delete-confirm', 'DELETE');
+  const emptyLook = await goBox(phrase);
+  assert.strictEqual(emptyLook.disabled, true);
+  assert.strictEqual(emptyLook.label, 'Delete my account');
+  assert.strictEqual(emptyLook.bg, 'rgb(254, 202, 202)');
+  assert.strictEqual(emptyLook.color, 'rgb(255, 255, 255)');
+  assert.strictEqual(emptyLook.opacity, '0.45');
+  assert.strictEqual(emptyLook.h, 40);
+  assert.strictEqual(await phrase.$('#delete-account-err'), null);
+  await tapGo(phrase);
+  const emptyErr = await phrase.$eval('#delete-account-err', function (el) {
+    var s = getComputedStyle(el);
+    return { text: el.textContent, cls: el.className, bg: s.backgroundColor, color: s.color };
+  });
+  assert.strictEqual(emptyErr.text, 'Enter your password');
+  assert.strictEqual(emptyErr.cls, 'errs');
+  assert.strictEqual(emptyErr.bg, 'rgb(254, 226, 226)');
+  assert.strictEqual(emptyErr.color, 'rgb(220, 38, 38)');
+  const stillEmpty = await goBox(phrase);
+  assert.strictEqual(stillEmpty.disabled, true);
+  assert.strictEqual(stillEmpty.label, 'Delete my account');
+  assert.strictEqual(stillEmpty.bg, 'rgb(254, 202, 202)');
+  assert.strictEqual(stillEmpty.opacity, '0.45');
+  assert.strictEqual(stillEmpty.h, emptyLook.h);
+  assert.strictEqual(stillEmpty.w, emptyLook.w);
+  assert.strictEqual(await deletedBody(phrase), null);
+  await phrase.screenshot({ path: OUT + '/delete-account-hint.png' });
+
+  await phrase.type('#delete-password', 'secret');
+  await phrase.evaluate(function () {
+    var cf = document.getElementById('delete-confirm');
+    cf.value = '';
+    cf.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await phrase.type('#delete-confirm', 'DELETE ');
+  await phrase.waitForFunction(function () { return document.getElementById('delete-account-go').disabled === false; });
+  const trail = await goBox(phrase);
+  assert.strictEqual(trail.label, 'Delete my account');
+  assert.strictEqual(trail.bg, 'rgb(220, 38, 38)');
+  assert.strictEqual(trail.color, 'rgb(255, 255, 255)');
+  assert.strictEqual(trail.opacity, '1');
+  assert.strictEqual(trail.h, emptyLook.h);
+  assert.strictEqual(trail.w, emptyLook.w);
+  assert.strictEqual(await phrase.$('#delete-account-err'), null);
+
+  await phrase.evaluate(function () {
+    var cf = document.getElementById('delete-confirm');
+    cf.value = 'delete';
+    cf.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  assert.strictEqual(await phrase.$eval('#delete-account-go', function (el) { return el.disabled; }), false);
+
+  await phrase.evaluate(function () {
+    var cf = document.getElementById('delete-confirm');
+    cf.value = '';
+    cf.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  assert.strictEqual(await phrase.$eval('#delete-account-go', function (el) { return el.disabled; }), true);
+  await phrase.evaluate(function () {
+    var cf = document.getElementById('delete-confirm');
+    cf.focus();
+    cf.value = 'delete ';
+    cf.dispatchEvent(new Event('paste', { bubbles: true }));
+  });
+  await phrase.waitForFunction(function () { return document.getElementById('delete-account-go').disabled === false; });
+
+  await phrase.evaluate(function () {
+    var pw = document.getElementById('delete-password');
+    var cf = document.getElementById('delete-confirm');
+    pw.value = '';
+    cf.value = '';
+    pw.dispatchEvent(new Event('input', { bubbles: true }));
+    pw.value = 'secret';
+    cf.value = 'delete';
+    pw.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await phrase.waitForFunction(function () { return document.getElementById('delete-account-go').disabled === false; });
+
+  await phrase.evaluate(function () {
+    var cf = document.getElementById('delete-confirm');
+    cf.value = '';
+    cf.dispatchEvent(new Event('input', { bubbles: true }));
+    cf.value = 'DELETE ';
+    cf.dispatchEvent(new FocusEvent('blur'));
+  });
+  await phrase.waitForFunction(function () { return document.getElementById('delete-account-go').disabled === false; });
+
+  await phrase.evaluate(function () {
+    var cf = document.getElementById('delete-confirm');
+    cf.value = '';
+    cf.dispatchEvent(new Event('input', { bubbles: true }));
+    cf.value = 'Delete';
+    cf.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }));
+  });
+  await phrase.waitForFunction(function () { return document.getElementById('delete-account-go').disabled === false; });
+
+  await phrase.evaluate(function () {
+    var cf = document.getElementById('delete-confirm');
+    cf.value = 'ada@example.com';
+    cf.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  assert.strictEqual(await phrase.$eval('#delete-account-go', function (el) { return el.disabled; }), true);
+  await tapGo(phrase);
+  assert.strictEqual(await phrase.$eval('#delete-account-err', function (el) {
+    return el.textContent + ' ' + el.className;
+  }), 'Type DELETE to confirm errs');
+  assert.strictEqual(await deletedBody(phrase), null);
+
+  await phrase.evaluate(function () {
+    document.getElementById('delete-password').value = '';
+    document.getElementById('delete-confirm').value = '';
+    document.getElementById('delete-password').dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  assert.strictEqual(await phrase.$eval('#delete-account-go', function (el) { return el.disabled; }), true);
+  await phrase.evaluate(function () {
+    document.getElementById('delete-password').value = 'secret';
+    document.getElementById('delete-confirm').value = 'delete ';
+  });
+  assert.strictEqual(await phrase.$eval('#delete-account-go', function (el) { return el.disabled; }), true);
+  assert.strictEqual(await phrase.$eval('#delete-account-go', function (el) { return getComputedStyle(el).backgroundColor; }), 'rgb(254, 202, 202)');
+  await tapGo(phrase);
+  await phrase.waitForFunction(function () { return sessionStorage.getItem('wb.deletedBody'); });
+  assert.deepStrictEqual(await deletedBody(phrase), { password: 'secret', confirm: 'DELETE' });
+  await phrase.close();
 
   assert.deepStrictEqual(errs, []);
   await browser.close();
