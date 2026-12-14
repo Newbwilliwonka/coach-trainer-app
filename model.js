@@ -344,18 +344,8 @@
   // A hidden stopwatch stays in the workout and is not a superset partner.
   function linkSuperset(w, ids) {
     if (!ids || ids.length < 2) throw new Error('Select at least 2 exercises to make a superset.');
-    var groupsHit = {};
-    (w.items || []).forEach(function (it) {
-      if (hiddenStopwatch(it)) return;
-      if (ids.indexOf(it.id) >= 0 && it.groupId) groupsHit[it.groupId] = 1;
-    });
-    var cardioInLink = (w.items || []).some(function (it) {
-      if (hiddenStopwatch(it) || it.mode !== 'cardio') return false;
-      return ids.indexOf(it.id) >= 0 || (it.groupId && groupsHit[it.groupId]);
-    });
-    if (cardioInLink) throw new Error('Cardio is not available in supersets right now');
     var gid = uid('grp');
-    groupsHit = {};
+    var groupsHit = {};
     w.items.forEach(function (it) {
       if (hiddenStopwatch(it)) return;
       if (ids.indexOf(it.id) >= 0 && it.groupId) groupsHit[it.groupId] = 1;
@@ -377,10 +367,14 @@
     blocks(w).forEach(function (b) {
       var items = b.items.filter(function (x) { return !hiddenStopwatch(x); });
       if (!items.length) return;
-      var maxSets = Math.max.apply(null, items.map(function (x) { return x.sets; }));
       var groupId = items.length > 1 ? b.groupId : null;
+      var maxSets = Math.max.apply(null, items.map(function (x) { return x.sets; }));
+      // Cardio has no sets of its own. Inside a group it runs once per round.
+      // A group of only Cardio is one round. A Cardio on its own stays 1/1.
+      if (groupId && items.every(function (x) { return x.mode === 'cardio'; })) maxSets = 1;
       for (var s = 1; s <= maxSets; s++) items.forEach(function (x) {
-        if (s <= x.sets) steps.push({ exerciseId: x.id, set: s, of: x.sets, groupId: groupId });
+        var inRound = groupId && x.mode === 'cardio';
+        if (inRound || s <= x.sets) steps.push({ exerciseId: x.id, set: s, of: inRound ? maxSets : x.sets, groupId: groupId });
       });
     });
     return steps;
