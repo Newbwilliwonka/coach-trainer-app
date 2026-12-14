@@ -150,9 +150,22 @@
   function noteClock(state) {
     if (!state) return state;
     state.clockBase = usedMs(state);
+    delete state.adjustAt;
     return state;
   }
-  function applyLive(state, elapsedMs, patch) {
+  // Player clock, including the test offset. The 1.5s adjust window uses this,
+  // not the workout elapsed time, so a pause does not freeze the window.
+  function wallNow() {
+    var off = 0;
+    var g = typeof globalThis !== 'undefined' ? globalThis : {};
+    if (g.__wbClockOffset) off += g.__wbClockOffset;
+    var base = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    return base + off;
+  }
+  // The first changing tap closes the running segment and opens a 1.5s window.
+  // Further changes inside that window only update the live values and renew it.
+  // adjustAt is not part of a segment and is removed when the step is sealed.
+  function applyLive(state, elapsedMs, patch, nowMs) {
     patch = patch || {};
     var next = {
       pace: Object.prototype.hasOwnProperty.call(patch, 'pace') ? patch.pace : state.pace,
@@ -164,16 +177,22 @@
     if (state.levelOn && !sameLevel(state.level, next.level)) changed = true;
     if (state.rpeOn && state.rpe !== next.rpe) changed = true;
     if (!changed) return false;
-    var ms = activeMs(state, elapsedMs);
-    if (ms >= 1) state.segments.push(snap(state, ms));
+    var now = nowMs == null ? wallNow() : Number(nowMs);
+    var within = state.adjustAt != null && (now - state.adjustAt) <= 1500;
+    if (!within) {
+      var ms = activeMs(state, elapsedMs);
+      if (ms >= 1) state.segments.push(snap(state, ms));
+    }
     if (state.paceOn) state.pace = next.pace;
     if (state.levelOn) state.level = next.level;
     if (state.rpeOn) state.rpe = next.rpe;
+    state.adjustAt = now;
     return true;
   }
   function seal(state, elapsedMs) {
     var ms = activeMs(state, elapsedMs);
     if (ms >= 1) state.segments.push(snap(state, ms));
+    if (state) delete state.adjustAt;
     return state;
   }
   function totalMs(state) {

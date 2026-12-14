@@ -51,10 +51,11 @@ data.workouts.push(w);
       phase: S.phase,
       running: !!S.running,
       tap: tap.textContent,
-      readyClass: tap.classList.contains('is-ready'),
+      tapH: tap.getBoundingClientRect().height,
       pill: cs.backgroundColor,
       ink: cs.color,
-      windowBg: getComputedStyle(document.querySelector('.cd-clock')).backgroundColor,
+      windowBg: getComputedStyle(document.querySelector('.pl-screen')).backgroundColor,
+      old: !!document.querySelector('.cd-clock, .cd-head, .cd-tap'),
       ro: document.getElementById('ro').textContent,
       now: document.getElementById('cd-now').textContent,
       segments: (r.segments || []).length,
@@ -68,10 +69,11 @@ data.workouts.push(w);
   assert.strictEqual(s.phase, 'ready');
   assert.strictEqual(s.running, false);
   assert.strictEqual(s.tap, 'Tap to start');
-  assert.strictEqual(s.readyClass, true);
-  assert.strictEqual(s.pill, 'rgb(17, 24, 39)');
-  assert.strictEqual(s.ink, 'rgb(255, 255, 255)');
+  assert.ok(Math.abs(s.tapH - 20) <= 1, s.tapH);
+  assert.strictEqual(s.pill, 'rgb(229, 231, 235)');
+  assert.strictEqual(s.ink, 'rgb(17, 24, 39)');
   assert.strictEqual(s.windowBg, 'rgb(255, 255, 255)');
+  assert.strictEqual(s.old, false);
   assert.strictEqual(s.ro, '20:00');
   assert.strictEqual(s.now, '0:00');
   assert.strictEqual(s.segments, 0);
@@ -113,7 +115,6 @@ data.workouts.push(w);
       phase: S.phase,
       running: S.running,
       tap: document.getElementById('cd-tap').textContent,
-      readyClass: document.getElementById('cd-tap').classList.contains('is-ready'),
       ro: document.getElementById('ro').textContent,
       clockBase: r.clockBase,
       segments: (r.segments || []).length
@@ -122,7 +123,6 @@ data.workouts.push(w);
   assert.strictEqual(started.phase, 'work');
   assert.strictEqual(started.running, true);
   assert.strictEqual(started.tap, 'Tap to pause');
-  assert.strictEqual(started.readyClass, false);
   assert.strictEqual(started.ro, '20:00');
   assert.strictEqual(started.clockBase, 0);
   assert.strictEqual(started.segments, 0);
