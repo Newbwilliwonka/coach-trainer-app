@@ -666,6 +666,67 @@ const near = (n, want, msg) => assert.ok(Math.abs(n - want) <= 2, (msg || '') + 
   await p.waitForFunction(() => window.__wbPlayer.phase !== 'rest');
   assert.strictEqual(await p.evaluate(() => !!window.__wbPlayer.results[0].logged), false);
 
+  async function reachRest() {
+    await openPlay(pair);
+    await fire('#cd-tap');
+    await p.waitForFunction(() => window.__wbPlayer.running);
+    await advance(5000);
+    await p.waitForFunction(() => {
+      const S = window.__wbPlayer;
+      return S.w.items.find(x => x.id === S.queue[S.idx].exerciseId).mode === 'reps';
+    });
+    await fire('.pl-screen');
+    await p.waitForFunction(() => window.__wbPlayer.phase === 'rest');
+  }
+  async function typeLevel(value) {
+    await p.evaluate(v => {
+      const el = document.querySelector('.pl-track-g.cd [data-cd-in="level"]');
+      el.focus();
+      el.value = v;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }, value);
+  }
+  async function cardioLevel() {
+    return p.evaluate(() => {
+      const r = window.__wbPlayer.results[0];
+      const lastSeg = r.segments[r.segments.length - 1];
+      return {
+        phase: window.__wbPlayer.phase,
+        n: r.segments.length,
+        ms: r.segments.map(s => s.ms),
+        level: r.level,
+        lastLevel: lastSeg.level,
+        focused: document.activeElement && document.activeElement.getAttribute && document.activeElement.getAttribute('data-cd-in')
+      };
+    });
+  }
+
+  await reachRest();
+  const beforeExpire = await cardioLevel();
+  await typeLevel('8');
+  assert.strictEqual((await cardioLevel()).focused, 'level');
+  await advance(25000);
+  await p.waitForFunction(() => window.__wbPlayer.phase !== 'rest');
+  const expired = await cardioLevel();
+  assert.notStrictEqual(expired.phase, 'rest');
+  assert.strictEqual(expired.level, 8);
+  assert.strictEqual(expired.lastLevel, 8);
+  assert.strictEqual(expired.n, beforeExpire.n);
+  assert.deepStrictEqual(expired.ms, beforeExpire.ms);
+
+  await reachRest();
+  const beforeSkip = await cardioLevel();
+  await typeLevel('6');
+  assert.strictEqual((await cardioLevel()).focused, 'level');
+  await fire('.pl-screen');
+  await p.waitForFunction(() => window.__wbPlayer.phase !== 'rest');
+  const skippedEdit = await cardioLevel();
+  assert.notStrictEqual(skippedEdit.phase, 'rest');
+  assert.strictEqual(skippedEdit.level, 6);
+  assert.strictEqual(skippedEdit.lastLevel, 6);
+  assert.strictEqual(skippedEdit.n, beforeSkip.n);
+  assert.deepStrictEqual(skippedEdit.ms, beforeSkip.ms);
+
   await openPlay(last);
   assert.strictEqual(await p.evaluate(() => window.__wbPlayer.phase), 'work');
   await fire('.pl-screen');

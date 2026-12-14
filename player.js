@@ -207,6 +207,7 @@
     if (r && !r.logged) r.skippedEmpty = true;
   }
   function enterStep(i) {
+    if (S.phase === 'rest') commitSharedRestCardio();
     var prev = S.idx;
     if (S.idx != null && i !== S.idx) { noteEmptyLeave(); logPartialInterval(); sealCardio(true); }
     logResting(); S.prompt = false;
@@ -219,6 +220,7 @@
     res(i);
     if (ex.mode === 'cardio' && S.results[i]) delete S.results[i].adjustAt;
     render();
+    releaseRestCardioLock();
   }
   function startTimer(phase) {
     S.phase = phase; S.acc = 0; S.t0 = now(); S.running = true;
@@ -234,9 +236,14 @@
       advance();
     }
   }
-  function advance() { if (S.idx < S.queue.length - 1) enterStep(S.idx + 1); else endPrompt(); }
+  function advance() {
+    if (S.phase === 'rest') commitSharedRestCardio();
+    if (S.idx < S.queue.length - 1) enterStep(S.idx + 1); else endPrompt();
+  }
   function endPrompt() { // last set (incl. rest) complete -> ask; Keep editing leaves logs editable
+    if (S.phase === 'rest') commitSharedRestCardio();
     logResting(); S.running = false; if (S.run) { S.nodes = []; S.run = null; } S.phase = 'complete'; S.prompt = true; render();
+    releaseRestCardioLock();
   }
   function togglePause() {
     if (S && exOf(S.idx).mode === 'cardio') flushCardioDraft(false);
@@ -346,7 +353,7 @@
       logOnLeave();
       return advance();
     }
-    if (S.phase === 'rest') { logRound(S.idx); return advance(); } // end cue already played in tick, unless this is a skip
+    if (S.phase === 'rest') { commitSharedRestCardio(); logRound(S.idx); return advance(); } // end cue already played in tick, unless this is a skip
     beep();
     if (ex.mode === 'intervals') {
       logOnLeave();
@@ -402,11 +409,13 @@
   }
 
   function finish() {
+    if (S.phase === 'rest') commitSharedRestCardio();
     if (S.track === false) { // preview: leave without a session, a history row, or a share push
       S.running = false; cancelAnimationFrame(S.raf); stopTones();
       WBClock.unlockScreen();
       S.saved = false; S.done = null;
       S.onExit();
+      releaseRestCardioLock();
       return;
     }
     if (S.phase === 'rest') logResting();
@@ -420,6 +429,7 @@
     S.saved = false;
     S.done = sess; WBClock.unlockScreen();
     renderSummary();
+    releaseRestCardioLock();
     if (logged.length) rememberRemote(sess);
   }
   function saveNoteText() {
@@ -843,7 +853,7 @@
     if (changed && andRender) render();
     return changed;
   }
-  function commitCardioInput(el) {
+  function commitCardioInput(el, andRender) {
     if (!S || !el || !window.WBCardio || !el.isConnected) return;
     var field = el.getAttribute('data-cd-in');
     if (!field) return;
@@ -852,12 +862,30 @@
     if (!r.cardioDraft) r.cardioDraft = {};
     r.cardioDraft[field] = el.value;
     var changed = flushCardioDraft(false, si);
+    if (andRender === false) return;
     function show() {
       if (!el.isConnected) return;
       el.value = field === 'pace' ? WBCardio.formatPace(r.pace) : field === 'level' ? WBCardio.formatLevel(r.level) : WBCardio.formatRpe(r.rpe);
     }
     if (changed) render();
     else show();
+  }
+  // Rest is about to close. Save a focused or drafted Cardio field with the blur path
+  // while the boxes are still on screen. One pass; a later blur of the same fields is ignored.
+  function commitSharedRestCardio() {
+    if (!S || S.phase !== 'rest' || !S.root || S.restCardioLock) return;
+    S.restCardioLock = true;
+    var pending = [];
+    Array.prototype.forEach.call(S.root.querySelectorAll('[data-cd-in]'), function (el) {
+      var field = el.getAttribute('data-cd-in');
+      var si = cardioSi(el);
+      var drafted = S.results[si] && S.results[si].cardioDraft && field && S.results[si].cardioDraft[field] != null;
+      if (document.activeElement === el || drafted) pending.push(el);
+    });
+    pending.forEach(function (el) { commitCardioInput(el, false); });
+  }
+  function releaseRestCardioLock() {
+    if (S) S.restCardioLock = false;
   }
   function adjustCardio(field, delta, si) {
     if (!S || !window.WBCardio) return;
@@ -1209,6 +1237,7 @@
     WBCardio.beginField(res(si), cardioElapsedMs(), now());
   }
   function onCardioFocusOut(ev) {
+    if (S && S.restCardioLock) return;
     var t = ev.target;
     if (!t || !t.hasAttribute || !t.hasAttribute('data-cd-in')) return;
     commitCardioInput(t);
@@ -1262,7 +1291,11 @@
     requestEnd: function () {
       if (!S) return; if (S.done) return S.onExit();
       if (S.track === false) {
-        if (confirm('Leave this workout? Nothing is tracked.')) S.onExit();
+        if (confirm('Leave this workout? Nothing is tracked.')) {
+          if (S.phase === 'rest') commitSharedRestCardio();
+          S.onExit();
+          releaseRestCardioLock();
+        }
         return;
       }
       if (confirm('End workout? Logged sets will be saved.')) finish();
