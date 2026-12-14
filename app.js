@@ -1578,6 +1578,7 @@
   var ALREADY_SUBSCRIBED = 'You already have a subscription. Use Manage billing to change it.';
   // recoveryPhase: '' | 'checking' | 'form' | 'invalid' | 'done'
   var recoveryPhase = '', recoverySettled = false, recoveryReady = false;
+  var confirmPhase = '', confirmSettled = false;
   var RECOVERY_LOCK = 'wb.recovery';
   var RESET_SENT = 'If that email has an account, a reset link is on its way. Check your inbox and spam.';
   var RESET_INVALID = 'This reset link is invalid or has expired.';
@@ -1633,10 +1634,14 @@
     }).catch(function () { if (onAuthPage()) go('#/subscriptions'); });
   }
   var pendingCheckoutNotice = '';
+  function checkoutStillHere() {
+    var page = hashPage();
+    return page === 'signin' || page === 'join' || page === 'reset' || page === 'subscriptions';
+  }
   function startPickedCheckout(plan) {
     var run = WBAuth.startCheckout ? WBAuth.startCheckout(plan) : Promise.reject(new Error('Checkout could not be started.'));
     Promise.resolve(run).then(function (url) {
-      if (!onAuthPage()) return;
+      if (!checkoutStillHere()) return;
       var safe = billingUrl(url);
       if (!safe) return failPickedCheckout();
       location.assign(safe);
@@ -1645,8 +1650,9 @@
     });
   }
   function failPickedCheckout() {
-    if (!onAuthPage()) return;
+    if (!checkoutStillHere()) return;
     pendingCheckoutNotice = 'Checkout could not be started. Please try again.';
+    if (hashPage() === 'subscriptions') return renderSubscriptions();
     go('#/subscriptions');
   }
   function showSignInNotice(text, isError) {
@@ -2280,6 +2286,44 @@
         if (!page) return go('#/account');
         showBuilder();
       });
+    });
+  }
+  function finishConfirmLink(token, result) {
+    if (token !== routeToken) return;
+    confirmPhase = '';
+    confirmSettled = true;
+    if (WBAuth.clearConfirmPending) WBAuth.clearConfirmPending();
+    if (result && result.kind === 'signed-in') {
+      signedInNow = true;
+      replaceAuthHash('#/signin');
+      if (app) app.innerHTML = '<p class="mute">Loading…</p>';
+      return afterSignIn();
+    }
+    replaceAuthHash('#/signin');
+    renderSign('in');
+  }
+  function beginConfirm(token) {
+    confirmPhase = 'checking';
+    confirmSettled = false;
+    var settled = false;
+    var pending;
+    try { pending = WBAuth.consumeAuthCallback ? WBAuth.consumeAuthCallback() : Promise.resolve({ kind: 'confirm-pending' }); }
+    catch (e) { pending = Promise.reject(e); }
+    var timer = setTimeout(function () {
+      if (settled) return;
+      settled = true;
+      finishConfirmLink(token, null);
+    }, 15000);
+    Promise.resolve(pending).then(function (result) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      finishConfirmLink(token, result);
+    }, function () {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      finishConfirmLink(token, null);
     });
   }
   function beginRecovery(token) {
@@ -3822,36 +3866,55 @@
     backBtn.hidden = true;
     showHeaderSignIn(false);
     app.innerHTML = '<p class="mute">Loading…</p>';
+    var gen = checkoutGen;
+    var sawSession = null;
+    var loadTimer = setTimeout(function () {
+      if (gen !== checkoutGen || hashPage() !== 'subscriptions') return;
+      if (document.querySelector('[data-plan], #current-plan, #plan-note, #level-lock')) return;
+      var lateNote = message || pendingCheckoutNotice || 'Checkout could not be started. Please try again.';
+      pendingCheckoutNotice = '';
+      drawSubscriptions(sawSession, null, lateNote, true, null, true);
+    }, 12000);
+    function stopLoadTimer() {
+      if (!loadTimer) return;
+      clearTimeout(loadTimer);
+      loadTimer = 0;
+    }
     WBAuth.session().then(function (session) {
-      if (hashPage() !== 'subscriptions') return;
-          if (!session) return goSignedOutHome();
+      if (hashPage() !== 'subscriptions' || gen !== checkoutGen) return;
+      sawSession = session;
+          if (!session) { stopLoadTimer(); return goSignedOutHome(); }
       WBAuth.profile().then(function (profile) {
-        if (hashPage() !== 'subscriptions') return;
+        if (hashPage() !== 'subscriptions' || gen !== checkoutGen) return;
         if (profile) {
           cachedProfile = profile;
           setNavGateReady();
         }
         var shown = profile || cachedProfile;
-        if (window.WBProfile && WBProfile.needsName(shown)) return go(nameGateHash());
-        if (!accessApproved(profile, session)) return renderAccessWait();
+        if (window.WBProfile && WBProfile.needsName(shown)) { stopLoadTimer(); return go(nameGateHash()); }
+        if (!accessApproved(profile, session)) { stopLoadTimer(); return renderAccessWait(); }
         var locked = !designated(shown);
         backBtn.hidden = locked;
         var connP = WBAuth.myConnection ? WBAuth.myConnection() : Promise.resolve(null);
         connP.then(function (conn) {
-          if (hashPage() !== 'subscriptions') return;
+          stopLoadTimer();
+          if (hashPage() !== 'subscriptions' || gen !== checkoutGen) return;
           syncTrainerWorkouts(conn, session.user && session.user.id);
           noteProfile(shown);
           drawSubscriptions(session, shown, message, isError, conn, locked);
         }).catch(function () {
-          if (hashPage() === 'subscriptions') drawSubscriptions(session, shown, message, isError, null, locked);
+          stopLoadTimer();
+          if (hashPage() === 'subscriptions' && gen === checkoutGen) drawSubscriptions(session, shown, message, isError, null, locked);
         });
       }).catch(function () {
-        if (hashPage() !== 'subscriptions') return;
+        stopLoadTimer();
+        if (hashPage() !== 'subscriptions' || gen !== checkoutGen) return;
         backBtn.hidden = true;
         drawSubscriptions(session, null, message || 'Signed in, but membership storage is not ready yet. Apply the profiles SQL in the Supabase SQL editor.', true, null, true);
       });
     }).catch(function (e) {
-      if (hashPage() !== 'subscriptions') return;
+      stopLoadTimer();
+      if (hashPage() !== 'subscriptions' || gen !== checkoutGen) return;
       showSignInNotice((e && e.message) || 'Could not reach sign-in', true);
     });
   }
@@ -7091,11 +7154,16 @@
     // signed-out visitors never see the empty Workouts header. A stored session
     // already hid it. Invite and recovery visits hide it here and open their own screen.
     var publicRoot = (location.hash === '' || location.hash === '#') && !(linkInviteCode() || inviteArrival);
+    var confirmNow = !confirmSettled && WBAuth.confirmArrival && WBAuth.confirmArrival();
     var recoveryNow = recoveryPhase === 'checking' || recoveryPhase === 'form' || recoveryPhase === 'retry' ||
       (!recoverySettled && !recoveryPhase && WBAuth.recoveryArrival && WBAuth.recoveryArrival()) ||
       (!recoverySettled && !recoveryPhase && recoveryLocked());
-    if (publicRoot && !recoveryNow && !storedSession() && !signedInNow) showLanding();
+    if (publicRoot && !recoveryNow && !confirmNow && confirmPhase !== 'checking' && !storedSession() && !signedInNow) showLanding();
     else hideLanding();
+    // A confirm-email link is claimed before recovery. The same ?code= shape
+    // is a reset only when it is not a signup confirmation.
+    if (confirmPhase === 'checking') return;
+    if (confirmNow) return beginConfirm(token);
     // Recovery links are claimed before any guard replaces the hash or sends
     // a signed-out person to the normal sign-in page.
     if (recoveryPhase === 'checking') return renderReset();
@@ -7189,7 +7257,7 @@
     if (hashPage() !== 'signin') pendingSignNotice = null;
     // While a recovery link is still being read, ignore hash churn from the
     // auth client so the token is not thrown away for the sign-in page.
-    if (recoveryPhase !== 'checking') route();
+    if (recoveryPhase !== 'checking' && confirmPhase !== 'checking') route();
     window.scrollTo(0, 0);
   });
   window.addEventListener('popstate', function () { closeLibStill(); });

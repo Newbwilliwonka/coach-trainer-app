@@ -10,6 +10,7 @@ const INVALID = 'This reset link is invalid or has expired.';
 const src = fs.readFileSync(path.join(__dirname, '../auth.js'), 'utf8');
 assert.ok(src.indexOf('resetPasswordForEmail') !== -1, 'resetPasswordForEmail');
 assert.ok(src.indexOf('redirectTo: REDIRECT') !== -1, 'reset uses the shared redirect');
+assert.ok(src.indexOf("emailRedirectTo: REDIRECT + '?type=signup'") !== -1, 'confirm link keeps its type');
 assert.ok(src.indexOf("var REDIRECT = 'https://coachtrainerapp.com/';") !== -1, 'redirect URL');
 assert.ok(src.indexOf('updateUser({ password: password })') !== -1, 'updateUser');
 
@@ -166,8 +167,10 @@ assert.ok(src.indexOf('updateUser({ password: password })') !== -1, 'updateUser'
     clearHash: true
   });
   await setPass.goto(URL + '#access_token=abc&refresh_token=def&type=recovery');
+  await setPass.setViewport({ width: 390, height: 844, isMobile: true, deviceScaleFactor: 2 });
   await setPass.waitForSelector('#new-pass');
   assert.strictEqual(await setPass.$eval('h2', e => e.textContent), 'Set a new password');
+  await setPass.screenshot({ path: '/opt/cursor/artifacts/reset-link-still-works-390.png' });
   assert.strictEqual(await setPass.$eval('#back', e => e.hidden), true);
   assert.strictEqual(await setPass.evaluate(() => location.hash), '#/reset');
   await setPass.screenshot({ path: '/opt/cursor/artifacts/set_new_password.png' });
@@ -218,6 +221,41 @@ assert.ok(src.indexOf('updateUser({ password: password })') !== -1, 'updateUser'
   await confirm.goto(URL + '?code=confirm-code');
   await confirm.waitForFunction(() => location.hash === '#/subscriptions' && document.body.innerText.indexOf('Choose how you want to train') !== -1);
   assert.ok(!(await confirm.evaluate(() => document.body.innerText.indexOf('Set a new password') !== -1 && document.querySelector('#new-pass'))));
+
+  const signupLink = await open({
+    session: { user: { id: '11111111-1111-4111-8111-111111111111', email: 'ada@example.com' } },
+    profile: none,
+    consumeCode: true
+  });
+  await signupLink.setViewport({ width: 390, height: 844, isMobile: true, deviceScaleFactor: 2 });
+  await signupLink.goto(URL + '?type=signup&code=confirm-code');
+  await signupLink.waitForFunction(() => location.hash === '#/subscriptions' && document.body.innerText.indexOf('Choose how you want to train') !== -1 && document.body.innerText.indexOf('Set a new password') === -1 && document.body.innerText.indexOf('invalid or has expired') === -1);
+  await signupLink.screenshot({ path: '/opt/cursor/artifacts/confirm-email-lands-on-plan-390.png' });
+
+  const signupHash = await open({
+    session: { user: { id: '11111111-1111-4111-8111-111111111111', email: 'ada@example.com' } },
+    profile: none,
+    clearHash: true
+  });
+  await signupHash.goto(URL + '#access_token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIn0.sig&refresh_token=def&type=signup');
+  await signupHash.waitForFunction(() => location.hash === '#/subscriptions' && document.body.innerText.indexOf('Set a new password') === -1);
+
+  const signupMiss = await open({});
+  await signupMiss.goto(URL + '?type=signup&code=confirm-code');
+  await signupMiss.waitForFunction(() => {
+    var h = document.querySelector('h2');
+    return location.hash === '#/signin' && h && h.textContent === 'Sign in' && document.body.innerText.indexOf('Set a new password') === -1 && document.body.innerText.indexOf('invalid or has expired') === -1;
+  });
+
+  const signupSameBrowser = await open({});
+  await signupSameBrowser.evaluateOnNewDocument(function () {
+    sessionStorage.setItem('wb.confirm.pending', '1');
+  });
+  await signupSameBrowser.goto(URL + '?code=signup-code');
+  await signupSameBrowser.waitForFunction(() => {
+    var h = document.querySelector('h2');
+    return location.hash === '#/signin' && h && h.textContent === 'Sign in' && document.body.innerText.indexOf('invalid or has expired') === -1;
+  });
 
   const weak = await open({
     session: { user: { id: '11111111-1111-4111-8111-111111111111', email: 'ada@example.com' } },

@@ -15,6 +15,7 @@
   // Pinned self-hosted build: vendor/supabase.js is @supabase/supabase-js 2.119.0.
   // Loaded from this site. Do not swap it for a copy pulled from a CDN.
   var client = null, authWatchers = [];
+  var checkoutFlight = null;
   var avatarMemo = {};
   var avatarFlight = {};
   var AVATAR_OK_MS = 50 * 60 * 1000;
@@ -193,20 +194,62 @@
       return read(null, fallback);
     });
   }
+  function within(promise, ms, fallback) {
+    return new Promise(function (resolve, reject) {
+      var done = false;
+      var timer = setTimeout(function () {
+        if (done) return;
+        done = true;
+        reject(new Error(fallback));
+      }, ms);
+      Promise.resolve(promise).then(function (value) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve(value);
+      }, function (err) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        reject(err);
+      });
+    });
+  }
+  function delay(ms) {
+    return new Promise(function (resolve) { setTimeout(resolve, ms); });
+  }
+  // The first checkout can run before the confirm-email session is stored.
+  // Wait once, then fail instead of calling Checkout with no token.
+  function sessionForCheckout(fallback) {
+    return within(api.session(), 8000, fallback).then(function (session) {
+      if (session) return session;
+      return delay(400).then(function () { return within(api.session(), 4000, fallback); });
+    }).then(function (session) {
+      if (!session) throw new Error(fallback);
+      return session;
+    });
+  }
   function callBilling(name, body, fallback) {
     var Bill = root.WBBilling;
     if (!Bill || !Bill.outcome) return Promise.reject(new Error(fallback));
-    return db().then(function (c) {
-      if (!c.functions || !c.functions.invoke) throw new Error(fallback);
-      return c.functions.invoke(name, { body: body || {} });
-    }).then(function (res) {
-      return billingPayload(res, fallback);
-    }, function () {
-      return Bill.outcome(null, fallback);
-    }).then(function (out) {
-      if (!out || !out.url) throw new Error((out && out.error) || fallback);
-      return out.url;
-    });
+    var checkout = name === 'create-checkout-session';
+    function invoke() {
+      return db().then(function (c) {
+        if (!c.functions || !c.functions.invoke) throw new Error(fallback);
+        var opts = { body: body || {} };
+        if (checkout) opts.timeout = 20000;
+        return c.functions.invoke(name, opts);
+      }).then(function (res) {
+        return billingPayload(res, fallback);
+      }, function () {
+        return Bill.outcome(null, fallback);
+      }).then(function (out) {
+        if (!out || !out.url) throw new Error((out && out.error) || fallback);
+        return out.url;
+      });
+    }
+    if (!checkout) return invoke();
+    return within(sessionForCheckout(fallback).then(invoke), 25000, fallback);
   }
   function withListing(c, userId, row) {
     if (!row || !userId) return Promise.resolve(row);
@@ -388,6 +431,10 @@
     };
   }
   function arrivalKind() {
+    // A confirm-email link can carry type=signup, or the same ?code= / error
+    // shape as a reset when this browser just created the account. Claim it
+    // before the reset page does.
+    if (confirmArrivalNow()) return 'confirm';
     // Expired links often arrive as only error/error_code, with no type left.
     // Claim those before a sign-in redirect can erase the hash.
     if (arrival.error || arrival.errorCode || arrival.errorDescription) return 'error';
@@ -405,6 +452,44 @@
   }
   function invalidRecovery() {
     return { kind: 'invalid', message: 'This reset link is invalid or has expired.' };
+  }
+  // Signup confirmation is type=signup (or type=email). A password reset is
+  // type=recovery. A bare ?code= is a reset only when this browser asked for
+  // one. Confirmation links must not fall through to the reset page.
+  function isConfirmType(type) {
+    return type === 'signup' || type === 'email' || type === 'invite' || type === 'magiclink';
+  }
+  function confirmPendingFlag() {
+    try { return sessionStorage.getItem('wb.confirm.pending') === '1'; } catch (e) { return false; }
+  }
+  function markConfirmPending() {
+    try { sessionStorage.setItem('wb.confirm.pending', '1'); } catch (e) {}
+  }
+  function clearConfirmPending() {
+    try { sessionStorage.removeItem('wb.confirm.pending'); } catch (e) {}
+  }
+  function latestVerifierIsRecovery() {
+    try {
+      var i;
+      for (i = 0; i < localStorage.length; i++) {
+        var key = localStorage.key(i) || '';
+        if (!/-code-verifier$/.test(key) || key.indexOf('-flow-') !== -1) continue;
+        var raw = localStorage.getItem(key) || '';
+        var val = raw;
+        try {
+          var parsed = JSON.parse(raw);
+          if (typeof parsed === 'string') val = parsed;
+        } catch (e) {}
+        if (String(val).indexOf('/recovery') !== -1) return true;
+      }
+    } catch (e2) {}
+    return false;
+  }
+  function confirmArrivalNow() {
+    if (isConfirmType(arrival.type)) return true;
+    if (latestVerifierIsRecovery() || !confirmPendingFlag()) return false;
+    if (arrival.code) return true;
+    return !!(arrival.error || arrival.errorCode || arrival.errorDescription);
   }
   function looksLikeJwt(token) {
     return typeof token === 'string' && token.length > 20 && token.split('.').length === 3;
@@ -433,7 +518,43 @@
     }
     return Promise.resolve(invalidRecovery());
   }
+  function otpType() {
+    if (arrival.type === 'email' || arrival.type === 'invite' || arrival.type === 'magiclink') return arrival.type;
+    return 'signup';
+  }
+  function confirmPending() {
+    return { kind: 'confirm-pending' };
+  }
+  // PKCE rejects implicit hash tokens. A confirm link still has to become a
+  // session when Supabase put the tokens in the URL, then the normal sign-in
+  // path. A code Supabase could not exchange still means the email is confirmed.
+  function establishConfirm() {
+    if (arrival.tokenHash) {
+      return db().then(function (c) {
+        return c.auth.verifyOtp({ type: otpType(), token_hash: arrival.tokenHash });
+      }).then(function (res) {
+        if (res.error || !res.data || !res.data.session) return confirmPending();
+        return { kind: 'signed-in', session: res.data.session };
+      }, function () { return confirmPending(); });
+    }
+    if (looksLikeJwt(arrival.accessToken) && arrival.refreshToken && liveParam('access_token')) {
+      return db().then(function (c) {
+        return c.auth.setSession({ access_token: arrival.accessToken, refresh_token: arrival.refreshToken });
+      }).then(function (res) {
+        if (res.error || !res.data || !res.data.session) return confirmPending();
+        return { kind: 'signed-in', session: res.data.session };
+      }, function () { return confirmPending(); });
+    }
+    return Promise.resolve(confirmPending());
+  }
+  function classifyConfirm(session) {
+    if (arrival.tokenHash) return establishConfirm();
+    if (looksLikeJwt(arrival.accessToken) && arrival.refreshToken && liveParam('access_token')) return establishConfirm();
+    if (session) return { kind: 'signed-in', session: session };
+    return establishConfirm();
+  }
   function classifyArrival(session) {
+    if (arrivalKind() === 'confirm') return classifyConfirm(session);
     if (recoveryEvent && session) return { kind: 'recovery', session: session };
     if (arrival.type === 'recovery' && session && !liveParam('code') && !liveParam('access_token')) {
       return { kind: 'recovery', session: session };
@@ -596,8 +717,11 @@
     },
     signUp: function (email, password, captchaToken, inviteCode) {
       return db().then(function (c) {
-        var options = { emailRedirectTo: REDIRECT };
+        // type=signup survives the verify redirect, so a confirm link is not
+        // read as a password reset. The reset email keeps REDIRECT unchanged.
+        var options = { emailRedirectTo: REDIRECT + '?type=signup' };
         if (captchaToken) options.captchaToken = captchaToken;
+        markConfirmPending();
         // The code is stored on the new auth user so a database trigger can
         // link the trainer before email confirmation or admin approval.
         var code = root.WBInvites ? root.WBInvites.normalizeCode(inviteCode) : '';
@@ -642,6 +766,7 @@
     // Same redirect as email confirmation. coachtrainerapp.com/** is already allowed.
     requestPasswordReset: function (email, captchaToken) {
       return db().then(function (c) {
+        clearConfirmPending();
         var options = { redirectTo: REDIRECT };
         if (captchaToken) options.captchaToken = captchaToken;
         return c.auth.resetPasswordForEmail(String(email || '').trim(), options);
@@ -660,8 +785,13 @@
     },
     // Public site key only. Empty means the sign-in screens skip Turnstile.
     TURNSTILE_SITE_KEY: TURNSTILE_SITE_KEY,
-    // '', 'recovery', 'code', or 'error'. Read from the URL captured at load.
-    recoveryArrival: function () { return arrivalKind(); },
+    // '', 'recovery', 'code', or 'error'. A confirm-email link is not one of these.
+    recoveryArrival: function () {
+      var kind = arrivalKind();
+      return kind === 'confirm' ? '' : kind;
+    },
+    confirmArrival: function () { return arrivalKind() === 'confirm' ? 'confirm' : ''; },
+    clearConfirmPending: clearConfirmPending,
     // Classify the link after the client has had a chance to read it.
     // 'recovery' shows the new-password form, 'signed-in' is an email
     // confirmation (or other non-recovery code), 'invalid' is an expired link.
@@ -670,6 +800,7 @@
       return api.session().then(function (session) {
         return classifyArrival(session);
       }, function () {
+        if (arrivalKind() === 'confirm') return establishConfirm();
         if (arrival.type === 'recovery') return establishRecovery();
         if (arrival.code || arrivalKind() === 'error') return invalidRecovery();
         return { kind: 'none' };
@@ -1154,7 +1285,14 @@
       });
     },
     startCheckout: function (planId) {
-      return callBilling('create-checkout-session', { plan: planId }, 'Checkout could not be started.');
+      if (checkoutFlight && checkoutFlight.plan === planId) return checkoutFlight.promise;
+      var promise = callBilling('create-checkout-session', { plan: planId }, 'Checkout could not be started.');
+      checkoutFlight = { plan: planId, promise: promise };
+      function clear() {
+        if (checkoutFlight && checkoutFlight.promise === promise) checkoutFlight = null;
+      }
+      promise.then(clear, clear);
+      return promise;
     },
     openBilling: function () {
       return callBilling('create-portal-session', {}, 'The billing page could not be opened.');
