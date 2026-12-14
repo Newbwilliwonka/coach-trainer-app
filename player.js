@@ -349,7 +349,11 @@
       return advance();
     }
   }
-  function select(i) { if (i === S.idx) return; enterStep(i); }
+  function select(i) {
+    if (!S || i === S.idx) return;
+    cardioPaint++; // a step change paints itself; drop a deferred cardio field paint
+    enterStep(i);
+  }
   // Rest end in seconds from Start, for a timer run. Matches the schedule built by timerSchedule.
   function timerRestEndSec() {
     var set = S.queue[S.idx].set;
@@ -769,7 +773,18 @@
       '<button type="button" data-cd="' + field + '" data-d="' + delta + '" aria-label="Increase ' + esc(label) + '">+</button></div></div>';
   }
   var cardioCommit = false;
-  function commitCardioInput(el) {
+  var cardioPaint = 0;
+  // A carousel tap blurs the field before click. Painting on that blur removes
+  // the tile, so the tap never lands. Save now and paint on the next turn
+  // unless the tap's own select already drew the next step.
+  function scheduleCardioPaint() {
+    var token = ++cardioPaint;
+    setTimeout(function () {
+      if (!S || token !== cardioPaint) return;
+      render();
+    }, 0);
+  }
+  function commitCardioInput(el, opts) {
     if (cardioCommit || !S || !el || !window.WBCardio || !el.isConnected) return;
     var field = el.getAttribute('data-cd-in');
     if (!field) return;
@@ -785,8 +800,10 @@
     cardioCommit = true;
     var changed = WBCardio.applyLive(r, cardioElapsedMs(), patch, now());
     cardioCommit = false;
-    if (changed) render();
-    else show();
+    if (changed) {
+      if (opts && opts.defer) scheduleCardioPaint();
+      else render();
+    } else show();
   }
   function adjustCardio(field, delta) {
     if (!S || !window.WBCardio) return;
@@ -1127,6 +1144,16 @@
       root.onmousedown = function (ev) {
         var step = ev.target && ev.target.closest && ev.target.closest('[data-cd]');
         if (step) ev.preventDefault();
+      };
+      // Pointerdown is before the field's blur. Commit a focused Cardio value
+      // here so the blur's redraw cannot remove the tile before its click.
+      root.onpointerdown = function (ev) {
+        if (!S || !S.root) return;
+        var tile = ev.target && ev.target.closest && ev.target.closest('[data-sel]');
+        if (!tile || !S.root.contains(tile)) return;
+        var active = document.activeElement;
+        if (!active || !active.hasAttribute || !active.hasAttribute('data-cd-in') || !S.root.contains(active)) return;
+        commitCardioInput(active, { defer: true });
       };
       document.addEventListener('visibilitychange', onVis);
       enterStep(0); tick();

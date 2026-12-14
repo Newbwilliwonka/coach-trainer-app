@@ -398,6 +398,27 @@ const data = M.emptyData();
   assert.strictEqual(pv.color, 'rgb(255, 255, 255)');
   console.log('PREVIEW', pv.w.toFixed(1) + 'x' + pv.h.toFixed(1), 'pause-width-was-logged-above');
 
+  await open(full, '#/play/');
+  await p.focus('[data-cd-in="pace"]');
+  await p.evaluate(() => {
+    const input = document.querySelector('[data-cd-in="pace"]');
+    input.focus();
+    input.value = '9.5';
+  });
+  await p.click('[data-sel="1"]');
+  await p.waitForFunction(() => window.__wbPlayer.idx === 1);
+  const carried = await p.evaluate(() => {
+    const S = window.__wbPlayer;
+    return {
+      idx: S.idx,
+      name: document.querySelector('.pl-info .pl-name').textContent,
+      pace: S.results[0].pace
+    };
+  });
+  assert.strictEqual(carried.idx, 1);
+  assert.strictEqual(carried.name, 'Goblet squat');
+  assert.strictEqual(carried.pace, 9.5);
+
   assert.deepStrictEqual(errs, []);
   console.log('CARDIO RESTORE OK');
   await b.close();
