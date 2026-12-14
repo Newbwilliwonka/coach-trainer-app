@@ -25,7 +25,10 @@ const URL = process.argv[2] || 'http://127.0.0.1:8787/';
       configurable: true, enumerable: true,
       get: function () { return current; },
       set: function (api) {
-        if (api) api.TURNSTILE_SITE_KEY = '';
+        if (api) {
+          api.TURNSTILE_SITE_KEY = '';
+          api.checkInvite = function () { return Promise.resolve('ok'); };
+        }
         if (!localStorage.getItem('wb.data.v1')) {
           localStorage.setItem('wb.data.v1', JSON.stringify({
             version: 4, sessions: [],
@@ -95,9 +98,12 @@ const URL = process.argv[2] || 'http://127.0.0.1:8787/';
   await p.click('[data-auth=switch]');
   await p.waitForFunction(() => location.hash === '#/signin' && document.querySelector('h2') && document.querySelector('h2').textContent === 'Sign in' && !document.getElementById('invite-code'));
   assert.strictEqual(await p.evaluate(() => sessionStorage.getItem('wb.invite')), code);
+  await p.click('[data-auth=switch]');
+  await p.waitForFunction((c) => location.hash === '#/join' && document.getElementById('invite-code') && document.getElementById('invite-code').value.replace(/-/g, '') === c, {}, code);
   await p.type('#acct-email', 'new@example.com');
   await p.type('#acct-pass', 'secret1234');
-  await p.click('[data-auth=in]');
+  await p.type('#confirm-pass', 'secret1234');
+  await p.click('[data-auth=up]');
   await p.waitForFunction(() => location.hash === '#/account' && document.body.innerText.includes('You are connected as a Free Client') && document.getElementById('account-card') && !document.querySelector('[data-a=new]'));
   await p.screenshot({ path: '/tmp/invite-redeem-412.png' });
   assert.strictEqual(await p.evaluate(() => window.__inviteBook.state.users.n1.membership), 'free_client');
@@ -174,7 +180,11 @@ const URL = process.argv[2] || 'http://127.0.0.1:8787/';
   const expiring = await p.$eval('[data-open-invite]', e => e.getAttribute('data-open-invite'));
   await p.evaluate(() => window.__inviteBook.setNow(Date.now() + 25 * 60 * 60 * 1000));
   await p.evaluate(() => window.__inviteBook.setMe('n1', true));
-  await p.evaluate((c) => { sessionStorage.setItem('wb.invite', c); location.hash = '#/account?exp=2'; }, expiring);
+  await p.evaluate((c) => {
+    sessionStorage.setItem('wb.invite', c);
+    sessionStorage.setItem('wb.inviteUser', 'n1');
+    location.hash = '#/account?exp=2';
+  }, expiring);
   await p.waitForFunction(() => document.body.innerText.includes('That invite has expired') && document.getElementById('invite-code') && !document.querySelector('[data-invite=end-self]'));
 
   await p.evaluate(() => { window.__inviteBook.setNow(null); window.__inviteBook.setMe('t1', true); });

@@ -141,6 +141,7 @@ async function openTier(browser, membership, rows, extra) {
   if (extra && extra.invite) {
     await page.evaluateOnNewDocument(function (code) {
       sessionStorage.setItem('wb.invite', code);
+      sessionStorage.setItem('wb.inviteUser', 'allow-test');
     }, extra.invite);
   }
   const seeded = M.emptyData();

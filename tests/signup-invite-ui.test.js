@@ -27,6 +27,7 @@ const ART = '/opt/cursor/artifacts';
       if (!api || api.__shotStub) return api;
       api.__shotStub = true;
       api.TURNSTILE_SITE_KEY = '';
+      api.checkInvite = function () { return Promise.resolve('ok'); };
       api.session = function () { return Promise.resolve(null); };
       return api;
     }
@@ -63,6 +64,7 @@ const ART = '/opt/cursor/artifacts';
       if (!api || api.__signupStub) return api;
       api.__signupStub = true;
       api.TURNSTILE_SITE_KEY = '';
+      api.checkInvite = function () { return Promise.resolve('ok'); };
       api.session = function () { return Promise.resolve(null); };
       api.signUp = function (email, password, captcha, code) {
         window.__signup = { email: email, code: code };
@@ -112,6 +114,7 @@ const ART = '/opt/cursor/artifacts';
       if (!api || api.__signupStub) return api;
       api.__signupStub = true;
       api.TURNSTILE_SITE_KEY = '';
+      api.checkInvite = function () { return Promise.resolve('ok'); };
       api.session = function () { return Promise.resolve(session); };
       api.profile = function () { return Promise.resolve(profile); };
       api.myConnection = function () { return Promise.resolve({ trainerId: 't', trainerName: 'Coach Kim' }); };
@@ -152,6 +155,7 @@ const ART = '/opt/cursor/artifacts';
       if (!api || api.__signupStub) return api;
       api.__signupStub = true;
       api.TURNSTILE_SITE_KEY = '';
+      api.checkInvite = function () { return Promise.resolve('ok'); };
       api.session = function () { return Promise.resolve(window.__session); };
       api.profile = function () { return Promise.resolve(window.__profile); };
       api.myConnection = function () { return Promise.resolve(null); };
@@ -246,6 +250,7 @@ const ART = '/opt/cursor/artifacts';
       if (!api || api.__signupStub) return api;
       api.__signupStub = true;
       api.TURNSTILE_SITE_KEY = '';
+      api.checkInvite = function () { return Promise.resolve('ok'); };
       api.session = function () { return Promise.resolve(session); };
       api.profile = function () { return Promise.resolve(profile); };
       api.myConnection = function () { return Promise.resolve(null); };
@@ -288,6 +293,7 @@ const ART = '/opt/cursor/artifacts';
       if (!api || api.__signupStub) return api;
       api.__signupStub = true;
       api.TURNSTILE_SITE_KEY = '';
+      api.checkInvite = function () { return Promise.resolve('ok'); };
       api.session = function () { return Promise.resolve(session); };
       api.profile = function () { return Promise.resolve(profile); };
       api.myConnection = function () { return Promise.resolve(null); };
@@ -327,6 +333,7 @@ const ART = '/opt/cursor/artifacts';
       if (!api || api.__signupStub) return api;
       api.__signupStub = true;
       api.TURNSTILE_SITE_KEY = '';
+      api.checkInvite = function () { return Promise.resolve('ok'); };
       api.session = function () { return Promise.resolve(session); };
       api.profile = function () { return Promise.resolve(profile); };
       api.myConnection = function () { return Promise.resolve(null); };
@@ -368,6 +375,7 @@ const ART = '/opt/cursor/artifacts';
       if (!api || api.__signupStub) return api;
       api.__signupStub = true;
       api.TURNSTILE_SITE_KEY = '';
+      api.checkInvite = function () { return Promise.resolve('ok'); };
       api.session = function () { return Promise.resolve(session); };
       api.profile = function () { return Promise.resolve(profile); };
       api.myConnection = function () { return Promise.resolve(null); };
@@ -408,6 +416,7 @@ const ART = '/opt/cursor/artifacts';
       if (!api || api.__signupStub) return api;
       api.__signupStub = true;
       api.TURNSTILE_SITE_KEY = '';
+      api.checkInvite = function () { return Promise.resolve('ok'); };
       api.session = function () { return Promise.resolve(session); };
       api.profile = function () {
         if (window.__failProfile) return Promise.reject(new Error('offline'));
@@ -433,6 +442,7 @@ const ART = '/opt/cursor/artifacts';
   await kept.evaluate(function () {
     window.__failProfile = true;
     sessionStorage.setItem('wb.invite', 'ABCD2345');
+    sessionStorage.setItem('wb.inviteUser', 'kept');
     location.hash = '#/?keep-flag=1';
   });
   await kept.waitForFunction(function () {
@@ -450,12 +460,446 @@ const ART = '/opt/cursor/artifacts';
     window.__failProfile = true;
     window.__redeemed = 0;
     sessionStorage.setItem('wb.invite', 'EFGH6789');
+    sessionStorage.setItem('wb.inviteUser', 'kept');
     location.hash = '#/workouts?keep-true=1';
   });
   await kept.waitForFunction(function () {
     return window.__redeemed === 1 && document.querySelector('[data-a=new]') && !document.getElementById('access-wait');
   });
   await kept.close();
+
+  const roundTrip = await page();
+  await roundTrip.evaluateOnNewDocument(function () {
+    window.__session = null;
+    window.__redeemed = 0;
+    var current;
+    function patch(api) {
+      if (!api || api.__rt) return api;
+      api.__rt = true;
+      api.TURNSTILE_SITE_KEY = '';
+      api.checkInvite = function () { return Promise.resolve('ok'); };
+      api.session = function () { return Promise.resolve(window.__session); };
+      api.profile = function () {
+        var s = window.__session;
+        if (!s || !s.user) return Promise.resolve(null);
+        return Promise.resolve({
+          id: s.user.id, email: s.user.email,
+          membership: window.__membership || 'none',
+          access_approved: true, profileReady: true, display_name: 'Ada'
+        });
+      };
+      api.myConnection = function () { return Promise.resolve(null); };
+      api.roster = function () { return Promise.resolve({ role: null, clients: [], invites: [] }); };
+      api.signUp = function (email, password, captcha, code) {
+        window.__signup = { email: email, code: code || '' };
+        return Promise.resolve({ needsConfirmation: true });
+      };
+      api.signIn = function (email) {
+        var own = email === 'new@example.com';
+        window.__session = {
+          user: {
+            id: own ? 'new-user' : 'other-user',
+            email: email,
+            user_metadata: own ? { invite_code: 'ABCD2345' } : {}
+          }
+        };
+        window.__membership = 'none';
+        return Promise.resolve({ session: window.__session });
+      };
+      api.redeemInvite = function (code) {
+        window.__redeemed = (window.__redeemed || 0) + 1;
+        window.__redeemCode = code;
+        window.__membership = 'free_client';
+        return Promise.resolve({ membership: 'free_client', message: 'You are connected as a Free Client.' });
+      };
+      api.forgetInviteCode = function () {
+        var meta = window.__session && window.__session.user && window.__session.user.user_metadata;
+        if (meta) meta.invite_code = '';
+        window.__forgot = true;
+        return Promise.resolve(true);
+      };
+      return api;
+    }
+    Object.defineProperty(window, 'WBAuth', {
+      configurable: true, enumerable: true,
+      get: function () { return current; },
+      set: function (v) { current = patch(v); }
+    });
+  });
+  await roundTrip.goto(URL + '#/join', { waitUntil: 'networkidle0' });
+  await roundTrip.waitForSelector('#invite-code');
+  await roundTrip.type('#acct-email', 'new@example.com');
+  await roundTrip.type('#acct-pass', 'secret1234');
+  await roundTrip.type('#confirm-pass', 'secret1234');
+  await roundTrip.type('#invite-code', 'ABCD2345');
+  await roundTrip.click('[data-auth=up]');
+  await roundTrip.waitForFunction(function () {
+    return location.hash === '#/signin'
+      && sessionStorage.getItem('wb.invite') === 'ABCD2345'
+      && sessionStorage.getItem('wb.inviteEmail') === 'new@example.com'
+      && window.__signup && window.__signup.code === 'ABCD2345'
+      && window.__redeemed === 0;
+  });
+  await roundTrip.evaluate(function () { location.hash = '#/join?back=1'; });
+  await roundTrip.waitForFunction(function () {
+    var field = document.getElementById('invite-code');
+    return location.hash === '#/join?back=1' && field && field.value === '' && sessionStorage.getItem('wb.invite') === 'ABCD2345';
+  });
+  await roundTrip.evaluate(function () { location.hash = '#/signin?return=1'; });
+  await roundTrip.waitForSelector('[data-auth=in]');
+  await roundTrip.type('#acct-email', 'new@example.com');
+  await roundTrip.type('#acct-pass', 'secret1234');
+  await roundTrip.click('[data-auth=in]');
+  await roundTrip.waitForFunction(function () {
+    return window.__redeemed === 1
+      && window.__redeemCode === 'ABCD2345'
+      && window.__forgot === true
+      && sessionStorage.getItem('wb.invite') == null
+      && sessionStorage.getItem('wb.inviteEmail') == null
+      && sessionStorage.getItem('wb.inviteUser') == null
+      && document.body.innerText.indexOf('You are connected as a Free Client') !== -1;
+  });
+  await roundTrip.evaluate(function () { location.hash = '#/workouts?again=1'; });
+  await roundTrip.waitForFunction(function () {
+    return location.hash === '#/workouts?again=1' && window.__redeemed === 1;
+  });
+  await roundTrip.close();
+
+  const heldOut = await page();
+  await heldOut.evaluateOnNewDocument(function () {
+    var current;
+    function patch(api) {
+      if (!api || api.__out) return api;
+      api.__out = true;
+      api.TURNSTILE_SITE_KEY = '';
+      api.checkInvite = function () { return Promise.resolve('ok'); };
+      api.session = function () {
+        try { if (sessionStorage.getItem('wb.testSignedOut') === '1') return Promise.resolve(null); } catch (e) {}
+        return Promise.resolve({ user: { id: 'first-user', email: 'first@example.com' } });
+      };
+      api.profile = function () {
+        return Promise.resolve({
+          id: 'first-user', email: 'first@example.com', membership: 'none',
+          access_approved: false, profileReady: true, display_name: 'First'
+        });
+      };
+      api.myConnection = function () { return Promise.resolve(null); };
+      api.roster = function () { return Promise.resolve({ role: null, clients: [], invites: [] }); };
+      api.redeemInvite = function () {
+        window.__redeemed = (window.__redeemed || 0) + 1;
+        return Promise.reject(new Error('Your account is waiting for approval.'));
+      };
+      api.forgetInviteCode = function () { return Promise.resolve(false); };
+      api.signOut = function () {
+        try { sessionStorage.setItem('wb.testSignedOut', '1'); } catch (e) {}
+        return Promise.resolve();
+      };
+      return api;
+    }
+    Object.defineProperty(window, 'WBAuth', {
+      configurable: true, enumerable: true,
+      get: function () { return current; },
+      set: function (v) { current = patch(v); }
+    });
+  });
+  await heldOut.goto(URL + '#/workouts', { waitUntil: 'networkidle0' });
+  await heldOut.waitForSelector('#access-wait');
+  await heldOut.evaluate(function () {
+    sessionStorage.setItem('wb.invite', 'ABCD2345');
+    sessionStorage.setItem('wb.inviteUser', 'first-user');
+    sessionStorage.setItem('wb.inviteEmail', 'first@example.com');
+    location.hash = '#/account?held=1';
+  });
+  await heldOut.waitForFunction(function () {
+    return document.getElementById('access-wait')
+      && window.__redeemed === 1
+      && sessionStorage.getItem('wb.invite') === 'ABCD2345';
+  });
+  await heldOut.click('#access-signout');
+  await heldOut.waitForFunction(function () {
+    return location.hash === '#/signin'
+      && sessionStorage.getItem('wb.testSignedOut') === '1'
+      && !sessionStorage.getItem('wb.invite')
+      && !sessionStorage.getItem('wb.inviteUser')
+      && !sessionStorage.getItem('wb.inviteEmail');
+  });
+  await heldOut.close();
+
+  const secondIn = await page();
+  await secondIn.evaluateOnNewDocument(function () {
+    window.__session = null;
+    window.__redeemed = 0;
+    var current;
+    function patch(api) {
+      if (!api || api.__secondIn) return api;
+      api.__secondIn = true;
+      api.TURNSTILE_SITE_KEY = '';
+      api.checkInvite = function () { return Promise.resolve('ok'); };
+      api.session = function () { return Promise.resolve(window.__session); };
+      api.profile = function () {
+        var s = window.__session;
+        if (!s || !s.user) return Promise.resolve(null);
+        return Promise.resolve({
+          id: s.user.id, email: s.user.email, membership: 'enthusiast',
+          access_approved: true, profileReady: true, display_name: 'Blair', intended_plan: 'enthusiast'
+        });
+      };
+      api.myConnection = function () { return Promise.resolve(null); };
+      api.roster = function () { return Promise.resolve({ role: null, clients: [], invites: [] }); };
+      api.signUp = function (email, password, captcha, code) {
+        window.__signup = { email: email, code: code || '' };
+        return Promise.resolve({ needsConfirmation: true });
+      };
+      api.signIn = function (email) {
+        window.__signedInAs = email;
+        window.__session = { user: { id: 'existing-user', email: email, user_metadata: {} } };
+        return Promise.resolve({ session: window.__session });
+      };
+      api.redeemInvite = function (code) {
+        window.__redeemed = (window.__redeemed || 0) + 1;
+        window.__redeemCode = code;
+        return Promise.resolve({ membership: 'free_client', message: 'You are connected as a Free Client.' });
+      };
+      api.forgetInviteCode = function () { return Promise.resolve(false); };
+      return api;
+    }
+    Object.defineProperty(window, 'WBAuth', {
+      configurable: true, enumerable: true,
+      get: function () { return current; },
+      set: function (v) { current = patch(v); }
+    });
+  });
+  await secondIn.goto(URL + '?invite=ABCD2345#/join', { waitUntil: 'networkidle0' });
+  await secondIn.waitForFunction(function () {
+    var field = document.getElementById('invite-code');
+    return field && field.value === 'ABCD-2345' && sessionStorage.getItem('wb.invite') === 'ABCD2345';
+  });
+  await secondIn.click('[data-auth=switch]');
+  await secondIn.waitForFunction(function () {
+    return location.hash === '#/signin' && !document.getElementById('invite-code') && sessionStorage.getItem('wb.invite') === 'ABCD2345';
+  });
+  await secondIn.type('#acct-email', 'existing@example.com');
+  await secondIn.type('#acct-pass', 'secret1234');
+  await secondIn.click('[data-auth=in]');
+  await secondIn.waitForFunction(function () {
+    return window.__signedInAs === 'existing@example.com'
+      && window.__redeemed === 0
+      && !sessionStorage.getItem('wb.invite')
+      && location.hash.indexOf('#/account') === 0;
+  });
+  assert.strictEqual(await secondIn.evaluate(function () { return window.__redeemCode || ''; }), '');
+  await secondIn.close();
+
+  const secondUp = await page();
+  await secondUp.evaluateOnNewDocument(function () {
+    window.__session = null;
+    window.__redeemed = 0;
+    window.__signups = [];
+    var current;
+    function patch(api) {
+      if (!api || api.__secondUp) return api;
+      api.__secondUp = true;
+      api.TURNSTILE_SITE_KEY = '';
+      api.checkInvite = function () { return Promise.resolve('ok'); };
+      api.session = function () { return Promise.resolve(window.__session); };
+      api.profile = function () {
+        var s = window.__session;
+        if (!s || !s.user) return Promise.resolve(null);
+        return Promise.resolve({
+          id: s.user.id, email: s.user.email, membership: 'none',
+          access_approved: true, profileReady: true, display_name: 'Blair'
+        });
+      };
+      api.myConnection = function () { return Promise.resolve(null); };
+      api.roster = function () { return Promise.resolve({ role: null, clients: [], invites: [] }); };
+      api.signUp = function (email, password, captcha, code) {
+        var row = { email: email, code: code || '' };
+        window.__signups.push(row);
+        if (email === 'second@example.com') {
+          window.__session = { user: { id: 'second-user', email: email, user_metadata: {} } };
+          return Promise.resolve({ session: window.__session, needsConfirmation: false });
+        }
+        return Promise.resolve({ needsConfirmation: true });
+      };
+      api.redeemInvite = function (code) {
+        window.__redeemed = (window.__redeemed || 0) + 1;
+        window.__redeemCode = code;
+        return Promise.resolve({ membership: 'free_client', message: 'You are connected as a Free Client.' });
+      };
+      api.forgetInviteCode = function () { return Promise.resolve(false); };
+      return api;
+    }
+    Object.defineProperty(window, 'WBAuth', {
+      configurable: true, enumerable: true,
+      get: function () { return current; },
+      set: function (v) { current = patch(v); }
+    });
+  });
+  await secondUp.goto(URL + '#/join', { waitUntil: 'networkidle0' });
+  await secondUp.waitForSelector('#invite-code');
+  await secondUp.type('#acct-email', 'first@example.com');
+  await secondUp.type('#acct-pass', 'secret1234');
+  await secondUp.type('#confirm-pass', 'secret1234');
+  await secondUp.type('#invite-code', 'ABCD2345');
+  await secondUp.click('[data-auth=up]');
+  await secondUp.waitForFunction(function () {
+    return location.hash === '#/signin'
+      && sessionStorage.getItem('wb.invite') === 'ABCD2345'
+      && sessionStorage.getItem('wb.inviteEmail') === 'first@example.com'
+      && window.__redeemed === 0;
+  });
+  await secondUp.evaluate(function () { location.hash = '#/join?other=1'; });
+  await secondUp.waitForFunction(function () {
+    var field = document.getElementById('invite-code');
+    return location.hash === '#/join?other=1' && field && field.value === '' && sessionStorage.getItem('wb.invite') === 'ABCD2345';
+  });
+  await secondUp.type('#acct-email', 'second@example.com');
+  await secondUp.type('#acct-pass', 'secret1234');
+  await secondUp.type('#confirm-pass', 'secret1234');
+  await secondUp.click('[data-auth=up]');
+  await secondUp.waitForFunction(function () {
+    return window.__redeemed === 0
+      && !sessionStorage.getItem('wb.invite')
+      && !sessionStorage.getItem('wb.inviteEmail')
+      && window.__signups.length === 2
+      && window.__signups[1].code === ''
+      && window.__signups[1].email === 'second@example.com';
+  });
+  assert.strictEqual(await secondUp.evaluate(function () { return window.__redeemCode || ''; }), '');
+  assert.strictEqual(await secondUp.evaluate(function () { return window.__signups[0].code; }), 'ABCD2345');
+  await secondUp.close();
+
+  const pendingRead = await page();
+  await pendingRead.evaluateOnNewDocument(function () {
+    window.__account = null;
+    window.__redeemed = 0;
+    var gate = new Promise(function (resolve) { window.__releaseVisit = resolve; });
+    var current;
+    function patch(api) {
+      if (!api || api.__pendingRead) return api;
+      api.__pendingRead = true;
+      api.TURNSTILE_SITE_KEY = '';
+      api.checkInvite = function () { return Promise.resolve('ok'); };
+      api.session = function () {
+        if (window.__account) return Promise.resolve(window.__account);
+        return gate;
+      };
+      api.profile = function () {
+        var s = window.__account;
+        if (!s || !s.user) return Promise.resolve(null);
+        return Promise.resolve({
+          id: s.user.id, email: s.user.email, membership: 'enthusiast',
+          access_approved: true, profileReady: true, display_name: 'Blair', intended_plan: 'enthusiast'
+        });
+      };
+      api.myConnection = function () { return Promise.resolve(null); };
+      api.roster = function () { return Promise.resolve({ role: null, clients: [], invites: [] }); };
+      api.signIn = function (email) {
+        window.__signedInAs = email;
+        window.__account = { user: { id: 'racer', email: email, user_metadata: {} } };
+        return Promise.resolve({ session: window.__account });
+      };
+      api.redeemInvite = function (code) {
+        window.__redeemed = (window.__redeemed || 0) + 1;
+        window.__redeemCode = code;
+        return Promise.resolve({ membership: 'free_client', message: 'You are connected as a Free Client.' });
+      };
+      api.forgetInviteCode = function () { return Promise.resolve(false); };
+      return api;
+    }
+    Object.defineProperty(window, 'WBAuth', {
+      configurable: true, enumerable: true,
+      get: function () { return current; },
+      set: function (v) { current = patch(v); }
+    });
+  });
+  await pendingRead.goto(URL + '?invite=ABCD2345#/join', { waitUntil: 'domcontentloaded' });
+  await pendingRead.waitForFunction(function () {
+    var field = document.getElementById('invite-code');
+    return field && field.value === 'ABCD-2345'
+      && sessionStorage.getItem('wb.invite') === 'ABCD2345'
+      && !sessionStorage.getItem('wb.inviteUser')
+      && !sessionStorage.getItem('wb.inviteEmail');
+  });
+  await pendingRead.click('[data-auth=switch]');
+  await pendingRead.waitForSelector('[data-auth=in]');
+  await pendingRead.type('#acct-email', 'racer@example.com');
+  await pendingRead.type('#acct-pass', 'secret1234');
+  await pendingRead.click('[data-auth=in]');
+  await pendingRead.waitForFunction(function () {
+    return window.__signedInAs === 'racer@example.com'
+      && window.__redeemed === 0
+      && sessionStorage.getItem('wb.invite') === 'ABCD2345'
+      && !sessionStorage.getItem('wb.inviteUser')
+      && document.getElementById('account-card');
+  });
+  await pendingRead.close();
+
+  const failedRead = await page();
+  await failedRead.evaluateOnNewDocument(function () {
+    window.__account = null;
+    window.__redeemed = 0;
+    var current;
+    function patch(api) {
+      if (!api || api.__failedRead) return api;
+      api.__failedRead = true;
+      api.TURNSTILE_SITE_KEY = '';
+      api.checkInvite = function () { return Promise.resolve('ok'); };
+      api.session = function () {
+        if (window.__account) return Promise.resolve(window.__account);
+        return Promise.reject(new Error('session failed'));
+      };
+      api.profile = function () {
+        var s = window.__account;
+        if (!s || !s.user) return Promise.resolve(null);
+        return Promise.resolve({
+          id: s.user.id, email: s.user.email, membership: 'enthusiast',
+          access_approved: true, profileReady: true, display_name: 'Blair', intended_plan: 'enthusiast'
+        });
+      };
+      api.myConnection = function () { return Promise.resolve(null); };
+      api.roster = function () { return Promise.resolve({ role: null, clients: [], invites: [] }); };
+      api.signIn = function (email) {
+        window.__signedInAs = email;
+        window.__account = { user: { id: 'fail-user', email: email, user_metadata: {} } };
+        return Promise.resolve({ session: window.__account });
+      };
+      api.redeemInvite = function (code) {
+        window.__redeemed = (window.__redeemed || 0) + 1;
+        window.__redeemCode = code;
+        return Promise.resolve({ membership: 'free_client', message: 'You are connected as a Free Client.' });
+      };
+      api.forgetInviteCode = function () { return Promise.resolve(false); };
+      return api;
+    }
+    Object.defineProperty(window, 'WBAuth', {
+      configurable: true, enumerable: true,
+      get: function () { return current; },
+      set: function (v) { current = patch(v); }
+    });
+  });
+  await failedRead.goto(URL + '?invite=ABCD2345#/join', { waitUntil: 'domcontentloaded' });
+  await failedRead.waitForFunction(function () {
+    return location.hash === '#/join'
+      && !sessionStorage.getItem('wb.invite')
+      && !sessionStorage.getItem('wb.inviteUser')
+      && !sessionStorage.getItem('wb.inviteEmail');
+  });
+  await failedRead.click('[data-auth=switch]');
+  await failedRead.waitForSelector('[data-auth=in]');
+  await failedRead.type('#acct-email', 'fail@example.com');
+  await failedRead.type('#acct-pass', 'secret1234');
+  await failedRead.click('[data-auth=in]');
+  await failedRead.waitForFunction(function () {
+    return window.__signedInAs === 'fail@example.com'
+      && window.__redeemed === 0
+      && !window.__redeemCode
+      && !sessionStorage.getItem('wb.invite')
+      && !sessionStorage.getItem('wb.inviteUser')
+      && !sessionStorage.getItem('wb.inviteEmail')
+      && document.getElementById('account-card');
+  });
+  await failedRead.close();
 
   assert.deepStrictEqual(errs, []);
   await b.close();

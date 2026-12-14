@@ -245,6 +245,7 @@ const chosen = { membership: 'none', intended_plan: 'enthusiast' };
   await invited.waitForSelector('#invite-code');
   await invited.evaluate(() => {
     window.__redeemed = 0;
+    window.WBAuth.checkInvite = function () { return Promise.resolve('ok'); };
     window.WBAuth.signUp = function (email, password, captcha, code) {
       window.__signupCode = code;
       return Promise.resolve({ session: { user: { id: 'new2', email: 'invited@example.com' } }, needsConfirmation: false });
@@ -359,6 +360,7 @@ const chosen = { membership: 'none', intended_plan: 'enthusiast' };
   await invitedOffline.goto(URL + '#/join');
   await invitedOffline.waitForSelector('#invite-code');
   await invitedOffline.evaluate(() => {
+    window.WBAuth.checkInvite = function () { return Promise.resolve('ok'); };
     window.WBAuth.signUp = function () { return Promise.resolve({ session: { user: { id: 'inv', email: 'inv@example.com' } }, needsConfirmation: false }); };
     window.WBAuth.profile = function () { return Promise.reject(new Error('membership storage is not ready')); };
     window.WBAuth.redeemInvite = function () {
@@ -416,7 +418,7 @@ const chosen = { membership: 'none', intended_plan: 'enthusiast' };
   await consumed.type('#acct-email', 'used@example.com');
   await consumed.type('#acct-pass', 'secret1234');
   await consumed.click('[data-auth=in]');
-  await consumed.waitForFunction(() => window.__redeemed === 1 && location.hash === '#/account');
+  await consumed.waitForFunction(() => location.hash === '#/account' && window.__redeemed === 0 && !sessionStorage.getItem('wb.invite') && document.getElementById('account-card'));
   assert.strictEqual(await consumed.evaluate(() => sessionStorage.getItem('wb.invite')), null);
   await consumed.evaluate(() => { location.hash = '#/subscriptions'; });
   await consumed.waitForFunction(() => location.hash === '#/subscriptions' && document.body.innerText.indexOf('Choose how you want to train') !== -1 && !document.getElementById('invite-code'));
@@ -440,7 +442,7 @@ const chosen = { membership: 'none', intended_plan: 'enthusiast' };
   await consumed.type('#acct-email', 'used@example.com');
   await consumed.type('#acct-pass', 'secret1234');
   await consumed.click('[data-auth=in]');
-  await consumed.waitForFunction(() => location.hash === '#/account' && window.__redeemed === 1);
+  await consumed.waitForFunction(() => location.hash === '#/account' && window.__redeemed === 0 && !sessionStorage.getItem('wb.invite') && document.getElementById('account-card'));
 
   const card = await open(
     { user: { id: 'card', email: 'card@example.com' } },
@@ -472,6 +474,41 @@ const chosen = { membership: 'none', intended_plan: 'enthusiast' };
   await card.waitForFunction(() => location.hash === '#/account?again=1' && document.getElementById('invite-code') && document.getElementById('invite-code').value === '');
   assert.strictEqual(await card.evaluate(() => sessionStorage.getItem('wb.invite')), null);
   assert.strictEqual(await card.evaluate(() => window.__cardRedeemed), 1);
+
+  const joinLink = await open(
+    { user: { id: 'join-link', email: 'join@example.com' } },
+    { id: 'join-link', email: 'join@example.com', membership: 'none', intended_plan: null, access_approved: true, profileReady: true, display_name: 'Jo' }
+  );
+  await joinLink.goto(URL + '?invite=ABCD2345#/join');
+  await joinLink.waitForFunction(() => {
+    return location.hash === '#/join'
+      && sessionStorage.getItem('wb.invite') === 'ABCD2345'
+      && sessionStorage.getItem('wb.inviteUser') === 'join-link'
+      && !new URLSearchParams(location.search).get('invite');
+  });
+  await joinLink.evaluate(() => {
+    window.__joinRedeemed = 0;
+    window.WBAuth.profile = function () {
+      return Promise.resolve({
+        id: 'join-link', email: 'join@example.com', membership: 'free_client',
+        intended_plan: null, access_approved: true, profileReady: true, display_name: 'Jo'
+      });
+    };
+    window.WBAuth.myConnection = function () { return Promise.resolve(null); };
+    window.WBAuth.roster = function () { return Promise.resolve({ role: null }); };
+    window.WBAuth.redeemInvite = function () {
+      window.__joinRedeemed++;
+      return Promise.resolve({ membership: 'free_client', message: 'You are connected as a Free Client.' });
+    };
+    location.hash = '#/account';
+  });
+  await joinLink.waitForFunction(() => {
+    return window.__joinRedeemed === 1
+      && !sessionStorage.getItem('wb.invite')
+      && document.body.innerText.indexOf('You are connected as a Free Client') !== -1;
+  });
+  await joinLink.evaluate(() => { location.hash = '#/account?join-again=1'; });
+  await joinLink.waitForFunction(() => location.hash === '#/account?join-again=1' && window.__joinRedeemed === 1 && !sessionStorage.getItem('wb.invite'));
 
   const slow = await open(
     { user: { id: 'slow-gate', email: 'kinisiathletics@gmail.com' } },

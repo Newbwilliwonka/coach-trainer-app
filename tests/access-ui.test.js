@@ -37,6 +37,7 @@ const ART = '/opt/cursor/artifacts';
       if (!api || api.__accessStub) return api;
       api.__accessStub = true;
       api.TURNSTILE_SITE_KEY = '';
+      api.checkInvite = function () { return Promise.resolve('ok'); };
       api.session = function () {
         try { if (sessionStorage.getItem('wb.testSignedOut') === '1') return Promise.resolve(null); } catch (e) {}
         if (window.__mode === 'out') return Promise.resolve(null);
