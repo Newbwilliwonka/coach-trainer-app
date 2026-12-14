@@ -1182,7 +1182,7 @@
         var t = ev.target;
         if (!t || !t.hasAttribute || !t.hasAttribute('data-cd-in') || ev.key !== 'Enter') return;
         ev.preventDefault();
-        commitCardioInput(t);
+        t.blur();
       };
       root.onmousedown = function (ev) {
         var step = ev.target && ev.target.closest && ev.target.closest('[data-cd]');

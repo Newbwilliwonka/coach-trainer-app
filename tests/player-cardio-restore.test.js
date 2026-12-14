@@ -427,9 +427,23 @@ const data = M.emptyData();
   assert.strictEqual(typedPace.pace, 7.5);
   assert.strictEqual(typedPace.detail, typedPace.before);
   assert.strictEqual(typedPace.idx, 0);
+  await p.evaluate(() => {
+    window.__cdCommits = 0;
+    const orig = WBCardio.applyLive;
+    WBCardio.applyLive = function () {
+      window.__cdCommits += 1;
+      return orig.apply(this, arguments);
+    };
+  });
   await p.keyboard.press('Enter');
-  const painted = await p.evaluate(() => document.querySelector('.cd-detail').textContent);
-  assert.ok(painted.indexOf('9.5') >= 0, painted);
+  const painted = await p.evaluate(() => ({
+    detail: document.querySelector('.cd-detail').textContent,
+    focused: document.activeElement === document.querySelector('[data-cd-in="pace"]'),
+    commits: window.__cdCommits
+  }));
+  assert.strictEqual(painted.focused, false);
+  assert.strictEqual(painted.commits, 1);
+  assert.ok(painted.detail.indexOf('9.5') >= 0, painted.detail);
   await p.evaluate(() => {
     const input = document.querySelector('[data-cd-in="level"]');
     input.focus();
