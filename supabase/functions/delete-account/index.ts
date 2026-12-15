@@ -83,6 +83,10 @@ const authed = withSupabase({ auth: 'user', cors: 'disabled' }, async (req, ctx)
           if (error) throw new DeleteAccountError('Could not delete the account.', 500)
           return data
         },
+        markDeletionStarted: async function (id: string) {
+          const { error } = await admin.rpc('mark_account_deletion_started', { p_user: id })
+          if (error) throw new Error(messageOf(error))
+        },
         prepareDeletion: async function (id: string) {
           const { error } = await admin.rpc('prepare_account_deletion', { p_user: id })
           if (error) throw new Error(messageOf(error))

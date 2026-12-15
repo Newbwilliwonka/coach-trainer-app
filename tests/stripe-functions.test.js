@@ -668,7 +668,8 @@ async function main() {
   assert.strictEqual(renewalCancel[1], 'sub_payer001');
   assert.deepStrictEqual(renewalCancel[2], { prorate: false, invoice_now: false });
   assert.deepStrictEqual(renewalCancel[3], { idempotencyKey: 'cancel-failed-renewal-in_fail_cycle' });
-  assert.ok(renewalLogs.some(function (row) { return row.result === 'plan_ended_email_pending'; }));
+  assert.ok(renewalLogs.some(function (row) { return row.result === 'payment_failed_email_skipped'; }));
+  assert.ok(!renewalLogs.some(function (row) { return row.result === 'plan_ended_email_pending' || row.result === 'plan_ended_email_sent'; }));
   assert.ok(names(failed.calls).indexOf('beta_reservation_release') === -1);
   assert.ok(JSON.stringify(renewalLogs).indexOf('sk_') === -1);
 
@@ -3172,9 +3173,14 @@ async function main() {
   assert.ok(/\[functions\.set-beta-mode\][\s\S]*verify_jwt = true/.test(config));
 
   const webhookBody = fs.readFileSync(path.join(shared, 'billing-webhook.mjs'), 'utf8');
-  assert.ok(webhookBody.indexOf('TODO(email): Send the end-of-plan email once an email service is chosen.') !== -1);
-  assert.ok(webhookBody.indexOf("your plan ended; we'll keep your data for 2 weeks so you can rejoin.") !== -1);
+  const emailBody = fs.readFileSync(path.join(shared, 'plan-end-email.mjs'), 'utf8');
+  assert.ok(webhookBody.indexOf('TODO(email): Send the end-of-plan email once an email service is chosen.') === -1);
+  assert.ok(webhookBody.indexOf('notePlanEnded') === -1);
+  assert.ok(emailBody.indexOf('Your Coach Trainer App payment failed') !== -1);
+  assert.ok(emailBody.indexOf('Your Coach Trainer App plan ended') !== -1);
+  assert.ok(webhookBody.indexOf('sendPlanEmail') !== -1);
   assert.ok(!/pm_card_|tok_visa|card\[number\]/.test(webhookBody));
+  assert.ok(!/pm_card_|tok_visa|card\[number\]/.test(emailBody));
 
   // ---- Approval switch, private test discount, and $0 first-100 rule.
   {

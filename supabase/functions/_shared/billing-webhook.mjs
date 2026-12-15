@@ -1,5 +1,6 @@
 import { BillingError, assertStripeKeyAllowed, safeLog } from './billing-guard.mjs'
 import { priceRef, resolvePricePlan } from './billing-price.mjs'
+import { planLabel, sendPlanEmail } from './plan-end-email.mjs'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
@@ -249,13 +250,114 @@ async function cancelSubscriptionNow(stripe, subId, idempotencyKey) {
   return true
 }
 
-// TODO(email): Send the end-of-plan email once an email service is chosen.
-// Text: your plan ended; we'll keep your data for 2 weeks so you can rejoin.
-export function notePlanEnded(log) {
-  safeLog(log, {
-    result: 'plan_ended_email_pending',
-    note: 'No email is sent yet.'
-  })
+function complimentaryAccount(row, written) {
+  return !!((row && row.complimentary === true) || (written && written.complimentary === true))
+}
+
+function deletingAccount(row) {
+  return !!(row && row.deletion_started_at)
+}
+
+function betaOn(row, written) {
+  return !!((row && row.beta_locked === true) || (written && written.beta_locked === true))
+}
+
+// profiles.cancel_at is read before endStoredPlan clears it. A deleted
+// subscription has status canceled, so pendingCancelIso would hide cancel_at.
+function hadScheduledCancel(row, subscription) {
+  if (row && row.cancel_at) return true
+  if (!subscription) return false
+  if (subscription.cancel_at_period_end === true) return true
+  if (subscription.cancel_at) return true
+  return false
+}
+
+// The name has to be known before the plan is cleared. A later invoice, after
+// a deleted event already ended the plan, reads it from that invoice.
+async function endedPlanName(stripe, row, invoice) {
+  const named = planLabel(row && row.membership)
+  if (named) return named
+  if (!invoice) return ''
+  try {
+    const sub = invoiceSubscription(invoice)
+    const subObject = sub && typeof sub === 'object' ? sub : null
+    let choice = invoiceChoice(invoice, subObject)
+    if (!choice.ref) {
+      const subId = typeof sub === 'string' ? sub : idOf(sub)
+      if (subId && stripe && stripe.subscriptions && stripe.subscriptions.retrieve) {
+        const loaded = await stripe.subscriptions.retrieve(subId)
+        choice = invoiceChoice(invoice, loaded)
+        if (!choice.ref) choice = { ref: subscriptionPrice(loaded), line: null }
+      }
+    }
+    const parsed = await parsedPrice(stripe, choice.ref)
+    return planLabel(parsed && parsed.plan)
+  } catch (_err) {
+    return ''
+  }
+}
+
+function paymentFailedDecision(row, written, planName, allowAlreadyEnded) {
+  if (!row || !written) return null
+  const newly = written.newly_ended === true
+  const already = allowAlreadyEnded === true && written.membership === 'none' && !!written.plan_ended_at
+  if (!newly && !already) return null
+  if (complimentaryAccount(row, written)) {
+    return { skip: true, kind: 'payment-failed', note: 'Complimentary account.' }
+  }
+  if (deletingAccount(row)) {
+    return { skip: true, kind: 'payment-failed', note: 'Account deletion started.' }
+  }
+  return {
+    kind: 'payment-failed',
+    row: row,
+    planName: planName,
+    planEndedAt: written.plan_ended_at || row.plan_ended_at || '',
+    beta: betaOn(row, written)
+  }
+}
+
+function planEndedDecision(row, written, scheduled) {
+  if (!row || !written || written.newly_ended !== true) return null
+  if (!scheduled) return null
+  if (complimentaryAccount(row, written)) {
+    return { skip: true, kind: 'plan-ended', note: 'Complimentary account.' }
+  }
+  if (deletingAccount(row)) {
+    return { skip: true, kind: 'plan-ended', note: 'Account deletion started.' }
+  }
+  return {
+    kind: 'plan-ended',
+    row: row,
+    planName: planLabel(row.membership),
+    planEndedAt: written.plan_ended_at || row.plan_ended_at || '',
+    beta: betaOn(row, written)
+  }
+}
+
+// Runs only after the membership write. A failure here must not throw.
+async function notifyPlanEmail(mail, decision) {
+  if (!decision) return
+  const result = decision.kind === 'plan-ended' ? 'plan_ended_email' : 'payment_failed_email'
+  if (decision.skip) {
+    safeLog(mail && mail.log, { result: result + '_skipped', note: decision.note || '' })
+    return
+  }
+  try {
+    const outcome = await sendPlanEmail({
+      kind: decision.kind,
+      profile: decision.row,
+      planName: decision.planName,
+      planEndedAt: decision.planEndedAt,
+      beta: decision.beta === true,
+      apiKey: mail && mail.apiKey,
+      fetch: mail && mail.fetch,
+      sent: mail && mail.sent
+    })
+    safeLog(mail && mail.log, { result: outcome.result, note: outcome.note })
+  } catch (_err) {
+    safeLog(mail && mail.log, { result: result + '_failed', note: 'Send failed.' })
+  }
 }
 
 async function rememberCancel(db, profileId, subscription) {
@@ -283,7 +385,6 @@ async function endStoredPlan(db, log, row, subId, customerId, periodEnd) {
       p_cancel_at: null
     })
   }
-  if (written && written.newly_ended === true) notePlanEnded(log)
   return written
 }
 
@@ -381,7 +482,7 @@ async function sweepNewerSubscriptions(stripe, log, keptId, customerId, eventTyp
   }
 }
 
-async function dispatch(stripe, db, event, log) {
+async function dispatch(stripe, db, event, log, mail) {
   const type = event.type
   const object = event.data && event.data.object ? event.data.object : {}
 
@@ -467,11 +568,16 @@ async function dispatch(stripe, db, event, log) {
         ? await cancelSubscriptionNow(stripe, object.id, 'cancel-ended-' + object.id)
         : false
       if (ended && sameStoredSubscription(row, object.id)) {
-        await endStoredPlan(db, log, row, object.id, idOf(object.customer), null)
+        const written = await endStoredPlan(db, log, row, object.id, idOf(object.customer), null)
+        await notifyPlanEmail(mail, paymentFailedDecision(row, written, await endedPlanName(stripe, row, null), false))
       }
       return
     }
-    await syncAppliedSubscription(stripe, db, log, row, object, type)
+    const scheduled = hadScheduledCancel(row, object)
+    const written = await syncAppliedSubscription(stripe, db, log, row, object, type)
+    if (object.status === 'canceled' && sameStoredSubscription(row, object.id)) {
+      await notifyPlanEmail(mail, planEndedDecision(row, written, scheduled))
+    }
     return
   }
 
@@ -481,7 +587,9 @@ async function dispatch(stripe, db, event, log) {
     if (!row) throw new BillingError('That account was not found.', 500)
     if (!row.stripe_subscription_id || row.stripe_subscription_id !== object.id) return
     const endedAt = object.ended_at ? isoFromUnix(object.ended_at) : null
-    await endStoredPlan(db, log, row, object.id, idOf(object.customer), endedAt || periodEndOf(object))
+    const scheduled = hadScheduledCancel(row, object)
+    const written = await endStoredPlan(db, log, row, object.id, idOf(object.customer), endedAt || periodEndOf(object))
+    await notifyPlanEmail(mail, planEndedDecision(row, written, scheduled))
     return
   }
 
@@ -560,10 +668,13 @@ async function dispatch(stripe, db, event, log) {
     }
     // A renewal (subscription_cycle) ends now. Cancel stops Smart Retries.
     // A live re-read that is active or trialing means the payment recovered.
+    // The email is tied to this invoice. A deleted event may have ended the
+    // plan first, so this still sends when the plan is already ended.
     if (reason === 'subscription_cycle' && subId) {
       const ended = await cancelSubscriptionNow(stripe, subId, 'cancel-failed-renewal-' + (object.id || subId))
       if (ended && sameStoredSubscription(row, subId)) {
-        await endStoredPlan(db, log, row, subId, idOf(object.customer), null)
+        const written = await endStoredPlan(db, log, row, subId, idOf(object.customer), null)
+        await notifyPlanEmail(mail, paymentFailedDecision(row, written, await endedPlanName(stripe, row, object), true))
       }
     }
   }
@@ -628,7 +739,13 @@ export async function handleWebhook(input) {
     return { status: 200, body: { received: true } }
   }
 
-  await dispatch(input.stripe, input.db, event, input.log)
+  const mail = {
+    apiKey: input.resendKey ? String(input.resendKey) : '',
+    fetch: typeof input.fetch === 'function' ? input.fetch : globalThis.fetch,
+    sent: input.sentEmails instanceof Set ? input.sentEmails : null,
+    log: input.log
+  }
+  await dispatch(input.stripe, input.db, event, input.log, mail)
   const recorded = await input.db.rpc('stripe_event_begin', {
     p_event_id: event.id,
     p_event_type: event.type
