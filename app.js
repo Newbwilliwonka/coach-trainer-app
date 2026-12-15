@@ -17,7 +17,17 @@
     if (found) return found;
     return guests.filter(function (w) { return w && String(w.id) === String(id); })[0];
   }
-  function toast(msg) { var t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(function () { t.classList.remove('show'); }, 2200); }
+  function toast(msg) {
+    var t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.remove('toast-soon');
+    t.classList.add('show');
+    clearTimeout(toast.t);
+    toast.t = setTimeout(function () {
+      t.classList.remove('show');
+      t.classList.remove('toast-soon');
+    }, 2200);
+  }
   var RUN_NEEDS_NUMBERS = 'Fill in every number before running this workout.';
   var EMPTY_FIELDS = 'Fill in the highlighted fields.';
   // A stored exercise can be run only when every required number is actually filled in.
@@ -8858,10 +8868,10 @@
     var sendIco = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M3 11.5 21 3l-7.2 18-2.3-7.2z"/></svg>';
     var plusIco = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z"/></svg>';
     var calIco = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" d="M8 3.5v4M16 3.5v4M4 10h16"/></svg>';
-    function homeLink(id, action, ico, label, caption, extra) {
+    function homeLink(id, action, ico, label, caption, extra, badge) {
       var text = '<span class="home-tile-label">' + label + '</span>';
       if (caption) text = '<span class="home-tile-copy">' + text + '<span class="home-tile-tier">' + caption + '</span></span>';
-      return '<button type="button" class="home-link' + (caption ? ' has-tier' : '') + '" id="' + id + '" data-a="' + action + '"' + (extra || '') + '>' + ico + text + '</button>';
+      return '<button type="button" class="home-link' + (caption ? ' has-tier' : '') + '" id="' + id + '" data-a="' + action + '"' + (extra || '') + '>' + ico + text + (badge || '') + '</button>';
     }
     var noteTier = levelTier(cachedProfile);
     var clientBack = !!(levelNoteOn && noteTier && noteTier.id === 'free_client');
@@ -8870,7 +8880,7 @@
       (note ? '<div class="' + (note.isError ? 'errs' : 'card') + '">' + esc(note.text) + '</div>' : '') +
       '<div class="home-tiles" id="home-tiles">' +
       (trainerHome ? homeLink('circuits-open', 'circuits', tileIco, 'Circuits', 'Master Trainer') : '') +
-      (trainerHome ? homeLink('speed-skills-open', 'speed-skills', runIco, 'Speed Skills', 'Master Trainer') : '') +
+      (trainerHome ? homeLink('speed-skills-open', 'speed-skills', runIco, 'Speed Skills', 'Master Trainer', '', '<span class="speed-soon">Coming soon</span>') : '') +
       '</div>' +
       '<div class="home-links" id="home-actions">' +
       '<div class="home-bundle">' + homeLink('new-workout', 'new', clientBack ? backIco : plusIco, clientBack ? 'Back' : 'New workout', null, clientBack ? ' data-wp18b-back="1" aria-label="Back"' : '') + '</div>' +
@@ -8949,11 +8959,10 @@
         return go('#/circuits');
       }
       if (a === 'speed-skills') {
-        if (!circuitsAllowed(cachedProfile)) {
-          levelNoteOn = true;
-          return renderList();
-        }
-        return go('#/drills/new');
+        toast('Speed Skills is coming soon');
+        var soonNote = document.getElementById('toast');
+        if (soonNote) soonNote.classList.add('toast-soon');
+        return;
       }
       if (a === 'send') {
         if (!levelCan(cachedProfile, 'send')) { levelNoteOn = true; return renderList(); }

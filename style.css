@@ -218,6 +218,13 @@ button.lib-still-x{align-self:flex-end;width:48px;height:48px;min-width:48px;min
 .dock button{flex:1;height:50px;min-height:50px;font-size:15px;white-space:nowrap;padding:0 8px}
 #toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#111827;color:#fff;padding:10px 16px;border-radius:12px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:60;width:max-content;max-width:90vw;text-align:center}
 #toast.show{opacity:1}
+#toast.toast-soon{bottom:28px}
+#speed-skills-open{position:relative}
+#speed-skills-open .speed-soon{
+  position:absolute;right:4px;bottom:4px;z-index:1;height:16px;padding:0 5px;border-radius:4px;
+  background:#fef3c7;color:#111827;font-size:11px;font-weight:700;line-height:16px;letter-spacing:0;
+  pointer-events:none;white-space:nowrap
+}
 .gate{padding-top:18px}
 .turnstile-box{margin-top:14px;width:100%;max-width:100%;min-height:65px}
 #captcha-note[hidden]{display:none}
