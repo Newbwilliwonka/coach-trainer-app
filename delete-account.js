@@ -33,8 +33,26 @@
     if (isTrainer(input)) notes.push({ id: 'clients', text: CLIENTS });
     return notes;
   }
+  var CONFIRM_WORD = 'DELETE';
+  var PASSWORD_HINT = 'Enter your password';
+  var CONFIRM_HINT = 'Type DELETE to confirm';
+  // Spaces and letter case are accepted here. The request still sends DELETE.
+  function confirmReady(confirmText) {
+    return clean(confirmText).trim().toUpperCase() === CONFIRM_WORD;
+  }
+  function passwordReady(password) {
+    return clean(password).length > 0;
+  }
+  function submitHint(password, confirmText) {
+    if (!passwordReady(password)) return PASSWORD_HINT;
+    if (!confirmReady(confirmText)) return CONFIRM_HINT;
+    return '';
+  }
   function canSubmit(password, confirmText) {
-    return clean(password).length > 0 && clean(confirmText) === 'DELETE';
+    return !submitHint(password, confirmText);
+  }
+  function isSubmitHint(text) {
+    return text === PASSWORD_HINT || text === CONFIRM_HINT;
   }
   function graceSpan(until, now) {
     var end = Date.parse(until);
@@ -71,7 +89,12 @@
     CLIENTS: CLIENTS,
     GRACE_TITLE: GRACE_TITLE,
     deleteNotes: deleteNotes,
+    CONFIRM_WORD: CONFIRM_WORD,
+    PASSWORD_HINT: PASSWORD_HINT,
+    CONFIRM_HINT: CONFIRM_HINT,
     canSubmit: canSubmit,
+    submitHint: submitHint,
+    isSubmitHint: isSubmitHint,
     graceSpan: graceSpan,
     graceCopy: graceCopy,
     graceVisible: graceVisible
