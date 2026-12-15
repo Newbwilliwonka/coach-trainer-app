@@ -888,7 +888,7 @@
   function daySheetHtml() {
     if (state.sheet.loggedId) return loggedSheetHtml();
     var row = entryById(state.sheet.entryId);
-    var actions = row && row.guestCircuit ? [] : (row ? P.entryMenu(contextForOwner(row.ownerId)) : []);
+    var actions = row && row.guestCircuit ? ['view'] : (row ? P.entryMenu(contextForOwner(row.ownerId)) : []);
     var h = '<div class="pv-sheet" id="pv-sheet"><div class="pv-sheet-card" id="pv-day-sheet" role="dialog" aria-label="This workout">' +
       sheetGrabHtml();
     if (!row) h += '<p class="mute">That workout is no longer on this day.</p>';
@@ -1432,6 +1432,7 @@
   function render() {
     if (!app || !state) return;
     document.body.classList.add('pv-on');
+    if (state.screen !== 'player') consumeCircuitDay();
     if (state.screen === 'player') {
       openRealPlayer(state.playerMode !== 'view');
       applyChrome();
@@ -1976,10 +1977,44 @@
     }
     pending.then(finish, function () { finish(null); });
   }
+  function rememberCircuitDay() {
+    try {
+      var day = state && state.sheet && state.sheet.date || '';
+      if (/^\d{4}-\d{2}-\d{2}$/.test(day)) sessionStorage.setItem('wb.circuit.backDay', day);
+    } catch (e) {}
+  }
+  function consumeCircuitDay() {
+    if (!state || state.sheet || state.circuitDayUsed) return;
+    var day = '';
+    try { day = sessionStorage.getItem('wb.circuit.backDay') || ''; } catch (e) {}
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
+    try { sessionStorage.removeItem('wb.circuit.backDay'); } catch (e2) {}
+    state.circuitDayUsed = true;
+    state.cursor = day;
+    state.month = day.slice(0, 7);
+    state.sheet = { type: 'list', date: day };
+  }
+  function openGuestCircuit(row) {
+    var placement = row && row.placementId || '';
+    if (!placement || !options || !options.go) {
+      if (state && state.sheet) {
+        state.sheet.openError = 'That circuit is not available.';
+        render();
+      }
+      return;
+    }
+    rememberCircuitDay();
+    options.go('#/circuits/guest/view?placement=' + encodeURIComponent(placement) + '&from=calendar');
+  }
   function playFrom(node, mode) {
     state.focusClientPlay = null;
     var workoutId = node.getAttribute(mode === 'view' ? 'data-view-wo' : 'data-run');
     var entryId = node.getAttribute('data-entry') || '';
+    var guestRow = entryId ? entryById(entryId) : null;
+    if (guestRow && guestRow.guestCircuit) {
+      if (mode === 'view') openGuestCircuit(guestRow);
+      return;
+    }
     if (state.sheet && state.sheet.type === 'day' && canEdit() && entryId) {
       readSheetTimes();
       var draft = state.sheet.drafts && state.sheet.drafts[entryId];
@@ -1997,7 +2032,8 @@
         return;
       }
       if (options && options.go) {
-        options.go('#/circuits/' + encodeURIComponent(circuit.id) + '/prepare?' + (mode === 'view' ? 'track=0&' : '') + 'from=calendar');
+        rememberCircuitDay();
+        options.go('#/circuits/' + encodeURIComponent(circuit.id) + (mode === 'view' ? '/view' : '/run') + '?from=calendar');
       }
       return;
     }
@@ -2568,7 +2604,8 @@
       start: start,
       end: end,
       presence: 'trainer',
-      guestCircuit: true
+      guestCircuit: true,
+      placementId: placement
     };
   }
   function pullGuestCircuits() {

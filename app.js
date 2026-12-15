@@ -2386,7 +2386,7 @@
           return openClient(token);
         }
         if (page === 'circuits') {
-          if (!circuitsAllowed(profile)) return renderLevelNote(profile);
+          if (!circuitsAllowed(profile) && !guestCircuitHash()) return renderLevelNote(profile);
           return openCircuits(token);
         }
         if (page === 'drills') {
@@ -2985,7 +2985,7 @@
     var bare = landingOn || accessWaitOn || page === 'signin' || page === 'join' || page === 'forgot' || page === 'reset';
     document.documentElement.classList.toggle('wb-bare', bare);
     var parts = hashBody().split('/');
-    var live = page === 'circuits' && (parts[2] === 'run' || parts[2] === 'view');
+    var live = page === 'circuits' && (parts[2] === 'run' || parts[2] === 'view' || parts[2] === 'prepare');
     var player = page === 'play' || page === 'view' || document.body.classList.contains('playing');
     var gate = page === 'subscriptions' && (
       !!document.getElementById('level-lock') ||
@@ -6806,15 +6806,22 @@
     try { body = String(location.hash || '').replace(/^#\/?/, '').split('?')[0]; } catch (e) { body = ''; }
     return body.split('/');
   }
+  function guestCircuitHash() {
+    var parts = circuitParts();
+    if (parts[0] !== 'circuits' || parts[1] !== 'guest' || parts[2] !== 'view') return false;
+    var q = '';
+    try { q = String(location.hash || '').split('?')[1] || ''; } catch (e) {}
+    return /(^|&)placement=/.test(q);
+  }
   function openCircuits(token) {
     if (token !== routeToken) return;
-    if (!circuitsAllowed(cachedProfile)) return renderLevelNote(cachedProfile);
+    if (!circuitsAllowed(cachedProfile) && !guestCircuitHash()) return renderLevelNote(cachedProfile);
     backBtn.hidden = false;
     app.onclick = null;
     app.oninput = null;
     app.onchange = null;
     var parts = circuitParts();
-    if (parts[0] === 'circuits' && (parts[2] === 'run' || parts[2] === 'view') && parts[1] && parts[1] !== 'new') {
+    if (parts[0] === 'circuits' && (parts[2] === 'run' || parts[2] === 'view' || parts[2] === 'prepare') && parts[1] && parts[1] !== 'new') {
       if (!window.WBCircuitSession) {
         titleEl.textContent = 'Group Circuit Training';
         app.innerHTML = '<div class="card" id="circuit-wait"><div class="name">Not available yet</div><p class="mute">Group circuits are not available yet.</p></div>';

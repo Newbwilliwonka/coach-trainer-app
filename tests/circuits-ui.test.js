@@ -346,8 +346,8 @@ async function shot(page, name) {
   assert.strictEqual(await page.$eval('#circuit-rounds', function (el) { return el.value; }), '6');
   assert.strictEqual(await page.$eval('#circuit-work-s', function (el) { return el.value; }), '45');
   assert.strictEqual(await page.$eval('#circuit-move-s', function (el) { return el.value; }), '15');
-  assert.strictEqual(await page.$eval('.circuit-phase.work .kicker', function (el) { return el.textContent; }), 'Work');
-  assert.strictEqual(await page.$eval('.circuit-phase.move .kicker', function (el) { return el.textContent; }), 'Move');
+  assert.strictEqual(await page.$eval('.circuit-phase.work .kicker', function (el) { return el.textContent.replace('✎', ''); }), 'Work');
+  assert.strictEqual(await page.$eval('.circuit-phase.move .kicker', function (el) { return el.textContent.replace('✎', ''); }), 'Move');
   const touch = await page.$eval('.wb-tile', function (el) { return getComputedStyle(el).touchAction; });
   const gridTouch = await page.$eval('.wb-grid', function (el) { return getComputedStyle(el).touchAction; });
   assert.strictEqual(touch, 'none');
@@ -595,9 +595,11 @@ async function shot(page, name) {
   await page.click('#back');
   await page.waitForSelector('#circuit-new');
   await page.click('[data-act=view]');
-  await page.waitForFunction(function () { return /\/prepare\?track=0$/.test(location.hash); });
-  await page.waitForSelector('#circuit-prepare-clients [aria-label="Ada Client"]');
-  assert.strictEqual(await page.$('#c-time'), null);
+  await page.waitForFunction(function () { return /\/view\?from=list$/.test(location.hash); });
+  await page.waitForSelector('#circuit-clients h2');
+  assert.strictEqual(await page.$eval('#circuit-clients h2', function (el) { return el.textContent; }), 'You');
+  assert.strictEqual(await page.$eval('[data-act=pause]', function (el) { return el.disabled; }), true);
+  assert.strictEqual(await page.$('[data-bench]'), null);
   const beforeTrial = await page.evaluate(function () {
     return {
       live: localStorage.getItem('wb.circuit.live'),
@@ -605,16 +607,19 @@ async function shot(page, name) {
       saves: (window.__circuitRuns || []).length
     };
   });
-  await page.click('[data-act=start-class]');
+  await page.click('[data-act=start]');
   await page.waitForFunction(function () { return /#\/circuits\/[^/?]+\/view(?:\?|$)/.test(location.hash); });
   await page.waitForSelector('#circuit-live[data-track="0"] #c-time');
   await page.waitForFunction(function () {
     var round = document.getElementById('c-round');
     var bench = document.querySelector('.circuit-bench');
-    return round && round.textContent === 'Round 1 of 6' && bench && bench.innerText.indexOf('Ada') !== -1
-      && document.querySelector('[data-act=pause]') && document.querySelector('[data-act=skip]');
+    var time = document.getElementById('c-time');
+    return round && round.textContent === 'Round 1/6' && time && time.textContent === '1:00'
+      && bench && bench.innerText.indexOf('Coach') !== -1
+      && document.querySelector('[data-act=pause]') && !document.querySelector('[data-act=pause]').disabled
+      && document.querySelector('[data-act=skip]');
   });
-  assert.strictEqual(await page.$('#pv-not-tracked'), null);
+  assert.ok(await page.$('#pv-not-tracked'));
   await page.evaluate(function () {
     var guard = 0;
     while (guard++ < 40 && !document.getElementById('circuit-summary')) {
@@ -624,7 +629,7 @@ async function shot(page, name) {
     }
   });
   await page.waitForSelector('#circuit-summary');
-  assert.ok((await page.$eval('#circuit-summary', function (el) { return el.innerText; })).indexOf('Ada Client') !== -1);
+  assert.ok((await page.$eval('#circuit-summary', function (el) { return el.innerText; })).indexOf('Coach Lee') !== -1);
   const afterTrial = await page.evaluate(function () {
     return {
       live: localStorage.getItem('wb.circuit.live'),
@@ -640,17 +645,13 @@ async function shot(page, name) {
   await page.click('[data-circuit] .name');
   await page.waitForSelector('#circuit-name');
   await page.evaluate(function () { location.hash = '#/circuits/11111111-1111-4111-8111-111111111111/view'; });
-  await page.waitForFunction(function () { return /\/prepare\?track=0$/.test(location.hash); });
-  await page.waitForSelector('#circuit-prepare');
+  await page.waitForSelector('#circuit-live[data-track="0"]');
   await page.click('#back');
-  await page.waitForFunction(function () { return location.hash === '#/circuits'; });
-  await page.waitForSelector('#circuit-new');
-  await page.click('[data-circuit] .name');
   await page.waitForSelector('#circuit-name');
   await page.click('#back');
   await page.waitForSelector('#circuit-new');
   await page.click('[data-act=run]');
-  await page.waitForFunction(function () { return location.hash.indexOf('/prepare') !== -1; });
+  await page.waitForFunction(function () { return /\/run\?from=list$/.test(location.hash); });
   await page.evaluate(function () { location.hash = '#/workouts'; });
   await page.waitForSelector('#calendar-open');
   await page.evaluate(function () {
@@ -852,9 +853,10 @@ async function shot(page, name) {
   });
   await page.click('[data-view-wo]');
   await page.waitForFunction(function () {
-    return /#\/circuits\/[^/?]+\/prepare\?/.test(location.hash) && location.hash.indexOf('track=0') !== -1 && location.hash.indexOf('from=calendar') !== -1;
+    return /#\/circuits\/[^/?]+\/view\?/.test(location.hash) && location.hash.indexOf('from=calendar') !== -1;
   });
-  await page.waitForSelector('#circuit-prepare-clients [aria-label="Ada Client"]');
+  await page.waitForSelector('#circuit-clients h2');
+  assert.strictEqual(await page.$eval('#circuit-clients h2', function (el) { return el.textContent; }), 'You');
   assert.ok((await page.evaluate(function () { return localStorage.getItem('wb.circuit.live') || ''; })).indexOf('Live class') !== -1);
   await page.click('#back');
   await page.waitForSelector('#pv-client');
@@ -943,32 +945,27 @@ async function shot(page, name) {
   await page.click('#pv-day-sheet .pv-day-row');
   await page.waitForSelector('[data-run]');
   await page.click('[data-run]');
-  await page.waitForFunction(function () { return /#\/circuits\/[^/?]+\/prepare(?:\?|$)/.test(location.hash); });
+  await page.waitForFunction(function () { return /#\/circuits\/[^/?]+\/run(?:\?|$)/.test(location.hash) && location.hash.indexOf('from=calendar') !== -1; });
   await page.waitForFunction(function () {
     var title = document.getElementById('title');
     var hint = document.getElementById('circuit-hint');
-    var bench = document.querySelector('[data-bench]');
-    if (!title || title.textContent !== 'Prepare Class') return false;
+    if (!title || title.textContent !== 'Group Circuit Training') return false;
     if (!hint || hint.textContent !== 'Drag your clients to their station.') return false;
-    if (!bench || bench.textContent.indexOf('During class, drag a client to the Bench to pull them out of the rotation, or back onto a station to rejoin.') === -1) return false;
-    var benchCss = getComputedStyle(bench);
-    var benchBox = bench.getBoundingClientRect();
-    if (benchCss.borderTopStyle !== 'dashed' || benchCss.minHeight !== '0px') return false;
-    if (benchBox.height > 96) return false;
+    if (document.querySelector('[data-bench]')) return false;
     if (document.querySelector('[data-act=add], #circuit-clear, .circuit-x, .circuit-change, input[type=checkbox]')) return false;
-    var labels = Array.prototype.map.call(document.querySelectorAll('#circuit-prepare-clients [data-person]'), function (el) {
+    var labels = Array.prototype.map.call(document.querySelectorAll('#circuit-clients [data-person]'), function (el) {
       return el.getAttribute('aria-label');
     });
     return labels.indexOf('Ada Client') !== -1 && labels.indexOf('Ben Ortiz') !== -1 && labels.indexOf('Client') !== -1;
   });
-  assert.strictEqual(await page.$eval('[data-act=start-class]', function (el) { return el.disabled; }), false);
+  assert.strictEqual(await page.$eval('[data-act=start]', function (el) { return el.disabled; }), false);
   await page.click('[data-act=manual-open]');
   await page.waitForFunction(function () {
-    var chip = document.querySelector('#circuit-prepare-clients [aria-label="Walk-in"]');
+    var chip = document.querySelector('#circuit-clients [aria-label="Walk-in"]');
     return chip && chip.querySelector('.c-ava.is-manual') && chip.querySelector('.c-name') && chip.querySelector('.c-name').textContent === 'Walk-in' && chip.textContent.indexOf('manual') === -1;
   });
   const dragged = await page.evaluate(function () {
-    var chip = document.querySelector('#circuit-prepare-clients [aria-label="Ada Client"]');
+    var chip = document.querySelector('#circuit-clients [aria-label="Ada Client"]');
     var station = document.querySelector('#circuit-board [data-station]');
     if (!chip || !station) return null;
     var from = chip.getBoundingClientRect();
@@ -990,23 +987,16 @@ async function shot(page, name) {
     var tile = document.querySelector('#circuit-board [data-person="' + key + '"]');
     return !!tile;
   }, {}, dragged.key);
-  await page.evaluate(function () {
-    window.__setItem = Storage.prototype.setItem;
-    Storage.prototype.setItem = function (key, value) {
-      if (key === 'wb.circuit.class') throw new Error('full');
-      return window.__setItem.call(this, key, value);
-    };
-  });
-  await page.click('[data-act=start-class]');
+  await new Promise(function (r) { setTimeout(r, 800); });
+  await page.click('[data-act=start]');
   await page.waitForFunction(function (key) {
-    var err = document.getElementById('circuit-err');
-    return location.hash.indexOf('/prepare') !== -1
-      && err && err.textContent.indexOf('Could not start the class. Your placements are still here.') !== -1
-      && document.querySelector('#circuit-board [data-person="' + key + '"]');
+    var bench = document.querySelector('.circuit-bench');
+    return location.hash.indexOf('/run') !== -1
+      && bench
+      && document.querySelector('#circuit-board [data-person="' + key + '"]')
+      && document.getElementById('c-time')
+      && !document.querySelector('[data-act=pause]').disabled;
   }, {}, dragged.key);
-  await page.evaluate(function () { Storage.prototype.setItem = window.__setItem; });
-  await page.click('[data-act=start-class]');
-  await page.waitForFunction(function () { return /#\/circuits\/[^/?]+\/run(?:\?|$)/.test(location.hash); });
   await page.waitForSelector('#circuit-live:not([data-track])');
   await page.waitForFunction(function () {
     var bench = document.querySelector('.circuit-bench');
@@ -1021,7 +1011,8 @@ async function shot(page, name) {
     location.hash = '#/circuits/11111111-1111-4111-8111-111111111111/run';
   });
   await page.waitForFunction(function () {
-    return location.hash.indexOf('/prepare') !== -1 && document.getElementById('circuit-prepare')
+    return location.hash.indexOf('/run') !== -1 && location.hash.indexOf('/prepare') === -1
+      && document.getElementById('circuit-live')
       && document.getElementById('app').innerText.indexOf('Loading') === -1;
   });
   await page.evaluate(function () { location.hash = '#/circuits'; });
@@ -1123,7 +1114,7 @@ async function shot(page, name) {
     var sheet = document.getElementById('pv-day-sheet');
     var text = sheet ? sheet.innerText : '';
     return text.indexOf('Evening class') !== -1 && text.indexOf('Saturday class') === -1 && text.indexOf('6:00') !== -1
-      && !sheet.querySelector('[data-run], [data-view-wo], [data-sheet=remove], [data-time]');
+      && sheet.querySelector('[data-view-wo]') && !sheet.querySelector('[data-run], [data-sheet=remove], [data-time]');
   });
   await enthusiast.evaluateOnNewDocument(function () {
     var now = new Date();

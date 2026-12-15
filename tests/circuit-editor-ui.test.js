@@ -69,7 +69,7 @@ function workout(name) {
     return {
       order: ['Work', 'Move', 'Rounds'].map(function (label) {
         var phase = document.querySelector('.circuit-phase.' + label.toLowerCase());
-        return phase ? phase.querySelector('.kicker').textContent.replace(/\s+/g, '') : '';
+        return phase ? phase.querySelector('.kicker').textContent.replace(/[✎\s]/g, '') : '';
       }),
       pencils: document.querySelectorAll('.circuit-pen').length,
       track: !!document.getElementById('circuit-track'),
@@ -92,6 +92,30 @@ function workout(name) {
   assert.strictEqual(header.boardImage, 'none');
   assert.ok(header.photo.indexOf('app-bg-phone') !== -1, header.photo);
   assert.strictEqual(header.editing, true);
+  const pens = await page.evaluate(function () {
+    return ['work', 'move', 'rounds'].map(function (kind) {
+      var phase = document.querySelector('.circuit-phase.' + kind);
+      var label = phase.querySelector('.circuit-kicker-label, .circuit-pill');
+      var pen = phase.querySelector('.circuit-pen');
+      var time = phase.querySelector('.time');
+      var pr = phase.getBoundingClientRect();
+      var lr = label.getBoundingClientRect();
+      var tr = time.getBoundingClientRect();
+      var nr = pen.getBoundingClientRect();
+      return {
+        beside: nr.left >= lr.right - 1 && nr.left < lr.right + 24,
+        labelCenter: Math.abs((lr.left + lr.right) / 2 - (pr.left + pr.right) / 2) < 8,
+        timeCenter: Math.abs((tr.left + tr.right) / 2 - (pr.left + pr.right) / 2) < 10,
+        outside: nr.left >= lr.right - 1
+      };
+    });
+  });
+  pens.forEach(function (row) {
+    assert.strictEqual(row.beside, true);
+    assert.strictEqual(row.outside, true);
+    assert.strictEqual(row.labelCenter, true);
+    assert.strictEqual(row.timeCenter, true);
+  });
 
   const names = ['Goblet squat', 'Push-up'];
   for (var i = 0; i < names.length; i++) {

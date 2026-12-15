@@ -1,4 +1,4 @@
-/* Group Circuit Training. List, set-up, and the handoff into a live session.
+/* Group Circuit Training. List and set-up. Run and View live in session.js.
    Browser: window.WBCircuits. */
 (function (root) {
   'use strict';
@@ -18,9 +18,6 @@
   var libToken = 0;
   var libTimer = null;
   var manualExercise = '';
-  var prepare = false;
-  var classClients = [];
-  var classSpot = {};
   var clockText = null;
   var busy = false;
   var arranging = false;
@@ -286,13 +283,17 @@
   function penHtml(forId, label) {
     return '<button type="button" class="circuit-pen" data-act="pen" data-for="' + forId + '" aria-label="Edit ' + esc(label) + '"' + off() + '>✎</button>';
   }
+  function kickerHtml(kind, label, penFor) {
+    var text = kind === 'move'
+      ? '<span class="circuit-pill move">Move</span>'
+      : (kind === 'rounds' ? '<span class="circuit-pill rounds">' + esc(label) + '</span>' : '<span class="circuit-kicker-label">' + esc(label) + '</span>');
+    return '<div class="kicker"><span class="circuit-kicker-anchor">' + text + penHtml(penFor, label) + '</span></div>';
+  }
   function phaseHtml(kind, label, minId, secId, minVal, secVal) {
-    var kicker = kind === 'move' ? '<span class="circuit-pill move">Move</span>' : esc(label);
-    return '<div class="circuit-phase ' + kind + '"><div class="kicker">' + kicker + '</div><div class="time wb-digits">' +
+    return '<div class="circuit-phase ' + kind + '">' + kickerHtml(kind, label, minId) + '<div class="time wb-digits">' +
       '<input id="' + minId + '" data-clear="1" data-req="1" maxlength="2" type="text" inputmode="numeric" pattern="[0-9]*" aria-label="' + label + ' minutes" value="' + esc(minVal) + '" autocomplete="off"' + off() + '>' +
       '<span>:</span>' +
       '<input id="' + secId + '" data-clear="1" data-req="1" maxlength="2" type="text" inputmode="numeric" pattern="[0-9]*" aria-label="' + label + ' seconds" value="' + esc(secVal) + '" autocomplete="off"' + off() + '>' +
-      penHtml(minId, label) +
       '</div></div>';
   }
   function errorsHtml() {
@@ -544,9 +545,9 @@
     h += '<div class="circuit-clock">' +
       phaseHtml('work', 'Work', 'circuit-work-m', 'circuit-work-s', clockText.wm, clockText.ws) +
       phaseHtml('move', 'Move', 'circuit-move-m', 'circuit-move-s', clockText.mm, clockText.ms) +
-      '<div class="circuit-phase rounds"><div class="kicker"><span class="circuit-pill rounds">Rounds</span></div>' +
+      '<div class="circuit-phase rounds">' + kickerHtml('rounds', 'Rounds', 'circuit-rounds') +
       '<div class="time wb-digits"><input id="circuit-rounds" class="wb-digits" data-clear="1" data-req="1" maxlength="2" type="text" inputmode="numeric" pattern="[0-9]*" aria-label="Rounds" value="' + esc(clockText.rounds) + '" autocomplete="off"' + off() + '>' +
-      penHtml('circuit-rounds', 'rounds') + '</div></div></div>';
+      '</div></div></div>';
     h += '<p class="circuit-hint" id="circuit-hint">Create and name your stations, then tap each station to set up the order of flow.</p>';
     h += '<div class="circuit-section"><h2>Stations</h2><div class="circuit-modes" role="group" aria-label="Station view">' +
       '<button type="button" data-act="format" data-format="grid"' + (list ? '' : ' class="on"') + off() + '>Grid</button>' +
@@ -794,7 +795,7 @@
     var target = id || (draft && draft.id);
     if (!target) return;
     if (id && !stationCount(rowById(id))) return;
-    ctx.go('#/circuits/' + target + '/prepare' + (fromCalendar() ? '?from=calendar' : ''));
+    ctx.go('#/circuits/' + target + '/run' + (fromCalendar() ? '?from=calendar' : '?from=list'));
   }
   function trackOff() {
     var q = '';
@@ -803,7 +804,7 @@
   }
   function onView(id) {
     if (!ctx || !id || !stationCount(rowById(id))) return;
-    ctx.go('#/circuits/' + id + '/prepare?track=0');
+    ctx.go('#/circuits/' + id + '/view' + (fromCalendar() ? '?from=calendar' : '?from=list'));
   }
   function moveCircuit(id, dir) {
     var i = -1;
@@ -849,8 +850,6 @@
     if (act === 'change') return onChangeExercise(button.getAttribute('data-id'));
     if (act === 'pick') return onPick(button.getAttribute('data-id'), button.getAttribute('data-name'));
     if (act === 'manual-exercise') return onManualExercise();
-    if (act === 'manual-open' && prepare) return onPrepareManual();
-    if (act === 'start-class') return onStartClass();
     if (act === 'save') return onSave();
     if (act === 'cancel') return onCancel();
   }
@@ -1004,304 +1003,6 @@
       paintMissing();
     });
   }
-  function classKey(person) { return model().personKey(person); }
-  function chipHtml(person, withName) {
-    var C = model();
-    var manual = person.source === 'manual';
-    var color = manual ? '' : C.avatarColor(person.name);
-    return '<button type="button" class="c-person' + (manual ? ' is-manual' : '') + '" data-person="' + esc(classKey(person)) + '" data-label="' + esc(C.initials(person.name)) + '" aria-label="' + esc(person.name) + '">' +
-      '<span class="c-ava' + (manual ? ' is-manual' : '') + '"' + (color ? ' style="background:' + color + '"' : '') + ' aria-hidden="true">' + esc(C.initials(person.name)) + '</span>' +
-      (withName ? '<span class="c-name">' + esc(C.firstName(person.name)) + '</span>' : '') + '</button>';
-  }
-  function peopleAt(stationId, bench) {
-    var html = '';
-    classClients.forEach(function (person) {
-      var spot = classSpot[classKey(person)];
-      var onBench = !!(spot && spot.bench);
-      var onStation = !!(spot && spot.stationId && !spot.bench);
-      if (bench && onBench) html += chipHtml(person);
-      if (!bench && onStation && spot.stationId === stationId) html += chipHtml(person, false);
-    });
-    return html;
-  }
-  function trayHtml() {
-    var html = '';
-    classClients.forEach(function (person) {
-      var spot = classSpot[classKey(person)];
-      if (spot && (spot.bench || spot.stationId)) return;
-      html += chipHtml(person, true);
-    });
-    return html;
-  }
-  function prepareRows(stations) {
-    var used = 0;
-    (stations || []).forEach(function (s) {
-      if (s && typeof s.row === 'number' && s.row + 1 > used) used = s.row + 1;
-    });
-    return Math.max(1, used);
-  }
-  function prepareGrid() {
-    var C = model();
-    var shown = shownStations();
-    var cols = boardSpan(shown).cols;
-    var rows = prepareRows(shown);
-    var byPos = {};
-    shown.forEach(function (s) { if (s) byPos[s.col + ',' + s.row] = s; });
-    var h = '<div class="circuit-board" id="circuit-board"><div class="circuit-stage" data-board-stage><svg class="circuit-arrows" aria-hidden="true"></svg>' +
-      '<div class="wb-grid" role="grid" aria-label="Circuit stations" style="grid-template-columns:repeat(' + cols + ',minmax(0,1fr))">';
-    for (var r = 0; r < rows; r++) {
-      for (var c = 0; c < cols; c++) {
-        var station = byPos[c + ',' + r];
-        h += '<div class="wb-cell" role="gridcell" data-col="' + c + '" data-row="' + r + '"' + (station ? ' data-station="' + esc(station.id) + '"' : '') + '>';
-        if (station) {
-          var n = C.stationNumber(draft.order, station.id);
-          var exercise = station.exercise;
-          var name = exercise && exercise.name ? exercise.name : 'Station';
-          var faces = peopleAt(station.id, false);
-          var num = '<span class="circuit-num">' + (n || '·') + '</span>';
-          h += '<div class="wb-tile" data-station="' + esc(station.id) + '">' + num +
-            '<div class="circuit-ex"><span class="circuit-name">' + esc(name) + '</span></div>' +
-            (faces ? '<div class="c-faces">' + faces + '</div>' : '') + '</div>';
-        }
-        h += '</div>';
-      }
-    }
-    return h + '</div></div></div>';
-  }
-  function mountPrepareBoard() {
-    var board = document.getElementById('circuit-board');
-    if (!board || !root.WBBoard) return;
-    root.WBBoard.mount(board, {
-      stage: board.querySelector('[data-board-stage]'),
-      onChange: function () { paintArrows(); }
-    });
-    requestAnimationFrame(function () {
-      if (!document.getElementById('circuit-board')) return;
-      root.WBBoard.fit(board);
-      requestAnimationFrame(function () {
-        if (!document.getElementById('circuit-board')) return;
-        root.WBBoard.fit(board);
-        paintArrows();
-      });
-    });
-  }
-  function nearestStation(x, y) {
-    var best = null;
-    var bestD = Infinity;
-    var tiles = document.querySelectorAll('#circuit-board .wb-tile');
-    Array.prototype.forEach.call(tiles, function (tile) {
-      var r = tile.getBoundingClientRect();
-      var cx = Math.max(r.left, Math.min(x, r.right));
-      var cy = Math.max(r.top, Math.min(y, r.bottom));
-      var d = (x - cx) * (x - cx) + (y - cy) * (y - cy);
-      if (d < bestD) { bestD = d; best = tile; }
-    });
-    return best;
-  }
-  function paintPrepare() {
-    if (!ctx || !draft) return paintMissing();
-    markEditor(false);
-    ctx.titleEl.textContent = 'Prepare Class';
-    ctx.backBtn.hidden = false;
-    var h = '<div class="circuit-prepare" id="circuit-prepare">' + errorsHtml();
-    h += prepareGrid();
-    h += '<div class="circuit-hint" id="circuit-hint">Drag your clients to their station.</div>';
-    h += '<div class="circuit-clients" id="circuit-prepare-clients"><div class="circuit-section"><h2>Clients</h2>' +
-      '<button type="button" class="circuit-sm ghost" data-act="manual-open">+ Manual client</button></div>' +
-      '<div class="circuit-people">' + trayHtml() + '</div></div>';
-    h += '<div class="circuit-prepare-bench" data-bench="1"><div class="circuit-bench-label">Bench</div>' +
-      '<p>During class, drag a client to the Bench to pull them out of the rotation, or back onto a station to rejoin.</p>' +
-      '<div class="c-faces">' + peopleAt('', true) + '</div></div>';
-    h += '<button type="button" class="pri circuit-start" data-act="start-class"' + (classReady() ? '' : ' disabled') + '>Start</button></div>';
-    ctx.app.innerHTML = h;
-    ctx.app.onclick = onClick;
-    ctx.app.oninput = null;
-    ctx.app.onkeydown = null;
-    ctx.app.onpointerdown = onPreparePointer;
-    watchArrows();
-    mountPrepareBoard();
-  }
-  function placeClass(key, stationId) {
-    classSpot[key] = stationId ? { stationId: stationId } : {};
-    paintPrepare();
-  }
-  function benchClass(key) {
-    classSpot[key] = { bench: true };
-    paintPrepare();
-  }
-  function onPreparePointer(e) {
-    if (!prepare || (e.button != null && e.button !== 0)) return;
-    var chip = e.target.closest ? e.target.closest('[data-person]') : null;
-    if (!chip || !ctx || !ctx.app.contains(chip)) return;
-    var key = chip.getAttribute('data-person');
-    var pointerId = e.pointerId;
-    var startX = e.clientX;
-    var startY = e.clientY;
-    var lastX = startX;
-    var lastY = startY;
-    var moved = false;
-    var ghost = null;
-    var edgeTimer = 0;
-    var edgeAt = 0;
-    function release() {
-      try { if (chip.hasPointerCapture && chip.hasPointerCapture(pointerId)) chip.releasePointerCapture(pointerId); } catch (err2) {}
-    }
-    function stopEdge() {
-      if (edgeTimer) { clearTimeout(edgeTimer); edgeTimer = 0; }
-    }
-    function clearOver() {
-      Array.prototype.forEach.call(document.querySelectorAll('.wb-cell.wb-over'), function (el) { el.classList.remove('wb-over'); });
-    }
-    function edgeStep() {
-      edgeTimer = 0;
-      if (!moved || !root.WBBoard) return;
-      var board = document.getElementById('circuit-board');
-      if (!board) return;
-      var now = root.performance ? root.performance.now() : Date.now();
-      var vel = root.WBBoard.edgeVelocity(board, lastX, lastY);
-      var dt = edgeAt ? Math.min(0.05, (now - edgeAt) / 1000) : 0;
-      edgeAt = now;
-      if (dt && (vel.x || vel.y)) root.WBBoard.panBy(board, vel.x * dt, vel.y * dt);
-      edgeTimer = setTimeout(edgeStep, 16);
-    }
-    function move(ev) {
-      if (ev.pointerId !== pointerId) return;
-      var dist = Math.abs(ev.clientX - startX) + Math.abs(ev.clientY - startY);
-      if (!moved && dist < 8) {
-        var board = document.getElementById('circuit-board');
-        if (board && board.contains(chip) && root.WBBoard) root.WBBoard.panBy(board, ev.clientX - lastX, ev.clientY - lastY);
-        lastX = ev.clientX;
-        lastY = ev.clientY;
-        return;
-      }
-      if (!moved) {
-        moved = true;
-        try { chip.setPointerCapture(pointerId); } catch (err) {}
-        ghost = document.createElement('div');
-        ghost.className = 'wb-ghost';
-        ghost.textContent = chip.getAttribute('data-label') || '';
-        document.body.appendChild(ghost);
-        edgeAt = 0;
-        edgeTimer = setTimeout(edgeStep, 16);
-      }
-      if (ev.cancelable) ev.preventDefault();
-      lastX = ev.clientX;
-      lastY = ev.clientY;
-      ghost.style.left = (ev.clientX + 10) + 'px';
-      ghost.style.top = (ev.clientY + 12) + 'px';
-    }
-    function up(ev) {
-      document.removeEventListener('pointermove', move);
-      document.removeEventListener('pointerup', up);
-      document.removeEventListener('pointercancel', up);
-      stopEdge();
-      clearOver();
-      release();
-      if (ghost) ghost.style.display = 'none';
-      var under = moved ? document.elementFromPoint(ev.clientX, ev.clientY) : null;
-      if (ghost && ghost.parentNode) ghost.parentNode.removeChild(ghost);
-      if (!moved || !under || !under.closest) return;
-      if (under.closest('[data-bench]')) return benchClass(key);
-      var station = under.closest('[data-station]');
-      if (!station) {
-        var board = document.getElementById('circuit-board');
-        var box = board && board.getBoundingClientRect();
-        var onMap = box && ev.clientX >= box.left && ev.clientX <= box.right && ev.clientY >= box.top && ev.clientY <= box.bottom;
-        if (onMap) station = nearestStation(ev.clientX, ev.clientY);
-      }
-      if (station) placeClass(key, station.getAttribute('data-station'));
-    }
-    document.addEventListener('pointermove', move);
-    document.addEventListener('pointerup', up);
-    document.addEventListener('pointercancel', up);
-  }
-  function onPrepareManual() {
-    var typed = '';
-    try { typed = window.prompt('Client name') || ''; } catch (e) { typed = ''; }
-    if (!typed) return;
-    var added = model().addManualClient(classClients, typed);
-    if (!added.ok) { formError = [added.error]; paintPrepare(); return; }
-    classClients = added.clients;
-    formError = [];
-    paintPrepare();
-  }
-  function classReady() {
-    return classClients.length > 0;
-  }
-  function onStartClass() {
-    if (!ctx || !draft || !draft.id || !classReady()) return;
-    var C = model();
-    var assigned = {};
-    classClients.forEach(function (person) {
-      var key = classKey(person);
-      var spot = classSpot[key];
-      if (spot && spot.stationId && !spot.bench) assigned[key] = { stationId: spot.stationId };
-      else assigned[key] = { bench: true };
-    });
-    try {
-      localStorage.setItem('wb.circuit.class', JSON.stringify({
-        circuitId: draft.id,
-        clients: classClients,
-        assigned: assigned
-      }));
-    } catch (e) {
-      formError = ['Could not start the class. Your placements are still here.'];
-      paintPrepare();
-      return;
-    }
-    ctx.go('#/circuits/' + draft.id + (trackOff() ? '/view' : '/run') + (fromCalendar() ? '?from=calendar' : ''));
-  }
-  function loadPrepare(id) {
-    var token = ++loadToken;
-    prepare = true;
-    if (!ctx) return;
-    ctx.titleEl.textContent = 'Prepare Class';
-    ctx.backBtn.hidden = false;
-    ctx.app.innerHTML = '<p class="mute">Loading…</p>';
-    var circuitP;
-    var rosterP;
-    try {
-      circuitP = root.WBAuth && root.WBAuth.circuits ? root.WBAuth.circuits() : Promise.reject(new Error(unavailable()));
-    } catch (e) { circuitP = Promise.reject(e); }
-    try {
-      rosterP = root.WBAuth && root.WBAuth.roster ? root.WBAuth.roster() : Promise.resolve({ clients: [] });
-    } catch (e2) { rosterP = Promise.resolve({ clients: [] }); }
-    Promise.all([
-      Promise.resolve(circuitP),
-      Promise.resolve(rosterP).then(function (res) { return res; }, function () { return { clients: [] }; })
-    ]).then(function (pair) {
-      if (token !== loadToken || !ctx) return;
-      var list = Array.isArray(pair[0]) ? pair[0] : [];
-      var row = list.filter(function (item) { return item && String(item.id) === String(id); })[0];
-      if (!row) {
-        draft = null;
-        formError = ['That circuit was not found.'];
-        paintMissing();
-        return;
-      }
-      var opened = model().fromRow(row);
-      if (!opened.ok) {
-        draft = null;
-        formError = opened.errors.length ? opened.errors : ['That circuit could not be opened.'];
-        paintMissing();
-        return;
-      }
-      draft = opened.value;
-      classClients = [];
-      ((pair[1] && pair[1].clients) || []).forEach(function (person) {
-        var linked = model().linkedClient(person);
-        if (linked) classClients.push(linked);
-      });
-      classSpot = {};
-      formError = [];
-      paintPrepare();
-    }, function (err) {
-      if (token !== loadToken || !ctx) return;
-      draft = null;
-      formError = [unavailable(err)];
-      paintMissing();
-    });
-  }
   function markPage() { try { document.body.classList.add('circuit-on'); } catch (e) {} }
   function clearPage() {
     try {
@@ -1328,7 +1029,13 @@
     }
     var parts = hashParts();
     if (parts[0] !== 'circuits' || !parts[1]) return loadList();
-    if (parts[2] === 'prepare') return loadPrepare(parts[1]);
+    if (parts[2] === 'prepare') {
+      var dest = '#/circuits/' + encodeURIComponent(parts[1]) + (trackOff() ? '/view' : '/run');
+      var q = [];
+      if (fromCalendar()) q.push('from=calendar');
+      ctx.go(dest + (q.length ? '?' + q.join('&') : ''));
+      return;
+    }
     if (parts[1] === 'new') return loadEditor('');
     return loadEditor(parts[1]);
   }
@@ -1351,16 +1058,13 @@
     ctx = null;
     draft = null;
     arranging = false;
-    prepare = false;
-    classClients = [];
-    classSpot = {};
     busy = false;
   }
   function back() {
     if (!ctx) return false;
     var parts = hashParts();
     if (parts[0] !== 'circuits' || !parts[1]) return false;
-    if (prepare || parts[2] === 'prepare') {
+    if (parts[2] === 'prepare') {
       ctx.go(fromCalendar() ? '#/programs' : '#/circuits');
       return true;
     }

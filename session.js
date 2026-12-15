@@ -32,6 +32,12 @@
   var lastPersist = 0;
   var suppressClick = false;
   var drag = null;
+  var played = false;
+  var plusKey = '';
+  var viewerKey = '';
+  var guest = false;
+  var formError = '';
+  var placeSeq = 1;
 
   function model() { return root.WBCircuit; }
   function clockApi() { return root.WBClock; }
@@ -47,8 +53,20 @@
     catch (e) { body = ''; }
     return body.split('/');
   }
-  function markPage() { try { document.body.classList.add('circuit-on'); } catch (e) {} }
-  function clearPage() { try { document.body.classList.remove('circuit-on'); } catch (e2) {} }
+  function markPage() {
+    try {
+      document.body.classList.add('circuit-on');
+      if (mode === 'summary') document.body.classList.remove('circuit-run');
+      else document.body.classList.add('circuit-run');
+    } catch (e) {}
+  }
+  function clearPage() {
+    try {
+      document.body.classList.remove('circuit-on');
+      document.body.classList.remove('circuit-run');
+      document.body.classList.remove('is-face-drag');
+    } catch (e2) {}
+  }
   function fmtLeft(ms) {
     var sec = Math.ceil(Math.max(0, ms) / 1000);
     var m = Math.floor(sec / 60);
@@ -105,12 +123,13 @@
           manual: c.source === 'manual',
           benched: !!spot.bench,
           stationId: spot.bench ? '' : (spot.stationId || ''),
-          spotId: spot.bench ? (spot.stationId || '') : ''
+          spotId: spot.bench ? (spot.stationId || '') : '',
+          at: spot.at || 0
         };
       });
     }
     if (!state) return [];
-    return (state.people || []).map(function (p) {
+    return (state.people || []).map(function (p, i) {
       var sid = C.spotStation(state, p);
       return {
         key: p.key,
@@ -118,9 +137,14 @@
         manual: p.source === 'manual',
         benched: !!p.benched,
         stationId: p.benched ? '' : sid,
-        spotId: p.benched ? sid : ''
+        spotId: p.benched ? sid : '',
+        at: i + 1
       };
     });
+  }
+  function isList() { return !!(doc && doc.format === 'list'); }
+  function previewTag() {
+    return '<span class="tag" id="pv-not-tracked"><svg class="pl-eye" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>Preview, not tracked</span>';
   }
   function personButton(person, picked, compact) {
     var C = model();
@@ -150,34 +174,58 @@
   function iconSkip() {
     return '<svg viewBox="0 0 20 18" width="20" height="18" aria-hidden="true"><path fill="currentColor" d="M1.2 2.2v13.6c0 .9 1 1.4 1.7.9l9.2-6.8a1.1 1.1 0 0 0 0-1.8L2.9 1.3C2.2.8 1.2 1.3 1.2 2.2z"></path><rect x="14.6" y="2" width="3.4" height="14" rx="1.1" fill="currentColor"></rect></svg>';
   }
-  function toolbarHtml() {
-    return '<div class="circuit-toolbar"><div class="circuit-seg" role="tablist" aria-label="View">' +
-      '<button type="button" data-act="view" data-view="grid" class="' + (view === 'grid' ? 'on' : '') + '" aria-pressed="' + (view === 'grid' ? 'true' : 'false') + '">Grid</button>' +
-      '<button type="button" data-act="view" data-view="list" class="' + (view === 'list' ? 'on' : '') + '" aria-pressed="' + (view === 'list' ? 'true' : 'false') + '">List</button>' +
-      '</div></div>';
+  function phaseNow() {
+    if (!state || !doc) return null;
+    return model().phaseInfo(state.elapsedMs, state.clock);
   }
-  function clockHtml() {
-    var info = model().phaseInfo(state.elapsedMs, state.clock);
-    var left = Math.max(0, info.phaseEnd - state.elapsedMs);
-    var workOn = info.name !== 'move';
+  function roundLabel(info) {
+    var n = doc && doc.clock ? doc.clock.rounds : 1;
+    var m = (mode === 'live' && info && info.round) ? info.round : 1;
+    return 'Round ' + m + '/' + n;
+  }
+  function shownTimes() {
+    var work = fmtSec(doc.clock.workSec);
+    var move = fmtSec(doc.clock.moveSec);
+    var info = phaseNow();
+    if (!played || !info) return { work: work, move: move, info: info };
+    var left = fmtLeft(Math.max(0, info.phaseEnd - state.elapsedMs));
+    if (info.name === 'standoff' || info.name === 'work') work = left;
+    else if (info.name === 'move') move = left;
+    return { work: work, move: move, info: info };
+  }
+  function workLabel() {
+    if (mode !== 'live') return 'Work';
+    var info = phaseNow();
+    if (info && info.name === 'move') return '<span class="circuit-pill work is-next">Work</span>';
+    return '<span class="circuit-pill work">Work</span>';
+  }
+  function moveLabel() {
+    if (mode !== 'live') return '<span class="circuit-pill move">Move</span>';
+    var info = phaseNow();
+    if (info && info.name === 'move') return '<span class="circuit-pill move">Move</span>';
+    return '<span class="circuit-pill move is-next">Move</span>';
+  }
+  function topHtml() {
+    var times = shownTimes();
+    var info = times.info;
+    var armed = mode === 'live';
+    var playLabel = running ? 'Pause' : (played ? 'Resume' : 'Play');
+    return '<div class="circuit-top" id="circuit-top">' +
+      '<div class="circuit-phase work"><div class="kicker">' + workLabel() + '</div><div class="time wb-digits" id="c-time">' + times.work + '</div></div>' +
+      '<div class="circuit-phase move"><div class="kicker">' + moveLabel() + '</div><div class="time wb-digits" id="c-move">' + times.move + '</div></div>' +
+      '<div class="circuit-phase round"><div class="kicker"><span class="circuit-pill rounds" id="c-round">' + esc(roundLabel(info)) + '</span></div>' +
+      '<div class="circuit-plays">' +
+      '<button type="button" class="circuit-play" data-act="pause" aria-label="' + playLabel + '"' + (armed ? '' : ' disabled') + '>' + (running ? iconPause() : iconPlay()) + '</button>' +
+      '<button type="button" class="circuit-play" data-act="skip" aria-label="Skip"' + (armed ? '' : ' disabled') + '>' + iconSkip() + '</button>' +
+      '</div></div></div>';
+  }
+  function barHtml() {
+    if (!played || !state) return '';
+    var info = phaseNow();
+    if (!info || !info.dur || info.name === 'done') return '';
+    var pct = Math.max(0, Math.min(1, (state.elapsedMs - info.phaseStart) / info.dur));
     var moveOn = info.name === 'move';
-    var upcoming = info.name === 'standoff' ? 1 : info.round;
-    var thenMove = doc.clock.moveSec > 0 && info.name !== 'move' && upcoming < doc.clock.rounds;
-    var thenWork = info.name === 'move';
-    var pct = info.dur ? Math.max(0, Math.min(1, (state.elapsedMs - info.phaseStart) / info.dur)) : 0;
-    return '<div class="circuit-clock-card" id="circuit-clock-card">' +
-      '<div class="circuit-clock-top"><div class="circuit-time wb-digits' + (moveOn ? ' is-move' : '') + '" id="c-time">' + fmtLeft(left) + '</div>' +
-      '<div class="circuit-clock-btns">' +
-      '<button type="button" class="circuit-icon" data-act="pause" aria-label="' + (running ? 'Pause' : 'Resume') + '">' + (running ? iconPause() : iconPlay()) + '</button>' +
-      '<button type="button" class="circuit-icon" data-act="skip" aria-label="Skip">' + iconSkip() + '</button>' +
-      '</div></div>' +
-      '<div class="circuit-meta">' +
-      '<span class="circuit-pill' + (workOn ? ' work' : ' work is-next') + '"' + (workOn ? '' : ' hidden') + '>Work</span>' +
-      (thenMove ? '<span class="circuit-then">then</span><span class="circuit-pill move">Move</span>' : '') +
-      (moveOn ? '<span class="circuit-pill move">Move</span>' : '') +
-      (thenWork ? '<span class="circuit-then">then</span><span class="circuit-pill work is-next">Work</span>' : '') +
-      '<span class="circuit-round" id="c-round">Round ' + info.round + ' of ' + doc.clock.rounds + '</span></div>' +
-      '<div class="circuit-bar' + (moveOn ? ' is-move' : '') + '"><i id="c-bar" style="width:' + (pct * 100).toFixed(1) + '%"></i></div></div>';
+    return '<div class="circuit-bar' + (moveOn ? ' is-move' : '') + '" id="c-bar-wrap"><i id="c-bar" style="width:' + (pct * 100).toFixed(1) + '%"></i></div>';
   }
   function stationName(station) {
     return station.exercise && station.exercise.name ? station.exercise.name : 'Station';
@@ -196,6 +244,38 @@
     }
     return true;
   }
+  function peopleAtStation(stationId) {
+    var list = views().filter(function (person) { return person.stationId === stationId; });
+    list.sort(function (a, b) { return (a.at || 0) - (b.at || 0); });
+    return list;
+  }
+  function facesHtml(stationId) {
+    var people = peopleAtStation(stationId);
+    var spots = views().filter(function (person) { return person.spotId === stationId; });
+    if (spots.length > 1) spots = spots.slice(0, 1);
+    if (!people.length && !spots.length) return '<div class="c-faces"></div>';
+    var shown = people.slice(0, 2);
+    var extra = people.length - shown.length;
+    var h = '<div class="c-faces">';
+    shown.forEach(function (person) { h += personButton(person, selected === person.key, true); });
+    if (extra > 0) {
+      h += '<button type="button" class="c-plus' + (plusKey === stationId ? ' is-open' : '') + '" data-act="plus" data-station="' + esc(stationId) + '" aria-label="Show ' + people.length + ' clients">+' + extra + '</button>';
+    }
+    spots.forEach(function (person) { h += spotHtml(person); });
+    return h + '</div>';
+  }
+  function faceBoxInner(stationId) {
+    var people = peopleAtStation(stationId);
+    if (!people.length) return '';
+    var shown = people.slice(0, 2);
+    var extra = people.length - shown.length;
+    var h = '';
+    shown.forEach(function (person) { h += personButton(person, selected === person.key, true); });
+    if (extra > 0) {
+      h += '<button type="button" class="c-plus' + (plusKey === stationId ? ' is-open' : '') + '" data-act="plus" data-station="' + esc(stationId) + '" aria-label="Show ' + people.length + ' clients">+' + extra + '</button>';
+    }
+    return h;
+  }
   function gridHtml() {
     var shown = doc.stations || [];
     var cols = editorCols();
@@ -206,18 +286,22 @@
     var rows = usedRows(shown);
     var byPos = {};
     shown.forEach(function (s) { if (s) byPos[s.col + ',' + s.row] = s; });
-    var h = '<div class="circuit-board" id="circuit-board"><svg class="circuit-arrows" aria-hidden="true"></svg>' +
-      '<div class="wb-grid" role="grid" aria-label="Circuit stations" style="grid-template-columns:repeat(' + cols + ',minmax(0,1fr))">';
+    var colCss = cols > 3 ? 'repeat(' + cols + ',minmax(0,1fr))' : 'repeat(' + cols + ',84px)';
+    var h = '<div class="circuit-board' + (tracking ? '' : ' has-preview') + '" id="circuit-board">' +
+      (tracking ? '' : previewTag()) +
+      '<svg class="circuit-arrows" aria-hidden="true"></svg>' +
+      '<div class="wb-grid' + (cols > 3 ? ' wb-grid-fit' : '') + '" role="grid" aria-label="Circuit stations" style="grid-template-columns:' + colCss + '">';
     for (var r = 0; r < rows; r++) {
       for (var c = 0; c < cols; c++) {
         var station = byPos[c + ',' + r];
         h += '<div class="wb-cell" role="gridcell" data-col="' + c + '" data-row="' + r + '"' + (station ? ' data-station="' + esc(station.id) + '"' : '') + '>';
         if (station) {
           var n = model().stationNumber(doc.order, station.id);
+          var manual = station.exercise && station.exercise.source === 'manual' ? '<span class="circuit-tag">Manual</span>' : '';
           h += '<div class="wb-tile" data-station="' + esc(station.id) + '">' +
-            '<span class="circuit-num">' + (n || '·') + '</span>' +
+            '<span class="circuit-num">' + (n || '·') + '</span>' + manual +
             '<div class="circuit-ex"><span class="circuit-name">' + esc(stationName(station)) + '</span></div>' +
-            facesAt(station.id) + '</div>';
+            facesHtml(station.id) + '</div>';
         }
         h += '</div>';
       }
@@ -225,34 +309,54 @@
     return h + '</div></div>';
   }
   function listHtml() {
-    var h = '<div class="circuit-loop" id="circuit-loop">';
+    var h = (tracking ? '' : '<div class="circuit-preview-slot">' + previewTag() + '</div>') +
+      '<div class="circuit-run-list" id="circuit-run-list">';
     (doc.order || []).forEach(function (id) {
       var station = (doc.stations || []).filter(function (s) { return s && s.id === id; })[0];
       if (!station) return;
       var n = model().stationNumber(doc.order, station.id);
-      h += '<div class="circuit-loop-row" data-station="' + esc(station.id) + '">' +
+      var people = peopleAtStation(station.id);
+      var manual = station.exercise && station.exercise.source === 'manual' ? '<span class="circuit-tag">Manual</span>' : '';
+      h += '<div class="circuit-run-row" data-station="' + esc(station.id) + '">' +
+        '<div class="circuit-facebox' + (people.length ? '' : ' is-empty') + '" data-station="' + esc(station.id) + '">' + faceBoxInner(station.id) + '</div>' +
         '<span class="circuit-num">' + n + '</span>' +
-        '<div class="circuit-loop-main"><div class="circuit-name">' + esc(stationName(station)) + '</div>' +
-        facesAt(station.id) + '</div></div>';
+        '<div class="circuit-list-name"><span class="circuit-name">' + esc(stationName(station)) + '</span>' + manual + '</div></div>';
     });
     return h + '</div>';
   }
-  function unplacedHtml() {
+  function clientsHtml() {
+    if (mode !== 'place') return '';
     var pending = views().filter(function (person) { return !person.stationId && !person.benched; });
-    if (!pending.length || mode !== 'place') return '';
-    var h = '<div class="circuit-unplaced"><div class="circuit-section"><h2>Clients</h2></div><div class="c-faces">';
-    pending.forEach(function (person) { h += personButton(person, selected === person.key); });
-    return h + '</div></div>';
+    var you = !tracking;
+    var h = '<div class="circuit-rule"></div><div class="circuit-clients" id="circuit-clients"><div class="circuit-section"><h2>' + (you ? 'You' : 'Clients') + '</h2>';
+    if (!you) h += '<button type="button" class="circuit-sm ghost" data-act="manual-open">+ Manual client</button>';
+    h += '</div>';
+    if (formError) h += '<p class="errs" id="circuit-err">' + esc(formError) + '</p>';
+    h += '<div class="circuit-people-wrap"><div class="circuit-people' + (you ? ' is-you' : '') + '">';
+    pending.forEach(function (person) { h += personButton(person, selected === person.key, false); });
+    return h + '</div></div></div>';
   }
   function benchHtml() {
+    if (mode !== 'live') return '';
     var people = views().filter(function (person) { return person.benched; });
-    var h = '<div class="circuit-bench" data-bench="1"><div class="circuit-bench-label">Benched</div>';
-    if (!people.length) h += '<div class="circuit-bench-hint">Drag a client here</div>';
+    var h = '<div class="circuit-rule"></div><div class="circuit-bench" data-bench="1"><div class="circuit-bench-head"><div class="circuit-bench-label">Bench</div><div class="circuit-bench-hint">Drag back in to rejoin</div></div><div class="circuit-bench-grid">';
     people.forEach(function (person) {
-      h += '<div class="circuit-bench-person">' + personButton(person, selected === person.key, true) +
-        '<span class="circuit-bench-name">' + esc(model().firstName(person.name)) + '</span></div>';
+      h += '<div class="circuit-bench-person">' + personButton(person, selected === person.key, false) + '</div>';
     });
-    if (people.length) h += '<div class="circuit-bench-hint">Drag back in to rejoin</div>';
+    return h + '</div></div>';
+  }
+  function plusHtml() {
+    if (!plusKey) return '';
+    var station = (doc.stations || []).filter(function (s) { return s && s.id === plusKey; })[0];
+    var people = peopleAtStation(plusKey);
+    if (!station || people.length < 3) return '';
+    var h = '<div class="circuit-plus-pop" id="circuit-plus" role="dialog"><span class="circuit-plus-caret" aria-hidden="true"></span>' +
+      '<div class="circuit-plus-title">' + esc(stationName(station)) + ' · ' + people.length + (people.length === 1 ? ' client' : ' clients') + '</div>';
+    people.forEach(function (person) {
+      var color = person.manual ? '' : model().avatarColor(person.name);
+      h += '<div class="circuit-plus-row"><span class="c-ava' + (person.manual ? ' is-manual' : '') + '"' +
+        (color ? ' style="background:' + color + '"' : '') + '>' + esc(model().initials(person.name)) + '</span><span>' + esc(person.name) + '</span></div>';
+    });
     return h + '</div>';
   }
   function summaryHtml() {
@@ -273,22 +377,43 @@
     h += '<button type="button" class="pri circuit-start" data-act="done">Done</button></div>';
     return h;
   }
-  function ready() {
-    return !!(doc && model().assignmentReady(doc.clients, assigned));
+  function canStart() {
+    return !!(doc && (doc.clients || []).length && runnerId && clockApi());
   }
   function paintClock() {
     if (!state || !doc) return;
-    var info = model().phaseInfo(state.elapsedMs, state.clock);
-    var time = document.getElementById('c-time');
-    var bar = document.getElementById('c-bar');
+    var times = shownTimes();
+    var info = times.info;
+    var work = document.getElementById('c-time');
+    var move = document.getElementById('c-move');
     var round = document.getElementById('c-round');
-    if (time) time.textContent = fmtLeft(Math.max(0, info.phaseEnd - state.elapsedMs));
-    if (round) round.textContent = 'Round ' + info.round + ' of ' + doc.clock.rounds;
-    if (bar && info.dur) bar.style.width = Math.max(0, Math.min(100, (state.elapsedMs - info.phaseStart) / info.dur * 100)) + '%';
+    var bar = document.getElementById('c-bar');
+    if (work) work.textContent = times.work;
+    if (move) move.textContent = times.move;
+    if (round && info) round.textContent = roundLabel(info);
+    if (bar && info && info.dur) bar.style.width = Math.max(0, Math.min(100, (state.elapsedMs - info.phaseStart) / info.dur * 100)) + '%';
+  }
+  function placePlus() {
+    var pop = document.getElementById('circuit-plus');
+    var chip = document.querySelector('.c-plus.is-open');
+    if (!pop || !chip) return;
+    var r = chip.getBoundingClientRect();
+    var width = 176;
+    var left = r.left + r.width / 2 - width / 2;
+    if (left < 8) left = 8;
+    if (left + width > window.innerWidth - 8) left = window.innerWidth - width - 8;
+    pop.style.left = left + 'px';
+    pop.style.top = (r.bottom + 8) + 'px';
+    var caret = pop.querySelector('.circuit-plus-caret');
+    if (caret) {
+      var at = r.left + r.width / 2 - left - 6;
+      caret.style.left = Math.max(10, Math.min(width - 22, at)) + 'px';
+    }
   }
   function paint() {
     if (!ctx || !doc) return;
     markPage();
+    try { document.body.classList.remove('is-face-drag'); } catch (e) {}
     ctx.backBtn.hidden = false;
     ctx.titleEl.textContent = 'Group Circuit Training';
     if (mode === 'summary') {
@@ -298,25 +423,28 @@
       stopArrows();
       return;
     }
+    var note = tracking ? 'Drag your clients to their station.' : 'Drag your face to your station.';
     var h = '<div class="circuit-live" id="circuit-live"' + (tracking ? '' : ' data-track="0"') + '>';
-    if (mode === 'place') h += '<div class="circuit-hint">Place every client on a starting station.</div>';
-    h += toolbarHtml();
-    if (mode === 'live') h += clockHtml();
-    h += view === 'list' ? listHtml() : gridHtml();
-    h += unplacedHtml();
-    h += benchHtml();
+    h += topHtml();
+    h += barHtml();
+    h += isList() ? listHtml() : gridHtml();
+    h += '<p class="circuit-hint" id="circuit-hint">' + note + '</p>';
+    if (mode === 'place') h += clientsHtml();
+    else h += benchHtml();
     if (mode === 'place') {
       if (!runnerId) h += '<p class="mute" id="circuit-signin">Sign in to run a class.</p>';
-      h += '<button type="button" class="pri circuit-start" data-act="start"' + ((ready() && runnerId) ? '' : ' disabled') + '>Start</button>';
+      h += '<div class="circuit-go-wrap"><button type="button" class="pri circuit-go" data-act="start"' + (canStart() ? '' : ' disabled') + '>Start</button></div>';
     } else {
-      h += '<div class="circuit-end-slot"><button type="button" class="circuit-end" data-act="end">End session</button></div>';
+      h += '<div class="circuit-go-wrap"><button type="button" class="circuit-end" data-act="end">End session</button></div>';
     }
+    h += plusHtml();
     h += '</div>';
     ctx.app.innerHTML = h;
     ctx.app.onclick = onClick;
     ctx.app.onpointerdown = onPointerDown;
-    if (view === 'grid') watchArrows();
-    else stopArrows();
+    if (isList()) stopArrows();
+    else watchArrows();
+    if (plusKey) requestAnimationFrame(placePlus);
   }
   function boardPoint(el, board) {
     var rect = el.getBoundingClientRect();
@@ -390,7 +518,7 @@
     else pts = [[cx - s * 0.5, cy + s * 0.45], [cx + s * 0.5, cy + s * 0.45], [cx, cy - s * 0.55]];
     return '<polygon class="flow-gap" points="' + pts.map(function (p) {
       return p[0].toFixed(1) + ',' + p[1].toFixed(1);
-    }).join(' ') + '" fill="#1e293b"></polygon>';
+    }).join(' ') + '" fill="#1e293b" stroke="#fff" stroke-width="4" stroke-linejoin="round"></polygon>';
   }
   function paintFlowArrows(svg, tiles) {
     var boxes = [];
@@ -486,13 +614,15 @@
           stations: doc.stations,
           order: doc.order,
           clients: doc.clients,
-          clock: doc.clock
+          clock: doc.clock,
+          format: doc.format === 'list' ? 'list' : 'grid'
         },
         mode: mode,
-        view: view,
+        view: doc.format === 'list' ? 'list' : 'grid',
         assigned: assigned,
         state: state,
         running: running,
+        played: played,
         wallAt: wall(),
         startedAt: startedAt,
         ownerId: ownerId
@@ -533,25 +663,52 @@
     );
   }
   function onStart() {
-    if (!ready() || !clockApi() || !runnerId) return;
+    if (!canStart()) return;
+    var C = model();
+    var nextAssigned = {};
+    (doc.clients || []).slice().sort(function (a, b) {
+      var aa = assigned[C.personKey(a)] || {};
+      var bb = assigned[C.personKey(b)] || {};
+      return (aa.at || 0) - (bb.at || 0);
+    }).forEach(function (person) {
+      var key = C.personKey(person);
+      var spot = assigned[key];
+      if (spot && spot.stationId && !spot.bench) nextAssigned[key] = { stationId: spot.stationId, at: spot.at || 0 };
+      else nextAssigned[key] = { bench: true, at: spot && spot.at || 0 };
+    });
+    doc.clients = (doc.clients || []).slice().sort(function (a, b) {
+      return ((nextAssigned[C.personKey(a)] || {}).at || 0) - ((nextAssigned[C.personKey(b)] || {}).at || 0);
+    });
+    assigned = nextAssigned;
     ownerId = runnerId;
-    state = model().beginRun(doc, assigned);
+    state = C.beginRun(doc, assigned);
+    if (state) state.running = false;
     startedAt = Date.now();
-    running = true;
+    running = false;
+    played = false;
     mode = 'live';
     syncAnchor();
     armSchedule();
     toneMark = -1;
     nodes = [];
-    clockApi().ensureAudio();
-    clockApi().lockScreen();
+    if (clockApi()) clockApi().ensureAudio();
     persist();
     paint();
-    kick();
   }
   function onPause() {
     if (mode !== 'live' || !state) return;
     if (clockApi()) clockApi().ensureAudio();
+    if (!played) {
+      played = true;
+      running = true;
+      syncAnchor();
+      toneMark = state.elapsedMs;
+      if (clockApi()) clockApi().lockScreen();
+      persist();
+      paint();
+      kick();
+      return;
+    }
     if (running) {
       state = model().advanceSession(state, liveElapsed());
       running = false;
@@ -630,23 +787,83 @@
     summaryStatus = early ? 'ended_early' : 'completed';
     showSummary();
   }
+  function ownFaceOnly(key) {
+    return !tracking && viewerKey && key !== viewerKey;
+  }
   function placeKey(key, stationId) {
-    if (mode !== 'place' || !stationId) return;
-    assigned[key] = { stationId: stationId };
+    if (mode !== 'place' || !stationId || ownFaceOnly(key)) return;
+    var prev = assigned[key] || {};
+    assigned[key] = { stationId: stationId, at: prev.at || placeSeq++ };
+    selected = '';
+    formError = '';
+    persist();
+    paint();
+  }
+  function unplaceKey(key) {
+    if (mode !== 'place' || ownFaceOnly(key)) return;
+    delete assigned[key];
     selected = '';
     persist();
     paint();
   }
-  function benchKey(key) {
-    if (mode === 'place') {
-      var prev = assigned[key] || {};
-      assigned[key] = { bench: true };
-      if (prev.stationId) assigned[key].stationId = prev.stationId;
-      selected = '';
-      persist();
-      paint();
-      return;
+  function onManual() {
+    if (!tracking || mode !== 'place' || !doc) return;
+    var typed = '';
+    try { typed = window.prompt('Client name') || ''; } catch (e) { typed = ''; }
+    if (!typed) return;
+    var added = model().addManualClient(doc.clients, typed);
+    if (!added.ok) { formError = added.error || 'Enter a name.'; paint(); return; }
+    doc.clients = added.clients;
+    formError = '';
+    persist();
+    paint();
+  }
+  function clearFrames() {
+    Array.prototype.forEach.call(document.querySelectorAll('.wb-open, .wb-over'), function (el) {
+      el.classList.remove('wb-open');
+      el.classList.remove('wb-over');
+    });
+  }
+  function nearestStation(x, y) {
+    var best = null;
+    var bestD = Infinity;
+    Array.prototype.forEach.call(document.querySelectorAll('#circuit-board .wb-tile, #circuit-run-list .circuit-run-row'), function (tile) {
+      var r = tile.getBoundingClientRect();
+      var cx = Math.max(r.left, Math.min(x, r.right));
+      var cy = Math.max(r.top, Math.min(y, r.bottom));
+      var d = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+      if (d < bestD) { bestD = d; best = tile; }
+    });
+    return best;
+  }
+  function hitAt(x, y) {
+    var ghost = document.querySelector('.wb-face-ghost');
+    if (ghost) ghost.style.visibility = 'hidden';
+    var under = document.elementFromPoint(x, y);
+    if (ghost) ghost.style.visibility = '';
+    if (!under || !under.closest) return null;
+    if (under.closest('#circuit-clients')) return { kind: 'clients' };
+    if (under.closest('[data-bench]')) return { kind: 'bench' };
+    var station = under.closest('[data-station]');
+    if (!station) {
+      var board = document.getElementById('circuit-board') || document.getElementById('circuit-run-list');
+      if (board) {
+        var box = board.getBoundingClientRect();
+        if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) station = nearestStation(x, y);
+      }
     }
+    if (!station) return null;
+    return { kind: 'station', id: station.getAttribute('data-station') };
+  }
+  function showFrames(hit) {
+    clearFrames();
+    Array.prototype.forEach.call(document.querySelectorAll('#circuit-live .wb-cell[data-station], #circuit-live .circuit-facebox'), function (el) {
+      var id = el.getAttribute('data-station');
+      if (hit && hit.kind === 'station' && id === hit.id) el.classList.add('wb-over');
+      else el.classList.add('wb-open');
+    });
+  }
+  function benchKey(key) {
     if (mode !== 'live') return;
     var nowMs = running ? liveElapsed() : state.elapsedMs;
     state = model().benchPerson(state, key, nowMs);
@@ -708,6 +925,7 @@
     if (!chip || !ctx || !ctx.app.contains(chip)) return;
     if (drag) return;
     var key = chip.getAttribute('data-person');
+    if (ownFaceOnly(key)) return;
     var pointerId = e.pointerId;
     var startX = e.clientX;
     var startY = e.clientY;
@@ -719,32 +937,36 @@
       if (!moved) {
         moved = true;
         ghost = document.createElement('div');
-        ghost.className = 'wb-ghost';
-        ghost.textContent = chip.getAttribute('data-label') || 'Client';
+        ghost.className = 'wb-ghost wb-face-ghost';
+        var ava = chip.querySelector('.c-ava');
+        ghost.innerHTML = ava ? ava.outerHTML : '';
         document.body.appendChild(ghost);
+        chip.classList.add('is-dim');
+        try { document.body.classList.add('is-face-drag'); } catch (err0) {}
         try { chip.setPointerCapture(pointerId); } catch (err) {}
       }
-      ev.preventDefault();
-      ghost.style.left = (ev.clientX + 10) + 'px';
-      ghost.style.top = (ev.clientY + 12) + 'px';
+      if (ev.cancelable) ev.preventDefault();
+      ghost.style.left = ev.clientX + 'px';
+      ghost.style.top = ev.clientY + 'px';
+      showFrames(hitAt(ev.clientX, ev.clientY));
     }
     function up(ev) {
       document.removeEventListener('pointermove', move);
       document.removeEventListener('pointerup', up);
       document.removeEventListener('pointercancel', up);
       drag = null;
-      if (ghost) ghost.style.display = 'none';
-      var under = moved ? document.elementFromPoint(ev.clientX, ev.clientY) : null;
+      clearFrames();
+      chip.classList.remove('is-dim');
+      try { document.body.classList.remove('is-face-drag'); } catch (err1) {}
+      var hit = moved ? hitAt(ev.clientX, ev.clientY) : null;
       if (ghost && ghost.parentNode) ghost.parentNode.removeChild(ghost);
       if (!moved) return;
       swallowClick();
-      if (!under || !under.closest) return;
-      if (under.closest('[data-bench]')) return benchKey(key);
-      if (under.closest('[data-act=end]')) return;
-      var station = under.closest('[data-station]');
-      if (nearBench(ev.clientX, ev.clientY) && !station) return;
-      if (mode === 'place' && station) return placeKey(key, station.getAttribute('data-station'));
-      if (mode === 'live') {
+      if (!hit) return;
+      if (hit.kind === 'bench') return benchKey(key);
+      if (hit.kind === 'clients' && mode === 'place') return unplaceKey(key);
+      if (hit.kind === 'station' && mode === 'place') return placeKey(key, hit.id);
+      if (hit.kind === 'station' && mode === 'live') {
         var person = findLive(key);
         if (person && person.benched) return rejoinKey(key);
       }
@@ -759,12 +981,23 @@
     var button = e.target.closest ? e.target.closest('[data-act]') : null;
     if (button && !button.disabled) {
       var act = button.getAttribute('data-act');
-      if (act === 'view') { view = button.getAttribute('data-view') === 'list' ? 'list' : 'grid'; persist(); paint(); return; }
+      if (act === 'plus') {
+        var sid = button.getAttribute('data-station');
+        plusKey = plusKey === sid ? '' : sid;
+        paint();
+        return;
+      }
+      if (act === 'manual-open') return onManual();
       if (act === 'start') return onStart();
       if (act === 'pause') return onPause();
       if (act === 'skip') return onSkip();
       if (act === 'end') return;
-      if (act === 'done') { if (ctx) ctx.go('#/circuits'); return; }
+      if (act === 'done') { if (ctx) ctx.go(fromCalendar() ? '#/programs' : '#/circuits'); return; }
+      return;
+    }
+    if (plusKey && !(e.target.closest && (e.target.closest('#circuit-plus') || e.target.closest('[data-act=plus]')))) {
+      plusKey = '';
+      paint();
       return;
     }
     var personEl = e.target.closest ? e.target.closest('[data-person]') : null;
@@ -780,13 +1013,9 @@
       return;
     }
     if (e.target.closest && e.target.closest('[data-bench]')) {
-      if (!selected) return;
-      if (mode === 'live') {
-        var picked = findLive(selected);
-        if (picked && !picked.benched) benchKey(selected);
-        return;
-      }
-      benchKey(selected);
+      if (!selected || mode !== 'live') return;
+      var picked = findLive(selected);
+      if (picked && !picked.benched) benchKey(selected);
       return;
     }
     var station = e.target.closest ? e.target.closest('[data-station]') : null;
@@ -799,33 +1028,37 @@
   }
   function onVis() {
     if (!ctx || mode !== 'live') return;
-    if (document.visibilityState === 'visible' && clockApi()) clockApi().lockScreen();
+    if (document.visibilityState === 'visible' && played && clockApi()) clockApi().lockScreen();
     if (running) catchUp(true);
   }
   function restore(snap) {
     doc = snap.doc;
-    view = snap.view === 'list' ? 'list' : 'grid';
+    if (doc && doc.format !== 'list' && snap.view === 'list') doc.format = 'list';
     assigned = snap.assigned || {};
     startedAt = snap.startedAt || null;
     ownerId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(snap.ownerId || '')) ? String(snap.ownerId) : '';
     selected = '';
+    guest = false;
+    viewerKey = '';
     if (snap.mode === 'live' && snap.state) {
       var extra = snap.running ? Math.max(0, wall() - (snap.wallAt || wall())) : 0;
       state = model().advanceSession(snap.state, (snap.state.elapsedMs || 0) + extra);
       mode = 'live';
-      running = !!snap.running && !state.done;
+      played = snap.played != null ? !!snap.played : true;
+      running = !!snap.running && !state.done && played;
       syncAnchor();
       armSchedule();
       toneMark = state.elapsedMs;
       if (state.done) return showSummary();
-      if (clockApi()) clockApi().lockScreen();
+      if (played && clockApi()) clockApi().lockScreen();
       paint();
-      kick();
+      if (running) kick();
       return;
     }
     mode = 'place';
     state = null;
     running = false;
+    played = false;
     ownerId = '';
     paint();
   }
@@ -858,71 +1091,134 @@
     ctx.app.innerHTML = '<div class="errs">' + esc(message) + '</div><button type="button" id="circuit-back-miss">Back</button>';
     ctx.app.onclick = function () { if (ctx) ctx.go(fromCalendar() ? '#/programs' : '#/circuits'); };
   }
-  function takeClass(id) {
-    try {
-      var raw = localStorage.getItem('wb.circuit.class');
-      if (!raw) return null;
-      var parsed = JSON.parse(raw);
-      if (!parsed || String(parsed.circuitId) !== String(id)) return null;
-      localStorage.removeItem('wb.circuit.class');
-      return parsed;
-    } catch (e) { return null; }
+  function queryValue(name) {
+    var q = '';
+    try { q = String(location.hash || '').split('?')[1] || ''; } catch (e) {}
+    var bits = q.split('&');
+    for (var i = 0; i < bits.length; i++) {
+      var pair = bits[i].split('=');
+      var key = pair[0] || '';
+      try { key = decodeURIComponent(key); } catch (e2) {}
+      if (key !== name) continue;
+      var value = pair.slice(1).join('=');
+      try { return decodeURIComponent(value); } catch (e3) { return value; }
+    }
+    return '';
   }
-  function prepareHash(id) {
-    var q = [];
-    if (fromCalendar()) q.push('from=calendar');
-    if (!tracking) q.push('track=0');
-    return '#/circuits/' + encodeURIComponent(id) + '/prepare' + (q.length ? '?' + q.join('&') : '');
+  function readProfile() {
+    var auth = root.WBAuth;
+    if (!auth || !auth.profile) return Promise.resolve(null);
+    return Promise.resolve().then(function () { return auth.profile(); }).then(function (profile) {
+      return profile || null;
+    }, function () { return null; });
+  }
+  function readRoster() {
+    var auth = root.WBAuth;
+    if (!auth || !auth.roster) return Promise.resolve([]);
+    return Promise.resolve().then(function () { return auth.roster(); }).then(function (res) {
+      var out = [];
+      ((res && res.clients) || []).forEach(function (person) {
+        var linked = model().linkedClient(person);
+        if (linked) out.push(linked);
+      });
+      return out;
+    }, function () { return []; });
+  }
+  function viewerFrom(userId, profile) {
+    if (!userId) return null;
+    var name = profile && (profile.display_name || profile.name) || '';
+    return model().linkedClient({ id: userId, name: name });
+  }
+  function beginPlace(opened, clients, viewer) {
+    doc = opened.value;
+    doc.clients = clients || [];
+    viewerKey = viewer ? model().personKey(viewer) : '';
+    assigned = {};
+    state = null;
+    mode = 'place';
+    running = false;
+    played = false;
+    selected = '';
+    record = null;
+    plusKey = '';
+    formError = '';
+    placeSeq = 1;
+    paint();
+  }
+  function guestData(row) {
+    var data = row && (row.circuit_data || row.circuitData);
+    if (typeof data === 'string') {
+      try { data = JSON.parse(data); } catch (e) { data = null; }
+    }
+    return data && typeof data === 'object' ? data : null;
+  }
+  function loadGuest(token, placement) {
+    guest = true;
+    tracking = false;
+    var auth = root.WBAuth;
+    var viewFn = auth && auth.circuitGuestView;
+    if (!viewFn) return showError('That circuit is not available.');
+    Promise.all([
+      ensureRunner(),
+      readProfile()
+    ]).then(function (pair) {
+      if (token !== loadToken || !ctx) return null;
+      return Promise.resolve().then(function () { return viewFn(pair[0], placement); }).then(function (rows) {
+        return { rows: rows, userId: pair[0], profile: pair[1] };
+      });
+    }).then(function (pack) {
+      if (!pack || token !== loadToken || !ctx) return;
+      var row = pack.rows && pack.rows[0];
+      var data = guestData(row);
+      if (!row || !data) return showError('That circuit is not available.');
+      var opened = model().fromRow({
+        id: row.circuit_id || row.circuitId || '',
+        name: row.circuit_name || row.circuitName || 'Circuit',
+        data: data
+      });
+      if (!opened.ok) return showError('That circuit is not available.');
+      var person = viewerFrom(pack.userId, pack.profile);
+      beginPlace(opened, person ? [person] : [], person);
+    }, function () {
+      if (token !== loadToken || !ctx) return;
+      showError('That circuit is not available.');
+    });
   }
   function load(id) {
     var token = ++loadToken;
-    var handoff = takeClass(id);
-    if (!handoff) {
-      if (tracking) {
-        var snap = readStore();
-        if (snap && String(snap.circuitId) === String(id) && snap.doc && snap.mode === 'live') {
-          restore(snap);
-          return;
-        }
-      }
-      if (ctx) ctx.go(prepareHash(id));
-      return;
-    }
     if (!ctx) return;
+    if (id === 'guest' && queryValue('placement')) return loadGuest(token, queryValue('placement'));
     ctx.titleEl.textContent = 'Group Circuit Training';
     ctx.app.innerHTML = '<p class="mute">Loading…</p>';
+    if (tracking) {
+      var snap = readStore();
+      if (snap && String(snap.circuitId) === String(id) && snap.doc && snap.mode === 'live') {
+        restore(snap);
+        ensureRunner();
+        return;
+      }
+    }
     var pending;
     try {
       pending = root.WBAuth && root.WBAuth.circuits ? root.WBAuth.circuits() : Promise.reject(new Error(unavailable()));
     } catch (e) { pending = Promise.reject(e); }
-    Promise.resolve(pending).then(function (list) {
-      return ensureRunner().then(function () { return list; });
-    }).then(function (list) {
+    Promise.all([
+      Promise.resolve(pending),
+      ensureRunner(),
+      tracking ? readRoster() : Promise.resolve([]),
+      readProfile()
+    ]).then(function (pair) {
       if (token !== loadToken || !ctx) return;
-      var row = (list || []).filter(function (item) { return item && String(item.id) === String(id); })[0];
+      var row = (pair[0] || []).filter(function (item) { return item && String(item.id) === String(id); })[0];
       if (!row) return showError('That circuit was not found.');
       var opened = model().fromRow(row);
       if (!opened.ok) return showError(opened.errors && opened.errors[0] || 'That circuit could not be opened.');
-      doc = opened.value;
-      assigned = {};
-      state = null;
-      mode = 'place';
-      view = 'grid';
-      running = false;
-      selected = '';
-      record = null;
-      if (handoff && Array.isArray(handoff.clients)) {
-        if (!handoff.clients.length) {
-          if (ctx) ctx.go(prepareHash(id));
-          return;
-        }
-        doc.clients = handoff.clients;
-        assigned = handoff.assigned || {};
-        onStart();
-        if (mode !== 'live') paint();
+      if (!tracking) {
+        var person = viewerFrom(pair[1] || (pair[3] && pair[3].id) || '', pair[3]);
+        beginPlace(opened, person ? [person] : [], person);
         return;
       }
-      paint();
+      beginPlace(opened, pair[2], null);
     }, function (err) {
       if (token !== loadToken || !ctx) return;
       showError(unavailable(err));
@@ -937,9 +1233,18 @@
     document.addEventListener('visibilitychange', onVis);
     if (!root.WBCircuit || !root.WBClock) return showError('Group circuits are not available yet.');
     var parts = hashParts();
-    if (parts[0] !== 'circuits' || !parts[1] || (parts[2] !== 'run' && parts[2] !== 'view')) return showError('That circuit was not found.');
+    if (parts[0] !== 'circuits' || !parts[1]) return showError('That circuit was not found.');
+    if (parts[2] === 'prepare') {
+      var dest = '#/circuits/' + encodeURIComponent(parts[1]) + (hashQuery('track=0') ? '/view' : '/run');
+      var q = [];
+      if (fromCalendar()) q.push('from=calendar');
+      ctx.go(dest + (q.length ? '?' + q.join('&') : ''));
+      return;
+    }
+    if (parts[2] !== 'run' && parts[2] !== 'view') return showError('That circuit was not found.');
     tracking = parts[2] !== 'view';
-    ensureRunner();
+    guest = parts[1] === 'guest' && !!queryValue('placement');
+    if (guest) tracking = false;
     load(parts[1]);
   }
   function stop() {
@@ -958,22 +1263,29 @@
     ctx = null;
     doc = null;
     state = null;
+    mode = 'place';
     running = false;
+    played = false;
+    plusKey = '';
+    viewerKey = '';
+    guest = false;
+    formError = '';
     drag = null;
     runnerId = '';
     ownerId = '';
     sessionReady = null;
+    tracking = true;
   }
   function back() {
     if (!ctx) return false;
     var parts = hashParts();
-    if (parts[0] !== 'circuits' || (parts[2] !== 'run' && parts[2] !== 'view')) return false;
+    if (parts[0] !== 'circuits' || (parts[2] !== 'run' && parts[2] !== 'view' && parts[2] !== 'prepare')) return false;
     if (mode === 'summary') { ctx.go(fromCalendar() ? '#/programs' : '#/circuits'); return true; }
     if (mode === 'live') { onEnd(); return true; }
     clearStore();
     if (fromCalendar()) { ctx.go('#/programs'); return true; }
     if (fromList()) { ctx.go('#/circuits'); return true; }
-    ctx.go(doc && doc.id ? '#/circuits/' + doc.id : '#/circuits');
+    ctx.go(doc && doc.id && doc.id !== 'guest' ? '#/circuits/' + doc.id : '#/circuits');
     return true;
   }
 
