@@ -5959,6 +5959,12 @@
       reloadDeletedAccount();
     });
   }
+  function deleteFailureText(err) {
+    var status = err && err.status;
+    if (status === 401) return 'That password is incorrect.';
+    if (status === 403) return 'The admin account cannot be deleted.';
+    return "Couldn't delete your account. Please try again.";
+  }
   function submitDeleteAccount() {
     if (deleteBusy || !window.WBDeleteAccount) return;
     var fields = deleteFieldValues();
@@ -5991,11 +5997,7 @@
         btn.textContent = 'Delete my account';
       }
       syncDeleteSubmit();
-      var status = err && err.status;
-      var msg = (err && err.message) || 'Could not delete the account.';
-      if (status === 401) msg = 'That password is incorrect.';
-      if (status === 403) msg = 'The admin account cannot be deleted.';
-      showDeleteError(msg);
+      showDeleteError(deleteFailureText(err));
     });
   }
   function drawAccount(session, profile, roster, conn) {

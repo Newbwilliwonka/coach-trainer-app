@@ -66,6 +66,12 @@ const paid = { billing_status: 'active', stripe_customer_id: 'cus_paid', complim
             window.__deleted = { password: password, confirm: confirmText };
             try { sessionStorage.setItem('wb.deletedBody', JSON.stringify(window.__deleted)); } catch (e) {}
             if (hooks.fail) return Promise.reject(Object.assign(new Error('That password is incorrect.'), { status: 401 }));
+            if (hooks.error) {
+              var failure = hooks.error;
+              var rejected = new Error(failure.message == null ? '' : failure.message);
+              if (failure.status != null) rejected.status = failure.status;
+              return Promise.reject(rejected);
+            }
             if (hooks.hold) {
               return new Promise(function (resolve) {
                 window.__releaseDelete = function () { resolve({ ok: true }); };
@@ -588,6 +594,116 @@ const paid = { billing_status: 'active', stripe_customer_id: 'cus_paid', complim
   await firstTap.waitForFunction(function () { return sessionStorage.getItem('wb.deletedBody'); });
   assert.deepStrictEqual(await deletedBody(firstTap), { password: 'secret', confirm: 'DELETE' });
   await firstTap.close();
+
+  function lineFit(page) {
+    return page.$eval('#delete-account-err', function (el) {
+      var range = document.createRange();
+      range.selectNodeContents(el);
+      return {
+        text: el.textContent,
+        lines: range.getClientRects().length,
+        scroll: el.scrollHeight,
+        client: el.clientHeight,
+        clipped: el.scrollHeight > el.clientHeight
+      };
+    });
+  }
+  async function fillAndSend(page) {
+    await page.type('#delete-password', 'secret');
+    await page.type('#delete-confirm', 'DELETE');
+    await page.waitForFunction(function () {
+      return document.getElementById('delete-account-go').getAttribute('aria-disabled') !== 'true';
+    });
+    await page.click('#delete-account-go');
+    await page.waitForFunction(function () {
+      var err = document.getElementById('delete-account-err');
+      return err && err.classList.contains('is-on') && err.textContent;
+    });
+  }
+  var longMessage = 'The database function prepare_account_deletion failed because the connection to the primary pool timed out while removing hub posts, messages, and stored files for this account.';
+  const longFail = await open(profile('enthusiast', paid), '#/account/settings', {
+    error: { status: 500, message: longMessage }
+  });
+  await openSheet(longFail);
+  await fillAndSend(longFail);
+  const longShown = await lineFit(longFail);
+  assert.strictEqual(longShown.text, "Couldn't delete your account. Please try again.");
+  assert.strictEqual(longShown.text.indexOf(longMessage), -1);
+  await longFail.close();
+
+  const netFail = await open(profile('enthusiast', paid), '#/account/settings', {
+    error: { message: 'Failed to fetch' }
+  });
+  await openSheet(netFail);
+  await fillAndSend(netFail);
+  const netShown = await lineFit(netFail);
+  assert.strictEqual(netShown.text, "Couldn't delete your account. Please try again.");
+  assert.strictEqual(netShown.text.indexOf('Failed to fetch'), -1);
+  await netFail.close();
+
+  const wrongPass = await open(profile('enthusiast', paid), '#/account/settings', {
+    error: { status: 401, message: 'password grant rejected by the auth server with a very long upstream explanation' }
+  });
+  await openSheet(wrongPass);
+  await fillAndSend(wrongPass);
+  const passShown = await lineFit(wrongPass);
+  assert.strictEqual(passShown.text, 'That password is incorrect.');
+  assert.strictEqual(passShown.lines, 1);
+  assert.strictEqual(passShown.clipped, false);
+  await wrongPass.close();
+
+  const adminFail = await open(profile('enthusiast', paid), '#/account/settings', {
+    error: { status: 403, message: 'The admin account cannot be deleted from the edge function because the service role refused this identity.' }
+  });
+  await openSheet(adminFail);
+  await fillAndSend(adminFail);
+  const adminShown = await lineFit(adminFail);
+  assert.strictEqual(adminShown.text, 'The admin account cannot be deleted.');
+  assert.strictEqual(adminShown.lines, 1);
+  assert.strictEqual(adminShown.clipped, false);
+  await adminFail.close();
+
+  const missing = await open(profile('enthusiast', paid), '#/account/settings', {});
+  await openSheet(missing);
+  await missing.evaluate(function () {
+    var desc = Object.getOwnPropertyDescriptor(window, 'WBAuth');
+    var api = desc && desc.get ? desc.get() : window.WBAuth;
+    if (api) api.deleteAccount = undefined;
+  });
+  await missing.type('#delete-password', 'secret');
+  await missing.type('#delete-confirm', 'DELETE');
+  await missing.click('#delete-account-go');
+  await missing.waitForFunction(function () {
+    var err = document.getElementById('delete-account-err');
+    return err && err.textContent === 'Account deletion is not available yet.';
+  });
+  const missingShown = await lineFit(missing);
+  assert.strictEqual(missingShown.text, 'Account deletion is not available yet.');
+  assert.strictEqual(missingShown.lines, 1);
+  assert.strictEqual(missingShown.clipped, false);
+  const hintFit = await missing.evaluate(function () {
+    var el = document.getElementById('delete-account-err');
+    return ['Enter your password', 'Type DELETE to confirm'].map(function (text) {
+      el.textContent = text;
+      el.classList.add('is-on');
+      var range = document.createRange();
+      range.selectNodeContents(el);
+      return {
+        text: text,
+        lines: range.getClientRects().length,
+        scroll: el.scrollHeight,
+        client: el.clientHeight,
+        clipped: el.scrollHeight > el.clientHeight
+      };
+    });
+  });
+  assert.strictEqual(hintFit[0].text, 'Enter your password');
+  assert.strictEqual(hintFit[0].lines, 1);
+  assert.strictEqual(hintFit[0].clipped, false);
+  assert.strictEqual(hintFit[1].text, 'Type DELETE to confirm');
+  assert.strictEqual(hintFit[1].lines, 1);
+  assert.strictEqual(hintFit[1].clipped, false);
+  await missing.close();
 
   assert.deepStrictEqual(errs, []);
   await browser.close();
