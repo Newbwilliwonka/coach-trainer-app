@@ -102,11 +102,11 @@ function workout(name) {
       var lr = label.getBoundingClientRect();
       var tr = time.getBoundingClientRect();
       var nr = pen.getBoundingClientRect();
-      var gapMid = (lr.right + pr.right) / 2;
-      var penMid = (nr.left + nr.right) / 2;
+      var gapPill = nr.left - lr.right;
+      var gapEdge = pr.right - nr.right;
       return {
-        clear: nr.left > lr.right + 4,
-        inGap: Math.abs(penMid - gapMid) < 14,
+        clear: gapPill > 4,
+        inGap: Math.abs(gapPill - gapEdge) < 1.5,
         labelCenter: Math.abs((lr.left + lr.right) / 2 - (pr.left + pr.right) / 2) < 10,
         timeCenter: Math.abs((tr.left + tr.right) / 2 - (pr.left + pr.right) / 2) < 12
       };

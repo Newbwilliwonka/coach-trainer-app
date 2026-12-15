@@ -165,14 +165,15 @@
     });
     return html ? '<div class="c-faces">' + html + '</div>' : '<div class="c-faces"></div>';
   }
+  var PLAY_TRI = 'M0 0 L14 7 L0 14 Z';
   function iconPause() {
-    return '<svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><rect x="3" y="2" width="4.2" height="14" rx="1.2" fill="currentColor"></rect><rect x="10.8" y="2" width="4.2" height="14" rx="1.2" fill="currentColor"></rect></svg>';
+    return '<svg viewBox="0 0 14 14" aria-hidden="true"><rect x="1" y="0" width="4" height="14" rx="0.8" fill="currentColor"></rect><rect x="9" y="0" width="4" height="14" rx="0.8" fill="currentColor"></rect></svg>';
   }
   function iconPlay() {
-    return '<svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M5 3.2v11.6c0 .8.9 1.3 1.6.8l8.2-5.8a1 1 0 0 0 0-1.6L6.6 2.4c-.7-.5-1.6 0-1.6.8z"></path></svg>';
+    return '<svg viewBox="0 0 14 14" aria-hidden="true"><path fill="currentColor" d="' + PLAY_TRI + '"></path></svg>';
   }
   function iconSkip() {
-    return '<svg viewBox="0 0 20 18" width="20" height="18" aria-hidden="true"><path fill="currentColor" d="M1.2 2.2v13.6c0 .9 1 1.4 1.7.9l9.2-6.8a1.1 1.1 0 0 0 0-1.8L2.9 1.3C2.2.8 1.2 1.3 1.2 2.2z"></path><rect x="14.6" y="2" width="3.4" height="14" rx="1.1" fill="currentColor"></rect></svg>';
+    return '<svg viewBox="0 0 20 14" aria-hidden="true"><path fill="currentColor" d="' + PLAY_TRI + '"></path><rect x="16" y="0" width="4" height="14" rx="0.8" fill="currentColor"></rect></svg>';
   }
   function phaseNow() {
     if (!state || !doc) return null;
@@ -226,7 +227,7 @@
     var info = times.info;
     var armed = mode === 'live';
     var playLabel = running ? 'Pause' : (played ? 'Resume' : 'Play');
-    return '<div class="circuit-top" id="circuit-top">' +
+    return '<div class="circuit-top circuit-toprow" id="circuit-top">' +
       '<div class="circuit-phase work"><div class="kicker">' + workLabel() + '</div><div class="time wb-digits" id="c-time">' + times.work + '</div>' + phaseBar('work') + '</div>' +
       '<div class="circuit-phase move"><div class="kicker">' + moveLabel() + '</div><div class="time wb-digits" id="c-move">' + times.move + '</div>' + phaseBar('move') + '</div>' +
       '<div class="circuit-phase round"><div class="kicker"><span class="circuit-pill rounds" id="c-round">' + esc(roundLabel(info)) + '</span></div>' +
@@ -334,9 +335,9 @@
     var pending = views().filter(function (person) { return !person.stationId && !person.benched; });
     var you = !!guest;
     var h = '<div class="circuit-rule"></div><div class="circuit-clients" id="circuit-clients"><div class="circuit-section"><h2>' + (you ? 'You' : 'Clients') + '</h2>';
+    if (you) h += '<p class="circuit-hint" id="circuit-hint">Drag your face to your station.</p>';
     if (!you) h += '<button type="button" class="circuit-sm ghost" data-act="manual-open">+ Manual client</button>';
     h += '</div>';
-    if (you) h += '<p class="circuit-hint" id="circuit-hint">Drag your face to your station.</p>';
     if (formError) h += '<p class="errs" id="circuit-err">' + esc(formError) + '</p>';
     h += '<div class="circuit-people-wrap"><div class="circuit-people' + (you ? ' is-you' : '') + '">';
     pending.forEach(function (person) { h += personButton(person, selected === person.key, false); });

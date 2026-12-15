@@ -542,7 +542,7 @@
     paintCircuitTitle();
     var list = isList();
     var h = '<div class="circuit-setup">' + errorsHtml();
-    h += '<div class="circuit-clock">' +
+    h += '<div class="circuit-clock circuit-toprow">' +
       phaseHtml('work', 'Work', 'circuit-work-m', 'circuit-work-s', clockText.wm, clockText.ws) +
       phaseHtml('move', 'Move', 'circuit-move-m', 'circuit-move-s', clockText.mm, clockText.ms) +
       '<div class="circuit-phase rounds">' + kickerHtml('rounds', 'Rounds', 'circuit-rounds') +
