@@ -66,6 +66,12 @@ const paid = { billing_status: 'active', stripe_customer_id: 'cus_paid', complim
             window.__deleted = { password: password, confirm: confirmText };
             try { sessionStorage.setItem('wb.deletedBody', JSON.stringify(window.__deleted)); } catch (e) {}
             if (hooks.fail) return Promise.reject(Object.assign(new Error('That password is incorrect.'), { status: 401 }));
+            if (hooks.error) {
+              var failure = hooks.error;
+              var rejected = new Error(failure.message == null ? '' : failure.message);
+              if (failure.status != null) rejected.status = failure.status;
+              return Promise.reject(rejected);
+            }
             if (hooks.hold) {
               return new Promise(function (resolve) {
                 window.__releaseDelete = function () { resolve({ ok: true }); };
@@ -137,14 +143,16 @@ const paid = { billing_status: 'active', stripe_customer_id: 'cus_paid', complim
         role: card.getAttribute('role'),
         notes: Array.prototype.map.call(el.querySelectorAll('[data-note]'), function (node) { return node.getAttribute('data-note'); }),
         password: document.getElementById('delete-password').type,
-        go: document.getElementById('delete-account-go').disabled,
+        go: document.getElementById('delete-account-go').getAttribute('aria-disabled'),
+        goDisabled: document.getElementById('delete-account-go').disabled,
         label: document.getElementById('delete-account-go').textContent
       };
     });
     assert.strictEqual(sheet.role, 'dialog', id);
     assert.ok(sheet.notes.indexOf('permanent') !== -1, id);
     assert.strictEqual(sheet.password, 'password', id);
-    assert.strictEqual(sheet.go, true, id);
+    assert.strictEqual(sheet.go, 'true', id);
+    assert.strictEqual(sheet.goDisabled, false, id);
     assert.strictEqual(sheet.label, 'Delete my account', id);
     if (id === 'free_client') assert.deepStrictEqual(sheet.notes, ['permanent']);
     if (id === 'enthusiast') assert.deepStrictEqual(sheet.notes, ['permanent', 'billing']);
@@ -169,11 +177,11 @@ const paid = { billing_status: 'active', stripe_customer_id: 'cus_paid', complim
   await beta.click('#delete-password');
   await beta.type('#delete-password', 'secret');
   await beta.type('#delete-confirm', 'delete');
-  assert.strictEqual(await beta.$eval('#delete-account-go', function (el) { return el.disabled; }), true);
+  await beta.waitForFunction(function () { return document.getElementById('delete-account-go').getAttribute('aria-disabled') !== 'true'; });
   await beta.click('#delete-confirm', { clickCount: 3 });
   await beta.evaluate(function () { document.getElementById('delete-confirm').value = ''; });
   await beta.type('#delete-confirm', 'DELETE');
-  await beta.waitForFunction(function () { return document.getElementById('delete-account-go').disabled === false; });
+  await beta.waitForFunction(function () { return document.getElementById('delete-account-go').getAttribute('aria-disabled') !== 'true'; });
   await beta.screenshot({ path: OUT + '/delete-account-sheet.png' });
   await beta.close();
 
@@ -338,6 +346,370 @@ const paid = { billing_status: 'active', stripe_customer_id: 'cus_paid', complim
       && JSON.stringify(localStorage).indexOf('Restored Secret') === -1;
   });
   await race.close();
+
+  const phrase = await open(profile('enthusiast', paid), '#/account/settings', {});
+  await openSheet(phrase);
+  const confirmAttrs = await phrase.$eval('#delete-confirm', function (el) {
+    return {
+      name: el.getAttribute('name'),
+      autocomplete: el.getAttribute('autocomplete'),
+      autocorrect: el.getAttribute('autocorrect'),
+      autocapitalize: el.getAttribute('autocapitalize'),
+      spellcheck: el.getAttribute('spellcheck'),
+      type: el.type
+    };
+  });
+  assert.strictEqual(confirmAttrs.autocomplete, 'off');
+  assert.strictEqual(confirmAttrs.autocorrect, 'off');
+  assert.strictEqual(confirmAttrs.autocapitalize, 'characters');
+  assert.strictEqual(confirmAttrs.spellcheck, 'false');
+  assert.strictEqual(confirmAttrs.type, 'text');
+  assert.ok(confirmAttrs.name && !/email|user|login/i.test(confirmAttrs.name), confirmAttrs.name);
+  assert.strictEqual(await phrase.$eval('#delete-password', function (el) {
+    return el.getAttribute('autocomplete');
+  }), 'current-password');
+  assert.strictEqual(await phrase.$eval('#delete-account-title', function (el) { return el.textContent; }), 'Delete account');
+  assert.strictEqual(await phrase.$eval('label[for="delete-password"]', function (el) { return el.textContent; }), 'Password');
+  assert.strictEqual(await phrase.$eval('label[for="delete-confirm"]', function (el) { return el.textContent; }), 'Type DELETE to confirm');
+
+  async function goBox(page) {
+    return page.$eval('#delete-account-go', function (el) {
+      var r = el.getBoundingClientRect();
+      var s = getComputedStyle(el);
+      return {
+        grey: el.getAttribute('aria-disabled') === 'true',
+        disabled: el.disabled,
+        top: Math.round(r.top),
+        label: el.textContent,
+        bg: s.backgroundColor,
+        color: s.color,
+        opacity: s.opacity,
+        w: Math.round(r.width),
+        h: Math.round(r.height),
+        x: r.left + r.width / 2,
+        y: r.top + r.height / 2
+      };
+    });
+  }
+  async function tapGo(page) {
+    var box = await goBox(page);
+    await page.mouse.click(box.x, box.y);
+    return box;
+  }
+  function deletedBody(page) {
+    return page.evaluate(function () {
+      try { return JSON.parse(sessionStorage.getItem('wb.deletedBody') || 'null'); } catch (e) { return null; }
+    });
+  }
+
+  await phrase.type('#delete-confirm', 'DELETE');
+  const emptyLook = await goBox(phrase);
+  assert.strictEqual(emptyLook.grey, true);
+  assert.strictEqual(emptyLook.disabled, false);
+  assert.strictEqual(emptyLook.label, 'Delete my account');
+  assert.strictEqual(emptyLook.bg, 'rgb(254, 202, 202)');
+  assert.strictEqual(emptyLook.color, 'rgb(255, 255, 255)');
+  assert.strictEqual(emptyLook.opacity, '0.45');
+  assert.strictEqual(emptyLook.h, 40);
+  assert.strictEqual(await phrase.$eval('#delete-account-err', function (el) { return el.classList.contains('is-on'); }), false);
+  await tapGo(phrase);
+  const emptyErr = await phrase.$eval('#delete-account-err', function (el) {
+    var s = getComputedStyle(el);
+    return { text: el.textContent, errs: el.classList.contains('errs'), on: el.classList.contains('is-on'), bg: s.backgroundColor, color: s.color };
+  });
+  assert.strictEqual(emptyErr.text, 'Enter your password');
+  assert.strictEqual(emptyErr.errs, true);
+  assert.strictEqual(emptyErr.on, true);
+  assert.strictEqual(emptyErr.bg, 'rgb(254, 226, 226)');
+  assert.strictEqual(emptyErr.color, 'rgb(220, 38, 38)');
+  assert.strictEqual(await phrase.evaluate(function () {
+    var go = document.getElementById('delete-account-go');
+    var err = document.getElementById('delete-account-err');
+    return !!(err && err.previousElementSibling === go);
+  }), true);
+  const stillEmpty = await goBox(phrase);
+  assert.strictEqual(stillEmpty.grey, true);
+  assert.strictEqual(stillEmpty.disabled, false);
+  assert.strictEqual(stillEmpty.top, emptyLook.top);
+  assert.strictEqual(stillEmpty.label, 'Delete my account');
+  assert.strictEqual(stillEmpty.bg, 'rgb(254, 202, 202)');
+  assert.strictEqual(stillEmpty.opacity, '0.45');
+  assert.strictEqual(stillEmpty.h, emptyLook.h);
+  assert.strictEqual(stillEmpty.w, emptyLook.w);
+  assert.strictEqual(await deletedBody(phrase), null);
+  await phrase.screenshot({ path: OUT + '/delete-account-hint.png' });
+
+  await phrase.type('#delete-password', 'secret');
+  await phrase.evaluate(function () {
+    var cf = document.getElementById('delete-confirm');
+    cf.value = '';
+    cf.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await phrase.type('#delete-confirm', 'DELETE ');
+  await phrase.waitForFunction(function () { return document.getElementById('delete-account-go').getAttribute('aria-disabled') !== 'true'; });
+  const trail = await goBox(phrase);
+  assert.strictEqual(trail.label, 'Delete my account');
+  assert.strictEqual(trail.bg, 'rgb(220, 38, 38)');
+  assert.strictEqual(trail.color, 'rgb(255, 255, 255)');
+  assert.strictEqual(trail.opacity, '1');
+  assert.strictEqual(trail.h, emptyLook.h);
+  assert.strictEqual(trail.w, emptyLook.w);
+  assert.strictEqual(trail.top, emptyLook.top);
+  assert.strictEqual(trail.grey, false);
+  assert.strictEqual(trail.disabled, false);
+  assert.strictEqual(await phrase.$eval('#delete-account-err', function (el) { return el.classList.contains('is-on'); }), false);
+
+  await phrase.evaluate(function () {
+    var cf = document.getElementById('delete-confirm');
+    cf.value = 'delete';
+    cf.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  assert.strictEqual(await phrase.$eval('#delete-account-go', function (el) { return el.getAttribute('aria-disabled') === 'true'; }), false);
+
+  await phrase.evaluate(function () {
+    var cf = document.getElementById('delete-confirm');
+    cf.value = '';
+    cf.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  assert.strictEqual(await phrase.$eval('#delete-account-go', function (el) { return el.getAttribute('aria-disabled') === 'true'; }), true);
+  await phrase.evaluate(function () {
+    var cf = document.getElementById('delete-confirm');
+    cf.focus();
+    cf.value = 'delete ';
+    cf.dispatchEvent(new Event('paste', { bubbles: true }));
+  });
+  await phrase.waitForFunction(function () { return document.getElementById('delete-account-go').getAttribute('aria-disabled') !== 'true'; });
+
+  await phrase.evaluate(function () {
+    var pw = document.getElementById('delete-password');
+    var cf = document.getElementById('delete-confirm');
+    pw.value = '';
+    cf.value = '';
+    pw.dispatchEvent(new Event('input', { bubbles: true }));
+    pw.value = 'secret';
+    cf.value = 'delete';
+    pw.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await phrase.waitForFunction(function () { return document.getElementById('delete-account-go').getAttribute('aria-disabled') !== 'true'; });
+
+  await phrase.evaluate(function () {
+    var cf = document.getElementById('delete-confirm');
+    cf.value = '';
+    cf.dispatchEvent(new Event('input', { bubbles: true }));
+    cf.value = 'DELETE ';
+    cf.dispatchEvent(new FocusEvent('blur'));
+  });
+  await phrase.waitForFunction(function () { return document.getElementById('delete-account-go').getAttribute('aria-disabled') !== 'true'; });
+
+  await phrase.evaluate(function () {
+    var cf = document.getElementById('delete-confirm');
+    cf.value = '';
+    cf.dispatchEvent(new Event('input', { bubbles: true }));
+    cf.value = 'Delete';
+    cf.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }));
+  });
+  await phrase.waitForFunction(function () { return document.getElementById('delete-account-go').getAttribute('aria-disabled') !== 'true'; });
+
+  await phrase.evaluate(function () {
+    var cf = document.getElementById('delete-confirm');
+    cf.value = 'ada@example.com';
+    cf.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  assert.strictEqual(await phrase.$eval('#delete-account-go', function (el) { return el.getAttribute('aria-disabled') === 'true'; }), true);
+  await tapGo(phrase);
+  assert.strictEqual(await phrase.$eval('#delete-account-err', function (el) {
+    return el.textContent + ' ' + el.classList.contains('errs');
+  }), 'Type DELETE to confirm true');
+  assert.strictEqual(await deletedBody(phrase), null);
+
+  await phrase.evaluate(function () {
+    document.getElementById('delete-password').value = '';
+    document.getElementById('delete-confirm').value = '';
+    document.getElementById('delete-password').dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  assert.strictEqual(await phrase.$eval('#delete-account-go', function (el) { return el.getAttribute('aria-disabled') === 'true'; }), true);
+  await phrase.evaluate(function () {
+    document.getElementById('delete-password').value = 'secret';
+    document.getElementById('delete-confirm').value = 'delete ';
+  });
+  assert.strictEqual(await phrase.$eval('#delete-account-go', function (el) { return el.getAttribute('aria-disabled') === 'true'; }), true);
+  assert.strictEqual(await phrase.$eval('#delete-account-go', function (el) { return getComputedStyle(el).backgroundColor; }), 'rgb(254, 202, 202)');
+  await tapGo(phrase);
+  await phrase.waitForFunction(function () { return sessionStorage.getItem('wb.deletedBody'); });
+  assert.deepStrictEqual(await deletedBody(phrase), { password: 'secret', confirm: 'DELETE' });
+  await phrase.close();
+
+  async function centerOf(page, selector) {
+    return page.$eval(selector, function (el) {
+      var r = el.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    });
+  }
+  async function releaseOverDelete(page, fromSel) {
+    var from = await centerOf(page, fromSel);
+    var to = await centerOf(page, '#delete-account-go');
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 8 });
+    await page.mouse.up();
+  }
+  const slip = await open(profile('enthusiast', paid), '#/account/settings', {});
+  await openSheet(slip);
+  await slip.type('#delete-password', 'secret');
+  await slip.type('#delete-confirm', 'DELETE');
+  await slip.waitForFunction(function () { return document.getElementById('delete-account-go').getAttribute('aria-disabled') !== 'true'; });
+  await slip.evaluate(function () { document.querySelector('#delete-account-sheet .pv-sheet-card').click(); });
+  assert.strictEqual(await deletedBody(slip), null);
+  await releaseOverDelete(slip, '#delete-account-cancel');
+  assert.strictEqual(await deletedBody(slip), null);
+  assert.ok(await slip.$('#delete-account-sheet'));
+  await releaseOverDelete(slip, '#delete-confirm');
+  assert.strictEqual(await deletedBody(slip), null);
+  assert.ok(await slip.$('#delete-account-sheet'));
+  assert.strictEqual(await slip.$eval('#delete-account-go', function (el) { return el.textContent; }), 'Delete my account');
+  await slip.close();
+
+  const firstTap = await open(profile('enthusiast', paid), '#/account/settings', {});
+  await openSheet(firstTap);
+  await firstTap.evaluate(function () {
+    var cf = document.getElementById('delete-confirm');
+    document.getElementById('delete-password').value = 'secret';
+    cf.value = 'delete ';
+    cf.focus();
+  });
+  const armed = await firstTap.$eval('#delete-account-go', function (el) {
+    return {
+      grey: el.getAttribute('aria-disabled') === 'true',
+      disabled: el.disabled,
+      pass: el.style.pointerEvents
+    };
+  });
+  assert.strictEqual(armed.grey, true);
+  assert.strictEqual(armed.disabled, false);
+  assert.strictEqual(armed.pass, '');
+  assert.strictEqual(await firstTap.evaluate(function () {
+    return document.activeElement && document.activeElement.id;
+  }), 'delete-confirm');
+  await tapGo(firstTap);
+  await firstTap.waitForFunction(function () { return sessionStorage.getItem('wb.deletedBody'); });
+  assert.deepStrictEqual(await deletedBody(firstTap), { password: 'secret', confirm: 'DELETE' });
+  await firstTap.close();
+
+  function lineFit(page) {
+    return page.$eval('#delete-account-err', function (el) {
+      var range = document.createRange();
+      range.selectNodeContents(el);
+      return {
+        text: el.textContent,
+        lines: range.getClientRects().length,
+        scroll: el.scrollHeight,
+        client: el.clientHeight,
+        clipped: el.scrollHeight > el.clientHeight
+      };
+    });
+  }
+  async function fillAndSend(page) {
+    await page.type('#delete-password', 'secret');
+    await page.type('#delete-confirm', 'DELETE');
+    await page.waitForFunction(function () {
+      return document.getElementById('delete-account-go').getAttribute('aria-disabled') !== 'true';
+    });
+    await page.click('#delete-account-go');
+    await page.waitForFunction(function () {
+      var err = document.getElementById('delete-account-err');
+      return err && err.classList.contains('is-on') && err.textContent;
+    });
+  }
+  var longMessage = 'The database function prepare_account_deletion failed because the connection to the primary pool timed out while removing hub posts, messages, and stored files for this account.';
+  const longFail = await open(profile('enthusiast', paid), '#/account/settings', {
+    error: { status: 500, message: longMessage }
+  });
+  await openSheet(longFail);
+  await fillAndSend(longFail);
+  const longShown = await lineFit(longFail);
+  assert.strictEqual(longShown.text, "Couldn't delete. Please try again.");
+  assert.strictEqual(longShown.text.indexOf(longMessage), -1);
+  assert.strictEqual(longShown.lines, 1);
+  assert.strictEqual(longShown.clipped, false);
+  assert.ok(longShown.scroll <= longShown.client);
+  await longFail.close();
+
+  const netFail = await open(profile('enthusiast', paid), '#/account/settings', {
+    error: { message: 'Failed to fetch' }
+  });
+  await openSheet(netFail);
+  await fillAndSend(netFail);
+  const netShown = await lineFit(netFail);
+  assert.strictEqual(netShown.text, "Couldn't delete. Please try again.");
+  assert.strictEqual(netShown.text.indexOf('Failed to fetch'), -1);
+  assert.strictEqual(netShown.lines, 1);
+  assert.strictEqual(netShown.clipped, false);
+  assert.ok(netShown.scroll <= netShown.client);
+  await netFail.close();
+
+  const wrongPass = await open(profile('enthusiast', paid), '#/account/settings', {
+    error: { status: 401, message: 'password grant rejected by the auth server with a very long upstream explanation' }
+  });
+  await openSheet(wrongPass);
+  await fillAndSend(wrongPass);
+  const passShown = await lineFit(wrongPass);
+  assert.strictEqual(passShown.text, 'That password is incorrect.');
+  assert.strictEqual(passShown.lines, 1);
+  assert.strictEqual(passShown.clipped, false);
+  await wrongPass.close();
+
+  const adminFail = await open(profile('enthusiast', paid), '#/account/settings', {
+    error: { status: 403, message: 'The admin account cannot be deleted from the edge function because the service role refused this identity.' }
+  });
+  await openSheet(adminFail);
+  await fillAndSend(adminFail);
+  const adminShown = await lineFit(adminFail);
+  assert.strictEqual(adminShown.text, 'The admin account cannot be deleted.');
+  assert.strictEqual(adminShown.lines, 1);
+  assert.strictEqual(adminShown.clipped, false);
+  await adminFail.close();
+
+  const missing = await open(profile('enthusiast', paid), '#/account/settings', {});
+  await openSheet(missing);
+  await missing.evaluate(function () {
+    var desc = Object.getOwnPropertyDescriptor(window, 'WBAuth');
+    var api = desc && desc.get ? desc.get() : window.WBAuth;
+    if (api) api.deleteAccount = undefined;
+  });
+  await missing.type('#delete-password', 'secret');
+  await missing.type('#delete-confirm', 'DELETE');
+  await missing.click('#delete-account-go');
+  await missing.waitForFunction(function () {
+    var err = document.getElementById('delete-account-err');
+    return err && err.textContent === 'Account deletion is not available yet.';
+  });
+  const missingShown = await lineFit(missing);
+  assert.strictEqual(missingShown.text, 'Account deletion is not available yet.');
+  assert.strictEqual(missingShown.lines, 1);
+  assert.strictEqual(missingShown.clipped, false);
+  const hintFit = await missing.evaluate(function () {
+    var el = document.getElementById('delete-account-err');
+    return ['Enter your password', 'Type DELETE to confirm'].map(function (text) {
+      el.textContent = text;
+      el.classList.add('is-on');
+      var range = document.createRange();
+      range.selectNodeContents(el);
+      return {
+        text: text,
+        lines: range.getClientRects().length,
+        scroll: el.scrollHeight,
+        client: el.clientHeight,
+        clipped: el.scrollHeight > el.clientHeight
+      };
+    });
+  });
+  assert.strictEqual(hintFit[0].text, 'Enter your password');
+  assert.strictEqual(hintFit[0].lines, 1);
+  assert.strictEqual(hintFit[0].clipped, false);
+  assert.strictEqual(hintFit[1].text, 'Type DELETE to confirm');
+  assert.strictEqual(hintFit[1].lines, 1);
+  assert.strictEqual(hintFit[1].clipped, false);
+  await missing.close();
 
   assert.deepStrictEqual(errs, []);
   await browser.close();

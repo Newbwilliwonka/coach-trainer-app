@@ -5812,22 +5812,40 @@
     var sheet = document.getElementById('delete-account-sheet');
     if (sheet) sheet.remove();
   }
+  function deleteFieldValues() {
+    var passwordEl = document.getElementById('delete-password');
+    var confirmEl = document.getElementById('delete-confirm');
+    return {
+      password: passwordEl ? passwordEl.value : '',
+      confirmText: confirmEl ? confirmEl.value : ''
+    };
+  }
+  function syncDeleteHint(password, confirmText) {
+    var hint = document.getElementById('delete-account-err');
+    if (!hint || !hint.classList.contains('is-on') || !window.WBDeleteAccount || !WBDeleteAccount.isSubmitHint) return;
+    if (!WBDeleteAccount.isSubmitHint(hint.textContent)) return;
+    var next = WBDeleteAccount.submitHint(password, confirmText);
+    if (!next) {
+      hint.textContent = '';
+      hint.classList.remove('is-on');
+    } else hint.textContent = next;
+  }
   function syncDeleteSubmit() {
     var btn = document.getElementById('delete-account-go');
-    var password = document.getElementById('delete-password');
-    var confirmText = document.getElementById('delete-confirm');
     if (!btn || !window.WBDeleteAccount) return;
-    btn.disabled = deleteBusy || !WBDeleteAccount.canSubmit(password && password.value, confirmText && confirmText.value);
+    var fields = deleteFieldValues();
+    if (deleteBusy) return;
+    var ready = WBDeleteAccount.canSubmit(fields.password, fields.confirmText);
+    btn.disabled = false;
+    if (ready) btn.removeAttribute('aria-disabled');
+    else btn.setAttribute('aria-disabled', 'true');
+    syncDeleteHint(fields.password, fields.confirmText);
   }
   function showDeleteError(msg) {
-    var host = document.querySelector('#delete-account-sheet .pv-sheet-card');
-    if (!host) return;
-    var old = document.getElementById('delete-account-err');
-    if (old) old.remove();
-    var go = document.getElementById('delete-account-go');
-    var html = '<p class="errs" id="delete-account-err">' + esc(msg) + '</p>';
-    if (go) go.insertAdjacentHTML('beforebegin', html);
-    else host.insertAdjacentHTML('beforeend', html);
+    var err = document.getElementById('delete-account-err');
+    if (!err) return;
+    err.textContent = msg;
+    err.classList.add('is-on');
   }
   function paintDeleteSheet(profile, admin) {
     if (!accountSettingsPage()) return;
@@ -5850,8 +5868,9 @@
       h += '<label for="delete-password">Password</label>';
       h += '<input id="delete-password" type="password" autocomplete="current-password" required>';
       h += '<label for="delete-confirm">Type DELETE to confirm</label>';
-      h += '<input id="delete-confirm" type="text" autocomplete="off" spellcheck="false" required>';
-      h += '<button type="button" id="delete-account-go" disabled>Delete my account</button>';
+      h += '<input id="delete-confirm" name="account-delete-phrase" type="text" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" required>';
+      h += '<button type="button" id="delete-account-go" aria-disabled="true">Delete my account</button>';
+      h += '<p class="errs" id="delete-account-err"></p>';
       h += '<button type="button" id="delete-account-cancel">Cancel</button>';
     }
     h += '</div></div>';
@@ -5860,13 +5879,17 @@
     if (!sheet) return;
     if (window.WBSheetDrag) WBSheetDrag.bind(sheet, closeDeleteAccount);
     sheet.addEventListener('click', function (e) {
-      if (e.target && e.target.id === 'delete-account-sheet') closeDeleteAccount();
+      if (e.target && e.target.id === 'delete-account-sheet') return closeDeleteAccount();
+      if (e.target && e.target.closest && e.target.closest('#delete-account-cancel')) closeDeleteAccount();
     });
     sheet.addEventListener('input', syncDeleteSubmit);
-    sheet.addEventListener('click', function (e) {
-      if (e.target && e.target.closest && e.target.closest('#delete-account-cancel')) return closeDeleteAccount();
-      if (e.target && e.target.closest && e.target.closest('#delete-account-go')) return submitDeleteAccount();
-    });
+    sheet.addEventListener('change', syncDeleteSubmit);
+    sheet.addEventListener('keyup', syncDeleteSubmit);
+    sheet.addEventListener('paste', function () { setTimeout(syncDeleteSubmit, 0); });
+    sheet.addEventListener('blur', syncDeleteSubmit, true);
+    var goBtn = document.getElementById('delete-account-go');
+    if (goBtn) goBtn.addEventListener('click', submitDeleteAccount);
+    syncDeleteSubmit();
   }
   function openDeleteAccount(profile) {
     if (document.getElementById('delete-account-sheet') || deleteBusy) return;
@@ -5936,13 +5959,21 @@
       reloadDeletedAccount();
     });
   }
+  function deleteFailureText(err) {
+    var status = err && err.status;
+    if (status === 401) return 'That password is incorrect.';
+    if (status === 403) return 'The admin account cannot be deleted.';
+    return "Couldn't delete. Please try again.";
+  }
   function submitDeleteAccount() {
     if (deleteBusy || !window.WBDeleteAccount) return;
-    var passwordEl = document.getElementById('delete-password');
-    var confirmEl = document.getElementById('delete-confirm');
-    var password = passwordEl ? passwordEl.value : '';
-    var confirmText = confirmEl ? confirmEl.value : '';
-    if (!WBDeleteAccount.canSubmit(password, confirmText)) return;
+    var fields = deleteFieldValues();
+    var password = fields.password;
+    syncDeleteSubmit();
+    if (!WBDeleteAccount.canSubmit(password, fields.confirmText)) {
+      showDeleteError(WBDeleteAccount.submitHint(password, fields.confirmText));
+      return;
+    }
     if (!WBAuth.deleteAccount) {
       showDeleteError('Account deletion is not available yet.');
       return;
@@ -5956,7 +5987,7 @@
       btn.setAttribute('aria-busy', 'true');
       btn.innerHTML = window.WBSpinner ? WBSpinner.html({ label: 'Deleting account' }) : 'Deleting…';
     }
-    Promise.resolve(WBAuth.deleteAccount(password, confirmText)).then(function () {
+    Promise.resolve(WBAuth.deleteAccount(password, WBDeleteAccount.CONFIRM_WORD)).then(function () {
       return finishDeletedAccount();
     }, function (err) {
       deleteBusy = false;
@@ -5966,11 +5997,7 @@
         btn.textContent = 'Delete my account';
       }
       syncDeleteSubmit();
-      var status = err && err.status;
-      var msg = (err && err.message) || 'Could not delete the account.';
-      if (status === 401) msg = 'That password is incorrect.';
-      if (status === 403) msg = 'The admin account cannot be deleted.';
-      showDeleteError(msg);
+      showDeleteError(deleteFailureText(err));
     });
   }
   function drawAccount(session, profile, roster, conn) {

@@ -282,7 +282,10 @@ button.settings-row{width:100%;height:auto;min-height:64px;margin:0;border:0;bac
 .delete-warn p{margin:0;font-size:14px;line-height:1.4}
 .delete-admin{margin:0;background:#fef2f2;color:#991b1b;border-radius:12px;padding:10px 12px}
 #delete-account-go{background:var(--danger);color:#fff}
-#delete-account-go:disabled{background:#fecaca;color:#fff}
+#delete-account-go:disabled,
+#delete-account-go[aria-disabled="true"]{background:#fecaca;color:#fff;opacity:.45;cursor:not-allowed}
+#delete-account-err{height:44px;margin:0;overflow:hidden;visibility:hidden}
+#delete-account-err.is-on{visibility:visible}
 #delete-account-sheet.is-busy .pv-sheet-card{pointer-events:none}
 #delete-account-go .face-spin{border-color:rgba(255,255,255,.45);border-top-color:#fff;width:22px;height:22px}
 .download-info{background:#f0f7ff;border:1px solid #dbeafe;border-radius:12px;padding:10px 12px;color:#1e3a8a}

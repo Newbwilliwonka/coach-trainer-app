@@ -48,10 +48,27 @@ assert.ok(!comp.some(function (note) { return note.id === 'billing'; }));
 const compTrainer = notes.deleteNotes({ membership: 'trainer' });
 assert.deepStrictEqual(ids(compTrainer), ['permanent', 'clients']);
 
+assert.strictEqual(notes.CONFIRM_WORD, 'DELETE');
 assert.strictEqual(notes.canSubmit('', 'DELETE'), false);
-assert.strictEqual(notes.canSubmit('secret', 'delete'), false);
-assert.strictEqual(notes.canSubmit('secret', ' DELETE'), false);
+assert.strictEqual(notes.canSubmit('secret', ''), false);
+assert.strictEqual(notes.canSubmit('secret', 'delete'), true);
+assert.strictEqual(notes.canSubmit('secret', ' DELETE'), true);
+assert.strictEqual(notes.canSubmit('secret', 'DELETE '), true);
+assert.strictEqual(notes.canSubmit('secret', '  DeLeTe  '), true);
+assert.strictEqual(notes.canSubmit('secret', '\u00A0DELETE\n'), true);
 assert.strictEqual(notes.canSubmit('secret', 'DELETE'), true);
+assert.strictEqual(notes.canSubmit('secret', 'DE LETE'), false);
+assert.strictEqual(notes.canSubmit('secret', 'DELETE.'), false);
+assert.strictEqual(notes.canSubmit('secret', 'ada@example.com'), false);
+assert.strictEqual(notes.canSubmit(' ', 'DELETE'), true);
+assert.strictEqual(notes.submitHint('', 'DELETE'), 'Enter your password');
+assert.strictEqual(notes.submitHint('', 'nope'), 'Enter your password');
+assert.strictEqual(notes.submitHint('secret', 'nope'), 'Type DELETE to confirm');
+assert.strictEqual(notes.submitHint('secret', 'DELETE '), '');
+assert.strictEqual(notes.submitHint('secret', 'delete'), '');
+assert.strictEqual(notes.isSubmitHint('Enter your password'), true);
+assert.strictEqual(notes.isSubmitHint('Type DELETE to confirm'), true);
+assert.strictEqual(notes.isSubmitHint('That password is incorrect.'), false);
 
 assert.strictEqual(notes.graceSpan(new Date(NOW + 3 * 60 * 60 * 1000).toISOString(), NOW), 'less than 24 hours');
 assert.strictEqual(notes.graceSpan(new Date(NOW + 30 * 60 * 60 * 1000).toISOString(), NOW), '1 day');
@@ -140,6 +157,44 @@ assert.strictEqual(deletedFn.indexOf('signingOut = false'), -1);
 assert.ok(app.indexOf("path + '?wbout=1&wbd=' + Date.now()") !== -1);
 assert.ok(app.indexOf('location.reload()') !== -1);
 assert.ok(app.indexOf('wb.exercise-images') === -1);
+var paintFn = app.slice(app.indexOf('function paintDeleteSheet'), app.indexOf('function openDeleteAccount'));
+[
+  'name="account-delete-phrase"',
+  'autocomplete="off"',
+  'autocorrect="off"',
+  'autocapitalize="characters"',
+  'spellcheck="false"',
+  'autocomplete="current-password"',
+  "addEventListener('input', syncDeleteSubmit)",
+  "addEventListener('change', syncDeleteSubmit)",
+  "addEventListener('keyup', syncDeleteSubmit)",
+  "addEventListener('blur', syncDeleteSubmit, true)"
+].forEach(function (bit) {
+  assert.ok(paintFn.indexOf(bit) !== -1, bit);
+});
+assert.ok(paintFn.indexOf("addEventListener('paste'") !== -1);
+assert.ok(paintFn.indexOf("goBtn.addEventListener('click', submitDeleteAccount)") !== -1);
+assert.strictEqual(paintFn.split('submitDeleteAccount').length - 1, 1);
+assert.strictEqual(paintFn.indexOf('hitDeleteGo'), -1);
+assert.strictEqual(paintFn.indexOf('pointOnDeleteGo'), -1);
+assert.strictEqual(paintFn.indexOf('pressOnGo'), -1);
+assert.strictEqual(paintFn.indexOf('pointerEvents'), -1);
+assert.ok(paintFn.indexOf('aria-disabled="true"') !== -1);
+var syncFn = app.slice(app.indexOf('function syncDeleteSubmit'), app.indexOf('function showDeleteError'));
+assert.strictEqual(syncFn.indexOf('pointerEvents'), -1);
+assert.strictEqual(syncFn.indexOf('.disabled = !'), -1);
+assert.ok(syncFn.indexOf("setAttribute('aria-disabled', 'true')") !== -1);
+var submitFn = app.slice(app.indexOf('function submitDeleteAccount'), app.indexOf('function drawAccount(session'));
+assert.ok(submitFn.indexOf('syncDeleteSubmit()') !== -1);
+assert.ok(submitFn.indexOf('showDeleteError(WBDeleteAccount.submitHint(') !== -1);
+assert.ok(submitFn.indexOf('showDeleteError(deleteFailureText(err))') !== -1);
+assert.strictEqual(submitFn.indexOf('err.message'), -1);
+var failFn = app.slice(app.indexOf('function deleteFailureText'), app.indexOf('function submitDeleteAccount'));
+assert.ok(failFn.indexOf("Couldn't delete. Please try again.") !== -1);
+assert.ok(failFn.indexOf("return 'That password is incorrect.';") !== -1);
+assert.ok(failFn.indexOf("return 'The admin account cannot be deleted.';") !== -1);
+assert.ok(submitFn.indexOf('WBAuth.deleteAccount(password, WBDeleteAccount.CONFIRM_WORD)') !== -1);
+assert.ok(submitFn.indexOf('WBAuth.deleteAccount(password, confirmText)') === -1);
 assert.ok(auth.indexOf("invoke('delete-account'") !== -1);
 assert.ok(auth.indexOf('settle_trainer_left_grace') !== -1);
 assert.ok(auth.indexOf('trainer_left_grace_until') !== -1);
