@@ -577,6 +577,28 @@ async function main() {
   assert.ok(cancelFail.calls.some(function (row) { return row[0] === 'rollbackDeparture'; }));
   assert.ok(!cancelFail.calls.some(function (row) { return row[0] === 'prepareDeletion'; }));
 
+  const retryDb = dbMock({ profile: { membership: 'trainer' }, failDelete: true });
+  let rolls = 0;
+  retryDb.rollbackDeparture = async function (id) {
+    rolls += 1;
+    retryDb.calls.push(['rollbackDeparture', id]);
+    if (rolls < 3) throw new Error('rollback down');
+  };
+  await assert.rejects(function () {
+    return mod.deleteAccount({
+      userId: USER,
+      email: 'coach@example.com',
+      body: { password: 'secret', confirm: 'DELETE' },
+      db: retryDb,
+      verifyPassword: function () { return true; }
+    });
+  }, function (err) {
+    assert.strictEqual(err.status, 500);
+    assert.strictEqual(err.message, 'Could not delete the account.');
+    return true;
+  });
+  assert.strictEqual(rolls, 3);
+
   console.log('DELETE ACCOUNT OK');
 }
 

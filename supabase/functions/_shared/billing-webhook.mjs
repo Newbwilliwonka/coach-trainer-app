@@ -370,7 +370,7 @@ async function rememberCancel(db, profileId, subscription) {
 }
 
 async function endStoredPlan(db, log, row, subId, customerId, periodEnd) {
-  const written = await db.rpc('apply_stripe_membership', {
+  return db.rpc('apply_stripe_membership', {
     p_profile: row.id,
     p_action: 'end',
     p_customer_id: customerId,
@@ -378,14 +378,17 @@ async function endStoredPlan(db, log, row, subId, customerId, periodEnd) {
     p_billing_status: 'canceled',
     p_period_end: periodEnd || null
   })
-  if (subId) {
-    await db.rpc('set_subscription_cancel', {
-      p_profile: row.id,
-      p_subscription_id: subId,
-      p_cancel_at: null
-    })
-  }
-  return written
+}
+
+// After the plan-end email. A throw here must not come before that send:
+// Stripe would retry, newly_ended would be false, and the email would be lost.
+async function clearStoredCancel(db, row, subId) {
+  if (!row || !subId) return
+  await db.rpc('set_subscription_cancel', {
+    p_profile: row.id,
+    p_subscription_id: subId,
+    p_cancel_at: null
+  })
 }
 
 const DUPLICATE_NOTE = 'Refund the duplicate subscription. This account already has an active one.'
@@ -570,13 +573,16 @@ async function dispatch(stripe, db, event, log, mail) {
       if (ended && sameStoredSubscription(row, object.id)) {
         const written = await endStoredPlan(db, log, row, object.id, idOf(object.customer), null)
         await notifyPlanEmail(mail, paymentFailedDecision(row, written, await endedPlanName(stripe, row, null), false))
+        await clearStoredCancel(db, row, object.id)
       }
       return
     }
     const scheduled = hadScheduledCancel(row, object)
-    const written = await syncAppliedSubscription(stripe, db, log, row, object, type)
-    if (object.status === 'canceled' && sameStoredSubscription(row, object.id)) {
+    const deferClear = object.status === 'canceled' && sameStoredSubscription(row, object.id)
+    const written = await syncAppliedSubscription(stripe, db, log, row, object, type, deferClear ? { skipRememberCancel: true } : null)
+    if (deferClear) {
       await notifyPlanEmail(mail, planEndedDecision(row, written, scheduled))
+      if (!(written && written.duplicate === true)) await rememberCancel(db, row.id, object)
     }
     return
   }
@@ -590,6 +596,7 @@ async function dispatch(stripe, db, event, log, mail) {
     const scheduled = hadScheduledCancel(row, object)
     const written = await endStoredPlan(db, log, row, object.id, idOf(object.customer), endedAt || periodEndOf(object))
     await notifyPlanEmail(mail, planEndedDecision(row, written, scheduled))
+    await clearStoredCancel(db, row, object.id)
     return
   }
 
@@ -662,6 +669,7 @@ async function dispatch(stripe, db, event, log, mail) {
         const ended = await cancelSubscriptionNow(stripe, subId, 'cancel-failed-update-' + (object.id || subId))
         if (ended && sameStoredSubscription(row, subId)) {
           await endStoredPlan(db, log, row, subId, idOf(object.customer), null)
+          await clearStoredCancel(db, row, subId)
         }
       }
       return
@@ -675,6 +683,7 @@ async function dispatch(stripe, db, event, log, mail) {
       if (ended && sameStoredSubscription(row, subId)) {
         const written = await endStoredPlan(db, log, row, subId, idOf(object.customer), null)
         await notifyPlanEmail(mail, paymentFailedDecision(row, written, await endedPlanName(stripe, row, object), true))
+        await clearStoredCancel(db, row, subId)
       }
     }
   }
@@ -682,7 +691,7 @@ async function dispatch(stripe, db, event, log, mail) {
 
 // The plan comes from the product. p_beta is omitted so beta_locked stays.
 // A later webhook sync of the same subscription writes the same fields.
-export async function syncAppliedSubscription(stripe, db, log, row, subscription, eventType) {
+export async function syncAppliedSubscription(stripe, db, log, row, subscription, eventType, options) {
   if (!row || !subscription) return null
   const status = billingStatus(subscription.status)
   const parsed = !subscription.pending_update && status === 'active'
@@ -699,7 +708,7 @@ export async function syncAppliedSubscription(stripe, db, log, row, subscription
     p_subscription_id: subscription.id,
     p_period_end: periodEnd
   })
-  if (!(written && written.duplicate === true)) {
+  if (!(written && written.duplicate === true) && !(options && options.skipRememberCancel === true)) {
     await rememberCancel(db, row.id, subscription)
   }
   if (written && written.duplicate === true) {

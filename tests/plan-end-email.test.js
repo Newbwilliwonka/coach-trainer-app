@@ -600,6 +600,78 @@ async function main() {
   assert.ok(upgrade.db.calls.some(function (row) { return row[0] === 'apply_stripe_membership' && row[1].p_action === 'end'; }));
   assert.ok(!upgrade.logs.some(function (row) { return String(row.result || '').indexOf('email') !== -1; }));
 
+  const clearDb = dbMock(profile({
+    display_name: null,
+    membership: 'master_trainer',
+    cancel_at: '2026-12-15T12:00:00.000Z'
+  }), function (name) {
+    if (name === 'set_subscription_cancel') throw new Error('cancel clear failed');
+    if (name === 'apply_stripe_membership') return endedWrite();
+    return true;
+  });
+  const clearNet = fetchMock();
+  await assert.rejects(function () {
+    return webhook.handleWebhook({
+      stripe: stripeMock(),
+      secretKey: TEST_KEY,
+      testMode: 'true',
+      webhookSecret: 'whsec_' + 'example',
+      rawBody: '{}',
+      signature: 'good',
+      constructEvent: function () {
+        return event('evt_clear_after_mail', 'customer.subscription.deleted', {
+          id: 'sub_payer001',
+          customer: 'cus_Existing1',
+          status: 'canceled',
+          metadata: { user_id: USER }
+        });
+      },
+      db: clearDb,
+      fetch: clearNet.fetch,
+      resendKey: RESEND,
+      sentEmails: new Set()
+    });
+  });
+  assert.strictEqual(posted(clearNet).body.text, PLAN_BODY);
+  const clearApply = clearDb.calls.findIndex(function (row) { return row[0] === 'apply_stripe_membership'; });
+  const clearCancel = clearDb.calls.findIndex(function (row) { return row[0] === 'set_subscription_cancel'; });
+  assert.ok(clearApply >= 0 && clearApply < clearCancel);
+
+  const syncClearDb = dbMock(profile({
+    display_name: null,
+    membership: 'master_trainer',
+    cancel_at: null
+  }), function (name) {
+    if (name === 'set_subscription_cancel') throw new Error('cancel clear failed');
+    if (name === 'billing_write') return endedWrite();
+    return { applied: true };
+  });
+  const syncClearNet = fetchMock();
+  await assert.rejects(function () {
+    return webhook.handleWebhook({
+      stripe: stripeMock(),
+      secretKey: TEST_KEY,
+      testMode: 'true',
+      webhookSecret: 'whsec_' + 'example',
+      rawBody: '{}',
+      signature: 'good',
+      constructEvent: function () {
+        return event('evt_sync_clear_after_mail', 'customer.subscription.updated', {
+          id: 'sub_payer001',
+          customer: 'cus_Existing1',
+          status: 'canceled',
+          cancel_at_period_end: true,
+          metadata: { user_id: USER }
+        });
+      },
+      db: syncClearDb,
+      fetch: syncClearNet.fetch,
+      resendKey: RESEND,
+      sentEmails: new Set()
+    });
+  });
+  assert.strictEqual(posted(syncClearNet).body.subject, 'Your Coach Trainer App plan ended');
+
   const recovered = await run(event('evt_recovered', 'invoice.payment_failed', renewalInvoice()), {
     db: dbMock(profile()),
     stripe: stripeMock('active')

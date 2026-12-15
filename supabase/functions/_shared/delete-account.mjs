@@ -100,9 +100,7 @@ export async function deleteAccount(input) {
       const client = typeof input.openStripe === 'function' ? input.openStripe() : stripe
       await cancelSubscriptionNow(client, subId)
     } catch (err) {
-      if (db.rollbackDeparture) {
-        try { await db.rollbackDeparture(userId) } catch (_rollback) {}
-      }
+      await clearDeletionMarker(db, userId)
       if (err instanceof DeleteAccountError) throw err
       throw new DeleteAccountError('Could not delete the account.', 500)
     }
@@ -119,11 +117,21 @@ export async function deleteAccount(input) {
     await db.deleteAvatar(userId)
     await db.deleteAuthUser(userId)
   } catch (err) {
-    if (db.rollbackDeparture) {
-      try { await db.rollbackDeparture(userId) } catch (_rollback) {}
-    }
+    await clearDeletionMarker(db, userId)
     if (err instanceof DeleteAccountError) throw err
     throw new DeleteAccountError('Could not delete the account.', 500)
   }
   return { status: 200, body: { ok: true } }
+}
+
+// The marker has to actually clear, or later plan emails stay off.
+// A failed clear is tried again. The original delete error is still returned.
+async function clearDeletionMarker(db, userId) {
+  if (!db || !db.rollbackDeparture) return
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await db.rollbackDeparture(userId)
+      return
+    } catch (_err) {}
+  }
 }
