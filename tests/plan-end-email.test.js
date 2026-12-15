@@ -679,6 +679,147 @@ async function main() {
   assert.strictEqual(recovered.net.calls.length, 0);
   assert.ok(!recovered.db.calls.some(function (row) { return row[0] === 'apply_stripe_membership'; }));
 
+  function scheduledProfile(extra) {
+    return profile(Object.assign({
+      display_name: null,
+      membership: 'master_trainer',
+      cancel_at: '2026-12-15T12:00:00.000Z'
+    }, extra || {}));
+  }
+
+  function assertOnlyPlanEnded(result) {
+    assert.strictEqual(result.net.calls.length, 1);
+    const mail = posted(result.net);
+    assert.strictEqual(mail.body.subject, 'Your Coach Trainer App plan ended');
+    assert.strictEqual(mail.body.text, PLAN_BODY);
+    assert.strictEqual(mail.headers['Idempotency-Key'], 'plan-ended/' + USER + '/' + ENDED);
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(mail.body, 'reply_to'), false);
+    assert.ok(result.logs.some(function (row) { return row.result === 'plan_ended_email_sent'; }));
+    assert.ok(!result.logs.some(function (row) { return String(row.result || '').indexOf('payment_failed_email') === 0; }));
+    privateLogs(result.logs);
+    return mail;
+  }
+
+  function alreadyEnded(extra) {
+    return endedWrite(Object.assign({ newly_ended: false }, extra || {}));
+  }
+
+  // Scheduled cancel, then a failed renewal. Only the plan-ended email, in
+  // either event order. A failed renewal with no scheduled cancel stays the
+  // payment-failed email (evt_renew1 above). The delete guard still blocks.
+  const plainRenewal = await run(event('evt_sched_plain', 'invoice.payment_failed', renewalInvoice()), {
+    db: dbMock(profile({ cancel_at: null }))
+  });
+  assert.strictEqual(plainRenewal.net.calls.length, 1);
+  assert.strictEqual(posted(plainRenewal.net).body.subject, 'Your Coach Trainer App payment failed');
+  assert.ok(!plainRenewal.logs.some(function (row) { return String(row.result || '').indexOf('plan_ended_email') === 0; }));
+
+  const payFirstSent = new Set();
+  const payFirst = await run(event('evt_sched_pay_first', 'invoice.payment_failed', renewalInvoice()), {
+    db: dbMock(scheduledProfile()),
+    sent: payFirstSent
+  });
+  assertOnlyPlanEnded(payFirst);
+  assert.ok(payFirst.db.calls.some(function (row) {
+    return row[0] === 'set_subscription_cancel' && row[1].p_cancel_at === null;
+  }));
+  const deletedAfterPay = await run(event('evt_sched_del_after_pay', 'customer.subscription.deleted', {
+    id: 'sub_payer001',
+    customer: 'cus_Existing1',
+    status: 'canceled',
+    cancel_at: null,
+    cancel_at_period_end: false,
+    metadata: { user_id: USER }
+  }), {
+    db: dbMock(scheduledProfile({
+      membership: 'none',
+      billing_status: 'canceled',
+      plan_ended_at: ENDED,
+      cancel_at: null
+    }), function () { return alreadyEnded(); }),
+    sent: new Set()
+  });
+  assert.strictEqual(deletedAfterPay.net.calls.length, 0);
+  assert.ok(!deletedAfterPay.logs.some(function (row) { return String(row.result || '').indexOf('payment_failed_email') === 0; }));
+
+  const delFirst = await run(event('evt_sched_del_first', 'customer.subscription.deleted', {
+    id: 'sub_payer001',
+    customer: 'cus_Existing1',
+    status: 'canceled',
+    cancel_at: null,
+    cancel_at_period_end: false,
+    metadata: { user_id: USER }
+  }), { db: dbMock(scheduledProfile()) });
+  assertOnlyPlanEnded(delFirst);
+  const payAfterDel = await run(event('evt_sched_pay_after_del', 'invoice.payment_failed', renewalInvoice()), {
+    db: dbMock(scheduledProfile({
+      membership: 'none',
+      billing_status: 'canceled',
+      plan_ended_at: ENDED,
+      cancel_at: '2026-12-15T12:00:00.000Z'
+    }), function () { return alreadyEnded(); }),
+    sent: new Set()
+  });
+  assert.strictEqual(payAfterDel.net.calls.length, 0);
+  assert.ok(!payAfterDel.logs.some(function (row) { return String(row.result || '').indexOf('payment_failed_email') === 0; }));
+  assert.ok(!payAfterDel.logs.some(function (row) { return String(row.result || '').indexOf('plan_ended_email_sent') === 0; }));
+
+  const delFirstShared = new Set();
+  const delFirstMarked = await run(event('evt_sched_del_mark', 'customer.subscription.deleted', {
+    id: 'sub_payer001',
+    customer: 'cus_Existing1',
+    status: 'canceled',
+    metadata: { user_id: USER }
+  }), { db: dbMock(scheduledProfile()), sent: delFirstShared });
+  assertOnlyPlanEnded(delFirstMarked);
+  const payAfterClear = await run(event('evt_sched_pay_after_clear', 'invoice.payment_failed', renewalInvoice()), {
+    db: dbMock(scheduledProfile({
+      membership: 'none',
+      billing_status: 'canceled',
+      plan_ended_at: ENDED,
+      cancel_at: null
+    }), function () { return alreadyEnded(); }),
+    sent: delFirstShared
+  });
+  assert.strictEqual(payAfterClear.net.calls.length, 0);
+  assert.ok(!payAfterClear.logs.some(function (row) { return String(row.result || '').indexOf('payment_failed_email') === 0; }));
+
+  const pastScheduledSent = new Set();
+  const pastScheduled = await run(event('evt_sched_past_due', 'customer.subscription.updated', {
+    id: 'sub_payer001',
+    customer: 'cus_Existing1',
+    status: 'past_due',
+    cancel_at: null,
+    cancel_at_period_end: false,
+    metadata: { user_id: USER }
+  }), {
+    db: dbMock(scheduledProfile()),
+    stripe: stripeMock('past_due'),
+    sent: pastScheduledSent
+  });
+  assertOnlyPlanEnded(pastScheduled);
+  const payAfterPast = await run(event('evt_sched_pay_after_past', 'invoice.payment_failed', renewalInvoice()), {
+    db: dbMock(scheduledProfile({
+      membership: 'none',
+      billing_status: 'canceled',
+      plan_ended_at: ENDED,
+      cancel_at: null
+    }), function () { return alreadyEnded(); }),
+    sent: pastScheduledSent
+  });
+  assert.strictEqual(payAfterPast.net.calls.length, 0);
+  assert.ok(!payAfterPast.logs.some(function (row) { return String(row.result || '').indexOf('payment_failed_email') === 0; }));
+
+  const guardedFail = await run(event('evt_sched_guard', 'invoice.payment_failed', renewalInvoice()), {
+    db: dbMock(scheduledProfile({ deletion_started_at: '2026-12-14T12:00:00.000Z' }))
+  });
+  assert.strictEqual(guardedFail.net.calls.length, 0);
+  assert.ok(guardedFail.logs.some(function (row) {
+    return row.result === 'plan_ended_email_skipped' && row.note === 'Account deletion started.';
+  }));
+  assert.ok(!guardedFail.logs.some(function (row) { return String(row.result || '').indexOf('payment_failed_email') === 0; }));
+  assert.ok(guardedFail.db.calls.some(function (row) { return row[0] === 'apply_stripe_membership' && row[1].p_action === 'end'; }));
+
   const emailSrc = fs.readFileSync(path.join(shared, 'plan-end-email.mjs'), 'utf8');
   const webhookSrc = fs.readFileSync(path.join(shared, 'billing-webhook.mjs'), 'utf8');
   const hookSrc = fs.readFileSync(path.join(root, 'supabase/functions/stripe-webhook/index.ts'), 'utf8');

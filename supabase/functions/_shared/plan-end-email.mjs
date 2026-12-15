@@ -21,6 +21,32 @@ const MONTHS = [
 const HOLD_MS = 14 * 24 * 60 * 60 * 1000
 const sentOnce = new Set()
 
+// The plan-ended choice for one plan end. A later event in this process must
+// not send the payment-failed email after cancel_at has been cleared.
+// Keyed like the send set: profile id plus plan_ended_at. A caller that passes
+// its own set keeps the choice there. Production has no set, so it uses this
+// module set, the same place as the one-email guard.
+function planEndChoiceKey(profileId, planEndedAt) {
+  const id = profileId == null ? '' : String(profileId)
+  const ended = planEndedAt == null ? '' : String(planEndedAt)
+  if (!id || !ended) return ''
+  return 'plan-ended/' + id + '/' + ended
+}
+
+export function rememberPlanEndedChoice(sent, profileId, planEndedAt) {
+  const key = planEndChoiceKey(profileId, planEndedAt)
+  if (!key) return
+  if (sent instanceof Set) sent.add(key)
+  else sentOnce.add(key)
+}
+
+export function planEndedChoiceRemembered(sent, profileId, planEndedAt) {
+  const key = planEndChoiceKey(profileId, planEndedAt)
+  if (!key) return false
+  if (sent instanceof Set) return sent.has(key)
+  return sentOnce.has(key)
+}
+
 export function planLabel(membership) {
   const key = String(membership == null ? '' : membership).trim().toLowerCase().replace(/\s+/g, '_')
   return PLAN_LABELS[key] || ''
