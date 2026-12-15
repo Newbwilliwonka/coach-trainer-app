@@ -5820,10 +5820,12 @@
       confirmText: confirmEl ? confirmEl.value : ''
     };
   }
-  function pointInDeleteGo(e) {
+  function hitDeleteGo(e) {
     var go = document.getElementById('delete-account-go');
-    if (!go || !e) return false;
+    if (!go || !e || (e.button != null && e.button !== 0)) return false;
     if (e.target && e.target.closest && e.target.closest('#delete-account-go')) return true;
+    // Geometry is only for a disabled button, which cannot be the event target.
+    if (go.style.pointerEvents !== 'none') return false;
     if (typeof e.clientX !== 'number' || typeof e.clientY !== 'number') return false;
     var box = go.getBoundingClientRect();
     return e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom;
@@ -5889,14 +5891,27 @@
     sheet.addEventListener('click', function (e) {
       if (e.target && e.target.id === 'delete-account-sheet') closeDeleteAccount();
     });
+    var pressOnGo = false;
+    function noteDeletePress(e) { pressOnGo = hitDeleteGo(e); }
+    function noteDeleteRelease(e) { pressOnGo = pressOnGo && hitDeleteGo(e); }
+    sheet.addEventListener('pointerdown', noteDeletePress, true);
+    sheet.addEventListener('mousedown', noteDeletePress, true);
+    sheet.addEventListener('pointerup', noteDeleteRelease, true);
+    sheet.addEventListener('mouseup', noteDeleteRelease, true);
+    sheet.addEventListener('pointercancel', function () { pressOnGo = false; }, true);
     sheet.addEventListener('input', syncDeleteSubmit);
     sheet.addEventListener('change', syncDeleteSubmit);
     sheet.addEventListener('keyup', syncDeleteSubmit);
     sheet.addEventListener('paste', function () { setTimeout(syncDeleteSubmit, 0); });
     sheet.addEventListener('blur', syncDeleteSubmit, true);
     sheet.addEventListener('click', function (e) {
+      var startedOnGo = pressOnGo;
+      pressOnGo = false;
       if (e.target && e.target.closest && e.target.closest('#delete-account-cancel')) return closeDeleteAccount();
-      if (pointInDeleteGo(e)) return submitDeleteAccount();
+      if (e.target && e.target.closest && e.target.closest('#delete-account-go')) return submitDeleteAccount();
+      // Disabled button: the event target is the card. Accept it only when
+      // the press started on the button and this release is still on it.
+      if (startedOnGo && hitDeleteGo(e)) return submitDeleteAccount();
     });
     syncDeleteSubmit();
   }

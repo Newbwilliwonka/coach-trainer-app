@@ -517,6 +517,34 @@ const paid = { billing_status: 'active', stripe_customer_id: 'cus_paid', complim
   assert.deepStrictEqual(await deletedBody(phrase), { password: 'secret', confirm: 'DELETE' });
   await phrase.close();
 
+  async function centerOf(page, selector) {
+    return page.$eval(selector, function (el) {
+      var r = el.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    });
+  }
+  async function releaseOverDelete(page, fromSel) {
+    var from = await centerOf(page, fromSel);
+    var to = await centerOf(page, '#delete-account-go');
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 8 });
+    await page.mouse.up();
+  }
+  const slip = await open(profile('enthusiast', paid), '#/account/settings', {});
+  await openSheet(slip);
+  await slip.type('#delete-password', 'secret');
+  await slip.type('#delete-confirm', 'DELETE');
+  await slip.waitForFunction(function () { return document.getElementById('delete-account-go').disabled === false; });
+  await releaseOverDelete(slip, '#delete-account-cancel');
+  assert.strictEqual(await deletedBody(slip), null);
+  assert.ok(await slip.$('#delete-account-sheet'));
+  await releaseOverDelete(slip, '#delete-confirm');
+  assert.strictEqual(await deletedBody(slip), null);
+  assert.ok(await slip.$('#delete-account-sheet'));
+  assert.strictEqual(await slip.$eval('#delete-account-go', function (el) { return el.textContent; }), 'Delete my account');
+  await slip.close();
+
   assert.deepStrictEqual(errs, []);
   await browser.close();
   console.log('DELETE ACCOUNT UI OK');
