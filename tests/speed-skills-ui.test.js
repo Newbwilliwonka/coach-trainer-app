@@ -69,6 +69,24 @@ async function layout(page) {
     var card = document.querySelector('#saved-workouts .saved-row');
     var workouts = document.getElementById('saved-workouts-label');
     var drills = document.getElementById('saved-drills-label');
+    var soon = document.querySelector('#speed-skills-open .speed-soon');
+    var soonBox = null;
+    if (soon) {
+      var sr = soon.getBoundingClientRect();
+      var br = document.getElementById('speed-skills-open').getBoundingClientRect();
+      var lr = document.querySelector('#speed-skills-open .home-tile-label').getBoundingClientRect();
+      var scs = getComputedStyle(soon);
+      soonBox = {
+        text: soon.textContent,
+        h: sr.height,
+        font: scs.fontSize,
+        radius: scs.borderRadius,
+        bg: scs.backgroundColor,
+        color: scs.color,
+        inside: sr.left >= br.left - 0.5 && sr.right <= br.right + 0.5 && sr.top >= br.top - 0.5 && sr.bottom <= br.bottom + 0.5,
+        belowLabel: sr.top >= lr.bottom - 1
+      };
+    }
     return {
       ids: Array.prototype.map.call(tiles.querySelectorAll('button'), function (el) { return el.id; }),
       tileScroll: tiles.scrollWidth - tiles.clientWidth,
@@ -98,6 +116,7 @@ async function layout(page) {
       cardBottom: card ? card.getBoundingClientRect().bottom : 0,
       titleSelect: title.webkitUserSelect || title.userSelect,
       navSelect: navCs ? (navCs.webkitUserSelect || navCs.userSelect) : '',
+      soon: soonBox,
       hash: location.hash
     };
   });
@@ -117,6 +136,7 @@ async function layout(page) {
   assert.ok(freeBox.calendar);
   assert.ok(Math.abs(freeBox.calendar.top - freeBox.neu.top) < 2);
   assert.strictEqual(freeBox.speed, null);
+  assert.strictEqual(freeBox.soon, null);
   assert.strictEqual(freeBox.send, null);
   assert.strictEqual(freeBox.circuits, null);
   assert.strictEqual(freeBox.workouts, 'Saved workouts');
@@ -140,6 +160,7 @@ async function layout(page) {
   assert.ok(fan.calendar);
   assert.ok(Math.abs(fan.calendar.top - fan.neu.top) < 2);
   assert.strictEqual(fan.speed, null);
+  assert.strictEqual(fan.soon, null);
   assert.strictEqual(fan.send, null);
   assert.strictEqual(fan.drills, '');
   assert.strictEqual(fan.workouts, 'Saved workouts');
@@ -153,7 +174,15 @@ async function layout(page) {
   const coach = await layout(trainer);
   assert.deepStrictEqual(coach.ids, ['circuits-open', 'speed-skills-open']);
   assert.strictEqual(coach.circuits.text, 'Circuits Master Trainer');
-  assert.strictEqual(coach.speed.text, 'Speed Skills Master Trainer');
+  assert.strictEqual(coach.speed.text, 'Speed Skills Master Trainer Coming soon');
+  assert.strictEqual(coach.soon.text, 'Coming soon');
+  assert.strictEqual(coach.soon.h, 16);
+  assert.strictEqual(coach.soon.font, '11px');
+  assert.strictEqual(coach.soon.radius, '4px');
+  assert.strictEqual(coach.soon.bg, 'rgb(254, 243, 199)');
+  assert.strictEqual(coach.soon.color, 'rgb(17, 24, 39)');
+  assert.strictEqual(coach.soon.inside, true);
+  assert.strictEqual(coach.soon.belowLabel, true);
   assert.strictEqual(coach.calendar.text, 'Calendar');
   assert.ok(Math.abs(coach.calendar.top - coach.neu.top) < 2, 'Calendar sits on row 2');
   assert.ok(coach.calendar.left >= coach.neu.right - 1);
@@ -204,6 +233,19 @@ async function layout(page) {
   assert.ok(Math.abs(at390.send.top - at390.neu.top) < 2, 'row 2 wraps at 390');
   await trainer.setViewport({ width: 412, height: 1180, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
   await trainer.click('#speed-skills-open');
+  await trainer.waitForFunction(function () {
+    var toast = document.getElementById('toast');
+    return toast && toast.classList.contains('show') && toast.textContent === 'Speed Skills is coming soon';
+  });
+  assert.strictEqual(await trainer.evaluate(function () { return location.hash; }), '#/workouts');
+  assert.strictEqual(await trainer.$('#level-note'), null);
+  assert.strictEqual(await trainer.$('#drill-name'), null);
+  await trainer.evaluate(function () {
+    var toast = document.getElementById('toast');
+    toast.classList.remove('show');
+    toast.textContent = '';
+  });
+  await trainer.click('#circuits-open');
   await trainer.waitForSelector('#level-note');
   const note = await trainer.$eval('#level-note', function (el) { return el.innerText; });
   assert.ok(note.indexOf('Your plan: Trainer') !== -1, note);
@@ -226,7 +268,11 @@ async function layout(page) {
   const master = await openTier(browser, 'master_trainer');
   const lead = await layout(master);
   assert.deepStrictEqual(lead.ids, ['circuits-open', 'speed-skills-open']);
-  assert.strictEqual(lead.speed.text, 'Speed Skills Master Trainer');
+  assert.strictEqual(lead.speed.text, 'Speed Skills Master Trainer Coming soon');
+  assert.strictEqual(lead.soon.text, 'Coming soon');
+  assert.strictEqual(lead.soon.inside, true);
+  assert.strictEqual(lead.soon.belowLabel, true);
+  assert.strictEqual(lead.soon.bg, 'rgb(254, 243, 199)');
   assert.strictEqual(lead.circuits.text, 'Circuits Master Trainer');
   assert.strictEqual(lead.runFill, 'currentColor');
   assert.strictEqual(lead.clock, clock);
@@ -253,6 +299,14 @@ async function layout(page) {
   assert.strictEqual(dark.titleSelect, 'none');
   await master.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
   await master.click('#speed-skills-open');
+  await master.waitForFunction(function () {
+    var toast = document.getElementById('toast');
+    return toast && toast.classList.contains('show') && toast.textContent === 'Speed Skills is coming soon';
+  });
+  assert.strictEqual(await master.evaluate(function () { return location.hash; }), '#/workouts');
+  assert.strictEqual(await master.$('#drill-name'), null);
+  assert.strictEqual(await master.$('#level-note'), null);
+  await master.evaluate(function () { location.hash = '#/drills/new'; });
   await master.waitForSelector('#drill-name');
   assert.strictEqual(await master.evaluate(function () { return location.hash; }), '#/drills/new');
   assert.strictEqual(await master.$eval('#title', function (el) { return el.textContent; }), 'New drill');
