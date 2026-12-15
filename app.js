@@ -5820,48 +5820,32 @@
       confirmText: confirmEl ? confirmEl.value : ''
     };
   }
-  function pointOnDeleteGo(e) {
-    var go = document.getElementById('delete-account-go');
-    if (!go || !e || (e.button != null && e.button !== 0)) return false;
-    if (e.target && e.target.closest && e.target.closest('#delete-account-go')) return true;
-    if (typeof e.clientX !== 'number' || typeof e.clientY !== 'number') return false;
-    var box = go.getBoundingClientRect();
-    return e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom;
-  }
-  function hitDeleteGo(e) {
-    var go = document.getElementById('delete-account-go');
-    if (!pointOnDeleteGo(e)) return false;
-    if (e.target && e.target.closest && e.target.closest('#delete-account-go')) return true;
-    // A press can start on a disabled button only while it ignores pointers.
-    return go.style.pointerEvents === 'none';
-  }
   function syncDeleteHint(password, confirmText) {
     var hint = document.getElementById('delete-account-err');
-    if (!hint || !window.WBDeleteAccount || !WBDeleteAccount.isSubmitHint) return;
+    if (!hint || !hint.classList.contains('is-on') || !window.WBDeleteAccount || !WBDeleteAccount.isSubmitHint) return;
     if (!WBDeleteAccount.isSubmitHint(hint.textContent)) return;
     var next = WBDeleteAccount.submitHint(password, confirmText);
-    if (!next) hint.remove();
-    else hint.textContent = next;
+    if (!next) {
+      hint.textContent = '';
+      hint.classList.remove('is-on');
+    } else hint.textContent = next;
   }
   function syncDeleteSubmit() {
     var btn = document.getElementById('delete-account-go');
     if (!btn || !window.WBDeleteAccount) return;
     var fields = deleteFieldValues();
-    var ready = !deleteBusy && WBDeleteAccount.canSubmit(fields.password, fields.confirmText);
-    btn.disabled = !ready;
-    // A disabled control swallows the tap. Let that tap reach the sheet instead.
-    btn.style.pointerEvents = btn.disabled ? 'none' : '';
+    if (deleteBusy) return;
+    var ready = WBDeleteAccount.canSubmit(fields.password, fields.confirmText);
+    btn.disabled = false;
+    if (ready) btn.removeAttribute('aria-disabled');
+    else btn.setAttribute('aria-disabled', 'true');
     syncDeleteHint(fields.password, fields.confirmText);
   }
   function showDeleteError(msg) {
-    var host = document.querySelector('#delete-account-sheet .pv-sheet-card');
-    if (!host) return;
-    var old = document.getElementById('delete-account-err');
-    if (old) old.remove();
-    var go = document.getElementById('delete-account-go');
-    var html = '<p class="errs" id="delete-account-err">' + esc(msg) + '</p>';
-    if (go) go.insertAdjacentHTML('beforebegin', html);
-    else host.insertAdjacentHTML('beforeend', html);
+    var err = document.getElementById('delete-account-err');
+    if (!err) return;
+    err.textContent = msg;
+    err.classList.add('is-on');
   }
   function paintDeleteSheet(profile, admin) {
     if (!accountSettingsPage()) return;
@@ -5885,7 +5869,8 @@
       h += '<input id="delete-password" type="password" autocomplete="current-password" required>';
       h += '<label for="delete-confirm">Type DELETE to confirm</label>';
       h += '<input id="delete-confirm" name="account-delete-phrase" type="text" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" required>';
-      h += '<button type="button" id="delete-account-go" disabled>Delete my account</button>';
+      h += '<button type="button" id="delete-account-go" aria-disabled="true">Delete my account</button>';
+      h += '<p class="errs" id="delete-account-err"></p>';
       h += '<button type="button" id="delete-account-cancel">Cancel</button>';
     }
     h += '</div></div>';
@@ -5894,38 +5879,16 @@
     if (!sheet) return;
     if (window.WBSheetDrag) WBSheetDrag.bind(sheet, closeDeleteAccount);
     sheet.addEventListener('click', function (e) {
-      if (e.target && e.target.id === 'delete-account-sheet') closeDeleteAccount();
+      if (e.target && e.target.id === 'delete-account-sheet') return closeDeleteAccount();
+      if (e.target && e.target.closest && e.target.closest('#delete-account-cancel')) closeDeleteAccount();
     });
-    var pressOnGo = false;
-    function noteDeletePress(e) {
-      // mousedown follows pointerdown. Blur may enable the button in between,
-      // and that must not erase a press that already started on it.
-      if (e.type === 'mousedown' && pressOnGo) return;
-      pressOnGo = hitDeleteGo(e);
-    }
-    function noteDeleteRelease(e) {
-      if (!pressOnGo) return;
-      pressOnGo = pointOnDeleteGo(e);
-    }
-    sheet.addEventListener('pointerdown', noteDeletePress, true);
-    sheet.addEventListener('mousedown', noteDeletePress, true);
-    sheet.addEventListener('pointerup', noteDeleteRelease, true);
-    sheet.addEventListener('mouseup', noteDeleteRelease, true);
-    sheet.addEventListener('pointercancel', function () { pressOnGo = false; }, true);
     sheet.addEventListener('input', syncDeleteSubmit);
     sheet.addEventListener('change', syncDeleteSubmit);
     sheet.addEventListener('keyup', syncDeleteSubmit);
     sheet.addEventListener('paste', function () { setTimeout(syncDeleteSubmit, 0); });
     sheet.addEventListener('blur', syncDeleteSubmit, true);
-    sheet.addEventListener('click', function (e) {
-      var startedOnGo = pressOnGo;
-      pressOnGo = false;
-      if (e.target && e.target.closest && e.target.closest('#delete-account-cancel')) return closeDeleteAccount();
-      if (e.target && e.target.closest && e.target.closest('#delete-account-go')) return submitDeleteAccount();
-      // The click target stays the card when the button was ignoring pointers
-      // at press time, even if blur enabled it before this click.
-      if (startedOnGo && pointOnDeleteGo(e)) return submitDeleteAccount();
-    });
+    var goBtn = document.getElementById('delete-account-go');
+    if (goBtn) goBtn.addEventListener('click', submitDeleteAccount);
     syncDeleteSubmit();
   }
   function openDeleteAccount(profile) {
@@ -6015,7 +5978,6 @@
     if (sheet) sheet.classList.add('is-busy');
     if (btn) {
       btn.disabled = true;
-      btn.style.pointerEvents = 'none';
       btn.setAttribute('aria-busy', 'true');
       btn.innerHTML = window.WBSpinner ? WBSpinner.html({ label: 'Deleting account' }) : 'Deleting…';
     }

@@ -173,6 +173,17 @@ var paintFn = app.slice(app.indexOf('function paintDeleteSheet'), app.indexOf('f
   assert.ok(paintFn.indexOf(bit) !== -1, bit);
 });
 assert.ok(paintFn.indexOf("addEventListener('paste'") !== -1);
+assert.ok(paintFn.indexOf("goBtn.addEventListener('click', submitDeleteAccount)") !== -1);
+assert.strictEqual(paintFn.split('submitDeleteAccount').length - 1, 1);
+assert.strictEqual(paintFn.indexOf('hitDeleteGo'), -1);
+assert.strictEqual(paintFn.indexOf('pointOnDeleteGo'), -1);
+assert.strictEqual(paintFn.indexOf('pressOnGo'), -1);
+assert.strictEqual(paintFn.indexOf('pointerEvents'), -1);
+assert.ok(paintFn.indexOf('aria-disabled="true"') !== -1);
+var syncFn = app.slice(app.indexOf('function syncDeleteSubmit'), app.indexOf('function showDeleteError'));
+assert.strictEqual(syncFn.indexOf('pointerEvents'), -1);
+assert.strictEqual(syncFn.indexOf('.disabled = !'), -1);
+assert.ok(syncFn.indexOf("setAttribute('aria-disabled', 'true')") !== -1);
 var submitFn = app.slice(app.indexOf('function submitDeleteAccount'), app.indexOf('function drawAccount(session'));
 assert.ok(submitFn.indexOf('syncDeleteSubmit()') !== -1);
 assert.ok(submitFn.indexOf('showDeleteError(WBDeleteAccount.submitHint(') !== -1);
