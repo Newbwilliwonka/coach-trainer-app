@@ -102,17 +102,19 @@ function workout(name) {
       var lr = label.getBoundingClientRect();
       var tr = time.getBoundingClientRect();
       var nr = pen.getBoundingClientRect();
+      var gapMid = (lr.right + pr.right) / 2;
+      var penMid = (nr.left + nr.right) / 2;
       return {
-        beside: nr.left >= lr.right - 1 && nr.left < lr.right + 24,
-        labelCenter: Math.abs((lr.left + lr.right) / 2 - (pr.left + pr.right) / 2) < 8,
-        timeCenter: Math.abs((tr.left + tr.right) / 2 - (pr.left + pr.right) / 2) < 10,
-        outside: nr.left >= lr.right - 1
+        clear: nr.left > lr.right + 4,
+        inGap: Math.abs(penMid - gapMid) < 14,
+        labelCenter: Math.abs((lr.left + lr.right) / 2 - (pr.left + pr.right) / 2) < 10,
+        timeCenter: Math.abs((tr.left + tr.right) / 2 - (pr.left + pr.right) / 2) < 12
       };
     });
   });
   pens.forEach(function (row) {
-    assert.strictEqual(row.beside, true);
-    assert.strictEqual(row.outside, true);
+    assert.strictEqual(row.clear, true);
+    assert.strictEqual(row.inGap, true);
     assert.strictEqual(row.labelCenter, true);
     assert.strictEqual(row.timeCenter, true);
   });

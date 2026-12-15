@@ -152,8 +152,10 @@ const okTimes = P.validTimes('9:00', '10:30');
 assert.strictEqual(okTimes.ok, true);
 assert.strictEqual(okTimes.start, '09:00');
 assert.strictEqual(okTimes.end, '10:30');
-assert.strictEqual(P.formatRange('09:00', '10:30'), '9:00–10:30 AM');
-assert.strictEqual(P.formatRange('09:00', '13:00'), '9:00 AM–1:00 PM');
+assert.strictEqual(P.formatRange('09:00', '10:30'), '9–10:30 AM');
+assert.strictEqual(P.formatRange('09:00', '13:00'), '9 AM–1 PM');
+assert.strictEqual(P.formatRange('09:30', '10:00'), '9:30–10 AM');
+assert.strictEqual(P.formatRange('09:00', '12:15'), '9 AM–12:15 PM');
 assert.strictEqual(P.formatRange('13:15', '14:45'), '1:15–2:45 PM');
 
 assert.deepStrictEqual(P.clock12('00:00'), { text: '12:00', ap: 'AM' });

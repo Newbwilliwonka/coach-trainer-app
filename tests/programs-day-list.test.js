@@ -114,9 +114,9 @@ async function stub(page, extra) {
     });
   }
   const expected = [
-    { name: 'Morning lift', when: '7:00–8:00 AM', kind: 'solo', done: true, client: '', slot: true },
-    { name: 'Midday core', when: '11:30 AM–12:00 PM', kind: 'solo', done: false, client: '', slot: true },
-    { name: 'Evening strength', when: '3:00–4:15 PM', kind: 'trainer', done: false, client: '', slot: true }
+    { name: 'Morning lift', when: '7–8 AM', kind: 'solo', done: true, client: '', slot: true },
+    { name: 'Midday core', when: '11:30 AM–12 PM', kind: 'solo', done: false, client: '', slot: true },
+    { name: 'Evening strength', when: '3–4:15 PM', kind: 'trainer', done: false, client: '', slot: true }
   ];
   async function openToday(page) {
     await page.evaluate(function () {
@@ -258,7 +258,7 @@ async function stub(page, extra) {
   assert.strictEqual(clientOne.presence, false);
   assert.strictEqual(clientOne.times, 0);
   assert.strictEqual(clientOne.add, false);
-  assert.strictEqual(clientOne.when, '7:00–8:00 AM');
+  assert.strictEqual(clientOne.when, '7–8 AM');
   await client.evaluate(function () { return window.WBPreview.back(); });
   await client.waitForFunction(function () { return document.querySelectorAll('.pv-day-row').length === 3; });
   await client.evaluate(function () { return window.WBPreview.back(); });
@@ -347,7 +347,7 @@ async function stub(page, extra) {
     'Evening strength Sam'
   ]);
   assert.ok(named.every(function (row) { return row.client === 'Sam' && row.slot; }));
-  assert.strictEqual(await trainer.$eval('#pv-day-sheet .pv-day-row', function (el) { return el.getAttribute('aria-label'); }), 'Morning lift, 7:00–8:00 AM, Solo, Sam');
+  assert.strictEqual(await trainer.$eval('#pv-day-sheet .pv-day-row', function (el) { return el.getAttribute('aria-label'); }), 'Morning lift, 7–8 AM, Solo, Sam');
   await trainer.screenshot({ path: path.join(ART, 'programs_day_client_name.png') });
   await trainer.evaluate(function () { return window.WBPreview.back(); });
   await trainer.waitForFunction(function () { return !document.getElementById('pv-sheet'); });

@@ -597,7 +597,8 @@ async function shot(page, name) {
   await page.click('[data-act=view]');
   await page.waitForFunction(function () { return /\/view\?from=list$/.test(location.hash); });
   await page.waitForSelector('#circuit-clients h2');
-  assert.strictEqual(await page.$eval('#circuit-clients h2', function (el) { return el.textContent; }), 'You');
+  assert.strictEqual(await page.$eval('#circuit-clients h2', function (el) { return el.textContent; }), 'Clients');
+  assert.ok(await page.$('#circuit-clients [aria-label="Ada Client"]'));
   assert.strictEqual(await page.$eval('[data-act=pause]', function (el) { return el.disabled; }), true);
   assert.strictEqual(await page.$('[data-bench]'), null);
   const beforeTrial = await page.evaluate(function () {
@@ -615,7 +616,7 @@ async function shot(page, name) {
     var bench = document.querySelector('.circuit-bench');
     var time = document.getElementById('c-time');
     return round && round.textContent === 'Round 1/6' && time && time.textContent === '1:00'
-      && bench && bench.innerText.indexOf('Coach') !== -1
+      && bench && bench.innerText.indexOf('Ada') !== -1
       && document.querySelector('[data-act=pause]') && !document.querySelector('[data-act=pause]').disabled
       && document.querySelector('[data-act=skip]');
   });
@@ -629,7 +630,7 @@ async function shot(page, name) {
     }
   });
   await page.waitForSelector('#circuit-summary');
-  assert.ok((await page.$eval('#circuit-summary', function (el) { return el.innerText; })).indexOf('Coach Lee') !== -1);
+  assert.ok((await page.$eval('#circuit-summary', function (el) { return el.innerText; })).indexOf('Ada Client') !== -1);
   const afterTrial = await page.evaluate(function () {
     return {
       live: localStorage.getItem('wb.circuit.live'),
@@ -856,7 +857,7 @@ async function shot(page, name) {
     return /#\/circuits\/[^/?]+\/view\?/.test(location.hash) && location.hash.indexOf('from=calendar') !== -1;
   });
   await page.waitForSelector('#circuit-clients h2');
-  assert.strictEqual(await page.$eval('#circuit-clients h2', function (el) { return el.textContent; }), 'You');
+  assert.strictEqual(await page.$eval('#circuit-clients h2', function (el) { return el.textContent; }), 'Clients');
   assert.ok((await page.evaluate(function () { return localStorage.getItem('wb.circuit.live') || ''; })).indexOf('Live class') !== -1);
   await page.click('#back');
   await page.waitForSelector('#pv-client');
@@ -1113,7 +1114,7 @@ async function shot(page, name) {
   await enthusiast.waitForFunction(function () {
     var sheet = document.getElementById('pv-day-sheet');
     var text = sheet ? sheet.innerText : '';
-    return text.indexOf('Evening class') !== -1 && text.indexOf('Saturday class') === -1 && text.indexOf('6:00') !== -1
+    return text.indexOf('Evening class') !== -1 && text.indexOf('Saturday class') === -1 && text.indexOf('6–7 PM') !== -1
       && sheet.querySelector('[data-view-wo]') && !sheet.querySelector('[data-run], [data-sheet=remove], [data-time]');
   });
   await enthusiast.evaluateOnNewDocument(function () {

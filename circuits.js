@@ -286,8 +286,8 @@
   function kickerHtml(kind, label, penFor) {
     var text = kind === 'move'
       ? '<span class="circuit-pill move">Move</span>'
-      : (kind === 'rounds' ? '<span class="circuit-pill rounds">' + esc(label) + '</span>' : '<span class="circuit-kicker-label">' + esc(label) + '</span>');
-    return '<div class="kicker"><span class="circuit-kicker-anchor">' + text + penHtml(penFor, label) + '</span></div>';
+      : (kind === 'rounds' ? '<span class="circuit-pill rounds">' + esc(label) + '</span>' : '<span class="circuit-pill work">' + esc(label) + '</span>');
+    return '<div class="kicker"><span class="circuit-kicker-side" aria-hidden="true"></span><span class="circuit-kicker-anchor">' + text + '</span><span class="circuit-kicker-side">' + penHtml(penFor, label) + '</span></div>';
   }
   function phaseHtml(kind, label, minId, secId, minVal, secVal) {
     return '<div class="circuit-phase ' + kind + '">' + kickerHtml(kind, label, minId) + '<div class="time wb-digits">' +
@@ -361,7 +361,7 @@
     });
     if (flowReady() && C.boardFlow) return paintFlowArrows(svg, tiles);
     var lift = draggingId();
-    var html = '<defs><marker id="circuit-arrowhead" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 Z" fill="#1e293b" stroke="#fff" stroke-width="2"></path></marker></defs>';
+    var html = '<defs><marker id="circuit-arrowhead" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 Z" fill="#047857" stroke="#fff" stroke-width="2"></path></marker></defs>';
     C.loopEdges(draft.order).forEach(function (edge) {
       if (lift && (edge.from === lift || edge.to === lift)) return;
       var a = tiles[edge.from];
@@ -371,12 +371,12 @@
       if (!points || points.length < 2) return;
       html += '<polyline points="' + points.map(function (p) {
         return p[0].toFixed(1) + ',' + p[1].toFixed(1);
-      }).join(' ') + '" fill="none" stroke="#1e293b" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#circuit-arrowhead)"></polyline>';
+      }).join(' ') + '" fill="none" stroke="#047857" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#circuit-arrowhead)"></polyline>';
     });
     svg.innerHTML = html;
   }
   function flowTriangle(cx, cy, dir) {
-    var s = 10;
+    var s = 16;
     var pts;
     if (dir === 'right') pts = [[cx - s * 0.45, cy - s * 0.5], [cx + s * 0.55, cy], [cx - s * 0.45, cy + s * 0.5]];
     else if (dir === 'left') pts = [[cx + s * 0.45, cy - s * 0.5], [cx - s * 0.55, cy], [cx + s * 0.45, cy + s * 0.5]];
@@ -384,7 +384,7 @@
     else pts = [[cx - s * 0.5, cy + s * 0.45], [cx + s * 0.5, cy + s * 0.45], [cx, cy - s * 0.55]];
     return '<polygon class="flow-gap" points="' + pts.map(function (p) {
       return p[0].toFixed(1) + ',' + p[1].toFixed(1);
-    }).join(' ') + '" fill="#1e293b" stroke="#fff" stroke-width="3" stroke-linejoin="round"></polygon>';
+    }).join(' ') + '" fill="#047857" stroke="#fff" stroke-width="3" stroke-linejoin="round"></polygon>';
   }
   function paintFlowArrows(svg, tiles) {
     var lift = draggingId();
@@ -406,7 +406,7 @@
       if (flow.back.line && flow.back.line.length > 1) {
         html += '<polyline class="flow-back-line" points="' + flow.back.line.map(function (p) {
           return p[0].toFixed(1) + ',' + p[1].toFixed(1);
-        }).join(' ') + '" fill="none" stroke="#1e293b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"></polyline>';
+        }).join(' ') + '" fill="none" stroke="#047857" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"></polyline>';
       }
       html += flowTriangle(flow.back.x, flow.back.y, flow.back.dir).replace('flow-gap', 'flow-back');
     }

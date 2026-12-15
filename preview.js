@@ -495,7 +495,7 @@
       '<div class="name">' + esc(name) + '</div>' +
       (who ? '<div class="pv-who" data-client-slot="1">' + esc(who) + '</div>' : '') +
       (when ? '<div class="pv-when">' + esc(when) + '</div>' : '') +
-      '<div class="mute">' + esc(presenceLabel(kind)) + '</div></div>';
+      '</div>';
   }
   function extraCard(row) {
     var name = loggedName(row);
@@ -919,6 +919,11 @@
     var kind = row.presence === 'trainer' ? 'trainer' : 'solo';
     var draft = (state.sheet.drafts && state.sheet.drafts[row.id]) || { start: row.start || '', end: row.end || '', error: '' };
     var h = '<div class="pv-slot">';
+    if (row.guestCircuit && !editing) {
+      h += '<div class="pv-circuit-line"><span class="name">' + esc(name) + '</span><span class="pv-when">' + esc(when) + '</span></div>';
+      if (actions.indexOf('view') >= 0) h += '<button type="button" class="pri pv-new-btn" data-view-wo="' + esc(row.workoutId) + '" data-entry="' + esc(row.id) + '">View</button>';
+      return h + openErrorHtml() + '</div>';
+    }
     h += '<h3 class="name pv-slot-title">' + ico(kind) + '<span>' + esc(name) + '</span></h3><p class="mute">' + esc(prettyDate(row.date)) + ' · ' + esc(presenceLabel(kind)) + '</p>';
     if (editing) h += presenceChoice('pv-presence-' + row.id, kind, row.id);
     if (editing) {

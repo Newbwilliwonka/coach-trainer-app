@@ -250,10 +250,11 @@
     var a = parseClock(start);
     var b = parseClock(end);
     if (a == null || b == null) return '';
+    function shown(clock) { return String(clock.text || '').replace(/:00$/, ''); }
     var left = formatClock(a);
     var right = formatClock(b);
-    if (left.ap === right.ap) return left.text + '–' + right.text + ' ' + left.ap;
-    return left.text + ' ' + left.ap + '–' + right.text + ' ' + right.ap;
+    if (left.ap === right.ap) return shown(left) + '–' + shown(right) + ' ' + left.ap;
+    return shown(left) + ' ' + left.ap + '–' + shown(right) + ' ' + right.ap;
   }
   function byStart(rows) {
     return (rows || []).slice().sort(function (a, b) {

@@ -144,7 +144,7 @@
   }
   function isList() { return !!(doc && doc.format === 'list'); }
   function previewTag() {
-    return '<span class="tag" id="pv-not-tracked"><svg class="pl-eye" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>Preview, not tracked</span>';
+    return '<span class="tag" id="pv-not-tracked">Preview, not tracked</span>';
   }
   function personButton(person, picked, compact) {
     var C = model();
@@ -194,9 +194,8 @@
     return { work: work, move: move, info: info };
   }
   function workLabel() {
-    if (mode !== 'live') return 'Work';
     var info = phaseNow();
-    if (info && info.name === 'move') return '<span class="circuit-pill work is-next">Work</span>';
+    if (mode === 'live' && info && info.name === 'move') return '<span class="circuit-pill work is-next">Work</span>';
     return '<span class="circuit-pill work">Work</span>';
   }
   function moveLabel() {
@@ -205,27 +204,36 @@
     if (info && info.name === 'move') return '<span class="circuit-pill move">Move</span>';
     return '<span class="circuit-pill move is-next">Move</span>';
   }
+  function phaseFill(which) {
+    if (!played || !state) return '0%';
+    var info = phaseNow();
+    if (!info || !info.dur || info.name === 'done') return '0%';
+    var on = which === 'move' ? info.name === 'move' : (info.name === 'work' || info.name === 'standoff');
+    if (!on) return '0%';
+    return Math.max(0, Math.min(100, (state.elapsedMs - info.phaseStart) / info.dur * 100)).toFixed(1) + '%';
+  }
+  function phaseBar(which) {
+    if (!played || !state) return '';
+    var info = phaseNow();
+    if (!info || info.name === 'done') return '';
+    var on = which === 'move' ? info.name === 'move' : (info.name === 'work' || info.name === 'standoff');
+    if (!on) return '';
+    var id = which === 'move' ? 'c-move-bar' : 'c-bar';
+    return '<div class="circuit-phase-bar" aria-hidden="true"><i id="' + id + '" style="width:' + phaseFill(which) + '"></i></div>';
+  }
   function topHtml() {
     var times = shownTimes();
     var info = times.info;
     var armed = mode === 'live';
     var playLabel = running ? 'Pause' : (played ? 'Resume' : 'Play');
     return '<div class="circuit-top" id="circuit-top">' +
-      '<div class="circuit-phase work"><div class="kicker">' + workLabel() + '</div><div class="time wb-digits" id="c-time">' + times.work + '</div></div>' +
-      '<div class="circuit-phase move"><div class="kicker">' + moveLabel() + '</div><div class="time wb-digits" id="c-move">' + times.move + '</div></div>' +
+      '<div class="circuit-phase work"><div class="kicker">' + workLabel() + '</div><div class="time wb-digits" id="c-time">' + times.work + '</div>' + phaseBar('work') + '</div>' +
+      '<div class="circuit-phase move"><div class="kicker">' + moveLabel() + '</div><div class="time wb-digits" id="c-move">' + times.move + '</div>' + phaseBar('move') + '</div>' +
       '<div class="circuit-phase round"><div class="kicker"><span class="circuit-pill rounds" id="c-round">' + esc(roundLabel(info)) + '</span></div>' +
       '<div class="circuit-plays">' +
       '<button type="button" class="circuit-play" data-act="pause" aria-label="' + playLabel + '"' + (armed ? '' : ' disabled') + '>' + (running ? iconPause() : iconPlay()) + '</button>' +
       '<button type="button" class="circuit-play" data-act="skip" aria-label="Skip"' + (armed ? '' : ' disabled') + '>' + iconSkip() + '</button>' +
       '</div></div></div>';
-  }
-  function barHtml() {
-    if (!played || !state) return '';
-    var info = phaseNow();
-    if (!info || !info.dur || info.name === 'done') return '';
-    var pct = Math.max(0, Math.min(1, (state.elapsedMs - info.phaseStart) / info.dur));
-    var moveOn = info.name === 'move';
-    return '<div class="circuit-bar' + (moveOn ? ' is-move' : '') + '" id="c-bar-wrap"><i id="c-bar" style="width:' + (pct * 100).toFixed(1) + '%"></i></div>';
   }
   function stationName(station) {
     return station.exercise && station.exercise.name ? station.exercise.name : 'Station';
@@ -251,9 +259,7 @@
   }
   function facesHtml(stationId) {
     var people = peopleAtStation(stationId);
-    var spots = views().filter(function (person) { return person.spotId === stationId; });
-    if (spots.length > 1) spots = spots.slice(0, 1);
-    if (!people.length && !spots.length) return '<div class="c-faces"></div>';
+    if (!people.length) return '<div class="c-faces"></div>';
     var shown = people.slice(0, 2);
     var extra = people.length - shown.length;
     var h = '<div class="c-faces">';
@@ -261,7 +267,6 @@
     if (extra > 0) {
       h += '<button type="button" class="c-plus' + (plusKey === stationId ? ' is-open' : '') + '" data-act="plus" data-station="' + esc(stationId) + '" aria-label="Show ' + people.length + ' clients">+' + extra + '</button>';
     }
-    spots.forEach(function (person) { h += spotHtml(person); });
     return h + '</div>';
   }
   function faceBoxInner(stationId) {
@@ -327,10 +332,11 @@
   function clientsHtml() {
     if (mode !== 'place') return '';
     var pending = views().filter(function (person) { return !person.stationId && !person.benched; });
-    var you = !tracking;
+    var you = !!guest;
     var h = '<div class="circuit-rule"></div><div class="circuit-clients" id="circuit-clients"><div class="circuit-section"><h2>' + (you ? 'You' : 'Clients') + '</h2>';
     if (!you) h += '<button type="button" class="circuit-sm ghost" data-act="manual-open">+ Manual client</button>';
     h += '</div>';
+    if (you) h += '<p class="circuit-hint" id="circuit-hint">Drag your face to your station.</p>';
     if (formError) h += '<p class="errs" id="circuit-err">' + esc(formError) + '</p>';
     h += '<div class="circuit-people-wrap"><div class="circuit-people' + (you ? ' is-you' : '') + '">';
     pending.forEach(function (person) { h += personButton(person, selected === person.key, false); });
@@ -350,8 +356,9 @@
     var station = (doc.stations || []).filter(function (s) { return s && s.id === plusKey; })[0];
     var people = peopleAtStation(plusKey);
     if (!station || people.length < 3) return '';
-    var h = '<div class="circuit-plus-pop" id="circuit-plus" role="dialog"><span class="circuit-plus-caret" aria-hidden="true"></span>' +
-      '<div class="circuit-plus-title">' + esc(stationName(station)) + ' · ' + people.length + (people.length === 1 ? ' client' : ' clients') + '</div>';
+    var h = '<div class="circuit-plus-pop" id="circuit-plus" role="dialog">' +
+      '<div class="circuit-plus-title">' + esc(stationName(station)) + ' · ' + people.length + (people.length === 1 ? ' client' : ' clients') + '</div>' +
+      '<div class="circuit-plus-rule"></div><span class="circuit-plus-caret" aria-hidden="true"></span>';
     people.forEach(function (person) {
       var color = person.manual ? '' : model().avatarColor(person.name);
       h += '<div class="circuit-plus-row"><span class="c-ava' + (person.manual ? ' is-manual' : '') + '"' +
@@ -387,11 +394,13 @@
     var work = document.getElementById('c-time');
     var move = document.getElementById('c-move');
     var round = document.getElementById('c-round');
-    var bar = document.getElementById('c-bar');
+    var workBar = document.getElementById('c-bar');
+    var moveBar = document.getElementById('c-move-bar');
     if (work) work.textContent = times.work;
     if (move) move.textContent = times.move;
     if (round && info) round.textContent = roundLabel(info);
-    if (bar && info && info.dur) bar.style.width = Math.max(0, Math.min(100, (state.elapsedMs - info.phaseStart) / info.dur * 100)) + '%';
+    if (workBar) workBar.style.width = phaseFill('work');
+    if (moveBar) moveBar.style.width = phaseFill('move');
   }
   function placePlus() {
     var pop = document.getElementById('circuit-plus');
@@ -403,7 +412,11 @@
     if (left < 8) left = 8;
     if (left + width > window.innerWidth - 8) left = window.innerWidth - width - 8;
     pop.style.left = left + 'px';
-    pop.style.top = (r.bottom + 8) + 'px';
+    pop.style.top = '0px';
+    var height = pop.offsetHeight || 80;
+    var top = r.top - height - 10;
+    if (top < 56) top = 56;
+    pop.style.top = top + 'px';
     var caret = pop.querySelector('.circuit-plus-caret');
     if (caret) {
       var at = r.left + r.width / 2 - left - 6;
@@ -423,12 +436,10 @@
       stopArrows();
       return;
     }
-    var note = tracking ? 'Drag your clients to their station.' : 'Drag your face to your station.';
     var h = '<div class="circuit-live" id="circuit-live"' + (tracking ? '' : ' data-track="0"') + '>';
     h += topHtml();
-    h += barHtml();
     h += isList() ? listHtml() : gridHtml();
-    h += '<p class="circuit-hint" id="circuit-hint">' + note + '</p>';
+    if (mode === 'place' && !guest) h += '<p class="circuit-hint" id="circuit-hint">Drag your clients to their station.</p>';
     if (mode === 'place') h += clientsHtml();
     else h += benchHtml();
     if (mode === 'place') {
@@ -496,7 +507,7 @@
       tiles[tile.getAttribute('data-station')] = box;
     });
     if (stepsAdjacent() && C.boardFlow) return paintFlowArrows(svg, tiles);
-    var html = '<defs><marker id="session-arrowhead" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 Z" fill="#1e293b"></path></marker></defs>';
+    var html = '<defs><marker id="session-arrowhead" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 Z" fill="#047857"></path></marker></defs>';
     C.loopEdges(doc.order).forEach(function (edge) {
       var a = tiles[edge.from];
       var b = tiles[edge.to];
@@ -505,12 +516,12 @@
       if (!points || points.length < 2) return;
       html += '<polyline points="' + points.map(function (p) {
         return p[0].toFixed(1) + ',' + p[1].toFixed(1);
-      }).join(' ') + '" fill="none" stroke="#1e293b" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#session-arrowhead)"></polyline>';
+      }).join(' ') + '" fill="none" stroke="#047857" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#session-arrowhead)"></polyline>';
     });
     svg.innerHTML = html;
   }
   function flowTriangle(cx, cy, dir) {
-    var s = 10;
+    var s = 16;
     var pts;
     if (dir === 'right') pts = [[cx - s * 0.45, cy - s * 0.5], [cx + s * 0.55, cy], [cx - s * 0.45, cy + s * 0.5]];
     else if (dir === 'left') pts = [[cx + s * 0.45, cy - s * 0.5], [cx - s * 0.55, cy], [cx + s * 0.45, cy + s * 0.5]];
@@ -518,7 +529,7 @@
     else pts = [[cx - s * 0.5, cy + s * 0.45], [cx + s * 0.5, cy + s * 0.45], [cx, cy - s * 0.55]];
     return '<polygon class="flow-gap" points="' + pts.map(function (p) {
       return p[0].toFixed(1) + ',' + p[1].toFixed(1);
-    }).join(' ') + '" fill="#1e293b" stroke="#fff" stroke-width="4" stroke-linejoin="round"></polygon>';
+    }).join(' ') + '" fill="#047857" stroke="#fff" stroke-width="4" stroke-linejoin="round"></polygon>';
   }
   function paintFlowArrows(svg, tiles) {
     var boxes = [];
@@ -534,7 +545,7 @@
       if (flow.back.line && flow.back.line.length > 1) {
         html += '<polyline class="flow-back-line" points="' + flow.back.line.map(function (p) {
           return p[0].toFixed(1) + ',' + p[1].toFixed(1);
-        }).join(' ') + '" fill="none" stroke="#1e293b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"></polyline>';
+        }).join(' ') + '" fill="none" stroke="#047857" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"></polyline>';
       }
       html += flowTriangle(flow.back.x, flow.back.y, flow.back.dir).replace('flow-gap', 'flow-back');
     }
@@ -806,8 +817,38 @@
     persist();
     paint();
   }
+  function roundNow(st) {
+    var info = model().phaseInfo(st.elapsedMs, st.clock);
+    if (!info || info.name === 'standoff') return 1;
+    return info.round || st.round || 1;
+  }
+  function startIndexFor(order, stationId, round) {
+    var list = order || [];
+    var n = list.length;
+    var target = list.indexOf(stationId);
+    if (target < 0 || !n) return 0;
+    var r = Math.floor(Number(round) || 1);
+    return ((target - (r - 1)) % n + n) % n;
+  }
+  function moveLiveTo(key, stationId) {
+    if (mode !== 'live' || !state || !stationId) return;
+    var nowMs = running ? liveElapsed() : state.elapsedMs;
+    var held = model().benchPerson(state, key, nowMs);
+    var person = null;
+    (held.people || []).forEach(function (p) { if (p && p.key === key) person = p; });
+    if (!person) return;
+    person.startIndex = startIndexFor(held.order, stationId, roundNow(held));
+    person.benched = true;
+    state = model().rejoinPerson(held, key, held.elapsedMs);
+    syncAnchor();
+    toneMark = state.elapsedMs;
+    selected = '';
+    persist();
+    paint();
+    if (running) kick();
+  }
   function onManual() {
-    if (!tracking || mode !== 'place' || !doc) return;
+    if (guest || mode !== 'place' || !doc) return;
     var typed = '';
     try { typed = window.prompt('Client name') || ''; } catch (e) { typed = ''; }
     if (!typed) return;
@@ -966,10 +1007,7 @@
       if (hit.kind === 'bench') return benchKey(key);
       if (hit.kind === 'clients' && mode === 'place') return unplaceKey(key);
       if (hit.kind === 'station' && mode === 'place') return placeKey(key, hit.id);
-      if (hit.kind === 'station' && mode === 'live') {
-        var person = findLive(key);
-        if (person && person.benched) return rejoinKey(key);
-      }
+      if (hit.kind === 'station' && mode === 'live') return moveLiveTo(key, hit.id);
     }
     drag = true;
     document.addEventListener('pointermove', move);
@@ -1023,8 +1061,7 @@
     var stationId = station.getAttribute('data-station');
     if (!stationId) return;
     if (mode === 'place') return placeKey(selected, stationId);
-    var again = findLive(selected);
-    if (again && again.benched) rejoinKey(selected);
+    if (mode === 'live') return moveLiveTo(selected, stationId);
   }
   function onVis() {
     if (!ctx || mode !== 'live') return;
@@ -1205,7 +1242,7 @@
     Promise.all([
       Promise.resolve(pending),
       ensureRunner(),
-      tracking ? readRoster() : Promise.resolve([]),
+      readRoster(),
       readProfile()
     ]).then(function (pair) {
       if (token !== loadToken || !ctx) return;
@@ -1213,11 +1250,6 @@
       if (!row) return showError('That circuit was not found.');
       var opened = model().fromRow(row);
       if (!opened.ok) return showError(opened.errors && opened.errors[0] || 'That circuit could not be opened.');
-      if (!tracking) {
-        var person = viewerFrom(pair[1] || (pair[3] && pair[3].id) || '', pair[3]);
-        beginPlace(opened, person ? [person] : [], person);
-        return;
-      }
       beginPlace(opened, pair[2], null);
     }, function (err) {
       if (token !== loadToken || !ctx) return;

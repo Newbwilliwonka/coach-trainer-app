@@ -1276,10 +1276,14 @@ html.wb-app body.circuit-on.circuit-run::after{
 html.wb-app body.circuit-on.circuit-edit main,
 html.wb-app body.circuit-on.circuit-run main{background:transparent;padding:8px 12px 28px}
 body.circuit-on.circuit-edit .circuit-setup{gap:10px}
-body.circuit-on.circuit-edit .circuit-clock{height:49px;margin:0 -12px;padding:0;background:transparent;border:0;border-radius:0;box-shadow:none;border-bottom:1px solid rgba(17,24,39,.4)}
-body.circuit-on.circuit-edit .circuit-phase{justify-content:center;gap:1px;padding:2px 4px 3px}
-body.circuit-on.circuit-edit .circuit-phase .kicker{height:16px;margin:0;font-size:12px;font-weight:600;letter-spacing:0;text-transform:none;color:#111827;display:flex;align-items:center;justify-content:center}
+body.circuit-on.circuit-edit .circuit-clock{height:auto;min-height:64px;margin:0 -12px;padding:4px 0;background:transparent;border:0;border-radius:0;box-shadow:none;border-bottom:1px solid rgba(17,24,39,.4)}
+body.circuit-on.circuit-edit .circuit-phase{justify-content:center;gap:4px;padding:4px 8px}
+body.circuit-on.circuit-edit .circuit-phase+.circuit-phase{border-left:1px solid rgba(17,24,39,.28)}
+body.circuit-on.circuit-edit .circuit-phase .kicker{height:auto;min-height:18px;width:100%;margin:0;font-size:12px;font-weight:600;letter-spacing:0;text-transform:none;color:#111827;display:flex;align-items:center;justify-content:center}
+body.circuit-on.circuit-edit .circuit-kicker-side{flex:1;display:flex;align-items:center;justify-content:center;min-width:18px}
+body.circuit-on.circuit-edit .circuit-kicker-anchor{flex:none}
 body.circuit-on.circuit-edit .circuit-pill{height:16px;padding:0 8px;border-radius:999px;font-size:12px;font-weight:600;letter-spacing:0;text-transform:none;line-height:16px}
+body.circuit-on.circuit-edit .circuit-pill.work{background:#111827;color:#fff;border:0}
 body.circuit-on.circuit-edit .circuit-pill.move{background:#047857;color:#fff;border:0}
 body.circuit-on.circuit-edit .circuit-pill.rounds{background:#fff;color:#111827;box-shadow:inset 0 0 0 1px #d1d5db}
 body.circuit-on.circuit-edit .circuit-phase .time{align-items:center;gap:0}
@@ -1295,8 +1299,7 @@ body.circuit-on.circuit-edit .circuit-phase.work .time span{color:#111827}
 body.circuit-on.circuit-edit .circuit-phase.move .time input,
 body.circuit-on.circuit-edit .circuit-phase.move .time span{color:#047857}
 body.circuit-on.circuit-edit .circuit-phase.rounds input{color:#111827;text-align:center}
-body.circuit-on.circuit-edit .circuit-kicker-anchor{position:relative;display:inline-flex;align-items:center}
-body.circuit-on.circuit-edit button.circuit-pen{position:absolute;left:100%;top:50%;transform:translateY(-50%);width:18px;height:18px;min-width:18px;min-height:18px;margin:0 0 0 4px;padding:0;border:0;border-radius:0;background:transparent;color:#4b5563;font-size:13px;font-weight:700;line-height:1}
+body.circuit-on.circuit-edit button.circuit-pen{position:static;width:18px;height:18px;min-width:18px;min-height:18px;margin:0;padding:0;border:0;border-radius:0;background:transparent;color:#4b5563;font-size:13px;font-weight:700;line-height:1}
 body.circuit-on.circuit-edit .circuit-hint{margin:0;background:transparent;border:0;border-radius:0;padding:6px 8px;color:#111827;font-size:13px;font-weight:600;line-height:1.35;text-align:center}
 body.circuit-on.circuit-edit .circuit-section h2{font-size:16px;font-weight:700;letter-spacing:0;text-transform:none;color:#111827}
 body.circuit-on.circuit-edit .circuit-modes{display:flex;margin-left:auto;height:32px;border:1px solid #cbd5e1;border-radius:4px;overflow:hidden;background:#fff}
@@ -1358,12 +1361,12 @@ body.circuit-on.circuit-edit .circuit-actions{justify-content:flex-start;align-i
 body.circuit-on.circuit-edit .circuit-actions button.circuit-start{flex:none;width:180px;height:48px;min-height:48px;border-radius:4px}
 body.circuit-on.circuit-edit button.circuit-quiet{flex:none;width:auto;min-height:40px;color:#111827;font-size:16px;font-weight:600}
 body.circuit-on.circuit-run .circuit-live{gap:0}
-body.circuit-on.circuit-run .circuit-top{position:sticky;top:52px;z-index:4;display:flex;align-items:stretch;height:49px;margin:0 -12px 8px;border-bottom:1px solid rgba(17,24,39,.4);overflow:hidden;background:transparent}
+body.circuit-on.circuit-run .circuit-top{position:sticky;top:52px;z-index:4;display:flex;align-items:stretch;height:auto;min-height:68px;margin:0 -12px 8px;border-bottom:1px solid rgba(17,24,39,.4);overflow:hidden;background:transparent}
 body.circuit-on.circuit-run .circuit-top::before{content:"";position:absolute;left:0;right:0;top:-60px;height:776px;z-index:0;pointer-events:none;background-color:#c5d4e6;background-image:linear-gradient(180deg,rgba(197,212,230,.25) 0%,rgba(197,212,230,.12) 48%,rgba(197,212,230,.55) 100%),image-set(url("assets/bg/app-bg-phone.webp") type("image/webp"),url("assets/bg/app-bg-phone.jpg") type("image/jpeg"));background-repeat:no-repeat;background-size:100% 100%,cover;background-position:center top,center top}
 body.circuit-on.circuit-run .circuit-top>*{position:relative;z-index:1}
-body.circuit-on.circuit-run .circuit-phase{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:2px 4px 3px;border:0}
-body.circuit-on.circuit-run .circuit-phase+.circuit-phase{border-left:0}
-body.circuit-on.circuit-run .circuit-phase .kicker{height:16px;margin:0;font-size:12px;font-weight:600;letter-spacing:0;text-transform:none;color:#111827;display:flex;align-items:center;justify-content:center}
+body.circuit-on.circuit-run .circuit-phase{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:6px 8px 4px;border:0}
+body.circuit-on.circuit-run .circuit-phase+.circuit-phase{border-left:1px solid rgba(17,24,39,.28)}
+body.circuit-on.circuit-run .circuit-phase .kicker{height:auto;min-height:18px;margin:0;font-size:12px;font-weight:600;letter-spacing:0;text-transform:none;color:#111827;display:flex;align-items:center;justify-content:center}
 body.circuit-on.circuit-run .circuit-pill{height:16px;padding:0 8px;border-radius:999px;font-size:12px;font-weight:600;letter-spacing:0;text-transform:none;line-height:16px}
 body.circuit-on.circuit-run .circuit-pill.work{background:#111827;color:#fff;border:0;box-shadow:none}
 body.circuit-on.circuit-run .circuit-pill.work.is-next{background:#fff;color:#111827;box-shadow:inset 0 0 0 1px #d1d5db}
@@ -1372,14 +1375,14 @@ body.circuit-on.circuit-run .circuit-pill.move.is-next{background:#d1fae5;color:
 body.circuit-on.circuit-run .circuit-pill.rounds{background:#fff;color:#111827;box-shadow:inset 0 0 0 1px #d1d5db}
 body.circuit-on.circuit-run .circuit-phase .time{font-size:24px;font-weight:800;line-height:1;color:#111827}
 body.circuit-on.circuit-run .circuit-phase.move .time{color:#047857}
-body.circuit-on.circuit-run .circuit-plays{display:flex;align-items:center;justify-content:space-evenly;width:100%;height:24px}
-body.circuit-on.circuit-run button.circuit-play{width:auto;height:auto;min-width:0;min-height:0;margin:0;padding:4px 14px;border:0;border-radius:0;background:transparent;color:#111827;line-height:0}
+body.circuit-on.circuit-run .circuit-plays{display:flex;align-items:center;justify-content:space-evenly;width:100%;height:24px;gap:8px}
+body.circuit-on.circuit-run button.circuit-play{width:auto;height:24px;min-width:28px;min-height:24px;margin:0;padding:0 6px;border:0;border-radius:0;background:transparent;color:#111827;line-height:0}
 body.circuit-on.circuit-run button.circuit-play:disabled{color:#9ca3af;opacity:1}
-body.circuit-on.circuit-run button.circuit-play[data-act=pause] svg{width:14.2px;height:17px;display:block}
-body.circuit-on.circuit-run button.circuit-play[data-act=skip] svg{width:17px;height:17px;display:block}
-body.circuit-on.circuit-run .circuit-bar{height:4px;margin:0 -12px 8px;border-radius:0;background:#e5e7eb}
-body.circuit-on.circuit-run .circuit-bar i{background:#111827}
-body.circuit-on.circuit-run .circuit-bar.is-move i{background:#34d399}
+body.circuit-on.circuit-run button.circuit-play[data-act=pause] svg{width:20px;height:24px;display:block}
+body.circuit-on.circuit-run button.circuit-play[data-act=skip] svg{width:24px;height:24px;display:block}
+body.circuit-on.circuit-run .circuit-phase-bar{height:4px;width:calc(100% - 12px);margin:2px 6px 0;border-radius:999px;background:#e5e7eb;overflow:hidden}
+body.circuit-on.circuit-run .circuit-phase-bar i{display:block;height:100%;background:#111827;border-radius:999px}
+body.circuit-on.circuit-run .circuit-phase.move .circuit-phase-bar i{background:#047857}
 body.circuit-on.circuit-run .circuit-board{width:100%;margin:0;padding:0;background:none;background-image:none;border:0;border-radius:0;box-shadow:none}
 body.circuit-on.circuit-run .circuit-board.has-preview{padding-top:24px}
 body.circuit-on.circuit-run #pv-not-tracked{position:absolute;left:0;top:0;bottom:auto;z-index:3}
@@ -1394,21 +1397,21 @@ body.circuit-on.circuit-run .wb-tile .circuit-tag{position:absolute;top:4px;righ
 body.circuit-on.circuit-run .wb-tile .circuit-ex{min-height:0;padding:0 2px 18px}
 body.circuit-on.circuit-run .wb-tile .circuit-name{font-size:12px;font-weight:700;line-height:1.15;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 body.circuit-on.circuit-run .wb-tile .c-faces{position:absolute;left:2px;right:2px;bottom:4px;min-height:0;margin:0;gap:0;flex-wrap:nowrap;justify-content:center}
-body.circuit-on.circuit-run .wb-tile .c-ava,body.circuit-on.circuit-run .circuit-facebox .c-ava{width:26px;height:26px;min-width:26px;min-height:26px;font-size:10px}
-body.circuit-on.circuit-run .wb-tile button.c-person,body.circuit-on.circuit-run .circuit-facebox button.c-person{min-height:0;min-width:0;width:auto;margin-left:-6px}
-body.circuit-on.circuit-run .wb-tile button.c-person:first-child,body.circuit-on.circuit-run .circuit-facebox button.c-person:first-child{margin-left:0}
-body.circuit-on.circuit-run button.c-plus{width:24px;height:24px;min-width:24px;min-height:24px;margin:0 0 0 -8px;padding:0;border-radius:999px;background:#e5e7eb;color:#111827;font-size:11px;font-weight:700;line-height:24px}
+body.circuit-on.circuit-run .wb-tile .c-faces{gap:3px;flex-wrap:nowrap}
+body.circuit-on.circuit-run .wb-tile .c-ava,body.circuit-on.circuit-run .circuit-facebox .c-ava{width:22px;height:22px;min-width:22px;min-height:22px;font-size:9px}
+body.circuit-on.circuit-run .wb-tile button.c-person,body.circuit-on.circuit-run .circuit-facebox button.c-person{min-height:0;min-width:0;width:auto;margin-left:0}
+body.circuit-on.circuit-run button.c-plus{width:22px;height:22px;min-width:22px;min-height:22px;margin:0;padding:0;border-radius:999px;background:#e5e7eb;color:#111827;font-size:11px;font-weight:700;line-height:22px}
 body.circuit-on.circuit-run button.c-plus.is-open{box-shadow:0 0 0 2px #111827}
 body.circuit-on.circuit-run .circuit-hint{margin:8px 0 0;background:transparent;border:0;border-radius:0;padding:0 8px;color:#111827;font-size:13px;font-weight:600;line-height:1.35;text-align:center}
+body.circuit-on.circuit-run .circuit-clients .circuit-hint{margin:4px 0 0;padding:0;text-align:left}
 body.circuit-on.circuit-run .circuit-rule{height:1px;margin:7px -12px;background:rgba(17,24,39,.4)}
 body.circuit-on.circuit-run .circuit-clients{position:relative;margin:0;background:#fff;border:0;border-radius:4px;box-shadow:0 1px 3px rgba(17,24,39,.18);padding:10px 10px 12px}
 body.circuit-on.circuit-run .circuit-clients h2{font-size:16px;font-weight:700;letter-spacing:0;text-transform:none;color:#111827}
 body.circuit-on.circuit-run .circuit-clients button.circuit-sm.ghost{margin-left:auto;border-radius:4px;background:#eff6ff;color:#1d4ed8;box-shadow:inset 0 0 0 1px #bfdbfe}
 body.circuit-on.circuit-run .circuit-people-wrap{position:relative}
-body.circuit-on.circuit-run .circuit-people-wrap::after{content:"";position:absolute;top:0;right:0;bottom:0;width:28px;background:linear-gradient(to right,rgba(255,255,255,0),#fff);pointer-events:none}
-body.circuit-on.circuit-run .circuit-clients .circuit-people{display:grid;grid-auto-flow:column;grid-template-rows:repeat(3,62px);grid-auto-columns:50px;overflow-x:auto;gap:4px 0;margin:8px 0 0;padding:0}
+body.circuit-on.circuit-run .circuit-clients .circuit-people{display:flex;flex-wrap:wrap;align-content:flex-start;gap:8px 0;margin:8px 0 0;padding:0}
 body.circuit-on.circuit-run .circuit-clients .circuit-people.is-you{grid-template-rows:auto}
-body.circuit-on.circuit-run .circuit-clients .c-person{flex-direction:column;width:50px;min-width:50px;min-height:0;gap:2px}
+body.circuit-on.circuit-run .circuit-clients .c-person{flex-direction:column;width:calc(100% / 6);min-width:0;min-height:0;gap:2px}
 body.circuit-on.circuit-run .circuit-clients .c-ava{width:36px;height:36px;min-width:36px;min-height:36px;font-size:12px}
 body.circuit-on.circuit-run .circuit-clients .c-name{max-width:50px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 body.circuit-on.circuit-run .circuit-bench{display:block;min-height:165px;margin:0;background:#fff;border:0;border-radius:4px;box-shadow:0 1px 3px rgba(17,24,39,.18);padding:10px 10px 12px}
@@ -1441,10 +1444,14 @@ body.circuit-on.circuit-run .c-person.is-dim{opacity:.3}
 .wb-ghost.wb-face-ghost{width:34px;height:34px;max-width:none;margin:0;padding:0;border:0;border-radius:50%;background:transparent;box-shadow:0 12px 22px rgba(17,24,39,.34);transform:translate(-50%,-50%)}
 .wb-ghost.wb-face-ghost .c-ava{width:34px;height:34px;min-width:34px;min-height:34px;font-size:11px}
 .circuit-plus-pop{position:fixed;z-index:40;width:176px;background:#fff;border:1px solid #d1d5db;border-radius:4px;box-shadow:0 8px 18px rgba(17,24,39,.28);padding:6px 8px 4px}
-.circuit-plus-pop .circuit-plus-caret{position:absolute;top:-6px;width:12px;height:12px;background:#fff;border-left:1px solid #d1d5db;border-top:1px solid #d1d5db;transform:rotate(45deg)}
-.circuit-plus-pop .circuit-plus-title{font-size:12px;font-weight:700;line-height:1.3;margin:0 0 2px}
-.circuit-plus-pop .circuit-plus-row{display:flex;align-items:center;gap:6px;height:28px;font-size:13px;font-weight:600}
-.circuit-plus-pop .c-ava{width:22px;height:22px;min-width:22px;min-height:22px;font-size:9px}
+.circuit-plus-pop .circuit-plus-caret{position:absolute;bottom:-6px;width:12px;height:12px;background:#fff;border-right:1px solid #d1d5db;border-bottom:1px solid #d1d5db;transform:rotate(45deg)}
+.circuit-plus-pop .circuit-plus-title{font-size:12px;font-weight:700;line-height:1.3;margin:0;padding-bottom:4px}
+.circuit-plus-pop .circuit-plus-rule{height:1px;margin:0 -8px 4px;background:#e5e7eb}
+.circuit-plus-pop .circuit-plus-row{display:flex;align-items:center;gap:6px;height:22px;font-size:12px;font-weight:600}
+.circuit-plus-pop .c-ava{width:16px;height:16px;min-width:16px;min-height:16px;font-size:8px}
+.pv-circuit-line{display:flex;align-items:center;justify-content:space-evenly;width:100%;gap:12px}
+.pv-circuit-line .name{font-size:16px;font-weight:700}
+.pv-sheet-card button.pv-new-btn{width:auto;min-width:117px;height:40px;min-height:40px;align-self:center;border-radius:4px;padding:0 18px;font-size:14px;font-weight:700}
 @media (min-width:900px){
   .landing-brand{font-size:19px}
   .landing-bar a{font-size:16px}
