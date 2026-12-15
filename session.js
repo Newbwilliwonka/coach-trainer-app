@@ -182,9 +182,27 @@
   function stationName(station) {
     return station.exercise && station.exercise.name ? station.exercise.name : 'Station';
   }
+  function stepsAdjacent() {
+    if (!doc || !doc.order || doc.order.length < 2) return false;
+    var byId = {};
+    (doc.stations || []).forEach(function (s) { if (s && s.id) byId[s.id] = s; });
+    for (var i = 0; i < doc.order.length - 1; i++) {
+      var a = byId[doc.order[i]];
+      var b = byId[doc.order[i + 1]];
+      if (!a || !b) return false;
+      var beside = a.row === b.row && Math.abs(a.col - b.col) === 1;
+      var stacked = a.col === b.col && Math.abs(a.row - b.row) === 1;
+      if (!beside && !stacked) return false;
+    }
+    return true;
+  }
   function gridHtml() {
-    var shown = model().gridLayout ? model().gridLayout(doc.stations, doc.order, 3) : (model().fitLayout ? model().fitLayout(doc.stations, 3) : (doc.stations || []));
+    var shown = doc.stations || [];
     var cols = editorCols();
+    shown.forEach(function (s) {
+      if (s && typeof s.col === 'number' && s.col + 1 > cols) cols = s.col + 1;
+    });
+    if (cols > 4) cols = 4;
     var rows = usedRows(shown);
     var byPos = {};
     shown.forEach(function (s) { if (s) byPos[s.col + ',' + s.row] = s; });
@@ -349,7 +367,7 @@
       box.row = spot.row;
       tiles[tile.getAttribute('data-station')] = box;
     });
-    if (C.displaySnake && C.displaySnake(doc.stations, doc.order, 3) && C.boardFlow) return paintFlowArrows(svg, tiles);
+    if (stepsAdjacent() && C.boardFlow) return paintFlowArrows(svg, tiles);
     var html = '<defs><marker id="session-arrowhead" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 Z" fill="#1e293b"></path></marker></defs>';
     C.loopEdges(doc.order).forEach(function (edge) {
       var a = tiles[edge.from];

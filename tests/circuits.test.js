@@ -121,20 +121,21 @@ const same = C.moveStation(six, six.stations[0].id, 0, 0);
 assert.strictEqual(same.ok, true);
 
 let full = C.blank();
-for (let i = 0; i < C.STATION_MAX; i++) {
+for (let i = 0; i < 12; i++) {
   const added = C.addStation(full, C.COLS);
-  assert.strictEqual(added.ok, true);
+  assert.strictEqual(added.ok, true, added.error);
   full = added.circuit;
+  assert.ok(added.station.col <= 2 && added.station.row <= 3);
 }
-assert.strictEqual(C.nextCell(full.stations, C.COLS), null);
-assert.strictEqual(C.addStation(full, C.COLS).ok, false);
+assert.strictEqual(C.nextCell(full.stations, 3, 4), null);
+assert.strictEqual(C.addStation(full).ok, false);
 assert.strictEqual(C.addStation(full, C.COLS).error, 'The grid is full.');
 let phoneFull = C.blank();
-for (let i = 0; i < 18; i++) {
+for (let i = 0; i < 12; i++) {
   const added = C.addStation(phoneFull);
   assert.strictEqual(added.ok, true, added.error);
   phoneFull = added.circuit;
-  assert.ok(added.station.col <= 2);
+  assert.ok(added.station.col <= 2 && added.station.row <= 3);
 }
 assert.strictEqual(C.addStation(phoneFull).error, 'The grid is full.');
 
@@ -421,8 +422,8 @@ function flowBoxes(n) {
   });
 })();
 
-// A custom tap order is stored as the snake: station 1 at the top-left, then
-// across, then back along the next row. The draft itself does not move until save.
+// Save and open keep the cells the trainer placed. A custom tap order does not
+// slide the cards into a snake.
 (function () {
   var doc = build(6, 'Custom order');
   var ids = doc.stations.map(function (s) { return s.id; });
@@ -431,16 +432,17 @@ function flowBoxes(n) {
   var before = doc.stations.map(function (s) { return s.id + ':' + s.col + ',' + s.row; });
   var saved = C.toPayload(doc);
   assert.strictEqual(saved.ok, true, (saved.errors || []).join(' '));
+  assert.ok(!('format' in saved.data));
   assert.deepStrictEqual(doc.stations.map(function (s) { return s.id + ':' + s.col + ',' + s.row; }), before);
   function at(list, id) {
     var found = null;
     list.forEach(function (s) { if (s && s.id === id) found = s; });
     return found.col + ',' + found.row;
   }
-  assert.strictEqual(at(saved.data.stations, ids[1]), '0,0');
-  assert.strictEqual(at(saved.data.stations, ids[0]), '1,0');
-  assert.strictEqual(at(saved.data.stations, ids[3]), '2,0');
-  assert.strictEqual(at(saved.data.stations, ids[2]), '2,1');
+  assert.strictEqual(at(saved.data.stations, ids[0]), '0,0');
+  assert.strictEqual(at(saved.data.stations, ids[1]), '1,0');
+  assert.strictEqual(at(saved.data.stations, ids[2]), '2,0');
+  assert.strictEqual(at(saved.data.stations, ids[3]), '2,1');
   assert.strictEqual(at(saved.data.stations, ids[4]), '1,1');
   assert.strictEqual(at(saved.data.stations, ids[5]), '0,1');
   assert.deepStrictEqual(saved.data.order, tapped);
@@ -448,9 +450,11 @@ function flowBoxes(n) {
 
   var opened = C.fromRow({ id: ROW, name: saved.name, data: saved.data });
   assert.strictEqual(opened.ok, true);
-  assert.strictEqual(at(opened.value.stations, ids[1]), '0,0');
+  assert.strictEqual(opened.value.format, 'grid');
+  assert.strictEqual(at(opened.value.stations, ids[1]), '1,0');
+  assert.strictEqual(at(opened.value.stations, ids[0]), '0,0');
 
-  // Clear order and tap a new loop. Squares stay put until the next save.
+  // Clear order and tap a new loop. Squares stay put on the next save too.
   var edit = opened.value;
   var held = edit.stations.map(function (s) { return s.id + ':' + s.col + ',' + s.row; });
   edit.order = C.clearOrder();
@@ -462,9 +466,9 @@ function flowBoxes(n) {
   assert.strictEqual(at(saved2.data.stations, ids[0]), '0,0');
   assert.strictEqual(at(saved2.data.stations, ids[1]), '1,0');
   assert.strictEqual(at(saved2.data.stations, ids[2]), '2,0');
-  assert.strictEqual(at(saved2.data.stations, ids[5]), '2,1');
+  assert.strictEqual(at(saved2.data.stations, ids[5]), '0,1');
   assert.strictEqual(at(saved2.data.stations, ids[4]), '1,1');
-  assert.strictEqual(at(saved2.data.stations, ids[3]), '0,1');
+  assert.strictEqual(at(saved2.data.stations, ids[3]), '2,1');
   assert.deepStrictEqual(saved2.data.order, edit.order);
 
   // A circuit already saved out of snake order still draws the snake, with a
@@ -500,22 +504,82 @@ function flowBoxes(n) {
     data: { stations: messy, order: tapped, clock: { workSec: 45, moveSec: 15, rounds: 6 } }
   });
   assert.strictEqual(legacy.ok, true);
-  assert.strictEqual(at(legacy.value.stations, ids[1]), '0,0');
-  assert.strictEqual(at(legacy.value.stations, ids[5]), '0,1');
+  assert.strictEqual(at(legacy.value.stations, ids[1]), at(doc.stations, ids[1]));
+  assert.strictEqual(at(legacy.value.stations, ids[5]), at(doc.stations, ids[5]));
 })();
 
 (function () {
   var doc = build(7, 'Seven');
   var ids = doc.stations.map(function (s) { return s.id; });
+  var placed = doc.stations.map(function (s) { return s.id + ':' + s.col + ',' + s.row; });
   doc.order = [ids[6], ids[5], ids[4], ids[3], ids[2], ids[1], ids[0]];
   var saved = C.toPayload(doc);
   assert.strictEqual(saved.ok, true);
-  function at(id) {
-    return saved.data.stations.filter(function (s) { return s.id === id; })[0];
+  assert.deepStrictEqual(saved.data.stations.map(function (s) { return s.id + ':' + s.col + ',' + s.row; }), placed);
+})();
+
+(function () {
+  var doc = build(4, 'Swap');
+  var a = doc.stations[0];
+  var b = doc.stations[2];
+  var swapped = C.swapStations(doc, a.id, b.id);
+  assert.strictEqual(swapped.ok, true);
+  assert.strictEqual(swapped.circuit.stations[0].id, a.id);
+  assert.strictEqual(swapped.circuit.stations[0].col, a.col);
+  assert.strictEqual(swapped.circuit.stations[0].row, a.row);
+  assert.strictEqual(swapped.circuit.stations[0].exercise.name, b.exercise.name);
+  assert.strictEqual(swapped.circuit.stations[2].id, b.id);
+  assert.strictEqual(swapped.circuit.stations[2].exercise.name, a.exercise.name);
+  assert.deepStrictEqual(swapped.circuit.order, doc.order);
+  assert.strictEqual(C.stationNumber(swapped.circuit.order, a.id), C.stationNumber(doc.order, a.id));
+  assert.strictEqual(C.swapStations(doc, a.id, a.id).ok, false);
+  assert.strictEqual(C.swapStations(doc, a.id, 'st_missing1').ok, false);
+  assert.strictEqual(C.swapStations(doc, 'st_missing1', b.id).ok, false);
+
+  var listed = Object.assign({}, doc, { format: 'list' });
+  var listSave = C.toPayload(listed);
+  assert.strictEqual(listSave.ok, true);
+  assert.strictEqual(listSave.data.format, 'list');
+  var reopened = C.fromRow({ id: ROW, name: listSave.name, data: listSave.data });
+  assert.strictEqual(reopened.value.format, 'list');
+  var again = C.toPayload(reopened.value);
+  assert.strictEqual(again.data.format, 'list');
+  var junk = Object.assign({}, doc, { format: 'snake' });
+  var junkSave = C.toPayload(junk);
+  assert.ok(!('format' in junkSave.data));
+  assert.strictEqual(C.fromRow({ id: ROW, name: junkSave.name, data: junkSave.data }).value.format, 'grid');
+
+  var partialOrder = doc.order.slice(0, 2);
+  var asList = C.orderForList(doc.stations, partialOrder);
+  assert.deepStrictEqual(asList.slice(0, 2), partialOrder);
+  assert.strictEqual(asList.length, doc.stations.length);
+  var stepped = C.moveInOrder(asList, asList[1], -1);
+  assert.strictEqual(stepped[0], asList[1]);
+  assert.strictEqual(stepped[1], asList[0]);
+  assert.deepStrictEqual(C.moveInOrder(asList, asList[0], -1), asList);
+  assert.deepStrictEqual(C.moveInOrder(asList, asList[asList.length - 1], 1), asList);
+
+  var wide = [];
+  for (var i = 0; i < 13; i++) {
+    wide.push({
+      id: 'st_wide0' + (i < 10 ? '0' + i : i),
+      col: i % 3,
+      row: Math.floor(i / 3),
+      exercise: { source: 'manual', name: 'Old ' + (i + 1), libraryId: null }
+    });
   }
-  assert.strictEqual(at(ids[6]).col + ',' + at(ids[6]).row, '0,0');
-  assert.strictEqual(at(ids[3]).col + ',' + at(ids[3]).row, '2,1');
-  assert.strictEqual(at(ids[0]).col + ',' + at(ids[0]).row, '0,2');
+  var wideDoc = {
+    name: 'Older circuit',
+    stations: wide,
+    order: wide.map(function (s) { return s.id; }),
+    clock: { workSec: 45, moveSec: 15, rounds: 3 }
+  };
+  var kept = C.toPayload(wideDoc);
+  assert.strictEqual(kept.ok, true, (kept.errors || []).join(' '));
+  assert.strictEqual(kept.data.stations[12].row, 4);
+  assert.strictEqual(kept.data.stations[12].col, 0);
+  var keptOpen = C.fromRow({ id: ROW, name: kept.name, data: kept.data });
+  assert.strictEqual(keptOpen.value.stations[12].row, 4);
 })();
 
 console.log('CIRCUITS OK');

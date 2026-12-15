@@ -1,5 +1,5 @@
-// Custom rotation order snaps to the snake on Save, stays put while re-tapped,
-// and the live Grid draws that snake with gap arrows instead of crossing lines.
+// A custom rotation order stays in the cells the trainer placed. Save does not
+// slide the cards into a snake, and the live grid draws those same cells.
 // node tests/circuit-snake-ui.test.js [url]
 const assert = require('assert');
 const fs = require('fs');
@@ -147,10 +147,10 @@ function cellOf(list, id) {
   var saved = await page.evaluate(function () { return window.__circuits[0]; });
   var byName = {};
   saved.data.stations.forEach(function (s) { byName[s.exercise.name] = s; });
-  assert.strictEqual(cellOf(saved.data.stations, byName.Lunge.id), '0,0');
-  assert.strictEqual(cellOf(saved.data.stations, byName.Squat.id), '1,0');
-  assert.strictEqual(cellOf(saved.data.stations, byName.Press.id), '2,0');
-  assert.strictEqual(cellOf(saved.data.stations, byName.Row.id), '2,1');
+  assert.strictEqual(cellOf(saved.data.stations, byName.Squat.id), '0,0');
+  assert.strictEqual(cellOf(saved.data.stations, byName.Lunge.id), '1,0');
+  assert.strictEqual(cellOf(saved.data.stations, byName.Row.id), '2,0');
+  assert.strictEqual(cellOf(saved.data.stations, byName.Press.id), '2,1');
   assert.strictEqual(cellOf(saved.data.stations, byName.Plank.id), '1,1');
   assert.strictEqual(cellOf(saved.data.stations, byName.Jacks.id), '0,1');
 
@@ -205,9 +205,8 @@ function cellOf(list, id) {
   await page.click('[data-act=start-class]');
   await page.waitForSelector('#circuit-live #c-time');
   await page.waitForFunction(function () {
-    return document.querySelectorAll('#circuit-board .flow-gap').length === 5
-      && document.querySelectorAll('#circuit-board .flow-back').length === 1
-      && document.querySelectorAll('#circuit-board polyline').length === 0;
+    return document.querySelectorAll('#circuit-live #circuit-board .wb-tile').length === 6
+      && document.querySelectorAll('#circuit-board .circuit-arrows polygon, #circuit-board .circuit-arrows polyline').length > 0;
   });
   await page.click('[data-act=pause]');
 
@@ -247,12 +246,12 @@ function cellOf(list, id) {
     return { spots: spots, nums: nums, inside: inside, people: people, list: !!document.querySelector('#circuit-loop') };
   });
   assert.deepStrictEqual(live.spots, {
-    '0,0': 'Lunge', '1,0': 'Squat', '2,0': 'Press',
-    '0,1': 'Jacks', '1,1': 'Plank', '2,1': 'Row'
+    '0,0': 'Squat', '1,0': 'Lunge', '2,0': 'Row',
+    '0,1': 'Jacks', '1,1': 'Plank', '2,1': 'Press'
   });
   assert.deepStrictEqual(live.nums, {
-    '0,0': '1', '1,0': '2', '2,0': '3',
-    '0,1': '6', '1,1': '5', '2,1': '4'
+    '0,0': '2', '1,0': '1', '2,0': '4',
+    '0,1': '6', '1,1': '5', '2,1': '3'
   });
   assert.strictEqual(live.inside, 0);
   assert.deepStrictEqual(live.people.Lunge, ['Jo Park']);
@@ -268,7 +267,7 @@ function cellOf(list, id) {
   assert.deepStrictEqual(listed, ['Lunge', 'Squat', 'Press', 'Row', 'Plank', 'Jacks']);
   await page.click('[data-act=view][data-view=grid]');
   await page.waitForFunction(function () {
-    return document.querySelectorAll('#circuit-board .flow-gap').length === 5;
+    return document.querySelectorAll('#circuit-board .wb-tile').length === 6;
   });
   await page.evaluate(function () {
     var toast = document.getElementById('toast');
@@ -284,8 +283,7 @@ function cellOf(list, id) {
   await page.evaluate(function () { location.hash = '#/circuits/11111111-1111-4111-8111-111111111111'; });
   await page.waitForSelector('#circuit-clear');
   await page.waitForFunction(function () {
-    return document.querySelectorAll('#circuit-board .flow-gap').length === 5
-      && document.querySelectorAll('.circuit-num').length === 0;
+    return document.querySelectorAll('.circuit-num').length === 6;
   });
   var opened = await page.evaluate(function () {
     var out = {};
@@ -296,7 +294,7 @@ function cellOf(list, id) {
     return out;
   });
   assert.deepStrictEqual(opened, {
-    Lunge: '0,0', Squat: '1,0', Press: '2,0', Row: '2,1', Plank: '1,1', Jacks: '0,1'
+    Squat: '0,0', Lunge: '1,0', Row: '2,0', Press: '2,1', Plank: '1,1', Jacks: '0,1'
   });
 
   await page.click('[data-act=clear]');
@@ -342,7 +340,7 @@ function cellOf(list, id) {
   assert.strictEqual(cellOf(again.data.stations, againBy.Plank.id), '1,1');
   assert.strictEqual(cellOf(again.data.stations, againBy.Jacks.id), '0,1');
 
-  // A circuit saved before this layout still opens in the snake on the live Grid.
+  // An older circuit keeps the cells it was saved with. Opening it does not slide them into a snake.
   await page.evaluate(function () {
     var row = window.__circuits[0];
     var stations = row.data.stations;
@@ -367,15 +365,16 @@ function cellOf(list, id) {
   await page.waitForFunction(function () {
     var tiles = document.querySelectorAll('#circuit-live #circuit-board .wb-tile');
     if (tiles.length !== 6) return false;
-    if (document.querySelectorAll('#circuit-board .flow-gap').length !== 5) return false;
-    if (document.querySelectorAll('#circuit-board polyline').length !== 0) return false;
     var first = null;
+    var second = null;
     Array.prototype.forEach.call(tiles, function (tile) {
       var cell = tile.closest('.wb-cell');
       if (cell.getAttribute('data-col') === '0' && cell.getAttribute('data-row') === '0') first = tile;
+      if (cell.getAttribute('data-col') === '1' && cell.getAttribute('data-row') === '0') second = tile;
     });
-    return first && first.querySelector('.circuit-num').textContent === '1'
-      && first.querySelector('.circuit-name').textContent === 'Squat';
+    return first && first.querySelector('.circuit-name').textContent === 'Lunge'
+      && second && second.querySelector('.circuit-name').textContent === 'Squat'
+      && second.querySelector('.circuit-num').textContent === '1';
   });
 
   assert.deepStrictEqual(errors, []);

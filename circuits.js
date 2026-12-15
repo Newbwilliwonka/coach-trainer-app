@@ -46,7 +46,8 @@
       name: doc.name,
       stations: doc.stations,
       order: doc.order,
-      clock: doc.clock
+      clock: doc.clock,
+      format: doc.format === 'list' ? 'list' : 'grid'
     };
   }
   function fromCalendar() {
@@ -108,14 +109,57 @@
     if (arranging) return false;
     return !!(draft && draft.id && model().displaySnake && model().displaySnake(draft.stations, draft.order, 3));
   }
+  function boardSpan(stations) {
+    var cols = 3;
+    var rows = 4;
+    (stations || []).forEach(function (s) {
+      if (!s) return;
+      if (typeof s.col === 'number' && s.col + 1 > cols) cols = s.col + 1;
+      if (typeof s.row === 'number' && s.row + 1 > rows) rows = s.row + 1;
+    });
+    if (cols > 4) cols = 4;
+    if (rows > 6) rows = 6;
+    return { cols: cols, rows: rows };
+  }
+  // Saved cells, as placed. fitLayout only catches a doubled cell or a cell
+  // that sits outside the board being drawn, which a saved circuit should not have.
   function shownStations() {
     if (!draft) return [];
-    if (!arranging && draft.id && model().displaySnake) {
-      var snake = model().displaySnake(draft.stations, draft.order, 3);
-      if (snake) return snake;
+    var stations = draft.stations || [];
+    var span = boardSpan(stations);
+    var seen = {};
+    var bad = false;
+    stations.forEach(function (s) {
+      if (!s) return;
+      var key = s.col + ',' + s.row;
+      if (seen[key]) bad = true;
+      seen[key] = 1;
+      if (typeof s.col !== 'number' || typeof s.row !== 'number') bad = true;
+      else if (s.col < 0 || s.row < 0 || s.col >= span.cols || s.row >= span.rows) bad = true;
+    });
+    if (bad && model().fitLayout) return model().fitLayout(stations, 3);
+    return stations;
+  }
+  function isList() {
+    return !!(draft && draft.format === 'list');
+  }
+  function flowReady() {
+    if (!draft || !draft.order || draft.order.length < 2) return false;
+    var byId = {};
+    (draft.stations || []).forEach(function (s) { if (s && s.id) byId[s.id] = s; });
+    for (var i = 0; i < draft.order.length - 1; i++) {
+      var a = byId[draft.order[i]];
+      var b = byId[draft.order[i + 1]];
+      if (!a || !b) return false;
+      var beside = a.row === b.row && Math.abs(a.col - b.col) === 1;
+      var stacked = a.col === b.col && Math.abs(a.row - b.row) === 1;
+      if (!beside && !stacked) return false;
     }
-    if (!model().fitLayout) return draft.stations || [];
-    return model().fitLayout(draft.stations, 3);
+    return true;
+  }
+  function draggingId() {
+    var tile = document.querySelector('#circuit-grid .wb-tile.wb-dragging');
+    return tile ? (tile.getAttribute('data-grid-id') || '') : '';
   }
   // Keep the squares the trainer is looking at. Clearing the order must not
   // jump the cards back to an older saved arrangement.
@@ -218,8 +262,8 @@
     var n = C.stationNumber(draft.order, station.id);
     var exercise = station.exercise;
     var name = exercise && exercise.name ? exercise.name : 'Choose exercise';
-    var manual = exercise && exercise.source === 'manual' ? '<span class="circuit-tag">manual</span>' : '';
-    var num = snakeOn() ? '' : '<span class="' + (n ? 'circuit-num' : 'circuit-num is-open') + '">' + (n ? String(n) : '·') + '</span>';
+    var manual = exercise && exercise.source === 'manual' ? '<span class="circuit-tag">Manual</span>' : '';
+    var num = '<span class="' + (n ? 'circuit-num' : 'circuit-num is-open') + '">' + (n ? String(n) : '·') + '</span>';
     return num +
       '<button type="button" class="circuit-x" data-act="remove" data-id="' + esc(station.id) + '" aria-label="Remove station"' + off() + '>×</button>' +
       '<div class="circuit-ex"><span class="circuit-name">' + esc(name) + '</span>' + manual + '</div>' +
@@ -239,11 +283,16 @@
       '<input id="circuit-ex-name" value="' + esc(manualExercise) + '" placeholder="Exercise name" maxlength="80" autocomplete="off"' + off() + '>' +
       '<button type="button" class="pri" data-act="manual-exercise" style="width:100%;margin-top:8px"' + off() + '>Use this name</button></div>';
   }
+  function penHtml(forId, label) {
+    return '<button type="button" class="circuit-pen" data-act="pen" data-for="' + forId + '" aria-label="Edit ' + esc(label) + '"' + off() + '>✎</button>';
+  }
   function phaseHtml(kind, label, minId, secId, minVal, secVal) {
-    return '<div class="circuit-phase ' + kind + '"><div class="kicker">' + label + '</div><div class="time wb-digits">' +
+    var kicker = kind === 'move' ? '<span class="circuit-pill move">Move</span>' : esc(label);
+    return '<div class="circuit-phase ' + kind + '"><div class="kicker">' + kicker + '</div><div class="time wb-digits">' +
       '<input id="' + minId + '" data-clear="1" data-req="1" maxlength="2" type="text" inputmode="numeric" pattern="[0-9]*" aria-label="' + label + ' minutes" value="' + esc(minVal) + '" autocomplete="off"' + off() + '>' +
       '<span>:</span>' +
       '<input id="' + secId + '" data-clear="1" data-req="1" maxlength="2" type="text" inputmode="numeric" pattern="[0-9]*" aria-label="' + label + ' seconds" value="' + esc(secVal) + '" autocomplete="off"' + off() + '>' +
+      penHtml(minId, label) +
       '</div></div>';
   }
   function errorsHtml() {
@@ -309,9 +358,11 @@
       box.row = spot.row;
       tiles[tile.getAttribute('data-grid-id') || tile.getAttribute('data-station')] = box;
     });
-    if (snakeOn() && C.boardFlow) return paintFlowArrows(svg, tiles);
-    var html = '<defs><marker id="circuit-arrowhead" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 Z" fill="#1e293b"></path></marker></defs>';
+    if (flowReady() && C.boardFlow) return paintFlowArrows(svg, tiles);
+    var lift = draggingId();
+    var html = '<defs><marker id="circuit-arrowhead" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 Z" fill="#1e293b" stroke="#fff" stroke-width="2"></path></marker></defs>';
     C.loopEdges(draft.order).forEach(function (edge) {
+      if (lift && (edge.from === lift || edge.to === lift)) return;
       var a = tiles[edge.from];
       var b = tiles[edge.to];
       if (!a || !b) return;
@@ -332,19 +383,25 @@
     else pts = [[cx - s * 0.5, cy + s * 0.45], [cx + s * 0.5, cy + s * 0.45], [cx, cy - s * 0.55]];
     return '<polygon class="flow-gap" points="' + pts.map(function (p) {
       return p[0].toFixed(1) + ',' + p[1].toFixed(1);
-    }).join(' ') + '" fill="#1e293b"></polygon>';
+    }).join(' ') + '" fill="#1e293b" stroke="#fff" stroke-width="3" stroke-linejoin="round"></polygon>';
   }
   function paintFlowArrows(svg, tiles) {
+    var lift = draggingId();
     var boxes = [];
+    var ids = [];
     (draft.order || []).forEach(function (id) {
-      if (tiles[id]) boxes.push(tiles[id]);
+      if (tiles[id]) {
+        boxes.push(tiles[id]);
+        ids.push(id);
+      }
     });
     var flow = model().boardFlow(boxes);
     var html = '';
-    (flow.gaps || []).forEach(function (mark) {
+    (flow.gaps || []).forEach(function (mark, i) {
+      if (lift && ids[i] && (ids[i] === lift || ids[i + 1] === lift)) return;
       html += flowTriangle(mark.x, mark.y, mark.dir);
     });
-    if (flow.back) {
+    if (flow.back && !(lift && ids.length && (ids[0] === lift || ids[ids.length - 1] === lift))) {
       if (flow.back.line && flow.back.line.length > 1) {
         html += '<polyline class="flow-back-line" points="' + flow.back.line.map(function (p) {
           return p[0].toFixed(1) + ',' + p[1].toFixed(1);
@@ -368,6 +425,7 @@
   }
   function paintList() {
     if (!ctx) return;
+    markEditor(false);
     ctx.titleEl.textContent = 'Group Circuit Training';
     ctx.backBtn.hidden = false;
     var h = '<button class="pri" type="button" id="circuit-new" data-act="new" style="width:100%;margin-bottom:12px">+ New circuit</button>';
@@ -395,6 +453,7 @@
   }
   function paintMissing() {
     if (!ctx) return;
+    markEditor(false);
     ctx.titleEl.textContent = 'Set up circuit';
     ctx.backBtn.hidden = false;
     ctx.app.innerHTML = errorsHtml() + '<button type="button" data-act="cancel">Back</button>';
@@ -448,24 +507,54 @@
     input.focus();
     input.select();
   }
+  function listRowsHtml() {
+    var order = draft.order || [];
+    var byId = {};
+    (draft.stations || []).forEach(function (s) { if (s && s.id) byId[s.id] = s; });
+    var h = '<div class="circuit-list" id="circuit-list">';
+    order.forEach(function (id, i) {
+      var station = byId[id];
+      if (!station) return;
+      var exercise = station.exercise;
+      var name = exercise && exercise.name ? exercise.name : 'Choose exercise';
+      var manual = exercise && exercise.source === 'manual' ? '<span class="circuit-tag">Manual</span>' : '';
+      var upDis = (busy || i === 0) ? ' disabled' : '';
+      var downDis = (busy || i === order.length - 1) ? ' disabled' : '';
+      h += '<div class="circuit-list-row">' +
+        '<span class="circuit-drop" aria-hidden="true"></span>' +
+        '<span class="circuit-num">' + (i + 1) + '</span>' +
+        '<div class="circuit-list-name"><span class="circuit-name">' + esc(name) + '</span>' + manual + '</div>' +
+        '<button type="button" class="circuit-step" data-act="up" data-id="' + esc(id) + '" aria-label="Move up"' + upDis + '>▲</button>' +
+        '<button type="button" class="circuit-step" data-act="down" data-id="' + esc(id) + '" aria-label="Move down"' + downDis + '>▼</button>' +
+        '<button type="button" class="circuit-change" data-act="change" data-id="' + esc(id) + '" aria-label="Change exercise"' + off() + '>' +
+        '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg></button>' +
+        '<button type="button" class="circuit-x" data-act="remove" data-id="' + esc(id) + '" aria-label="Remove station"' + off() + '>×</button></div>';
+    });
+    return h + '</div>';
+  }
   function paint() {
     if (!ctx || !draft) return paintMissing();
     var C = model();
+    markEditor(true);
     ctx.backBtn.hidden = false;
     if (!clockText) clockText = clockTextFrom(draft.clock);
     paintCircuitTitle();
+    var list = isList();
     var h = '<div class="circuit-setup">' + errorsHtml();
     h += '<div class="circuit-clock">' +
       phaseHtml('work', 'Work', 'circuit-work-m', 'circuit-work-s', clockText.wm, clockText.ws) +
       phaseHtml('move', 'Move', 'circuit-move-m', 'circuit-move-s', clockText.mm, clockText.ms) +
-      '<div class="circuit-phase rounds"><label class="kicker" for="circuit-rounds">Rounds</label>' +
-      '<input id="circuit-rounds" class="wb-digits" data-clear="1" data-req="1" maxlength="2" type="text" inputmode="numeric" pattern="[0-9]*" value="' + esc(clockText.rounds) + '" autocomplete="off"' + off() + '></div></div>' +
-      '<p class="circuit-track" id="circuit-track">Time per station (editable)</p>';
-    h += '<div class="circuit-section"><h2>Stations</h2>' +
-      '<button type="button" class="circuit-sm ghost" data-act="add"' + off() + '>+ Add station</button>' +
-      '<button type="button" class="circuit-sm" id="circuit-clear" data-act="clear"' + (busy || !draft.order.length ? ' disabled' : '') + '>Clear order</button></div>';
-    h += '<div class="circuit-hint" id="circuit-hint">Create and name your stations, then tap each station to set up the order of flow.</div>';
-    h += '<div class="circuit-board' + (busy ? ' is-busy' : '') + '" id="circuit-board"><svg class="circuit-arrows" aria-hidden="true"></svg><div id="circuit-grid"></div></div>';
+      '<div class="circuit-phase rounds"><div class="kicker"><span class="circuit-pill rounds">Rounds</span></div>' +
+      '<div class="time wb-digits"><input id="circuit-rounds" class="wb-digits" data-clear="1" data-req="1" maxlength="2" type="text" inputmode="numeric" pattern="[0-9]*" aria-label="Rounds" value="' + esc(clockText.rounds) + '" autocomplete="off"' + off() + '>' +
+      penHtml('circuit-rounds', 'rounds') + '</div></div></div>';
+    h += '<p class="circuit-hint" id="circuit-hint">Create and name your stations, then tap each station to set up the order of flow.</p>';
+    h += '<div class="circuit-section"><h2>Stations</h2><div class="circuit-modes" role="group" aria-label="Station view">' +
+      '<button type="button" data-act="format" data-format="grid"' + (list ? '' : ' class="on"') + off() + '>Grid</button>' +
+      '<button type="button" data-act="format" data-format="list"' + (list ? ' class="on"' : '') + off() + '>List</button>' +
+      '<button type="button" data-act="add"' + off() + '>+ Add station</button>' +
+      '<button type="button" id="circuit-clear" data-act="clear"' + (busy || list || !draft.order.length ? ' disabled' : '') + '>Clear order</button></div></div>';
+    if (list) h += listRowsHtml();
+    else h += '<div class="circuit-board' + (busy ? ' is-busy' : '') + '" id="circuit-board"><svg class="circuit-arrows" aria-hidden="true"></svg><div id="circuit-grid"></div></div>';
     h += pickerHtml();
     h += '<div class="circuit-actions">' +
       '<button type="button" class="pri circuit-start" data-act="save"' + (busy ? ' disabled' : '') + '>Save</button>' +
@@ -476,11 +565,13 @@
     ctx.app.oninput = onInput;
     ctx.app.onkeydown = onKey;
     var grid = document.getElementById('circuit-grid');
-    if (grid && root.WBGrid) {
+    if (!list && grid && root.WBGrid) {
       var shown = shownStations();
+      var span = boardSpan(shown);
       root.WBGrid.mount(grid, {
-        cols: editorCols(),
-        rows: shownRows(shown),
+        cols: span.cols,
+        rows: span.rows,
+        cellWidth: 84,
         label: 'Circuit stations',
         items: shown.map(function (station) {
           var exercise = station.exercise;
@@ -493,13 +584,16 @@
           };
         }),
         onTap: onTap,
-        onMove: onMove
+        onMove: onMove,
+        onSwap: onSwap,
+        onDrag: function () { paintArrows(); }
       });
     }
-    watchArrows();
+    if (list) stopArrows();
+    else watchArrows();
   }
   function onTap(id) {
-    if (!draft || busy) return;
+    if (!draft || busy || isList()) return;
     var next = model().tapStation(draft.stations, draft.order, id);
     if (next.join(',') === (draft.order || []).join(',')) return;
     draft.order = next;
@@ -507,17 +601,44 @@
     paint();
   }
   function onMove(id, col, row) {
-    if (!draft || busy || snakeOn()) return;
+    if (!draft || busy || isList()) return;
     var moved = model().moveStation(draft, id, col, row);
     if (!moved.ok) { if (ctx) ctx.toast(moved.error); return; }
     draft = moved.circuit;
     paint();
   }
+  function onSwap(idA, idB) {
+    if (!draft || busy || isList()) return;
+    var swapped = model().swapStations(draft, idA, idB);
+    if (!swapped.ok) { if (ctx) ctx.toast(swapped.error); return; }
+    draft = swapped.circuit;
+    paint();
+  }
+  function setFormat(format) {
+    if (!draft || busy) return;
+    if (format !== 'grid' && format !== 'list') return;
+    if ((draft.format === 'list' ? 'list' : 'grid') === format) return;
+    if (format === 'list') draft.order = model().orderForList(draft.stations, draft.order);
+    draft.format = format;
+    formError = [];
+    paint();
+  }
+  function moveList(id, dir) {
+    if (!draft || !isList()) return;
+    var next = model().moveInOrder(draft.order, id, dir);
+    if (next.join(',') === (draft.order || []).join(',')) return;
+    draft.order = next;
+    formError = [];
+    paint();
+  }
   function onAdd() {
     if (busy || !draft) return;
-    var added = model().addStation(draft, editorCols(draft.stations));
+    var added = model().addStation(draft, editorCols());
     if (!added.ok) { if (ctx) ctx.toast(added.error); return; }
     draft = added.circuit;
+    if (isList() && (draft.order || []).indexOf(added.station.id) < 0) {
+      draft.order = (draft.order || []).concat([added.station.id]);
+    }
     followRounds();
     picking = added.station.id;
     libQuery = '';
@@ -639,7 +760,8 @@
         name: payload.name,
         stations: payload.data.stations,
         order: payload.data.order,
-        clock: payload.data.clock
+        clock: payload.data.clock,
+        format: payload.data.format === 'list' ? 'list' : 'grid'
       });
       if (ctx) ctx.toast('Saved');
       if (ctx) ctx.go('#/circuits');
@@ -699,7 +821,16 @@
     if (!button || button.disabled || busy) return;
     var act = button.getAttribute('data-act');
     if (act === 'new') return ctx.go('#/circuits/new');
-    if (act === 'up' || act === 'down') return moveCircuit(button.getAttribute('data-id'), act === 'up' ? -1 : 1);
+    if (act === 'up' || act === 'down') {
+      if (draft && document.getElementById('circuit-list')) return moveList(button.getAttribute('data-id'), act === 'up' ? -1 : 1);
+      return moveCircuit(button.getAttribute('data-id'), act === 'up' ? -1 : 1);
+    }
+    if (act === 'format') return setFormat(button.getAttribute('data-format'));
+    if (act === 'pen') {
+      var field = document.getElementById(button.getAttribute('data-for'));
+      if (field && field.focus) field.focus();
+      return;
+    }
     if (act === 'run') return onRun(button.getAttribute('data-id'));
     if (act === 'view') return onView(button.getAttribute('data-id'));
     if (act === 'open') return ctx.go('#/circuits/' + button.getAttribute('data-id'));
@@ -912,7 +1043,7 @@
   function prepareGrid() {
     var C = model();
     var shown = shownStations();
-    var cols = editorCols();
+    var cols = boardSpan(shown).cols;
     var rows = prepareRows(shown);
     var byPos = {};
     shown.forEach(function (s) { if (s) byPos[s.col + ',' + s.row] = s; });
@@ -927,7 +1058,7 @@
           var exercise = station.exercise;
           var name = exercise && exercise.name ? exercise.name : 'Station';
           var faces = peopleAt(station.id, false);
-          var num = snakeOn() ? '' : '<span class="circuit-num">' + (n || '·') + '</span>';
+          var num = '<span class="circuit-num">' + (n || '·') + '</span>';
           h += '<div class="wb-tile" data-station="' + esc(station.id) + '">' + num +
             '<div class="circuit-ex"><span class="circuit-name">' + esc(name) + '</span></div>' +
             (faces ? '<div class="c-faces">' + faces + '</div>' : '') + '</div>';
@@ -969,6 +1100,7 @@
   }
   function paintPrepare() {
     if (!ctx || !draft) return paintMissing();
+    markEditor(false);
     ctx.titleEl.textContent = 'Prepare Class';
     ctx.backBtn.hidden = false;
     var h = '<div class="circuit-prepare" id="circuit-prepare">' + errorsHtml();
@@ -1171,7 +1303,18 @@
     });
   }
   function markPage() { try { document.body.classList.add('circuit-on'); } catch (e) {} }
-  function clearPage() { try { document.body.classList.remove('circuit-on'); } catch (e2) {} }
+  function clearPage() {
+    try {
+      document.body.classList.remove('circuit-on');
+      document.body.classList.remove('circuit-edit');
+    } catch (e2) {}
+  }
+  function markEditor(on) {
+    try {
+      if (on) document.body.classList.add('circuit-edit');
+      else document.body.classList.remove('circuit-edit');
+    } catch (e3) {}
+  }
   function mount(next) {
     stop();
     ctx = next || null;

@@ -101,6 +101,7 @@
       stations: [],
       order: [],
       clients: [],
+      format: 'grid',
       clock: { workSec: WORK_DEFAULT, moveSec: MOVE_DEFAULT, rounds: 0 }
     };
   }
@@ -142,14 +143,19 @@
     var shown = Math.max(2, used + 1);
     return shown > ROWS ? ROWS : shown;
   }
-  function nextCell(stations, cols) {
+  function nextCell(stations, cols, rowLimit) {
     var width = columnCount(cols);
+    var maxRow = ROWS;
+    if (rowLimit != null) {
+      var capped = integer(rowLimit, 1, ROWS);
+      if (capped != null) maxRow = capped;
+    }
     var used = {};
     (stations || []).forEach(function (s) {
       if (s && typeof s.col === 'number' && typeof s.row === 'number') used[s.col + ',' + s.row] = 1;
     });
     var snake = width === 3;
-    for (var r = 0; r < ROWS; r++) {
+    for (var r = 0; r < maxRow; r++) {
       for (var i = 0; i < width; i++) {
         var c = (snake && r % 2 === 1) ? (width - 1 - i) : i;
         if (!used[c + ',' + r]) return { col: c, row: r };
@@ -291,8 +297,11 @@
     }
     return { gaps: gaps, back: back };
   }
+  // New cards fill the shown 3×4 board only. Saved circuits may still use
+  // columns 0–3 and rows 0–5; those cells are not a place for a new card.
   function addStation(doc, cols) {
-    var cell = nextCell(doc && doc.stations, cols == null ? 3 : cols);
+    void cols;
+    var cell = nextCell(doc && doc.stations, 3, 4);
     if (!cell) return { ok: false, error: 'The grid is full.' };
     var next = clone(doc || blank());
     var station = { id: newId(), col: cell.col, row: cell.row, exercise: null };
@@ -329,6 +338,64 @@
     next.stations = (next.stations || []).filter(function (s) { return s && s.id !== id; });
     next.order = (next.order || []).filter(function (item) { return item !== id; });
     return next;
+  }
+  // Trade the two exercises. Ids, cells, and the loop order stay where they are,
+  // so the number badges and the flow arrows do not move.
+  function swapStations(doc, idA, idB) {
+    idA = String(idA || '');
+    idB = String(idB || '');
+    if (!idA || !idB || idA === idB) return { ok: false, error: 'That square is taken.' };
+    var a = null;
+    var b = null;
+    (doc && doc.stations || []).forEach(function (s) {
+      if (!s) return;
+      if (s.id === idA) a = s;
+      if (s.id === idB) b = s;
+    });
+    if (!a || !b) return { ok: false, error: 'That station is not on the grid.' };
+    var next = clone(doc || blank());
+    next.stations = (next.stations || []).map(function (s) {
+      if (!s || (s.id !== idA && s.id !== idB)) return s;
+      var copy = clone(s);
+      var other = s.id === idA ? b : a;
+      copy.exercise = other.exercise ? clone(other.exercise) : null;
+      return copy;
+    });
+    return { ok: true, circuit: next };
+  }
+  // List order: the stations already in the loop, then any leftover in reading
+  // order (top to bottom, left to right). Cells are not moved.
+  function orderForList(stations, order) {
+    var next = [];
+    var seen = {};
+    (order || []).forEach(function (id) {
+      var known = (stations || []).some(function (s) { return s && s.id === id; });
+      if (known && !seen[id]) {
+        next.push(id);
+        seen[id] = 1;
+      }
+    });
+    var rest = (stations || []).filter(function (s) { return s && s.id && !seen[s.id]; });
+    rest.sort(function (a, b) {
+      if (a.row !== b.row) return a.row - b.row;
+      return a.col - b.col;
+    });
+    rest.forEach(function (s) { next.push(s.id); });
+    return next;
+  }
+  function moveInOrder(order, id, dir) {
+    var next = (order || []).slice();
+    var i = next.indexOf(id);
+    var j = i + dir;
+    if (i < 0 || j < 0 || j >= next.length) return next;
+    var held = next[i];
+    next[i] = next[j];
+    next[j] = held;
+    return next;
+  }
+  function readFormat(value) {
+    if (value === 'list' || value === 'grid') return value;
+    return 'grid';
   }
   function moveStation(doc, id, col, row) {
     col = integer(col, 0, COLS - 1);
@@ -492,9 +559,7 @@
       if (workSec != null && moveSec != null && rounds != null) clock = { workSec: workSec, moveSec: moveSec, rounds: rounds };
     }
     if (errors.length || !clock) return fail(errors);
-    var laid = applySnake(stations, order, 3);
-    if (laid) stations = laid;
-    var value = { name: name, stations: stations, order: order, clock: clock };
+    var value = { name: name, stations: stations, order: order, clock: clock, format: readFormat(doc.format) };
     if (doc.id) value.id = String(doc.id);
     if (bytesOf({ stations: stations, order: order, clock: clock }) > DATA_MAX) {
       return fail(['This circuit is too large.']);
@@ -627,15 +692,17 @@
   function toPayload(doc) {
     var checked = guard(doc);
     if (!checked.ok) return checked;
+    var data = {
+      stations: checked.value.stations,
+      order: checked.value.order,
+      clock: checked.value.clock
+    };
+    if (checked.value.format === 'list') data.format = 'list';
     return {
       ok: true,
       id: checked.value.id || '',
       name: checked.value.name,
-      data: {
-        stations: checked.value.stations,
-        order: checked.value.order,
-        clock: checked.value.clock
-      }
+      data: data
     };
   }
   function fromRow(row) {
@@ -646,12 +713,13 @@
       name: row.name,
       stations: data.stations,
       order: data.order,
-      clock: data.clock
+      clock: data.clock,
+      format: data.format
     });
   }
 
   // ---------- live session: placement, rotation, time ----------
-  var AVATAR_COLORS = ['#2563eb', '#7c3aed', '#d97706', '#0d9488', '#db2777', '#4f46e5', '#64748b', '#059669'];
+  var AVATAR_COLORS = ['#2563eb', '#0891b2', '#d97706', '#0d9488', '#db2777', '#ca8a04', '#64748b', '#059669'];
   var STAND_MS = 5000;
 
   function personKey(client) {
@@ -967,6 +1035,9 @@
     setExercise: setExercise,
     removeStation: removeStation,
     moveStation: moveStation,
+    swapStations: swapStations,
+    orderForList: orderForList,
+    moveInOrder: moveInOrder,
     tapStation: tapStation,
     clearOrder: clearOrder,
     stationNumber: stationNumber,
