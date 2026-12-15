@@ -545,6 +545,30 @@ const paid = { billing_status: 'active', stripe_customer_id: 'cus_paid', complim
   assert.strictEqual(await slip.$eval('#delete-account-go', function (el) { return el.textContent; }), 'Delete my account');
   await slip.close();
 
+  const firstTap = await open(profile('enthusiast', paid), '#/account/settings', {});
+  await openSheet(firstTap);
+  await firstTap.evaluate(function () {
+    var cf = document.getElementById('delete-confirm');
+    document.getElementById('delete-password').value = 'secret';
+    cf.value = 'delete ';
+    cf.focus();
+    cf.addEventListener('blur', function () {
+      var go = document.getElementById('delete-account-go');
+      try { sessionStorage.setItem('wb.deleteBlurEnabled', go && !go.disabled ? '1' : '0'); } catch (err) {}
+    });
+  });
+  assert.strictEqual(await firstTap.$eval('#delete-account-go', function (el) {
+    return el.disabled && el.style.pointerEvents;
+  }), 'none');
+  assert.strictEqual(await firstTap.evaluate(function () {
+    return document.activeElement && document.activeElement.id;
+  }), 'delete-confirm');
+  await tapGo(firstTap);
+  await firstTap.waitForFunction(function () { return sessionStorage.getItem('wb.deletedBody'); });
+  assert.strictEqual(await firstTap.evaluate(function () { return sessionStorage.getItem('wb.deleteBlurEnabled'); }), '1');
+  assert.deepStrictEqual(await deletedBody(firstTap), { password: 'secret', confirm: 'DELETE' });
+  await firstTap.close();
+
   assert.deepStrictEqual(errs, []);
   await browser.close();
   console.log('DELETE ACCOUNT UI OK');

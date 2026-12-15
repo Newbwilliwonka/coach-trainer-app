@@ -5820,15 +5820,20 @@
       confirmText: confirmEl ? confirmEl.value : ''
     };
   }
-  function hitDeleteGo(e) {
+  function pointOnDeleteGo(e) {
     var go = document.getElementById('delete-account-go');
     if (!go || !e || (e.button != null && e.button !== 0)) return false;
     if (e.target && e.target.closest && e.target.closest('#delete-account-go')) return true;
-    // Geometry is only for a disabled button, which cannot be the event target.
-    if (go.style.pointerEvents !== 'none') return false;
     if (typeof e.clientX !== 'number' || typeof e.clientY !== 'number') return false;
     var box = go.getBoundingClientRect();
     return e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom;
+  }
+  function hitDeleteGo(e) {
+    var go = document.getElementById('delete-account-go');
+    if (!pointOnDeleteGo(e)) return false;
+    if (e.target && e.target.closest && e.target.closest('#delete-account-go')) return true;
+    // A press can start on a disabled button only while it ignores pointers.
+    return go.style.pointerEvents === 'none';
   }
   function syncDeleteHint(password, confirmText) {
     var hint = document.getElementById('delete-account-err');
@@ -5892,8 +5897,16 @@
       if (e.target && e.target.id === 'delete-account-sheet') closeDeleteAccount();
     });
     var pressOnGo = false;
-    function noteDeletePress(e) { pressOnGo = hitDeleteGo(e); }
-    function noteDeleteRelease(e) { pressOnGo = pressOnGo && hitDeleteGo(e); }
+    function noteDeletePress(e) {
+      // mousedown follows pointerdown. Blur may enable the button in between,
+      // and that must not erase a press that already started on it.
+      if (e.type === 'mousedown' && pressOnGo) return;
+      pressOnGo = hitDeleteGo(e);
+    }
+    function noteDeleteRelease(e) {
+      if (!pressOnGo) return;
+      pressOnGo = pointOnDeleteGo(e);
+    }
     sheet.addEventListener('pointerdown', noteDeletePress, true);
     sheet.addEventListener('mousedown', noteDeletePress, true);
     sheet.addEventListener('pointerup', noteDeleteRelease, true);
@@ -5909,9 +5922,9 @@
       pressOnGo = false;
       if (e.target && e.target.closest && e.target.closest('#delete-account-cancel')) return closeDeleteAccount();
       if (e.target && e.target.closest && e.target.closest('#delete-account-go')) return submitDeleteAccount();
-      // Disabled button: the event target is the card. Accept it only when
-      // the press started on the button and this release is still on it.
-      if (startedOnGo && hitDeleteGo(e)) return submitDeleteAccount();
+      // The click target stays the card when the button was ignoring pointers
+      // at press time, even if blur enabled it before this click.
+      if (startedOnGo && pointOnDeleteGo(e)) return submitDeleteAccount();
     });
     syncDeleteSubmit();
   }
