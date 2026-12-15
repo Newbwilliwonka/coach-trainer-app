@@ -187,7 +187,7 @@ function stations() {
   assert.strictEqual(layout.arrowOutside, true, 'return arrow is not on the outside left edge');
   assert.strictEqual(layout.arrowTip, true, 'return arrow does not end at the first station bottom');
   assert.strictEqual(layout.arrowCurl, false, 'return arrow curls into the station');
-  assert.strictEqual(layout.numbers, 0);
+  assert.strictEqual(layout.numbers, 12);
   assert.strictEqual(layout.trayNames, 12);
   assert.strictEqual(layout.trayRows, 2);
   assert.strictEqual(layout.traySix, true);
@@ -348,7 +348,7 @@ function stations() {
       exercise: exercise.textContent,
       nameClear: er.bottom <= cr.top + 1 && er.height > 8,
       inside: cr.left >= tr.left - 1 && cr.right <= tr.right + 1 && cr.bottom <= tr.bottom + 1,
-      emptyPlain: !empty.querySelector('[data-person]') && !empty.querySelector('.circuit-num'),
+      emptyPlain: !empty.querySelector('[data-person]'),
       numbers: document.querySelectorAll('#circuit-prepare .circuit-num').length
     };
   });
@@ -357,7 +357,7 @@ function stations() {
   assert.strictEqual(seated.nameClear, true);
   assert.strictEqual(seated.inside, true);
   assert.strictEqual(seated.emptyPlain, true);
-  assert.strictEqual(seated.numbers, 0);
+  assert.strictEqual(seated.numbers, 12);
 
   names.push('Bartholomew Wellington');
   await page.click('[data-act=manual-open]');

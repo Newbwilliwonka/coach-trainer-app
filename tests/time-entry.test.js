@@ -181,7 +181,7 @@ async function shot(page, name) {
     if (TAG === 'before') assert.ok(look.width >= 60, String(look.width));
     else assert.ok(look.width < 50, String(look.width));
     assert.strictEqual(look.border, '0px');
-    assert.strictEqual(look.color, 'rgb(37, 99, 235)');
+    assert.strictEqual(look.color, 'rgb(17, 24, 39)');
     await shot(page, label);
     if (prepare) await prepare();
     await page.evaluate(function () {

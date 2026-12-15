@@ -1463,6 +1463,7 @@
     if (floatEl) floatEl.remove();
     var nodes = document.querySelectorAll('.pv-over');
     for (var i = 0; i < nodes.length; i++) nodes[i].classList.remove('pv-over');
+    try { document.body.classList.remove('pv-dragging'); } catch (e1) {}
   }
   function openDay(date) {
     if (!date) return;
@@ -1764,13 +1765,14 @@
         floatEl.className = 'pv-float';
         floatEl.textContent = handle.getAttribute('data-label') || 'Workout';
         document.body.appendChild(floatEl);
+        try { document.body.classList.add('pv-dragging'); } catch (err0) {}
         if (!drag.raf) drag.raf = requestAnimationFrame(edgeScroll);
         try { handle.setPointerCapture(pointerId); } catch (err) {}
       }
       ev.preventDefault();
       drag.last = ev;
-      floatEl.style.left = (ev.clientX + 10) + 'px';
-      floatEl.style.top = (ev.clientY + 12) + 'px';
+      floatEl.style.left = ev.clientX + 'px';
+      floatEl.style.top = ev.clientY + 'px';
       var day = dayUnder(ev, floatEl);
       var prev = document.querySelectorAll('.pv-over');
       for (var i = 0; i < prev.length; i++) prev[i].classList.remove('pv-over');

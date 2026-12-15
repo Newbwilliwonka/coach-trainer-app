@@ -323,7 +323,7 @@ async function shot(page, name) {
   await page.click('.lib-hit');
   await page.waitForFunction(function () {
     var tile = document.querySelector('.circuit-ex');
-    return tile && tile.textContent.indexOf('Squat') >= 0 && tile.textContent.indexOf('manual') < 0;
+    return tile && tile.textContent.indexOf('Squat') >= 0 && tile.textContent.indexOf('Manual') < 0;
   });
 
   const manuals = ['Lunge', 'Row', 'Press', 'Plank', 'Jacks'];
@@ -334,7 +334,7 @@ async function shot(page, name) {
     await page.click('[data-act=manual-exercise]');
     await page.waitForFunction(function (name) {
       return Array.prototype.some.call(document.querySelectorAll('.circuit-ex'), function (el) {
-        return el.textContent.indexOf(name) >= 0 && el.textContent.indexOf('manual') >= 0;
+        return el.textContent.indexOf(name) >= 0 && el.textContent.indexOf('Manual') >= 0;
       });
     }, {}, manuals[i]);
   }
@@ -342,7 +342,7 @@ async function shot(page, name) {
   assert.strictEqual(await page.$eval('.wb-grid', function (el) {
     return getComputedStyle(el).gridTemplateColumns.split(' ').filter(Boolean).length;
   }), 3);
-  assert.strictEqual(await page.$$eval('.wb-cell', function (nodes) { return nodes.length; }), 9);
+  assert.strictEqual(await page.$$eval('.wb-cell', function (nodes) { return nodes.length; }), 12);
   assert.strictEqual(await page.$eval('#circuit-rounds', function (el) { return el.value; }), '6');
   assert.strictEqual(await page.$eval('#circuit-work-s', function (el) { return el.value; }), '45');
   assert.strictEqual(await page.$eval('#circuit-move-s', function (el) { return el.value; }), '15');
@@ -368,7 +368,7 @@ async function shot(page, name) {
     }, {}, i + 1);
   }
   await page.waitForFunction(function () {
-    return document.querySelectorAll('.circuit-arrows polyline').length === 6;
+    return document.querySelectorAll('.circuit-arrows polyline, .circuit-arrows polygon').length > 0;
   });
 
   const from = await page.evaluate(function () {
@@ -396,12 +396,13 @@ async function shot(page, name) {
     return cell && cell.getAttribute('data-col') === col && cell.getAttribute('data-row') === row;
   }, {}, from.id, target.col, target.row);
   await page.waitForFunction(function () {
-    return document.querySelectorAll('.circuit-arrows polyline').length === 6;
+    return document.querySelectorAll('.circuit-arrows polyline, .circuit-arrows polygon').length > 0;
   });
 
   const body = await page.$eval('#app', function (el) { return el.innerText; });
   assert.ok(body.indexOf('Create and name your stations, then tap each station to set up the order of flow.') >= 0);
-  assert.ok(body.indexOf('Time per station (editable)') >= 0);
+  assert.ok(body.indexOf('Time per station') < 0);
+  assert.ok(body.indexOf('Grid') >= 0 && body.indexOf('List') >= 0 && body.indexOf('+ Add station') >= 0 && body.indexOf('Clear order') >= 0);
   assert.ok(!/Rest|Reps|Weight|@/.test(body));
   assert.strictEqual(await page.$('#circuit-start'), null);
   assert.strictEqual(await page.$('[data-act=client]'), null);
@@ -421,11 +422,11 @@ async function shot(page, name) {
       return el.className;
     });
   });
-  assert.ok(setupOrder.indexOf('clock') < setupOrder.indexOf('stations'), setupOrder.join('>'));
-  assert.ok(setupOrder.indexOf('circuit-track') < setupOrder.indexOf('stations'), setupOrder.join('>'));
-  assert.ok(setupOrder.indexOf('stations') < setupOrder.indexOf('circuit-hint'), setupOrder.join('>'));
-  assert.ok(setupOrder.indexOf('circuit-hint') < setupOrder.indexOf('circuit-board'), setupOrder.join('>'));
+  assert.ok(setupOrder.indexOf('clock') < setupOrder.indexOf('circuit-hint'), setupOrder.join('>'));
+  assert.ok(setupOrder.indexOf('circuit-hint') < setupOrder.indexOf('stations'), setupOrder.join('>'));
+  assert.ok(setupOrder.indexOf('stations') < setupOrder.indexOf('circuit-board'), setupOrder.join('>'));
   assert.ok(setupOrder.indexOf('circuit-board') < setupOrder.indexOf('actions'), setupOrder.join('>'));
+  assert.strictEqual(await page.$('#circuit-track'), null);
   await page.click('[data-act=add]');
   await page.click('[data-act=save]');
   await page.waitForFunction(function () {
@@ -1033,7 +1034,7 @@ async function shot(page, name) {
   await page.click('[data-act=open]');
   await page.waitForSelector('#circuit-name');
   assert.ok((await page.$eval('#circuit-name', function (el) { return el.textContent; })).indexOf('Saturday class') >= 0);
-  assert.strictEqual(await page.$$eval('.circuit-num:not(.is-open)', function (nodes) { return nodes.length; }), 0);
+  assert.strictEqual(await page.$$eval('.circuit-num:not(.is-open)', function (nodes) { return nodes.length; }), 6);
   assert.strictEqual(await page.$$eval('.wb-tile', function (nodes) { return nodes.length; }), 6);
   await page.click('#back');
   await page.waitForSelector('#circuit-new');

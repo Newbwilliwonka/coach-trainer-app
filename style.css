@@ -816,7 +816,9 @@ body.pv-on main{max-width:1240px;padding-bottom:32px}
 .pv-today-label{display:block;margin:1px 0 0;font-size:11px;line-height:1.1}
 .pv-date-row{display:flex;align-items:center;justify-content:space-between;gap:1px;width:100%;min-width:0;flex:none;white-space:nowrap;line-height:1}
 .pv-day.today .pv-day-h{box-shadow:0 0 0 2px var(--pri)}
-.pv-day.pv-over .pv-day-h{box-shadow:0 0 0 2px var(--pri)}
+.pv-day.pv-over .pv-day-h{box-shadow:0 0 0 2px #0b5c3e}
+body.pv-dragging .pv-day:not(.pv-over),
+body.pv-dragging button.pv-cell[data-date]:not(.pv-over){outline:2px dashed #374151;outline-offset:-2px}
 .pv-dow{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--mute)}
 .pv-num{font-weight:700;font-size:12px}
 .pv-check{color:#059669;font-weight:800;font-size:16px;line-height:1}
@@ -904,7 +906,7 @@ button.pv-day-row{width:100%;height:auto;text-align:left;background:#fff;border:
 .pv-row-client{font-size:13px;font-weight:700;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pv-row-client:empty{display:none}
 body:has(#pv-sheet) .bar{z-index:45}
-.pv-cell.pv-over{box-shadow:0 0 0 2px var(--pri)}
+.pv-cell.pv-over{box-shadow:0 0 0 2px #0b5c3e}
 .pv-day .name{font-size:14px;line-height:1.25;word-break:normal;overflow-wrap:normal}
 .pv-session .mute{display:block;font-size:12px;line-height:1.3}
 .pv-drop{font-size:13px;padding:4px 2px 8px}
@@ -914,6 +916,7 @@ body:has(#pv-sheet) .bar{z-index:45}
 button.pv-cell{height:40px;min-height:40px;max-height:40px;padding:2px 4px;overflow:hidden;background:#fff;border:1px solid var(--line);border-radius:8px;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:1px;box-shadow:none;font-size:12px;font-weight:700}
 button.pv-cell.has{background:#fff}
 button.pv-cell.today{box-shadow:0 0 0 2px var(--pri)}
+button.pv-cell.today.pv-over{box-shadow:0 0 0 2px #0b5c3e}
 button.pv-cell.is-out{opacity:.4}
 .pv-icons{display:flex;flex-wrap:wrap;align-items:center;align-content:flex-start;gap:1px 2px;width:100%;min-width:0;flex:none}
 .pv-more{font-size:10px;font-weight:700;line-height:12px;color:var(--mute);flex:none}
@@ -921,7 +924,7 @@ button.pv-cell.is-out{opacity:.4}
 .pv-cell .pv-ico svg{width:12px;height:12px}
 .pv-cell .pv-check{font-size:11px}
 .pv-names{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:9px;font-weight:700;line-height:1.15;color:var(--ink)}
-.pv-float{position:fixed;z-index:30;pointer-events:none;background:#fff;color:var(--ink);border:2px solid var(--pri);border-radius:12px;padding:8px 10px;box-shadow:0 10px 24px rgba(17,24,39,.2);font-weight:600;max-width:200px}
+.pv-float{position:fixed;z-index:30;pointer-events:none;background:#fff;color:var(--ink);border:2px solid var(--pri);border-radius:12px;padding:8px 10px;box-shadow:0 12px 22px rgba(17,24,39,.34);font-weight:600;max-width:200px;transform:translate(-50%,-50%) scale(0.72)}
 @media (max-width:859px){
   .pv-today-label{display:none}
   .pv-week-scroll{overflow-x:auto;overflow-y:hidden;container-type:inline-size;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;touch-action:pan-x}
@@ -1194,7 +1197,6 @@ body.circuit-on .circuit-phase .time input:last-child{text-align:left}
 body.circuit-on .circuit-phase.rounds input{width:3ch;max-width:3ch;flex:0 0 3ch;color:var(--ink);text-align:center}
 body.circuit-on .circuit-phase.work .time input,body.circuit-on .circuit-phase.work .time span{color:var(--pri)}
 body.circuit-on .circuit-phase.move .time input,body.circuit-on .circuit-phase.move .time span{color:#047857}
-body.circuit-on .circuit-track{margin:0;text-align:center;font-size:12px;font-weight:600;color:var(--mute)}
 body.circuit-on button.circuit-start{width:100%;min-height:48px;border-radius:12px;font-size:16px;font-weight:700}
 body.circuit-on .circuit-actions{display:flex;gap:8px}
 body.circuit-on .circuit-actions button.circuit-start{flex:1}
@@ -1247,6 +1249,107 @@ body.circuit-on .circuit-sum{margin:0}
 body.circuit-on .circuit-sum-who{display:flex;align-items:center;gap:8px;font-weight:800;margin-bottom:8px}
 body.circuit-on .circuit-sum-row{display:flex;justify-content:space-between;gap:8px;padding:4px 0;font-size:15px}
 body.circuit-on .circuit-sum-row.is-total{border-top:1px solid var(--line);margin-top:4px;padding-top:8px;font-weight:800}
+
+/* New and Edit circuit. Photo plate on these pages only. Run, View, Prepare, and the list stay as they are. */
+html.wb-app body.circuit-on.circuit-edit{background:#c5d4e6}
+html.wb-app body.circuit-on.circuit-edit::before,
+html.wb-app body.circuit-on.circuit-edit::after{
+  content:"";position:absolute;z-index:-1;left:0;right:0;pointer-events:none;background-color:#c5d4e6;
+  background-image:linear-gradient(180deg,rgba(197,212,230,.25) 0%,rgba(197,212,230,.12) 48%,rgba(197,212,230,.55) 100%),image-set(url("assets/bg/app-bg-phone.webp") type("image/webp"),url("assets/bg/app-bg-phone.jpg") type("image/jpeg"));
+  background-repeat:no-repeat;background-size:100% 100%,cover;background-position:center top,center top
+}
+html.wb-app body.circuit-on.circuit-edit::before{
+  top:0;bottom:auto;height:776px;
+  -webkit-mask-image:linear-gradient(to bottom,#000 0,#000 616px,transparent 776px);
+  mask-image:linear-gradient(to bottom,#000 0,#000 616px,transparent 776px)
+}
+html.wb-app body.circuit-on.circuit-edit::after{
+  top:616px;height:776px;transform:scaleY(-1);
+  -webkit-mask-image:linear-gradient(to bottom,#000 0,#000 616px,transparent 776px);
+  mask-image:linear-gradient(to bottom,#000 0,#000 616px,transparent 776px)
+}
+html.wb-app body.circuit-on.circuit-edit main{background:transparent;padding:8px 12px 28px}
+body.circuit-on.circuit-edit .circuit-setup{gap:10px}
+body.circuit-on.circuit-edit .circuit-clock{height:49px;margin:0 -12px;padding:0;background:transparent;border:0;border-radius:0;box-shadow:none;border-bottom:1px solid rgba(17,24,39,.4)}
+body.circuit-on.circuit-edit .circuit-phase{justify-content:center;gap:1px;padding:2px 4px 3px}
+body.circuit-on.circuit-edit .circuit-phase .kicker{height:16px;margin:0;font-size:12px;font-weight:600;letter-spacing:0;text-transform:none;color:#111827;display:flex;align-items:center;justify-content:center}
+body.circuit-on.circuit-edit .circuit-pill{height:16px;padding:0 8px;border-radius:999px;font-size:12px;font-weight:600;letter-spacing:0;text-transform:none;line-height:16px}
+body.circuit-on.circuit-edit .circuit-pill.move{background:#047857;color:#fff;border:0}
+body.circuit-on.circuit-edit .circuit-pill.rounds{background:#fff;color:#111827;box-shadow:inset 0 0 0 1px #d1d5db}
+body.circuit-on.circuit-edit .circuit-phase .time{align-items:center;gap:0}
+body.circuit-on.circuit-edit .circuit-phase .time span{margin:0;padding:0}
+body.circuit-on.circuit-edit .circuit-phase .time input,
+body.circuit-on.circuit-edit .circuit-phase.rounds input{height:24px;font-size:24px;font-weight:800;color:#111827}
+body.circuit-on.circuit-edit .circuit-phase .time input{width:2.6ch;max-width:2.6ch;flex:0 0 2.6ch;padding:0}
+body.circuit-on.circuit-edit .circuit-phase .time input[id$="-m"]{text-align:right}
+body.circuit-on.circuit-edit .circuit-phase .time input[id$="-s"]{text-align:left}
+body.circuit-on.circuit-edit .circuit-phase.rounds .time input{width:2.6ch;max-width:2.6ch;flex:0 0 2.6ch;text-align:center}
+body.circuit-on.circuit-edit .circuit-phase.work .time input,
+body.circuit-on.circuit-edit .circuit-phase.work .time span{color:#111827}
+body.circuit-on.circuit-edit .circuit-phase.move .time input,
+body.circuit-on.circuit-edit .circuit-phase.move .time span{color:#047857}
+body.circuit-on.circuit-edit .circuit-phase.rounds input{color:#111827;text-align:center}
+body.circuit-on.circuit-edit button.circuit-pen{width:18px;height:18px;min-width:18px;min-height:18px;margin:0 0 0 2px;padding:0;border:0;border-radius:0;background:transparent;color:#4b5563;font-size:13px;font-weight:700;line-height:1}
+body.circuit-on.circuit-edit .circuit-hint{margin:0;background:transparent;border:0;border-radius:0;padding:6px 8px;color:#111827;font-size:13px;font-weight:600;line-height:1.35;text-align:center}
+body.circuit-on.circuit-edit .circuit-section h2{font-size:16px;font-weight:700;letter-spacing:0;text-transform:none;color:#111827}
+body.circuit-on.circuit-edit .circuit-modes{display:flex;margin-left:auto;height:32px;border:1px solid #cbd5e1;border-radius:4px;overflow:hidden;background:#fff}
+body.circuit-on.circuit-edit .circuit-modes button{height:32px;min-height:32px;padding:0 8px;border:0;border-left:1px solid #cbd5e1;border-radius:0;background:#fff;color:#111827;font-size:12px;font-weight:700}
+body.circuit-on.circuit-edit .circuit-modes button:first-child{border-left:0}
+body.circuit-on.circuit-edit .circuit-modes button.on{background:#2563eb;color:#fff}
+body.circuit-on.circuit-edit .circuit-modes button[data-act="add"]{color:#1d4ed8}
+body.circuit-on.circuit-edit .circuit-modes button:disabled{color:#9ca3af;background:#fff}
+body.circuit-on.circuit-edit .circuit-setup .circuit-board{width:100%;max-width:100%;margin:0 auto;padding:0;background:none;background-image:none;border:0;border-radius:0;box-shadow:none}
+body.circuit-on.circuit-edit .circuit-setup .wb-grid{width:max-content;max-width:100%;margin:0 auto;column-gap:28px;row-gap:32px}
+body.circuit-on.circuit-edit .circuit-setup .wb-grid.wb-grid-fit{width:100%}
+body.circuit-on.circuit-edit .circuit-setup .wb-cell{min-height:0}
+body.circuit-on.circuit-edit.is-card-drag .circuit-setup .wb-cell:not(:has(.wb-tile)){aspect-ratio:84/96}
+body.circuit-on.circuit-edit .circuit-setup .wb-tile{width:100%;height:auto;aspect-ratio:84/96;min-height:0;padding:22px 4px 8px;border:1px solid #d1d5db;border-radius:4px;box-shadow:0 1px 3px rgba(17,24,39,.18)}
+body.circuit-on.circuit-edit .circuit-setup .wb-tile .circuit-num{position:absolute;top:4px;left:4px;width:20px;height:20px;margin:0;font-size:11px}
+body.circuit-on.circuit-edit .circuit-setup .circuit-ex{min-height:0;padding:0 2px}
+body.circuit-on.circuit-edit .circuit-setup .wb-tile .circuit-name{font-size:13px;font-weight:700;line-height:1.15;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+body.circuit-on.circuit-edit .circuit-setup .wb-tile .circuit-tag{position:absolute;left:4px;bottom:3px;margin:0;font-size:10px;font-weight:600;letter-spacing:0;text-transform:none;color:#6b7280}
+body.circuit-on.circuit-edit .circuit-setup .wb-tile button.circuit-x{top:0;right:0;width:22px;height:22px;min-width:22px;min-height:22px;border-radius:4px;color:#6b7280}
+body.circuit-on.circuit-edit .circuit-setup .wb-tile button.circuit-change{right:1px;bottom:1px;width:20px;height:20px;min-width:20px;min-height:20px;border-radius:4px;color:#6b7280}
+body.circuit-on.circuit-edit.is-card-drag .wb-cell.wb-open,
+body.circuit-on.circuit-edit.is-card-drag .wb-cell.wb-origin{outline:2px dashed #374151;outline-offset:-2px;border-radius:4px;background:rgba(255,255,255,.4)}
+body.circuit-on.circuit-edit.is-card-drag .wb-cell.wb-origin.wb-origin-swap{outline:2px dashed #0b5c3e}
+body.circuit-on.circuit-edit.is-card-drag .wb-cell.wb-over{outline:2px solid #0b5c3e;background:rgba(255,255,255,.4)}
+body.circuit-on.circuit-edit.is-card-drag .wb-cell.wb-origin:not(.wb-origin-swap) .wb-tile{visibility:hidden}
+body.circuit-on.circuit-edit.is-card-drag .wb-cell.wb-origin-swap .circuit-ex,
+body.circuit-on.circuit-edit.is-card-drag .wb-cell.wb-origin-swap .circuit-x,
+body.circuit-on.circuit-edit.is-card-drag .wb-cell.wb-origin-swap .circuit-change,
+body.circuit-on.circuit-edit.is-card-drag .wb-cell.wb-origin-swap .circuit-tag,
+body.circuit-on.circuit-edit.is-card-drag .wb-cell.wb-swap .circuit-ex,
+body.circuit-on.circuit-edit.is-card-drag .wb-cell.wb-swap .circuit-x,
+body.circuit-on.circuit-edit.is-card-drag .wb-cell.wb-swap .circuit-change,
+body.circuit-on.circuit-edit.is-card-drag .wb-cell.wb-swap .circuit-tag{visibility:hidden}
+body.circuit-on.circuit-edit .wb-slot-name{position:absolute;left:6px;right:6px;bottom:10px;z-index:4;text-align:center;font-size:13px;font-weight:700;line-height:1.15;color:rgba(17,24,39,.55);pointer-events:none}
+body.circuit-on.circuit-edit .wb-faint{position:absolute;inset:0;z-index:4;border:1px dashed #9ca3af;border-radius:4px;pointer-events:none}
+body.circuit-on.circuit-edit .wb-faint span{position:absolute;left:4px;right:4px;bottom:4px;text-align:center;font-size:9.5px;font-weight:600;line-height:1.15;color:#9ca3af}
+body.circuit-on.circuit-edit .wb-swap-chip{position:absolute;left:50%;top:100%;z-index:6;transform:translate(-50%,4px);background:#0b5c3e;color:#fff;border-radius:4px;padding:2px 6px;font-size:11px;font-weight:700;line-height:1.3;white-space:nowrap;pointer-events:none}
+.wb-badge-float{position:fixed;z-index:50;display:flex;align-items:center;justify-content:center;border-radius:999px;background:#2563eb;color:#fff;font-size:11px;font-weight:800;pointer-events:none}
+.wb-ghost.wb-card-ghost{width:84px;height:96px;max-width:none;margin:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;transform:translate(-50%,-50%) scale(0.72)}
+.wb-ghost.wb-card-ghost .wb-tile{position:relative;inset:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;width:84px;height:96px;min-height:96px;padding:8px 4px;border:1px solid #d1d5db;border-radius:4px;background:#fff;box-shadow:0 12px 22px rgba(17,24,39,.34);text-align:center}
+.wb-ghost.wb-card-ghost .circuit-num,
+.wb-ghost.wb-card-ghost .circuit-x,
+.wb-ghost.wb-card-ghost .circuit-change,
+.wb-ghost.wb-card-ghost .circuit-tag{display:none}
+.wb-ghost.wb-card-ghost .circuit-name{font-size:13px;font-weight:700;line-height:1.15;color:#111827}
+body.circuit-on.circuit-edit .circuit-list{background:#fff;border:1px solid #e5e7eb;border-radius:4px;overflow:hidden}
+body.circuit-on.circuit-edit .circuit-list-row{display:flex;align-items:center;gap:8px;min-height:48px;padding:4px 8px;border-top:1px solid #e5e7eb}
+body.circuit-on.circuit-edit .circuit-list-row:first-child{border-top:0}
+body.circuit-on.circuit-edit .circuit-drop{width:40px;height:40px;flex:none;border:2px dashed #9ca3af;border-radius:4px;background:#f9fafb}
+body.circuit-on.circuit-edit .circuit-list .circuit-num{position:static;width:22px;height:22px;margin:0;flex:none;font-size:12px}
+body.circuit-on.circuit-edit .circuit-list-name{flex:1;min-width:0}
+body.circuit-on.circuit-edit .circuit-list .circuit-name{text-align:left;font-size:15px;font-weight:600;line-height:1.2}
+body.circuit-on.circuit-edit .circuit-list .circuit-tag{display:block;position:static;margin:0;font-size:10px;font-weight:600;letter-spacing:0;text-transform:none;color:#6b7280}
+body.circuit-on.circuit-edit button.circuit-step{width:32px;height:32px;min-width:32px;min-height:32px;padding:0;border-radius:4px;background:#f3f4f6;color:#111827;font-size:12px}
+body.circuit-on.circuit-edit button.circuit-step:disabled{opacity:.35}
+body.circuit-on.circuit-edit .circuit-list button.circuit-change,
+body.circuit-on.circuit-edit .circuit-list button.circuit-x{position:static;width:28px;height:28px;min-width:28px;min-height:28px;padding:0;border-radius:4px;background:transparent;color:#4b5563}
+body.circuit-on.circuit-edit .circuit-actions{justify-content:flex-start;align-items:center;gap:16px}
+body.circuit-on.circuit-edit .circuit-actions button.circuit-start{flex:none;width:180px;height:48px;min-height:48px;border-radius:4px}
+body.circuit-on.circuit-edit button.circuit-quiet{flex:none;width:auto;min-height:40px;color:#111827;font-size:16px;font-weight:600}
 @media (min-width:900px){
   .landing-brand{font-size:19px}
   .landing-bar a{font-size:16px}
