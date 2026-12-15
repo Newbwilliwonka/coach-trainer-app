@@ -5963,7 +5963,7 @@
     var status = err && err.status;
     if (status === 401) return 'That password is incorrect.';
     if (status === 403) return 'The admin account cannot be deleted.';
-    return "Couldn't delete your account. Please try again.";
+    return "Couldn't delete. Please try again.";
   }
   function submitDeleteAccount() {
     if (deleteBusy || !window.WBDeleteAccount) return;

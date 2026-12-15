@@ -627,8 +627,11 @@ const paid = { billing_status: 'active', stripe_customer_id: 'cus_paid', complim
   await openSheet(longFail);
   await fillAndSend(longFail);
   const longShown = await lineFit(longFail);
-  assert.strictEqual(longShown.text, "Couldn't delete your account. Please try again.");
+  assert.strictEqual(longShown.text, "Couldn't delete. Please try again.");
   assert.strictEqual(longShown.text.indexOf(longMessage), -1);
+  assert.strictEqual(longShown.lines, 1);
+  assert.strictEqual(longShown.clipped, false);
+  assert.ok(longShown.scroll <= longShown.client);
   await longFail.close();
 
   const netFail = await open(profile('enthusiast', paid), '#/account/settings', {
@@ -637,8 +640,11 @@ const paid = { billing_status: 'active', stripe_customer_id: 'cus_paid', complim
   await openSheet(netFail);
   await fillAndSend(netFail);
   const netShown = await lineFit(netFail);
-  assert.strictEqual(netShown.text, "Couldn't delete your account. Please try again.");
+  assert.strictEqual(netShown.text, "Couldn't delete. Please try again.");
   assert.strictEqual(netShown.text.indexOf('Failed to fetch'), -1);
+  assert.strictEqual(netShown.lines, 1);
+  assert.strictEqual(netShown.clipped, false);
+  assert.ok(netShown.scroll <= netShown.client);
   await netFail.close();
 
   const wrongPass = await open(profile('enthusiast', paid), '#/account/settings', {

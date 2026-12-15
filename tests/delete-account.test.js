@@ -190,7 +190,7 @@ assert.ok(submitFn.indexOf('showDeleteError(WBDeleteAccount.submitHint(') !== -1
 assert.ok(submitFn.indexOf('showDeleteError(deleteFailureText(err))') !== -1);
 assert.strictEqual(submitFn.indexOf('err.message'), -1);
 var failFn = app.slice(app.indexOf('function deleteFailureText'), app.indexOf('function submitDeleteAccount'));
-assert.ok(failFn.indexOf("Couldn't delete your account. Please try again.") !== -1);
+assert.ok(failFn.indexOf("Couldn't delete. Please try again.") !== -1);
 assert.ok(failFn.indexOf("return 'That password is incorrect.';") !== -1);
 assert.ok(failFn.indexOf("return 'The admin account cannot be deleted.';") !== -1);
 assert.ok(submitFn.indexOf('WBAuth.deleteAccount(password, WBDeleteAccount.CONFIRM_WORD)') !== -1);
