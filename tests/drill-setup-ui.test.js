@@ -128,9 +128,13 @@ async function tapYard(page, x, y) {
   await trainer.waitForSelector('#speed-skills-open');
   await trainer.screenshot({ path: path.join(OUT, 'setup-trainer-390.png') });
   await trainer.tap('#speed-skills-open');
-  await trainer.waitForSelector('#level-note');
+  await trainer.waitForFunction(function () {
+    var toast = document.getElementById('toast');
+    return toast && toast.classList.contains('show') && toast.textContent === 'Speed Skills is coming soon';
+  });
   assert.strictEqual(await trainer.evaluate(function () { return location.hash; }), '#/workouts');
   assert.strictEqual(await trainer.$('#drill-name'), null);
+  assert.strictEqual(await trainer.$('#level-note'), null);
   await trainer.screenshot({ path: path.join(OUT, 'setup-trainer-upgrade-390.png') });
   await trainer.close();
 
@@ -144,6 +148,13 @@ async function tapYard(page, x, y) {
   const admin = await openTier(browser, 'trainer', { email: 'kinisiathletics@gmail.com' });
   await admin.waitForSelector('#speed-skills-open');
   await admin.tap('#speed-skills-open');
+  await admin.waitForFunction(function () {
+    var toast = document.getElementById('toast');
+    return toast && toast.classList.contains('show') && toast.textContent === 'Speed Skills is coming soon';
+  });
+  assert.strictEqual(await admin.evaluate(function () { return location.hash; }), '#/workouts');
+  assert.strictEqual(await admin.$('#drill-name'), null);
+  await admin.evaluate(function () { location.hash = '#/drills/new'; });
   await admin.waitForSelector('#drill-name');
   assert.strictEqual(await admin.evaluate(function () { return location.hash; }), '#/drills/new');
   assert.strictEqual(await admin.$('#level-note'), null);
@@ -152,6 +163,12 @@ async function tapYard(page, x, y) {
   const page = await openTier(browser, 'master_trainer');
   await page.waitForSelector('#speed-skills-open');
   await page.tap('#speed-skills-open');
+  await page.waitForFunction(function () {
+    var toast = document.getElementById('toast');
+    return toast && toast.classList.contains('show') && toast.textContent === 'Speed Skills is coming soon';
+  });
+  assert.strictEqual(await page.evaluate(function () { return location.hash; }), '#/workouts');
+  await page.evaluate(function () { location.hash = '#/drills/new'; });
   await page.waitForSelector('#drill-canvas');
   await page.waitForFunction(function () {
     return window.WBDrills && WBDrills.snapshot && WBDrills.snapshot().zoom > 0;
