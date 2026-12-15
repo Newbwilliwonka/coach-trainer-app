@@ -23,6 +23,14 @@
       document.removeEventListener('pointercancel', state.finish);
     }
     if (state.ghost && state.ghost.parentNode) state.ghost.parentNode.removeChild(state.ghost);
+    if (state.badge && state.badge.parentNode) state.badge.parentNode.removeChild(state.badge);
+    clearOver(host);
+    host.classList.remove('is-card-drag');
+    var dragging = host.querySelector('.wb-dragging');
+    if (dragging) dragging.classList.remove('wb-dragging');
+    try {
+      if (!document.querySelector('.is-card-drag')) document.body.classList.remove('is-card-drag');
+    } catch (err) {}
     host._wbGrid = null;
   }
   function render(options) {
@@ -34,7 +42,8 @@
       byPos[item.col + ',' + item.row] = item;
     });
     var track = options.cellWidth ? (options.cellWidth + 'px') : 'minmax(0,1fr)';
-    var h = '<div class="wb-grid" role="grid" aria-label="' + esc(options.label || 'Grid') + '" style="grid-template-columns:repeat(' + cols + ',' + track + ')">';
+    var fit = options.cellWidth ? '' : ' wb-grid-fit';
+    var h = '<div class="wb-grid' + fit + '" role="grid" aria-label="' + esc(options.label || 'Grid') + '" data-cols="' + cols + '" style="grid-template-columns:repeat(' + cols + ',' + track + ')">';
     for (var r = 0; r < rows; r++) {
       for (var c = 0; c < cols; c++) {
         var item = byPos[c + ',' + r];

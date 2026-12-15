@@ -571,7 +571,7 @@
       root.WBGrid.mount(grid, {
         cols: span.cols,
         rows: span.rows,
-        cellWidth: 84,
+        cellWidth: span.cols > 3 ? 0 : 84,
         label: 'Circuit stations',
         items: shown.map(function (station) {
           var exercise = station.exercise;
