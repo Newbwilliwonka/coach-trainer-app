@@ -55,7 +55,7 @@ export default {
             return true
           },
           findProfile: async function (customerId: string | null, userId: string | null) {
-            const columns = 'id, complimentary, billing_status, stripe_subscription_id, stripe_customer_id, email, display_name, membership, beta_locked, plan_ended_at, cancel_at, deletion_started_at'
+            const columns = 'id, complimentary, billing_status, stripe_subscription_id, stripe_customer_id, email, display_name, membership, beta_locked, plan_ended_at, cancel_at, deletion_started_at, plan_end_email_kind'
             if (customerId) {
               const byCustomer = await admin.from('profiles').select(columns).eq('stripe_customer_id', customerId).maybeSingle()
               if (!byCustomer.error && byCustomer.data) return byCustomer.data

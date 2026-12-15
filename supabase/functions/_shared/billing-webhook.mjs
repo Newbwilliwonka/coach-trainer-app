@@ -1,6 +1,6 @@
 import { BillingError, assertStripeKeyAllowed, safeLog } from './billing-guard.mjs'
 import { priceRef, resolvePricePlan } from './billing-price.mjs'
-import { planEndedChoiceRemembered, planLabel, rememberPlanEndedChoice, sendPlanEmail } from './plan-end-email.mjs'
+import { planLabel, sendPlanEmail } from './plan-end-email.mjs'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
@@ -318,7 +318,32 @@ function paymentFailedDecision(row, written, planName, allowAlreadyEnded) {
   }
 }
 
-function planEndedDecision(row, written, scheduled, sent) {
+function sameInstant(left, right) {
+  const a = Date.parse(left)
+  const b = Date.parse(right)
+  return isFinite(a) && isFinite(b) && a === b
+}
+
+// profiles.plan_end_email_kind is the choice for the plan_ended_at on that
+// row. A different plan end does not match.
+function planEndedMarked(row, endedAt) {
+  if (!row || row.plan_end_email_kind !== 'plan_ended') return false
+  return sameInstant(row.plan_ended_at, endedAt)
+}
+
+// The plan is already ended. A failure here must not fail the webhook.
+async function rememberPlanEndEmail(db, profileId, planEndedAt) {
+  if (!db || !profileId || !planEndedAt) return
+  try {
+    await db.rpc('remember_plan_end_email', {
+      p_profile: profileId,
+      p_plan_ended_at: planEndedAt,
+      p_kind: 'plan_ended'
+    })
+  } catch (_err) {}
+}
+
+async function planEndedDecision(db, row, written, scheduled) {
   if (!row || !written || written.newly_ended !== true) return null
   if (!scheduled) return null
   if (complimentaryAccount(row, written)) {
@@ -328,7 +353,7 @@ function planEndedDecision(row, written, scheduled, sent) {
     return { skip: true, kind: 'plan-ended', note: 'Account deletion started.' }
   }
   const planEndedAt = written.plan_ended_at || row.plan_ended_at || ''
-  rememberPlanEndedChoice(sent, row.id, planEndedAt)
+  await rememberPlanEndEmail(db, row.id, planEndedAt)
   return {
     kind: 'plan-ended',
     row: row,
@@ -339,15 +364,15 @@ function planEndedDecision(row, written, scheduled, sent) {
 }
 
 // A failed renewal with a cancel already scheduled is one plan-ended email.
-// cancel_at is the schedule, read before this handler clears it. A later
-// event for that plan end does not send the payment-failed email, including
-// when the other Stripe event arrives first and has already cleared cancel_at.
-function renewalEndDecision(row, written, planName, allowAlreadyEnded, subscription, sent) {
+// cancel_at is the schedule, read before this handler clears it. The choice
+// is stored on the profile for that plan_ended_at. A later event on another
+// worker reads it and does not send the payment-failed email after cancel_at
+// is cleared, including when the other Stripe event arrives first.
+async function renewalEndDecision(db, row, written, planName, allowAlreadyEnded, subscription) {
   const endedAt = (written && written.plan_ended_at) || (row && row.plan_ended_at) || ''
-  const scheduled = hadScheduledCancel(row, subscription)
-    || planEndedChoiceRemembered(sent, row && row.id, endedAt)
+  const scheduled = hadScheduledCancel(row, subscription) || planEndedMarked(row, endedAt)
   if (scheduled) {
-    if (written && written.newly_ended === true) return planEndedDecision(row, written, true, sent)
+    if (written && written.newly_ended === true) return planEndedDecision(db, row, written, true)
     return null
   }
   return paymentFailedDecision(row, written, planName, allowAlreadyEnded)
@@ -603,7 +628,7 @@ async function dispatch(stripe, db, event, log, mail) {
         : false
       if (ended && sameStoredSubscription(row, object.id)) {
         const written = await endStoredPlan(db, log, row, object.id, idOf(object.customer), null)
-        await clearThenNotify(db, mail, row, object.id, renewalEndDecision(row, written, await endedPlanName(stripe, row, null), false, object, mail && mail.sent))
+        await clearThenNotify(db, mail, row, object.id, await renewalEndDecision(db, row, written, await endedPlanName(stripe, row, null), false, object))
       }
       return
     }
@@ -619,7 +644,7 @@ async function dispatch(stripe, db, event, log, mail) {
           clearError = err
         }
       }
-      await notifyPlanEmail(mail, planEndedDecision(row, written, scheduled, mail && mail.sent))
+      await notifyPlanEmail(mail, await planEndedDecision(db, row, written, scheduled))
       if (clearError) throw clearError
     }
     return
@@ -633,7 +658,7 @@ async function dispatch(stripe, db, event, log, mail) {
     const endedAt = object.ended_at ? isoFromUnix(object.ended_at) : null
     const scheduled = hadScheduledCancel(row, object)
     const written = await endStoredPlan(db, log, row, object.id, idOf(object.customer), endedAt || periodEndOf(object))
-    await clearThenNotify(db, mail, row, object.id, planEndedDecision(row, written, scheduled, mail && mail.sent))
+    await clearThenNotify(db, mail, row, object.id, await planEndedDecision(db, row, written, scheduled))
     return
   }
 
@@ -721,7 +746,7 @@ async function dispatch(stripe, db, event, log, mail) {
       const ended = await cancelSubscriptionNow(stripe, subId, 'cancel-failed-renewal-' + (object.id || subId))
       if (ended && sameStoredSubscription(row, subId)) {
         const written = await endStoredPlan(db, log, row, subId, idOf(object.customer), null)
-        await clearThenNotify(db, mail, row, subId, renewalEndDecision(row, written, await endedPlanName(stripe, row, object), true, subObject, mail && mail.sent))
+        await clearThenNotify(db, mail, row, subId, await renewalEndDecision(db, row, written, await endedPlanName(stripe, row, object), true, subObject))
       }
     }
   }

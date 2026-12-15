@@ -3,6 +3,8 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const { spawnSync } = require('child_process');
+const { pathToFileURL } = require('url');
 
 const root = path.join(__dirname, '..');
 const shared = path.join(root, 'supabase/functions/_shared');
@@ -84,7 +86,8 @@ function profile(extra) {
     beta_locked: false,
     plan_ended_at: null,
     cancel_at: null,
-    deletion_started_at: null
+    deletion_started_at: null,
+    plan_end_email_kind: null
   }, extra || {});
 }
 
@@ -119,6 +122,106 @@ function dbMock(row, write) {
       return { applied: true };
     }
   };
+}
+
+// One profile row shared by two webhook calls. The second call gets a new
+// sent set, so only a marker written onto the row can suppress the next email.
+function choiceDb(seed) {
+  const row = Object.assign({ plan_end_email_kind: null }, seed);
+  const calls = [];
+  return {
+    calls: calls,
+    row: row,
+    eventSeen: async function (id) {
+      calls.push(['eventSeen', id]);
+      return false;
+    },
+    findProfile: async function (customerId) {
+      calls.push(['findProfile', customerId]);
+      return Object.assign({}, row);
+    },
+    rpc: async function (name, args) {
+      calls.push([name, args]);
+      if (name === 'stripe_event_begin') return true;
+      if (name === 'remember_plan_end_email') {
+        if (row.plan_ended_at
+            && String(row.plan_ended_at) === String(args && args.p_plan_ended_at)
+            && (row.plan_end_email_kind == null || row.plan_end_email_kind === args.p_kind)) {
+          row.plan_end_email_kind = args.p_kind;
+        }
+        return null;
+      }
+      if (name === 'set_subscription_cancel') {
+        row.cancel_at = args ? args.p_cancel_at : null;
+        return { applied: true, cancel_at: row.cancel_at };
+      }
+      if (name === 'apply_stripe_membership' || name === 'billing_write') {
+        const newly = !row.plan_ended_at && row.membership !== 'none';
+        const endedAt = row.plan_ended_at || ENDED;
+        row.membership = 'none';
+        row.billing_status = 'canceled';
+        row.plan_ended_at = endedAt;
+        return endedWrite({
+          newly_ended: newly,
+          plan_ended_at: endedAt,
+          complimentary: row.complimentary === true,
+          beta_locked: row.beta_locked === true
+        });
+      }
+      return { applied: true };
+    }
+  };
+}
+
+// A second Node process. Its module set is empty. The row is the only memory.
+function freshWorkerEmails(evt, row) {
+  const href = pathToFileURL(path.join(shared, 'billing-webhook.mjs')).href;
+  const script = [
+    'import { handleWebhook } from ' + JSON.stringify(href) + ';',
+    'const row = JSON.parse(process.env.WB_ROW);',
+    'const evt = JSON.parse(process.env.WB_EVT);',
+    'let emails = 0;',
+    'const result = await handleWebhook({',
+    '  stripe: { subscriptions: {',
+    '    retrieve: async function (id) { return { id: id, status: "past_due" }; },',
+    '    cancel: async function (id) { return { id: id, status: "canceled" }; }',
+    '  } },',
+    '  secretKey: process.env.WB_KEY,',
+    '  testMode: "true",',
+    '  webhookSecret: process.env.WB_SECRET,',
+    '  rawBody: "{}",',
+    '  signature: "good",',
+    '  constructEvent: function () { return evt; },',
+    '  resendKey: process.env.WB_RESEND,',
+    '  fetch: async function () { emails += 1; return { ok: true, text: async function () { return ""; } }; },',
+    '  db: {',
+    '    eventSeen: async function () { return false; },',
+    '    findProfile: async function () { return row; },',
+    '    rpc: async function (name) {',
+    '      if (name === "stripe_event_begin") return true;',
+    '      if (name === "apply_stripe_membership" || name === "billing_write") {',
+    '        return { applied: true, newly_ended: false, membership: "none", plan_ended_at: row.plan_ended_at, complimentary: row.complimentary === true, beta_locked: row.beta_locked === true };',
+    '      }',
+    '      return { applied: true };',
+    '    }',
+    '  }',
+    '});',
+    'process.stdout.write(JSON.stringify({ status: result.status, emails: emails }));'
+  ].join('\n');
+  const res = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    encoding: 'utf8',
+    env: Object.assign({}, process.env, {
+      WB_ROW: JSON.stringify(row),
+      WB_EVT: JSON.stringify(evt),
+      WB_KEY: TEST_KEY,
+      WB_SECRET: 'whsec_' + 'example',
+      WB_RESEND: RESEND
+    })
+  });
+  if (res.status !== 0) {
+    throw new Error(res.stderr || res.stdout || 'fresh worker failed');
+  }
+  return JSON.parse(res.stdout);
 }
 
 function stripeMock(status) {
@@ -713,6 +816,7 @@ async function main() {
   assert.strictEqual(plainRenewal.net.calls.length, 1);
   assert.strictEqual(posted(plainRenewal.net).body.subject, 'Your Coach Trainer App payment failed');
   assert.ok(!plainRenewal.logs.some(function (row) { return String(row.result || '').indexOf('plan_ended_email') === 0; }));
+  assert.ok(!plainRenewal.db.calls.some(function (row) { return row[0] === 'remember_plan_end_email'; }));
 
   const payFirstSent = new Set();
   const payFirst = await run(event('evt_sched_pay_first', 'invoice.payment_failed', renewalInvoice()), {
@@ -720,6 +824,15 @@ async function main() {
     sent: payFirstSent
   });
   assertOnlyPlanEnded(payFirst);
+  assert.ok(payFirst.db.calls.some(function (row) {
+    return row[0] === 'remember_plan_end_email'
+      && row[1].p_profile === USER
+      && row[1].p_plan_ended_at === ENDED
+      && row[1].p_kind === 'plan_ended';
+  }));
+  const payRemember = payFirst.db.calls.findIndex(function (row) { return row[0] === 'remember_plan_end_email'; });
+  const payClear = payFirst.db.calls.findIndex(function (row) { return row[0] === 'set_subscription_cancel'; });
+  assert.ok(payRemember >= 0 && payRemember < payClear);
   assert.ok(payFirst.db.calls.some(function (row) {
     return row[0] === 'set_subscription_cancel' && row[1].p_cancel_at === null;
   }));
@@ -764,27 +877,29 @@ async function main() {
   assert.ok(!payAfterDel.logs.some(function (row) { return String(row.result || '').indexOf('payment_failed_email') === 0; }));
   assert.ok(!payAfterDel.logs.some(function (row) { return String(row.result || '').indexOf('plan_ended_email_sent') === 0; }));
 
-  const delFirstShared = new Set();
   const delFirstMarked = await run(event('evt_sched_del_mark', 'customer.subscription.deleted', {
     id: 'sub_payer001',
     customer: 'cus_Existing1',
     status: 'canceled',
     metadata: { user_id: USER }
-  }), { db: dbMock(scheduledProfile()), sent: delFirstShared });
+  }), { db: dbMock(scheduledProfile()), sent: new Set() });
   assertOnlyPlanEnded(delFirstMarked);
+  assert.ok(delFirstMarked.db.calls.some(function (row) {
+    return row[0] === 'remember_plan_end_email' && row[1].p_kind === 'plan_ended';
+  }));
   const payAfterClear = await run(event('evt_sched_pay_after_clear', 'invoice.payment_failed', renewalInvoice()), {
     db: dbMock(scheduledProfile({
       membership: 'none',
       billing_status: 'canceled',
       plan_ended_at: ENDED,
-      cancel_at: null
+      cancel_at: null,
+      plan_end_email_kind: 'plan_ended'
     }), function () { return alreadyEnded(); }),
-    sent: delFirstShared
+    sent: new Set()
   });
   assert.strictEqual(payAfterClear.net.calls.length, 0);
   assert.ok(!payAfterClear.logs.some(function (row) { return String(row.result || '').indexOf('payment_failed_email') === 0; }));
 
-  const pastScheduledSent = new Set();
   const pastScheduled = await run(event('evt_sched_past_due', 'customer.subscription.updated', {
     id: 'sub_payer001',
     customer: 'cus_Existing1',
@@ -795,7 +910,7 @@ async function main() {
   }), {
     db: dbMock(scheduledProfile()),
     stripe: stripeMock('past_due'),
-    sent: pastScheduledSent
+    sent: new Set()
   });
   assertOnlyPlanEnded(pastScheduled);
   const payAfterPast = await run(event('evt_sched_pay_after_past', 'invoice.payment_failed', renewalInvoice()), {
@@ -803,9 +918,10 @@ async function main() {
       membership: 'none',
       billing_status: 'canceled',
       plan_ended_at: ENDED,
-      cancel_at: null
+      cancel_at: null,
+      plan_end_email_kind: 'plan_ended'
     }), function () { return alreadyEnded(); }),
-    sent: pastScheduledSent
+    sent: new Set()
   });
   assert.strictEqual(payAfterPast.net.calls.length, 0);
   assert.ok(!payAfterPast.logs.some(function (row) { return String(row.result || '').indexOf('payment_failed_email') === 0; }));
@@ -819,6 +935,81 @@ async function main() {
   }));
   assert.ok(!guardedFail.logs.some(function (row) { return String(row.result || '').indexOf('payment_failed_email') === 0; }));
   assert.ok(guardedFail.db.calls.some(function (row) { return row[0] === 'apply_stripe_membership' && row[1].p_action === 'end'; }));
+  assert.ok(!guardedFail.db.calls.some(function (row) { return row[0] === 'remember_plan_end_email'; }));
+
+  // The marker is on the row. A new sent set, and a new process, still send
+  // nothing else. Both orders: the plan-ended event first, or the failed
+  // renewal first.
+  const deletedFirst = choiceDb(scheduledProfile());
+  const deletedFirstSend = await run(event('evt_fresh_del', 'customer.subscription.deleted', {
+    id: 'sub_payer001',
+    customer: 'cus_Existing1',
+    status: 'canceled',
+    metadata: { user_id: USER }
+  }), { db: deletedFirst, sent: new Set() });
+  assertOnlyPlanEnded(deletedFirstSend);
+  assert.strictEqual(deletedFirst.row.plan_end_email_kind, 'plan_ended');
+  assert.strictEqual(deletedFirst.row.cancel_at, null);
+  const deletedFirstFollow = await run(event('evt_fresh_del_pay', 'invoice.payment_failed', renewalInvoice({ id: 'in_after_del' })), {
+    db: deletedFirst,
+    sent: new Set()
+  });
+  assert.strictEqual(deletedFirstFollow.net.calls.length, 0);
+  assert.ok(!deletedFirstFollow.logs.some(function (row) { return String(row.result || '').indexOf('payment_failed_email') === 0; }));
+  const deletedFirstWorker = freshWorkerEmails(
+    event('evt_fresh_del_worker', 'invoice.payment_failed', renewalInvoice({ id: 'in_after_del_worker' })),
+    deletedFirst.row
+  );
+  assert.strictEqual(deletedFirstWorker.status, 200);
+  assert.strictEqual(deletedFirstWorker.emails, 0);
+
+  const payFirstStore = choiceDb(scheduledProfile());
+  const payFirstSend = await run(event('evt_fresh_pay', 'invoice.payment_failed', renewalInvoice({ id: 'in_fresh_pay' })), {
+    db: payFirstStore,
+    sent: new Set()
+  });
+  assertOnlyPlanEnded(payFirstSend);
+  assert.strictEqual(payFirstStore.row.plan_end_email_kind, 'plan_ended');
+  assert.strictEqual(payFirstStore.row.cancel_at, null);
+  const payFirstFollow = await run(event('evt_fresh_pay_again', 'invoice.payment_failed', renewalInvoice({ id: 'in_fresh_pay_again' })), {
+    db: payFirstStore,
+    sent: new Set()
+  });
+  assert.strictEqual(payFirstFollow.net.calls.length, 0);
+  assert.ok(!payFirstFollow.logs.some(function (row) { return String(row.result || '').indexOf('payment_failed_email') === 0; }));
+  const payFirstDeleted = await run(event('evt_fresh_pay_del', 'customer.subscription.deleted', {
+    id: 'sub_payer001',
+    customer: 'cus_Existing1',
+    status: 'canceled',
+    cancel_at: null,
+    cancel_at_period_end: false,
+    metadata: { user_id: USER }
+  }), { db: payFirstStore, sent: new Set() });
+  assert.strictEqual(payFirstDeleted.net.calls.length, 0);
+  const payFirstWorker = freshWorkerEmails(
+    event('evt_fresh_pay_worker', 'invoice.payment_failed', renewalInvoice({ id: 'in_fresh_pay_worker' })),
+    payFirstStore.row
+  );
+  assert.strictEqual(payFirstWorker.status, 200);
+  assert.strictEqual(payFirstWorker.emails, 0);
+
+  const noScheduleStore = choiceDb(profile({ cancel_at: null }));
+  const noScheduleSend = await run(event('evt_fresh_plain', 'invoice.payment_failed', renewalInvoice({ id: 'in_fresh_plain' })), {
+    db: noScheduleStore,
+    sent: new Set()
+  });
+  assert.strictEqual(noScheduleSend.net.calls.length, 1);
+  assert.strictEqual(posted(noScheduleSend.net).body.subject, 'Your Coach Trainer App payment failed');
+  assert.strictEqual(noScheduleStore.row.plan_end_email_kind, null);
+  assert.ok(!noScheduleSend.db.calls.some(function (row) { return row[0] === 'remember_plan_end_email'; }));
+
+  const compStore = choiceDb(scheduledProfile({ complimentary: true }));
+  const compKept = await run(event('evt_fresh_comp', 'invoice.payment_failed', renewalInvoice({ id: 'in_fresh_comp' })), {
+    db: compStore,
+    sent: new Set()
+  });
+  assert.strictEqual(compKept.net.calls.length, 0);
+  assert.strictEqual(compStore.row.plan_end_email_kind, null);
 
   const emailSrc = fs.readFileSync(path.join(shared, 'plan-end-email.mjs'), 'utf8');
   const webhookSrc = fs.readFileSync(path.join(shared, 'billing-webhook.mjs'), 'utf8');
@@ -826,11 +1017,20 @@ async function main() {
   const deleteSrc = fs.readFileSync(path.join(root, 'supabase/functions/delete-account/index.ts'), 'utf8');
   const migration = fs.readFileSync(path.join(root, 'supabase/migrations/20261215160000_account_deletion_started.sql'), 'utf8');
   const rollback = fs.readFileSync(path.join(root, 'supabase/migrations/rollback/20261215160000_account_deletion_started.sql'), 'utf8');
+  const kindMigration = fs.readFileSync(path.join(root, 'supabase/migrations/20261215180000_plan_end_email_kind.sql'), 'utf8');
+  const kindRollback = fs.readFileSync(path.join(root, 'supabase/migrations/rollback/20261215180000_plan_end_email_kind.sql'), 'utf8');
   assert.ok(emailSrc.indexOf('trial ends soon') === -1);
+  assert.ok(emailSrc.indexOf('rememberPlanEndedChoice') === -1);
+  assert.ok(emailSrc.indexOf('planEndedChoiceRemembered') === -1);
   assert.ok(webhookSrc.indexOf('trial_will_end') === -1);
   assert.ok(webhookSrc.indexOf('notePlanEnded') === -1);
+  assert.ok(webhookSrc.indexOf('rememberPlanEndedChoice') === -1);
+  assert.ok(webhookSrc.indexOf('planEndedChoiceRemembered') === -1);
+  assert.ok(webhookSrc.indexOf('remember_plan_end_email') !== -1);
+  assert.ok(webhookSrc.indexOf('plan_end_email_kind') !== -1);
   assert.ok(hookSrc.indexOf('RESEND_API_KEY') !== -1);
   assert.ok(hookSrc.indexOf('deletion_started_at') !== -1);
+  assert.ok(hookSrc.indexOf('plan_end_email_kind') !== -1);
   assert.ok(!/console\.log\([^)]*RESEND_API_KEY/.test(hookSrc));
   assert.ok(deleteSrc.indexOf('mark_account_deletion_started') !== -1);
   [
@@ -846,7 +1046,21 @@ async function main() {
   assert.ok(rollback.indexOf('drop function if exists public.mark_account_deletion_started(uuid)') !== -1);
   const restored = rollback.slice(rollback.indexOf('as $fn$'), rollback.indexOf('$fn$;'));
   assert.ok(restored.indexOf('deletion_started_at') === -1);
-  assert.ok(!/\b(sk|rk)_(live|test)_/i.test(migration + rollback + emailSrc));
+  [
+    'plan_end_email_kind',
+    'profiles_plan_end_email_kind_check',
+    'private.sync_plan_end_email_kind',
+    'remember_plan_end_email',
+    "plan_end_email_kind in ('plan_ended', 'payment_failed')",
+    'grant execute on function public.remember_plan_end_email(uuid, timestamptz, text) to service_role',
+    'revoke all on function public.remember_plan_end_email(uuid, timestamptz, text) from public, anon, authenticated'
+  ].forEach(function (bit) {
+    assert.ok(kindMigration.indexOf(bit) !== -1, bit);
+  });
+  assert.ok(kindRollback.indexOf('drop column if exists plan_end_email_kind') !== -1);
+  assert.ok(kindRollback.indexOf('drop function if exists public.remember_plan_end_email(uuid, timestamptz, text)') !== -1);
+  assert.ok(kindRollback.indexOf('drop trigger if exists profiles_plan_end_email_kind') !== -1);
+  assert.ok(!/\b(sk|rk)_(live|test)_/i.test(migration + rollback + kindMigration + kindRollback + emailSrc));
   assert.ok(emailSrc.indexOf(RESEND) === -1);
 
   console.log('PLAN END EMAIL OK');
