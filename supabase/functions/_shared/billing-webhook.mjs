@@ -380,8 +380,6 @@ async function endStoredPlan(db, log, row, subId, customerId, periodEnd) {
   })
 }
 
-// After the plan-end email. A throw here must not come before that send:
-// Stripe would retry, newly_ended would be false, and the email would be lost.
 async function clearStoredCancel(db, row, subId) {
   if (!row || !subId) return
   await db.rpc('set_subscription_cancel', {
@@ -389,6 +387,21 @@ async function clearStoredCancel(db, row, subId) {
     p_subscription_id: subId,
     p_cancel_at: null
   })
+}
+
+// Clear the cancel date before the email. The send is an outside call, and a
+// new subscription stored during that wait would make this clear a no-op,
+// leaving the old date on the new plan. If the clear throws, the email still
+// goes out, then the error is returned so Stripe retries the clear.
+async function clearThenNotify(db, mail, row, subId, decision) {
+  let clearError = null
+  try {
+    await clearStoredCancel(db, row, subId)
+  } catch (err) {
+    clearError = err
+  }
+  await notifyPlanEmail(mail, decision)
+  if (clearError) throw clearError
 }
 
 const DUPLICATE_NOTE = 'Refund the duplicate subscription. This account already has an active one.'
@@ -572,8 +585,7 @@ async function dispatch(stripe, db, event, log, mail) {
         : false
       if (ended && sameStoredSubscription(row, object.id)) {
         const written = await endStoredPlan(db, log, row, object.id, idOf(object.customer), null)
-        await notifyPlanEmail(mail, paymentFailedDecision(row, written, await endedPlanName(stripe, row, null), false))
-        await clearStoredCancel(db, row, object.id)
+        await clearThenNotify(db, mail, row, object.id, paymentFailedDecision(row, written, await endedPlanName(stripe, row, null), false))
       }
       return
     }
@@ -581,8 +593,16 @@ async function dispatch(stripe, db, event, log, mail) {
     const deferClear = object.status === 'canceled' && sameStoredSubscription(row, object.id)
     const written = await syncAppliedSubscription(stripe, db, log, row, object, type, deferClear ? { skipRememberCancel: true } : null)
     if (deferClear) {
+      let clearError = null
+      if (!(written && written.duplicate === true)) {
+        try {
+          await rememberCancel(db, row.id, object)
+        } catch (err) {
+          clearError = err
+        }
+      }
       await notifyPlanEmail(mail, planEndedDecision(row, written, scheduled))
-      if (!(written && written.duplicate === true)) await rememberCancel(db, row.id, object)
+      if (clearError) throw clearError
     }
     return
   }
@@ -595,8 +615,7 @@ async function dispatch(stripe, db, event, log, mail) {
     const endedAt = object.ended_at ? isoFromUnix(object.ended_at) : null
     const scheduled = hadScheduledCancel(row, object)
     const written = await endStoredPlan(db, log, row, object.id, idOf(object.customer), endedAt || periodEndOf(object))
-    await notifyPlanEmail(mail, planEndedDecision(row, written, scheduled))
-    await clearStoredCancel(db, row, object.id)
+    await clearThenNotify(db, mail, row, object.id, planEndedDecision(row, written, scheduled))
     return
   }
 
@@ -682,8 +701,7 @@ async function dispatch(stripe, db, event, log, mail) {
       const ended = await cancelSubscriptionNow(stripe, subId, 'cancel-failed-renewal-' + (object.id || subId))
       if (ended && sameStoredSubscription(row, subId)) {
         const written = await endStoredPlan(db, log, row, subId, idOf(object.customer), null)
-        await notifyPlanEmail(mail, paymentFailedDecision(row, written, await endedPlanName(stripe, row, object), true))
-        await clearStoredCancel(db, row, subId)
+        await clearThenNotify(db, mail, row, subId, paymentFailedDecision(row, written, await endedPlanName(stripe, row, object), true))
       }
     }
   }
