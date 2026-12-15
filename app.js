@@ -17,17 +17,7 @@
     if (found) return found;
     return guests.filter(function (w) { return w && String(w.id) === String(id); })[0];
   }
-  function toast(msg) {
-    var t = document.getElementById('toast');
-    t.textContent = msg;
-    t.classList.remove('toast-soon');
-    t.classList.add('show');
-    clearTimeout(toast.t);
-    toast.t = setTimeout(function () {
-      t.classList.remove('show');
-      t.classList.remove('toast-soon');
-    }, 2200);
-  }
+  function toast(msg) { var t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(function () { t.classList.remove('show'); }, 2200); }
   var RUN_NEEDS_NUMBERS = 'Fill in every number before running this workout.';
   var EMPTY_FIELDS = 'Fill in the highlighted fields.';
   // A stored exercise can be run only when every required number is actually filled in.
@@ -8960,8 +8950,6 @@
       }
       if (a === 'speed-skills') {
         toast('Speed Skills is coming soon');
-        var soonNote = document.getElementById('toast');
-        if (soonNote) soonNote.classList.add('toast-soon');
         return;
       }
       if (a === 'send') {
