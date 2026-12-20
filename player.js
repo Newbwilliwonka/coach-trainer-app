@@ -604,8 +604,6 @@
     if (m && m.kind === 'custom') {
       if (m.dataUrl) return '<img class="ex-gif" alt="" src="' + esc(m.dataUrl) + '">';
       if (m.imagePath) {
-        var signed = window.WBAuth && WBAuth.exerciseImageUrlSync ? WBAuth.exerciseImageUrlSync(m.imagePath) : '';
-        if (signed) return '<img class="ex-gif" alt="" src="' + esc(signed) + '">';
         return '<span data-exercise-path="' + esc(m.imagePath) + '"' + (m.imageKey ? ' data-local-img="' + esc(m.imageKey) + '"' : '') + '></span>';
       }
       if (m.imageKey && String(m.imageKey).indexOf('data:image') === 0) return '<img class="ex-gif" alt="" src="' + esc(m.imageKey) + '">';
@@ -628,8 +626,6 @@
     if (m && m.kind === 'custom') {
       if (m.dataUrl) return '<img class="pl-still" alt="" src="' + esc(m.dataUrl) + '">';
       if (m.imagePath) {
-        var signed = window.WBAuth && WBAuth.exerciseImageUrlSync ? WBAuth.exerciseImageUrlSync(m.imagePath) : '';
-        if (signed) return '<img class="pl-still" alt="" src="' + esc(signed) + '">';
         return '<span data-exercise-path="' + esc(m.imagePath) + '"' + (m.imageKey ? ' data-local-img="' + esc(m.imageKey) + '"' : '') + '></span>';
       }
       if (m.imageKey && String(m.imageKey).indexOf('data:image') === 0) return '<img class="pl-still" alt="" src="' + esc(m.imageKey) + '">';

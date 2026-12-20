@@ -461,6 +461,300 @@ assert.ok(privacy.indexOf('private custom exercise image storage') !== -1);
   await page3.click('#img-signout .anyway');
   await page3.waitForFunction(function () { return (window.__signedOut || 0) >= 1; });
 
+  // Bugbot fixes: pending retries, replacement deletes, data URL migration,
+  // blocked uploads, abandoned in-flight files, signed URL fallback, awaited migration.
+  const page4 = await browser.newPage();
+  page4.on('pageerror', function (err) { errors.push(String(err)); });
+  await page4.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+  await require('./allow.js')(page4);
+  await page4.evaluateOnNewDocument(function (userId) {
+    var desc = Object.getOwnPropertyDescriptor(window, 'WBAuth');
+    var current;
+    function patch(api) {
+      if (!api || api.__exImgStub) return api;
+      api.__exImgStub = true;
+      api.uploadExerciseImage = function (imageId, blob) {
+        window.__uploads = window.__uploads || [];
+        window.__uploads.push({ imageId: imageId, type: blob && blob.type, size: blob && blob.size });
+        if (sessionStorage.getItem('wb.testHold') === '1') window.__uploadHold = true;
+        if (window.__uploadHold) {
+          return new Promise(function (resolve, reject) {
+            window.__uploadHoldQueue = window.__uploadHoldQueue || [];
+            window.__uploadHoldQueue.push({ imageId: imageId, resolve: resolve, reject: reject });
+          });
+        }
+        if (window.__uploadFail) return Promise.reject(new Error('offline'));
+        return Promise.resolve(userId + '/' + imageId + '.webp');
+      };
+      var tiny = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+      api.exerciseImageUrl = function (p) {
+        window.__signed = window.__signed || {};
+        if (window.__brokenSigned) return Promise.resolve(window.__brokenSigned);
+        window.__signed[p] = tiny;
+        return Promise.resolve(tiny);
+      };
+      api.exerciseImageUrlSync = function (p) {
+        if (window.__brokenSigned) return window.__brokenSigned;
+        return (window.__signed && window.__signed[p]) || '';
+      };
+      api.warmExerciseImageUrls = function (paths) {
+        var out = {};
+        (paths || []).forEach(function (p) {
+          out[p] = window.__brokenSigned || tiny;
+          window.__signed = window.__signed || {};
+          window.__signed[p] = out[p];
+        });
+        return Promise.resolve(out);
+      };
+      api.deleteExerciseImage = function (p) {
+        window.__deleted = window.__deleted || [];
+        window.__deleted.push(p);
+        return Promise.resolve([p]);
+      };
+      api.signOut = function () {
+        window.__signedOut = (window.__signedOut || 0) + 1;
+        return Promise.resolve();
+      };
+      return api;
+    }
+    Object.defineProperty(window, 'WBAuth', {
+      configurable: true,
+      enumerable: true,
+      get: function () { return current; },
+      set: function (v) {
+        if (desc && desc.set) desc.set(v);
+        current = patch(v);
+      }
+    });
+  }, USER);
+  page4.on('dialog', function (d) { d.type() === 'prompt' ? d.accept('Bugbot workout') : d.accept(); });
+  await page4.goto(URL);
+  await page4.evaluate(function (storageKey) {
+    localStorage.removeItem(storageKey);
+    localStorage.removeItem('wb.exerciseImagePending.v1');
+    return new Promise(function (resolve) {
+      var req = indexedDB.deleteDatabase('wb.exercise-images');
+      req.onsuccess = req.onerror = req.onblocked = function () { resolve(); };
+    });
+  }, M.STORAGE_KEY);
+  await page4.goto(URL + '#/workouts');
+  await page4.reload();
+  await page4.waitForSelector('[data-a=new]');
+
+  // 1. Leaving the editor after a failed upload keeps the pending retry.
+  await page4.evaluate(function () { window.__uploadFail = true; });
+  await page4.click('[data-a=new]');
+  await page4.waitForSelector('[data-a=add]');
+  await page4.click('[data-a=add]');
+  await page4.waitForSelector('[data-b=name]');
+  await page4.click('[data-seg=source][data-v=custom]');
+  await page4.waitForSelector('#ex-photo');
+  await page4.type('[data-b=name]', 'Retry squat');
+  await (await page4.$('#ex-photo')).uploadFile(fileA);
+  await page4.waitForFunction(function () { return document.body.innerText.indexOf('Uploading image') < 0; });
+  await page4.click('[data-a=save]');
+  await page4.waitForSelector('[data-a=add]');
+  await page4.evaluate(function () { location.hash = '#/workouts'; });
+  await page4.waitForSelector('[data-a=new]');
+  const keptPending = await page4.evaluate(function () { return JSON.parse(localStorage.getItem('wb.exerciseImagePending.v1') || '[]'); });
+  assert.ok(keptPending.length >= 1, 'leaving the editor keeps a pending retry for a saved image');
+
+  // 2. Replacing a saved image deletes the previous local and remote copies.
+  await page4.evaluate(function () { window.__uploadFail = false; window.__deleted = []; });
+  await page4.evaluate(function () {
+    window.dispatchEvent(new Event('online'));
+  });
+  await page4.waitForFunction(function () {
+    return JSON.parse(localStorage.getItem('wb.exerciseImagePending.v1') || '[]').length === 0;
+  });
+  const beforeReplace = await page4.evaluate(function (k) { return JSON.parse(localStorage.getItem(k)).workouts[0].items[0]; }, M.STORAGE_KEY);
+  assert.ok(beforeReplace.media && beforeReplace.media.imagePath, JSON.stringify(beforeReplace));
+  await page4.evaluate(function (k) {
+    location.hash = '#/w/' + JSON.parse(localStorage.getItem(k)).workouts[0].id;
+  }, M.STORAGE_KEY);
+  await page4.waitForSelector('[data-a=edit]');
+  await page4.click('[data-a=edit]');
+  await page4.waitForSelector('#ex-photo');
+  await (await page4.$('#ex-photo')).uploadFile(fileA);
+  await page4.waitForFunction(function () { return document.body.innerText.indexOf('Uploading image') < 0; });
+  await page4.click('[data-a=save]');
+  await page4.waitForSelector('[data-a=add]');
+  const afterReplace = await page4.evaluate(function (k) { return JSON.parse(localStorage.getItem(k)).workouts[0].items[0]; }, M.STORAGE_KEY);
+  assert.ok(afterReplace.media.imagePath && afterReplace.media.imagePath !== beforeReplace.media.imagePath, JSON.stringify(afterReplace.media));
+  const deletedAfterReplace = await page4.evaluate(function () { return window.__deleted || []; });
+  assert.ok(deletedAfterReplace.indexOf(beforeReplace.media.imagePath) !== -1, JSON.stringify(deletedAfterReplace));
+
+  // 5. Cancel during an in-flight upload deletes the remote object once it finishes.
+  await page4.evaluate(function (k) {
+    window.__deleted = [];
+    window.__uploadHold = true;
+    window.__uploadHoldQueue = [];
+    location.hash = '#/w/' + JSON.parse(localStorage.getItem(k)).workouts[0].id;
+  }, M.STORAGE_KEY);
+  await page4.waitForSelector('[data-a=add]');
+  await page4.click('[data-a=add]');
+  await page4.waitForSelector('[data-b=name]');
+  await page4.click('[data-seg=source][data-v=custom]');
+  await page4.waitForSelector('#ex-photo');
+  await page4.type('[data-b=name]', 'Abandoned row');
+  await (await page4.$('#ex-photo')).uploadFile(fileA);
+  await page4.waitForFunction(function () { return (window.__uploadHoldQueue || []).length >= 1; });
+  const heldId = await page4.evaluate(function () { return window.__uploadHoldQueue[0].imageId; });
+  await page4.click('[data-a=cancel]');
+  await page4.waitForSelector('[data-a=add]');
+  await page4.evaluate(function () {
+    window.__uploadHold = false;
+    (window.__uploadHoldQueue || []).forEach(function (row) {
+      row.resolve('11111111-1111-4111-8111-111111111111/' + row.imageId + '.webp');
+    });
+    window.__uploadHoldQueue = [];
+  });
+  await page4.waitForFunction(function (id) {
+    return (window.__deleted || []).indexOf('11111111-1111-4111-8111-111111111111/' + id + '.webp') !== -1;
+  }, {}, heldId);
+
+  // 6. A cached signed URL that fails falls back to the local IndexedDB image.
+  await page4.evaluate(function () { window.__brokenSigned = 'http://127.0.0.1:8787/missing-exercise-image.png'; });
+  await page4.goto(URL + '#/play/' + (await page4.evaluate(function (k) { return JSON.parse(localStorage.getItem(k)).workouts[0].id; }, M.STORAGE_KEY)));
+  await page4.waitForSelector('.pl-media img');
+  await page4.waitForFunction(function () {
+    var img = document.querySelector('.pl-media img');
+    return img && img.getAttribute('src') && img.getAttribute('src').indexOf('blob:') === 0;
+  });
+  const brokenPlayer = await page4.$eval('.pl-media img', function (el) { return el.getAttribute('src'); });
+  assert.ok(brokenPlayer && brokenPlayer.indexOf('blob:') === 0, brokenPlayer);
+
+  // 3 and 7. Data URL migration writes the generated key, attaches the path, and records pending before upload.
+  const tinyUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  await page4.evaluate(function (payload) {
+    var data = JSON.parse(localStorage.getItem(payload.key));
+    var w = data.workouts[0];
+    w.items.push({
+      id: 'legacy-ex',
+      name: 'Legacy press',
+      source: 'custom',
+      media: { kind: 'custom', dataUrl: payload.url }
+    });
+    localStorage.setItem(payload.key, JSON.stringify(data));
+    sessionStorage.setItem('wb.testHold', '1');
+    window.__brokenSigned = '';
+    window.__uploadHold = true;
+    window.__uploadHoldQueue = [];
+  }, { key: M.STORAGE_KEY, url: tinyUrl });
+  await page4.goto(URL + '#/workouts');
+  await page4.reload();
+  await page4.waitForSelector('[data-a=new]');
+  await page4.evaluate(function () { window.dispatchEvent(new Event('online')); });
+  await page4.waitForFunction(function () { return (window.__uploadHoldQueue || []).length >= 1; });
+  const migrating = await page4.evaluate(function (k) {
+    return {
+      item: JSON.parse(localStorage.getItem(k)).workouts[0].items.filter(function (it) { return it.id === 'legacy-ex'; })[0],
+      pending: JSON.parse(localStorage.getItem('wb.exerciseImagePending.v1') || '[]')
+    };
+  }, M.STORAGE_KEY);
+  assert.ok(migrating.item && migrating.item.media && migrating.item.media.imageKey, JSON.stringify(migrating.item));
+  assert.ok(migrating.pending.length >= 1, 'migration records pending before the upload finishes');
+  await page4.evaluate(function () {
+    sessionStorage.removeItem('wb.testHold');
+    window.__uploadHold = false;
+    (window.__uploadHoldQueue || []).forEach(function (row) {
+      row.resolve('11111111-1111-4111-8111-111111111111/' + row.imageId + '.webp');
+    });
+    window.__uploadHoldQueue = [];
+  });
+  await page4.waitForFunction(function (k) {
+    var items = JSON.parse(localStorage.getItem(k)).workouts[0].items;
+    var legacy = items.filter(function (it) { return it.id === 'legacy-ex'; })[0];
+    return legacy && legacy.media && legacy.media.imagePath;
+  }, {}, M.STORAGE_KEY);
+  const migrated = await page4.evaluate(function (k) {
+    return JSON.parse(localStorage.getItem(k)).workouts[0].items.filter(function (it) { return it.id === 'legacy-ex'; })[0];
+  }, M.STORAGE_KEY);
+  assert.ok(migrated.media.imageKey, JSON.stringify(migrated.media));
+  assert.ok(migrated.media.imagePath && migrated.media.imagePath.indexOf(USER + '/') === 0, JSON.stringify(migrated.media));
+
+  await page4.evaluate(function (payload) {
+    var data = JSON.parse(localStorage.getItem(payload.key));
+    data.workouts[0].items.push({
+      id: 'legacy-ex-2',
+      name: 'Legacy row',
+      source: 'custom',
+      media: { kind: 'custom', dataUrl: payload.url }
+    });
+    localStorage.setItem(payload.key, JSON.stringify(data));
+    sessionStorage.setItem('wb.testHold', '1');
+    window.__uploadHold = true;
+    window.__uploadHoldQueue = [];
+  }, { key: M.STORAGE_KEY, url: tinyUrl });
+  await page4.reload();
+  await page4.waitForSelector('[data-a=new]');
+  await page4.evaluate(function () { window.dispatchEvent(new Event('online')); });
+  await page4.waitForFunction(function () { return (window.__uploadHoldQueue || []).length >= 1; });
+  await page4.click('#account-me');
+  await page4.waitForSelector('#account-menu:not([hidden])');
+  await page4.click('[data-menu=signout]');
+  await page4.waitForSelector('#img-signout');
+  const migrateFlush = await page4.$eval('#img-signout', function (el) { return el.innerText; });
+  assert.ok(migrateFlush.indexOf('Finishing image upload') !== -1, migrateFlush);
+  await page4.evaluate(function () {
+    sessionStorage.removeItem('wb.testHold');
+    window.__uploadHold = false;
+    (window.__uploadHoldQueue || []).forEach(function (row) {
+      row.resolve('11111111-1111-4111-8111-111111111111/' + row.imageId + '.webp');
+    });
+    window.__uploadHoldQueue = [];
+  });
+  await page4.waitForFunction(function () { return (window.__signedOut || 0) >= 1 || !document.getElementById('img-signout'); });
+
+  // 4. Accounts that cannot upload do not trap sign-out with a pending row.
+  const page6 = await browser.newPage();
+  page6.on('pageerror', function (err) { errors.push(String(err)); });
+  await page6.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+  await require('./allow.js').stubAuth(page6, {
+    profile: { id: USER, email: 'client@example.com', membership: 'free_client', intended_plan: 'free_client' }
+  });
+  await page6.evaluateOnNewDocument(function (userId) {
+    var desc = Object.getOwnPropertyDescriptor(window, 'WBAuth');
+    var current;
+    function patch(api) {
+      if (!api || api.__exImgStub) return api;
+      api.__exImgStub = true;
+      api.uploadExerciseImage = function (imageId) {
+        window.__uploads = (window.__uploads || 0) + 1;
+        return Promise.resolve(userId + '/' + imageId + '.webp');
+      };
+      api.signOut = function () { window.__signedOut = (window.__signedOut || 0) + 1; return Promise.resolve(); };
+      return api;
+    }
+    Object.defineProperty(window, 'WBAuth', {
+      configurable: true,
+      enumerable: true,
+      get: function () { return current; },
+      set: function (v) {
+        if (desc && desc.set) desc.set(v);
+        current = patch(v);
+      }
+    });
+  }, USER);
+  page6.on('dialog', function (d) { d.type() === 'prompt' ? d.accept('Client workout') : d.accept(); });
+  await page6.goto(URL);
+  await page6.evaluate(function (storageKey) {
+    localStorage.removeItem(storageKey);
+    localStorage.setItem('wb.exerciseImagePending.v1', JSON.stringify([{ imageId: 'img_blocked', imageKey: 'img_blocked' }]));
+  }, M.STORAGE_KEY);
+  await page6.goto(URL + '#/workouts');
+  await page6.reload();
+  await page6.waitForSelector('[data-a=new]');
+  await page6.click('#account-me');
+  await page6.waitForSelector('#account-menu:not([hidden])');
+  await page6.click('[data-menu=signout]');
+  await page6.waitForFunction(function () {
+    return (window.__signedOut || 0) >= 1 || location.hash.indexOf('signin') !== -1 || !document.getElementById('img-signout');
+  });
+  assert.strictEqual(await page6.evaluate(function () { return !!document.getElementById('img-signout'); }), false, 'blocked uploads do not trap sign-out');
+  const blockedPending = await page6.evaluate(function () { return JSON.parse(localStorage.getItem('wb.exerciseImagePending.v1') || '[]'); });
+  assert.strictEqual(blockedPending.length, 0, 'accounts that cannot upload drop pending rows');
+
   assert.deepStrictEqual(errors, []);
   console.log('EXERCISE IMAGES UI OK');
   await browser.close();

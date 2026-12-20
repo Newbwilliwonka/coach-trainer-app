@@ -7596,7 +7596,7 @@
   });
   window.addEventListener('hashchange', function () {
     closeLibStill();
-    if (draft && (draft.imageKey || draft.imagePath)) dropUnusedImage({ key: draft.imageKey || '', path: draft.imagePath || '' });
+    if (draft) abandonDraftImage(draft);
     releasePendingImage();
     draft = null;
     if (hashPage() !== 'signin') pendingSignNotice = null;
@@ -7658,11 +7658,19 @@
           WBMedia.url(local).then(paint).catch(function () { paint(''); });
         }
         var sync = window.WBAuth && WBAuth.exerciseImageUrlSync ? WBAuth.exerciseImageUrlSync(key) : '';
-        if (sync) { paint(sync); return; }
+        if (sync) {
+          paint(sync);
+          var painted = el.querySelector('img');
+          if (painted) painted.addEventListener('error', paintLocal);
+          return;
+        }
         if (!window.WBAuth || !WBAuth.exerciseImageUrl) { paintLocal(); return; }
         WBAuth.exerciseImageUrl(key).then(function (u) {
-          if (u) paint(u);
-          else paintLocal();
+          if (u) {
+            paint(u);
+            var img = el.querySelector('img');
+            if (img) img.addEventListener('error', paintLocal);
+          } else paintLocal();
         }, paintLocal);
         return;
       }
@@ -9518,15 +9526,25 @@
     if (ref.path && !customRefInUse({ key: '', path: ref.path }) && window.WBAuth && WBAuth.deleteExerciseImage) {
       jobs.push(Promise.resolve().then(function () { return WBAuth.deleteExerciseImage(ref.path); }).catch(function () {}));
     }
-    if (ref.key) forgetPendingImage(ref.key);
+    if (ref.key && !customRefInUse({ key: ref.key, path: ref.path || '' })) forgetPendingImage(ref.key);
     return Promise.all(jobs);
+  }
+  function abandonDraftImage(d) {
+    if (!d) return;
+    var key = d.imageKey || '';
+    var path = d.imagePath || '';
+    var flight = d.uploadFlight;
+    function cleanup(uploaded) {
+      dropUnusedImage({ key: key, path: uploaded || path || '' });
+    }
+    if (flight) flight.then(function (uploaded) { cleanup(uploaded); }, function () { cleanup(path); });
+    else cleanup(path);
   }
   var uploadFlights = {};
   function uploadLocalImage(imageId, imageKey, blob) {
     if (!blob) return Promise.resolve('');
     if (imageKey && uploadFlights[imageKey]) return uploadFlights[imageKey];
     if (!canUploadExerciseImages() || !window.WBAuth || !WBAuth.uploadExerciseImage) {
-      rememberPendingImage({ imageId: imageId, imageKey: imageKey });
       return Promise.resolve('');
     }
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -9538,6 +9556,9 @@
     }).then(function (path) {
       forgetPendingImage(imageKey);
       applyImagePath(imageKey, path);
+      if (path && !customRefInUse({ key: imageKey, path: path }) && !(draft && draft.imageKey === imageKey)) {
+        dropUnusedImage({ key: imageKey, path: path });
+      }
       return path || '';
     }, function () {
       rememberPendingImage({ imageId: imageId, imageKey: imageKey });
@@ -9552,6 +9573,10 @@
   function flushPendingUploads(timeoutMs) {
     var rows = pendingImageRows();
     if (!rows.length) return Promise.resolve(true);
+    if (!canUploadExerciseImages()) {
+      rows.forEach(function (row) { forgetPendingImage(row.imageKey); });
+      return Promise.resolve(true);
+    }
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return Promise.resolve(false);
     var work = Promise.all(rows.map(function (row) {
       if (!window.WBMedia) return Promise.resolve(false);
@@ -9582,6 +9607,7 @@
   function migrateOwnedExerciseImages() {
     if (!canUploadExerciseImages() || !window.WBMedia) return Promise.resolve();
     var jobs = [];
+    var wroteKey = false;
     (data.workouts || []).forEach(function (w) {
       if (!w || w.sourceTrainerId || w.remoteOwnerId) return;
       (w.items || []).forEach(function (it) {
@@ -9589,7 +9615,13 @@
         if (!m || m.kind !== 'custom' || m.imagePath) return;
         var key = m.imageKey || M.uid('img');
         var imageId = M.isLocalImageKey(key) ? key : M.uid('img');
+        if (m.imageKey !== key) {
+          it.media = { kind: 'custom', imageKey: key };
+          if (m.dataUrl) it.media.dataUrl = m.dataUrl;
+          wroteKey = true;
+        }
         jobs.push((function () {
+          rememberPendingImage({ imageId: imageId, imageKey: key });
           if (m.dataUrl) {
             var blob = WBMedia.dataUrlToBlob ? WBMedia.dataUrlToBlob(m.dataUrl) : null;
             if (!blob) return Promise.resolve();
@@ -9599,12 +9631,12 @@
           }
           return WBMedia.get(key).then(function (blob) {
             if (!blob) return;
-            rememberPendingImage({ imageId: imageId, imageKey: key });
             return uploadLocalImage(imageId, key, blob);
           });
         })().catch(function () {}));
       });
     });
+    if (wroteKey) persist();
     return Promise.all(jobs).then(function () { return flushPendingUploads(); });
   }
   function filterSelect(id, label, value, options) {
@@ -9888,10 +9920,7 @@
     } else if (!d.clearImage && d.dataUrl) {
       pic = '<img class="ex-gif" alt="" src="' + esc(d.dataUrl) + '">';
     } else if (!d.clearImage && d.imagePath) {
-      var signed = window.WBAuth && WBAuth.exerciseImageUrlSync ? WBAuth.exerciseImageUrlSync(d.imagePath) : '';
-      pic = signed
-        ? '<img class="ex-gif" alt="" src="' + esc(signed) + '">'
-        : '<span class="media-note" data-exercise-path="' + esc(d.imagePath) + '"' + (d.imageKey ? ' data-local-img="' + esc(d.imageKey) + '"' : '') + '></span>';
+      pic = '<span class="media-note" data-exercise-path="' + esc(d.imagePath) + '"' + (d.imageKey ? ' data-local-img="' + esc(d.imageKey) + '"' : '') + '></span>';
     } else if (!d.clearImage && d.imageKey) {
       pic = '<span class="media-note" data-local-img="' + esc(d.imageKey) + '">No image on this device</span>';
     }
@@ -10356,7 +10385,7 @@
         return renderEditor(w, exId);
       }
       if (b.dataset.a === 'cancel') {
-        if (d.imageKey || d.imagePath) dropUnusedImage({ key: d.imageKey || '', path: d.imagePath || '' });
+        abandonDraftImage(d);
         releasePendingImage();
         return go('#/w/' + w.id);
       }
@@ -10423,10 +10452,12 @@
           if (plan.blob && plan.key) return uploadLocalImage(plan.key, plan.key, plan.blob);
         }).then(function (path) {
           if (path && res.ex && res.ex.media && res.ex.media.kind === 'custom') res.ex.media.imagePath = path;
-          if (plan.dropRef && (plan.dropRef.key || plan.dropRef.path)) return dropUnusedImage(plan.dropRef);
         }).then(function () {
           releasePendingImage();
-          M.upsertExercise(w, res.ex); persist(); toast('Saved'); go('#/w/' + w.id);
+          M.upsertExercise(w, res.ex);
+          if (plan.dropRef && (plan.dropRef.key || plan.dropRef.path)) return dropUnusedImage(plan.dropRef);
+        }).then(function () {
+          persist(); toast('Saved'); go('#/w/' + w.id);
         }).catch(function () {
           d.saving = false;
           toast('Could not keep that image on this device');
