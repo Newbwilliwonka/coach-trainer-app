@@ -2769,7 +2769,13 @@
   }
   function rememberShareUser(session) {
     var id = shareSessionUserId(session);
-    if (id) pushShareUser = id;
+    if (!id) return true;
+    if (pushShareUser && id !== pushShareUser) {
+      resetSharePushAuth(id);
+      return false;
+    }
+    pushShareUser = id;
+    return true;
   }
   function sharePushDenied(err) {
     if (!err) return false;
@@ -2824,13 +2830,13 @@
     lastSharePushError = null;
     stopPushRetry();
   }
-  function resetSharePushAuth() {
+  function resetSharePushAuth(userId) {
     pushGen += 1;
     pushFlight = null;
     pushPending = false;
     pushAuthDeferred = false;
     pushAuthStopped = false;
-    pushShareUser = '';
+    pushShareUser = userId ? String(userId) : '';
     lastSharePushError = null;
     stopPushRetry();
   }
@@ -2865,21 +2871,24 @@
   function staleSharePush(gen) {
     return gen !== pushGen;
   }
-  function pushOwnWorkouts(body, gen) {
+  function pushOwnWorkouts(body, gen, expectedUserId) {
     return readShareSession().then(function (session) {
       if (staleSharePush(gen)) return { stale: true };
-      rememberShareUser(session);
+      if (!rememberShareUser(session)) return { stale: true };
       if (!authenticatedShareSession(session)) return { skipped: true };
-      return WBAuth.pushOwn(body.workouts, body.sessions).then(function (result) {
+      var userId = expectedUserId || shareSessionUserId(session);
+      if (expectedUserId && shareSessionUserId(session) !== expectedUserId) return { stale: true };
+      return WBAuth.pushOwn(body.workouts, body.sessions, userId).then(function (result) {
         if (staleSharePush(gen)) return { stale: true };
         return result;
       });
     });
   }
-  function refreshAndRetrySharePush(body, gen) {
+  function refreshAndRetrySharePush(body, gen, expectedUserId) {
     return forceShareSessionRefresh().then(function (session) {
       if (staleSharePush(gen)) return { stale: true };
-      rememberShareUser(session);
+      if (!rememberShareUser(session)) return { stale: true };
+      if (expectedUserId && shareSessionUserId(session) !== expectedUserId) return { stale: true };
       if (!authenticatedShareSession(session)) {
         if (sharePushTemporary()) {
           var offline = new Error('Could not refresh the sign-in.');
@@ -2891,7 +2900,7 @@
         dead.auth = true;
         throw dead;
       }
-      return WBAuth.pushOwn(body.workouts, body.sessions).then(function (result) {
+      return WBAuth.pushOwn(body.workouts, body.sessions, expectedUserId).then(function (result) {
         if (staleSharePush(gen)) return { stale: true };
         return result;
       });
@@ -2917,13 +2926,14 @@
     if (!body) { pushPending = true; return; }
     pushPending = false;
     var gen = pushGen;
-    var run = pushOwnWorkouts(body, gen).then(function (result) {
+    var expectedUserId = pushShareUser;
+    var run = pushOwnWorkouts(body, gen, expectedUserId).then(function (result) {
       if (staleSharePush(gen)) return { stale: true };
       return result;
     }, function (err) {
       if (staleSharePush(gen)) return { stale: true };
       if (sharePushDenied(err) || sharePushTemporary(err) || !sharePushAuthExpired(err)) throw err;
-      return refreshAndRetrySharePush(body, gen);
+      return refreshAndRetrySharePush(body, gen, expectedUserId || pushShareUser);
     });
     pushFlight = run.then(function (result) {
       if (staleSharePush(gen)) return;
@@ -10450,14 +10460,7 @@
         if (event === 'SIGNED_IN') {
           var nextUser = shareSessionUserId(session);
           var sameUser = !!(nextUser && pushShareUser && nextUser === pushShareUser);
-          if (nextUser && pushShareUser && nextUser !== pushShareUser) {
-            resetSharePushAuth();
-            pushShareUser = nextUser;
-          } else if (nextUser && !sameUser) {
-            pushShareUser = nextUser;
-            pushAuthStopped = false;
-            pushAuthDeferred = false;
-          }
+          if (nextUser && !sameUser) resetSharePushAuth(nextUser);
           if (pushAuthStopped) return;
           if (pushFlight) {
             if (!sameUser) pushPending = true;

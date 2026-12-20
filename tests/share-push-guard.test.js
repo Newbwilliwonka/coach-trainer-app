@@ -18,7 +18,7 @@ assert.ok(appSrc.indexOf('function sharePushDenied(err)') !== -1, 'app.js recogn
 assert.ok(appSrc.indexOf('function sharePushAuthExpired(err)') !== -1, 'app.js recognizes expired share_push auth');
 assert.ok(appSrc.indexOf('if (sharePushDenied(err))') !== -1, 'share_push error handler stops on denied errors before offline retry');
 assert.ok(appSrc.indexOf('if (sharePushDeadAuth(err) || sharePushAuthExpired(err))') !== -1, 'share_push error handler stops on dead or expired auth');
-assert.ok(appSrc.indexOf('return refreshAndRetrySharePush(body, gen);') !== -1, 'share_push 401 recovery forces one refresh and retries');
+assert.ok(appSrc.indexOf('return refreshAndRetrySharePush(body, gen, expectedUserId || pushShareUser);') !== -1, 'share_push 401 recovery forces one refresh and retries');
 assert.ok(appSrc.indexOf('WBAuth.freshSession || WBAuth.session') !== -1, 'share_push reads a refreshable session');
 assert.ok(appSrc.indexOf('WBAuth.forceRefreshSession') !== -1, 'share_push 401 recovery forces a real session refresh');
 assert.ok(appSrc.indexOf('function sharePushTemporary(err)') !== -1, 'temporary share_push failures stay retryable');
@@ -92,6 +92,17 @@ async function installShareStub(page, cfg) {
       window.__setShareSession = function (next) { session = next; };
       api.freshSession = function () {
         window.__refreshCalls += 1;
+        if (cfg.holdSession && !window.__sessionReleased) {
+          return new Promise(function (resolve) {
+            window.__sessionWaiters = window.__sessionWaiters || [];
+            window.__sessionWaiters.push(resolve);
+            window.__releaseSession = function () {
+              window.__sessionReleased = true;
+              var waiters = window.__sessionWaiters.splice(0);
+              waiters.forEach(function (done) { done(session); });
+            };
+          });
+        }
         if (cfg.refresh === 'fail-before-push') {
           var early = new Error('Sign in again');
           early.auth = true;
@@ -177,12 +188,16 @@ async function installShareStub(page, cfg) {
         window.__shareReady = true;
         return Promise.resolve({ on: true, enthusiast: true, linked: false });
       };
-      api.pushOwn = function (workouts, sessions) {
+      api.pushOwn = function (workouts, sessions, expectedUserId) {
+        if (expectedUserId && (!session || !session.user || session.user.id !== expectedUserId)) {
+          return Promise.resolve({ stale: true });
+        }
         window.__pushCalls.push({
           workouts: workouts,
           sessions: sessions,
           token: session && session.access_token,
           user: session && session.user && session.user.id,
+          expectedUserId: expectedUserId || '',
           at: Date.now()
         });
         if (cfg.holdPush && window.__pushCalls.length === 1) {
@@ -604,6 +619,10 @@ async function installShareStub(page, cfg) {
   });
   await new Promise(function (resolve) { setTimeout(resolve, 200); });
   await newSignIn.evaluate(function () {
+    window.__setShareSession({
+      user: { id: 'guard-user-2', email: 'guard2@example.com', role: 'authenticated' },
+      access_token: 'real-looking-token'
+    });
     window.WBAuth.pushOwn = function (workouts, sessions) {
       window.__pushCalls.push({
         workouts: workouts,
@@ -688,6 +707,131 @@ async function installShareStub(page, cfg) {
   await new Promise(function (resolve) { setTimeout(resolve, 2500); });
   assert.strictEqual(await offlineDenied.evaluate(function () { return window.__pushCalls.length; }), 1, 'offline 403/42501 stops sharing instead of retrying');
   await offlineDenied.close();
+
+  const switchedBeforeRpc = await browser.newPage();
+  await allow.blockLiveSupabase(switchedBeforeRpc);
+  await switchedBeforeRpc.evaluateOnNewDocument(function () {
+    var desc = Object.getOwnPropertyDescriptor(window, 'WBAuth');
+    if (!desc || !desc.set) return;
+    var prevSet = desc.set;
+    var prevGet = desc.get;
+    Object.defineProperty(window, 'WBAuth', {
+      configurable: true,
+      enumerable: true,
+      get: prevGet,
+      set: function (value) {
+        var realPush = value && value.pushOwn;
+        prevSet(value);
+        var api = prevGet();
+        if (api && realPush) api.pushOwn = realPush;
+      }
+    });
+  });
+  await switchedBeforeRpc.evaluateOnNewDocument(function () {
+    window.__rpcCalls = [];
+    window.__liveSession = {
+      user: { id: 'guard-user', email: 'guard@example.com', role: 'authenticated' },
+      access_token: 'account-a-token',
+      expires_at: Math.floor(Date.now() / 1000) + 3600
+    };
+    window.__wbTestDb = {
+      auth: {
+        getSession: function () {
+          if (window.__holdSession) {
+            return new Promise(function (resolve) {
+              window.__releaseSession = function () {
+                window.__holdSession = false;
+                resolve({ data: { session: window.__liveSession }, error: null });
+              };
+            });
+          }
+          return Promise.resolve({ data: { session: window.__liveSession }, error: null });
+        },
+        onAuthStateChange: function () {
+          return { data: { subscription: { unsubscribe: function () {} } } };
+        }
+      },
+      rpc: function (name, args) {
+        window.__rpcCalls.push({
+          name: name,
+          args: args,
+          user: window.__liveSession && window.__liveSession.user && window.__liveSession.user.id
+        });
+        return Promise.resolve({ data: { ok: true }, error: null, status: 200 });
+      }
+    };
+  });
+  await switchedBeforeRpc.goto(URL + '#/workouts', { waitUntil: 'domcontentloaded' });
+  await switchedBeforeRpc.waitForFunction(function () { return !!(window.WBAuth && WBAuth.pushOwn); }, { timeout: 8000 });
+  const stalePush = switchedBeforeRpc.evaluate(function () {
+    window.__holdSession = true;
+    return WBAuth.pushOwn(
+      [{ id: 'wo_guard', name: 'Guard day' }],
+      [],
+      'guard-user'
+    );
+  });
+  await switchedBeforeRpc.waitForFunction(function () { return typeof window.__releaseSession === 'function'; }, { timeout: 8000 });
+  await switchedBeforeRpc.evaluate(function () {
+    window.__liveSession = {
+      user: { id: 'guard-user-2', email: 'guard2@example.com', role: 'authenticated' },
+      access_token: 'account-b-token',
+      expires_at: Math.floor(Date.now() / 1000) + 3600
+    };
+    window.__releaseSession();
+  });
+  assert.deepStrictEqual(await stalePush, { stale: true }, 'pushOwn aborts when the live session switches before share_push');
+  assert.deepStrictEqual(await switchedBeforeRpc.evaluate(function () {
+    return (window.__rpcCalls || []).filter(function (row) { return row.name === 'share_push'; });
+  }), [], 'share_push is never called with the previous account workouts');
+  await switchedBeforeRpc.close();
+
+  const signedInDuringFlight = await open({
+    session: {
+      user: { id: 'guard-user', email: 'guard@example.com', role: 'authenticated' },
+      access_token: 'account-a-token'
+    },
+    holdSession: true,
+    holdPush: true
+  });
+  await signedInDuringFlight.waitForFunction(function () { return typeof window.__releaseSession === 'function'; }, { timeout: 8000 });
+  await signedInDuringFlight.evaluate(function () {
+    window.__setShareSession({
+      user: { id: 'guard-user-2', email: 'guard2@example.com', role: 'authenticated' },
+      access_token: 'account-b-token'
+    });
+    (window.__authWatchers || []).forEach(function (fn) {
+      fn('SIGNED_IN', {
+        user: { id: 'guard-user-2', email: 'guard2@example.com', role: 'authenticated' },
+        access_token: 'account-b-token'
+      });
+    });
+  });
+  await new Promise(function (resolve) { setTimeout(resolve, 50); });
+  await signedInDuringFlight.evaluate(function () { window.__releaseSession(); });
+  await signedInDuringFlight.waitForFunction(function () {
+    return window.__pushCalls.some(function (row) { return row.user === 'guard-user-2' && row.token === 'account-b-token'; });
+  }, { timeout: 8000 });
+  await signedInDuringFlight.evaluate(function () {
+    if (typeof window.__releasePush === 'function') window.__releasePush();
+  });
+  await new Promise(function (resolve) { setTimeout(resolve, 400); });
+  const beforeSignedInSave = await signedInDuringFlight.evaluate(function () { return window.__pushCalls.length; });
+  await signedInDuringFlight.click('[data-a="open"][data-id="wo_guard"]');
+  await signedInDuringFlight.waitForSelector('#wo-name');
+  await signedInDuringFlight.click('#wo-name');
+  await signedInDuringFlight.waitForSelector('#wo-name-input');
+  await signedInDuringFlight.evaluate(function () {
+    var input = document.getElementById('wo-name-input');
+    input.value = 'Account B after SIGNED_IN';
+    input.blur();
+  });
+  await signedInDuringFlight.waitForFunction(function (before) {
+    return window.__pushCalls.length > before;
+  }, { timeout: 8000 }, beforeSignedInSave);
+  const signedInCalls = await signedInDuringFlight.evaluate(function () { return window.__pushCalls; });
+  assert.ok(signedInCalls.every(function (row) { return row.user === 'guard-user-2'; }), 'SIGNED_IN during an unrecorded in-flight push shares only as the new user');
+  await signedInDuringFlight.close();
 
   const leak = await browser.newPage();
   await allow.stubAuth(leak, {

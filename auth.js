@@ -1367,12 +1367,15 @@
         return { ok: true, id: res.data || null };
       }, function () { return { ok: false }; });
     },
-    pushOwn: function (workouts, sessions) {
+    pushOwn: function (workouts, sessions, expectedUserId) {
       if (!Array.isArray(workouts) || !Array.isArray(sessions)) {
         return Promise.reject(new Error('Could not read workouts to share.'));
       }
       var read = api.freshSession || api.session;
       return read().then(function (session) {
+        if (expectedUserId && (!session || !session.user || session.user.id !== expectedUserId)) {
+          return { stale: true };
+        }
         if (!authenticatedShareSession(session)) return { skipped: true };
         return shareRpc('share_push', { p_workouts: workouts, p_sessions: sessions });
       });
