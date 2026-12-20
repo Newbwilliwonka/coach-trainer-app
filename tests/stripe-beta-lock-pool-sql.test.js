@@ -14,8 +14,12 @@ const migration = fs.readFileSync(path.join(root, 'supabase/migrations', migrati
   "set search_path = ''",
   'security definer',
   'public.clear_personal_beta_lock',
+  'private.refunded_subscriptions',
+  'public.record_refunded_subscription',
+  'public.subscription_is_refunded',
   'on conflict (profile_id) do nothing',
   'grant execute on function public.clear_personal_beta_lock(uuid) to service_role',
+  'grant execute on function public.record_refunded_subscription(uuid, text) to service_role',
   "notify pgrst, 'reload schema'"
 ].forEach(function (bit) {
   assert.ok(migration.indexOf(bit) !== -1, bit);
@@ -273,6 +277,44 @@ begin
   end if;
   select complimentary into flag from public.profiles where id = '${COMP}';
   if flag is not true then raise exception 'complimentary flag was cleared'; end if;
+
+  if has_function_privilege('authenticated', 'public.record_refunded_subscription(uuid, text)', 'execute')
+     or has_function_privilege('anon', 'public.subscription_is_refunded(text)', 'execute')
+     or has_table_privilege('authenticated', 'private.refunded_subscriptions', 'select')
+     or has_table_privilege('anon', 'private.refunded_subscriptions', 'select') then
+    raise exception 'a client role can read or record a refunded subscription';
+  end if;
+  if not (select relrowsecurity from pg_class where oid = 'private.refunded_subscriptions'::regclass) then
+    raise exception 'refunded_subscriptions is missing row level security';
+  end if;
+
+  perform public.record_refunded_subscription('${REFUND}'::uuid, 'sub_refundpool');
+  if public.subscription_is_refunded('sub_refundpool') is not true then
+    raise exception 'refunded subscription was not recorded';
+  end if;
+  perform public.billing_write(
+    '${REFUND}'::uuid, 'grant', 'trainer', null,
+    'cus_refundpool', 'sub_refundpool',
+    now() + interval '30 days', true
+  );
+  if (select membership from public.profiles where id = '${REFUND}') is distinct from 'none' then
+    raise exception 'a stale grant restored a refunded subscription';
+  end if;
+  select beta_locked into flag from public.profiles where id = '${REFUND}';
+  if flag then raise exception 'a stale grant restored the personal lock'; end if;
+
+  perform public.billing_write(
+    '${REFUND}'::uuid, 'grant', 'trainer', null,
+    'cus_refundpool', 'sub_refundnew1',
+    now() + interval '30 days', true
+  );
+  if (select membership from public.profiles where id = '${REFUND}') is distinct from 'trainer' then
+    raise exception 'a new subscription after refund did not restore access';
+  end if;
+  select beta_locked into flag from public.profiles where id = '${REFUND}';
+  if flag then raise exception 'a new subscription restored the cleared personal lock'; end if;
+  n := public.beta_paid_count();
+  if n <> 7 then raise exception 'a post-refund signup changed the pool to %', n; end if;
 end $$;
 `);
 

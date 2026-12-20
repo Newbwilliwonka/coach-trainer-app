@@ -733,6 +733,7 @@ async function main() {
   }), function (name) {
     if (name === 'set_subscription_cancel') throw new Error('cancel clear failed');
     if (name === 'apply_stripe_membership') return endedWrite();
+    if (name === 'subscription_is_refunded') return false;
     return true;
   });
   const clearNet = fetchMock();

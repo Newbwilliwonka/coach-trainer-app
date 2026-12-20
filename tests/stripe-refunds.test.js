@@ -32,8 +32,10 @@ function dbMock(setup) {
   const calls = [];
   setup = setup || {};
   const profile = setup.profile === undefined ? payer() : setup.profile;
+  const refunded = setup.refunded instanceof Set ? setup.refunded : new Set(setup.refunded || []);
   return {
     calls: calls,
+    refunded: refunded,
     eventSeen: async function (id) {
       calls.push(['eventSeen', id]);
       return setup.seen === true;
@@ -47,6 +49,19 @@ function dbMock(setup) {
       calls.push([name, args]);
       if (setup.failRpc === name) throw new Error(setup.failMessage || 'failed');
       if (name === 'stripe_event_begin') return setup.begin === false ? false : true;
+      if (name === 'record_refunded_subscription') {
+        if (args && args.p_subscription_id) refunded.add(args.p_subscription_id);
+        return true;
+      }
+      if (name === 'subscription_is_refunded') {
+        return refunded.has(args && args.p_subscription_id);
+      }
+      if (name === 'billing_write') {
+        if (args && refunded.has(args.p_subscription_id)) {
+          return { applied: false, duplicate: false, refunded: true };
+        }
+        return { applied: true, duplicate: false };
+      }
       if (name === 'apply_stripe_membership') {
         return {
           applied: true,
@@ -73,6 +88,12 @@ function stripeMock(setup) {
   return {
     calls: calls,
     status: status,
+    prices: {
+      retrieve: async function (id) {
+        calls.push(['prices.retrieve', id]);
+        return { id: id, lookup_key: 'trainer_beta_monthly' };
+      }
+    },
     charges: {
       retrieve: async function (id) {
         calls.push(['charges.retrieve', id]);
@@ -90,6 +111,9 @@ function stripeMock(setup) {
     invoicePayments: {
       list: async function (params) {
         calls.push(['invoicePayments.list', params]);
+        if (params && params.payment && params.payment.type === 'charge') {
+          throw new Error('unsupported invoice payment filter');
+        }
         if (setup.invoiceId === null) return { data: [] };
         return { data: [{ invoice: setup.invoiceId || 'in_payer001', payment: params.payment }] };
       }
@@ -113,7 +137,10 @@ function stripeMock(setup) {
           err.statusCode = 404;
           throw err;
         }
-        return { id: id, status: status.value };
+        const created = setup.created && setup.created[id] != null
+          ? setup.created[id]
+          : (id === 'sub_duplicate' ? 200 : 100);
+        return { id: id, status: status.value, created: created };
       },
       cancel: async function (id, params, opts) {
         calls.push(['subscriptions.cancel', id, params, opts]);
@@ -197,6 +224,12 @@ async function main() {
   assert.strictEqual(ended.p_subscription_id, 'sub_payer001');
   assert.strictEqual(ended.p_period_end, null);
   assert.strictEqual(fullDb.calls.filter(function (row) { return row[0] === 'clear_personal_beta_lock'; })[0][1].p_profile, USER);
+  const recordedAt = names(fullDb.calls).indexOf('record_refunded_subscription');
+  const endedAt = names(fullDb.calls).indexOf('apply_stripe_membership');
+  const cancelAt = names(fullStripe.calls).indexOf('subscriptions.cancel');
+  assert.ok(recordedAt !== -1 && endedAt !== -1 && recordedAt < endedAt);
+  assert.ok(cancelAt !== -1);
+  assert.ok(fullDb.calls.findIndex(function (row) { return row[0] === 'apply_stripe_membership'; }) < fullDb.calls.length);
   assert.ok(names(fullDb.calls).indexOf('claim_plan_end_email') === -1);
   assert.ok(!fullLogs.some(function (row) {
     return String(row.result || '').indexOf('email') !== -1;
@@ -335,6 +368,175 @@ async function main() {
   })));
   assert.strictEqual(invoiceCharge.status, 200);
   assert.strictEqual(invoiceChargeStripe.calls.filter(function (row) { return row[0] === 'invoices.retrieve'; })[0][1], 'in_legacy001');
+
+  const lookupDb = dbMock();
+  const lookupStripe = stripeMock();
+  const lookup = await post(webhook, lookupStripe, lookupDb, refundEvent('evt_pi_lookup', fullCharge({ invoice: null })));
+  assert.strictEqual(lookup.status, 200);
+  const paymentLookups = lookupStripe.calls.filter(function (row) { return row[0] === 'invoicePayments.list'; });
+  assert.ok(paymentLookups.length >= 1);
+  paymentLookups.forEach(function (row) {
+    assert.strictEqual(row[1].payment.type, 'payment_intent');
+    assert.strictEqual(row[1].payment.payment_intent, 'pi_payer001');
+    assert.strictEqual(row[1].payment.charge, undefined);
+  });
+
+  const staleRefunded = new Set(['sub_payer001']);
+  const stalePaidDb = dbMock({
+    refunded: staleRefunded,
+    profile: payer({
+      billing_status: 'canceled',
+      membership: 'none',
+      beta_locked: false,
+      plan_ended_at: '2026-12-20T00:00:00.000Z'
+    })
+  });
+  const stalePaid = await post(webhook, stripeMock({ status: 'canceled' }), stalePaidDb, {
+    id: 'evt_stale_paid',
+    type: 'invoice.paid',
+    data: {
+      object: {
+        id: 'in_stale',
+        customer: 'cus_Existing1',
+        total: 1999,
+        parent: { subscription_details: { subscription: 'sub_payer001', metadata: { supabase_user_id: USER, lock_eligible: 'true' } } },
+        lines: {
+          data: [{
+            type: 'subscription',
+            amount: 1999,
+            proration: false,
+            period: { end: Date.parse('2027-04-01T00:00:00.000Z') / 1000 },
+            pricing: { price_details: { price: { id: 'price_1', lookup_key: 'trainer_beta_monthly' } } }
+          }]
+        }
+      }
+    }
+  });
+  assert.strictEqual(stalePaid.status, 200);
+  assert.ok(names(stalePaidDb.calls).indexOf('billing_write') === -1);
+
+  const staleUpdatedDb = dbMock({
+    refunded: staleRefunded,
+    profile: payer({
+      billing_status: 'canceled',
+      membership: 'none',
+      beta_locked: false
+    })
+  });
+  const staleUpdatedStripe = stripeMock({ status: 'active' });
+  staleUpdatedStripe.prices = {
+    retrieve: async function (id) {
+      staleUpdatedStripe.calls.push(['prices.retrieve', id]);
+      return { id: id, lookup_key: 'trainer_beta_monthly' };
+    }
+  };
+  const staleUpdated = await post(webhook, staleUpdatedStripe, staleUpdatedDb, {
+    id: 'evt_stale_updated',
+    type: 'customer.subscription.updated',
+    data: {
+      object: {
+        id: 'sub_payer001',
+        customer: 'cus_Existing1',
+        status: 'active',
+        metadata: { supabase_user_id: USER },
+        items: { data: [{ price: { id: 'price_1', lookup_key: 'trainer_beta_monthly' }, current_period_end: 1798329600 }] }
+      }
+    }
+  });
+  assert.strictEqual(staleUpdated.status, 200);
+  assert.ok(names(staleUpdatedDb.calls).indexOf('billing_write') === -1);
+
+  const rejoinDb = dbMock({
+    refunded: staleRefunded,
+    profile: payer({
+      billing_status: 'canceled',
+      membership: 'none',
+      beta_locked: false,
+      stripe_subscription_id: 'sub_payer001'
+    })
+  });
+  const rejoin = await post(webhook, stripeMock(), rejoinDb, {
+    id: 'evt_rejoin_paid',
+    type: 'invoice.paid',
+    data: {
+      object: {
+        id: 'in_rejoin',
+        customer: 'cus_Existing1',
+        total: 1999,
+        parent: { subscription_details: { subscription: 'sub_newpayer1', metadata: { supabase_user_id: USER, lock_eligible: 'true' } } },
+        lines: {
+          data: [{
+            type: 'subscription',
+            amount: 1999,
+            proration: false,
+            period: { end: Date.parse('2027-04-01T00:00:00.000Z') / 1000 },
+            pricing: { price_details: { price: { id: 'price_1', lookup_key: 'trainer_beta_monthly' } } }
+          }]
+        }
+      }
+    }
+  });
+  assert.strictEqual(rejoin.status, 200);
+  const rejoinWrite = rejoinDb.calls.filter(function (row) { return row[0] === 'billing_write'; })[0][1];
+  assert.strictEqual(rejoinWrite.p_subscription_id, 'sub_newpayer1');
+  assert.strictEqual(rejoinWrite.p_action, 'grant');
+
+  const earlierDb = dbMock({
+    profile: payer({
+      stripe_subscription_id: 'sub_newpayer1',
+      billing_status: 'active',
+      membership: 'trainer',
+      beta_locked: true
+    })
+  });
+  const earlierStripe = stripeMock({
+    subscriptionId: 'sub_oldpayer1',
+    created: { sub_oldpayer1: 50, sub_newpayer1: 150 }
+  });
+  const earlier = await post(webhook, earlierStripe, earlierDb, refundEvent('evt_earlier_refund', fullCharge()));
+  assert.strictEqual(earlier.status, 200);
+  assert.ok(names(earlierDb.calls).indexOf('clear_personal_beta_lock') !== -1);
+  assert.ok(names(earlierDb.calls).indexOf('record_refunded_subscription') !== -1);
+  assert.strictEqual(earlierDb.calls.filter(function (row) { return row[0] === 'record_refunded_subscription'; })[0][1].p_subscription_id, 'sub_oldpayer1');
+  assert.ok(names(earlierStripe.calls).indexOf('subscriptions.cancel') === -1);
+  assert.ok(names(earlierDb.calls).indexOf('apply_stripe_membership') === -1);
+
+  const deletedDb = dbMock({
+    refunded: new Set(['sub_payer001']),
+    profile: payer({ cancel_at: '2027-01-01T00:00:00.000Z' })
+  });
+  const deletedLogs = [];
+  const deleted = await webhook.handleWebhook({
+    stripe: stripeMock({ status: 'canceled' }),
+    secretKey: TEST_KEY,
+    testMode: 'true',
+    webhookSecret: 'whsec_' + 'example',
+    rawBody: '{}',
+    signature: 'good',
+    log: function (fields) { deletedLogs.push(fields); },
+    constructEvent: function () {
+      return {
+        id: 'evt_refund_deleted',
+        type: 'customer.subscription.deleted',
+        data: {
+          object: {
+            id: 'sub_payer001',
+            customer: 'cus_Existing1',
+            status: 'canceled',
+            cancel_at: Date.parse('2027-01-01T00:00:00.000Z') / 1000,
+            metadata: { user_id: USER }
+          }
+        }
+      };
+    },
+    db: deletedDb
+  });
+  assert.strictEqual(deleted.status, 200);
+  assert.ok(names(deletedDb.calls).indexOf('apply_stripe_membership') !== -1);
+  assert.ok(names(deletedDb.calls).indexOf('claim_plan_end_email') === -1);
+  assert.ok(!deletedLogs.some(function (row) {
+    return String(row.result || '').indexOf('email') !== -1;
+  }));
 
   console.log('stripe refunds ok');
 }
