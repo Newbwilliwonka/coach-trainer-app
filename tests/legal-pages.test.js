@@ -9,6 +9,7 @@ const indexHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const css = fs.readFileSync(path.join(root, 'style.css'), 'utf8');
 const privacy = fs.readFileSync(path.join(root, 'privacy.html'), 'utf8');
 const terms = fs.readFileSync(path.join(root, 'terms.html'), 'utf8');
+const guidelines = fs.readFileSync(path.join(root, 'guidelines.html'), 'utf8');
 
 function landingSlice(html) {
   const start = html.indexOf('<div id="landing">');
@@ -23,6 +24,8 @@ assert.ok(legalAt > landing.indexOf('class="landing-end"'));
 assert.ok(landing.indexOf('<footer class="landing-legal">') !== -1);
 assert.ok(landing.indexOf('<a href="privacy.html">Privacy Policy</a>') !== -1);
 assert.ok(landing.indexOf('<a href="terms.html">Terms of Service</a>') !== -1);
+assert.ok(landing.indexOf('<a href="guidelines.html">Community Rules</a>') !== -1);
+assert.ok(css.indexOf('gap:2px 10px') !== -1);
 assert.ok(landing.indexOf('© 2026 Kinisi Athletics LLC') !== -1);
 assert.strictEqual(landing.split('>Sign up / Sign in</a>').length - 1, 2);
 assert.strictEqual(landing.split('href="#/signin"').length - 1, 2);
@@ -78,6 +81,36 @@ function pageOk(html, title, otherHref, otherLabel) {
   assert.strictEqual(html.indexOf('app.js'), -1);
   assert.strictEqual(html.indexOf('vendor/supabase'), -1);
 }
+
+assert.ok(guidelines.indexOf('<html lang="en" class="legal-page">') !== -1);
+assert.ok(guidelines.indexOf('<title>Community Rules — Coach Trainer App</title>') !== -1);
+assert.ok(guidelines.indexOf('<h1>Community Rules of Conduct</h1>') !== -1);
+assert.ok(guidelines.indexOf('<a href="./">Back to Coach Trainer App</a>') !== -1);
+assert.ok(guidelines.indexOf('Welcome! To keep Coach Trainer App helpful, welcoming, and enjoyable for everyone, please follow these guidelines.') !== -1);
+[
+  '1. Be respectful.',
+  'Treat other members the way you want to be treated. Healthy debate and disagreement are welcome, but personal attacks, insults, name-calling, and harassment are not.',
+  '2. Stay on topic.',
+  'Keep Trainer Hub posts and replies focused on training, coaching, and Coach Trainer App so discussions stay helpful and easy to follow.',
+  '3. No spam or unsolicited pitching.',
+  'Do not flood Trainer Hub or Messages with repetitive posts, unsolicited ads, or client pitches. Sharing a training tip, resource, or link is fine when it genuinely helps the conversation.',
+  '4. Protect privacy.',
+  'Do not share anyone’s personal information (real name, contact info, private messages, or client workout and health data) without their explicit consent. This includes your own sensitive data.',
+  '5. Keep content safe for work (SFW).',
+  'Do not post graphic violence, sexually explicit material, or shocking content. If you are unsure whether something is appropriate, leave it out.',
+  '6. No scams or misleading claims.',
+  'Avoid scams, phishing links, and harmful misinformation. When sharing technical, training, or health claims, include a source when possible.',
+  '7. Follow moderator guidance.',
+  'Admins and moderators help keep Coach Trainer App running smoothly. If they ask you to edit or remove a post or step back from an argument, please respect their request. If you disagree with a decision, reach out privately through the Feedback button rather than arguing in Trainer Hub.',
+  'Minor issues usually start with a friendly reminder or warning. Repeated or severe violations (such as harassment, scams, or sharing private information) may result in a temporary mute or a permanent ban.',
+  'Kinisi Athletics LLC<br>30 N Gould St Ste N, Sheridan, WY 82801',
+  'mailto:support@coachtrainerapp.com'
+].forEach(function (line) {
+  assert.ok(guidelines.indexOf(line) !== -1, line);
+});
+assert.strictEqual(guidelines.toLowerCase().indexOf('hate' + ' speech'), -1);
+assert.strictEqual(guidelines.indexOf('supabase.js'), -1);
+assert.strictEqual(guidelines.indexOf('app.js'), -1);
 
 pageOk(privacy, 'Privacy Policy | Coach Trainer App', 'terms.html', 'Terms of Service');
 pageOk(terms, 'Terms of Service | Coach Trainer App', 'privacy.html', 'Privacy Policy');

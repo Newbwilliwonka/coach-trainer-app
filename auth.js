@@ -1745,6 +1745,57 @@
       return feedbackRpc('feedback_reply', { p_id: feedbackId, p_body: body });
     },
     markRead: function (personId) { return messageRpc('message_read', { p_person: personId }); },
+    moderationNotices: function () { return moderationRpc('moderation_notices_list'); },
+    adminModerationMembers: function (search, filter, limit, offset) {
+      return moderationRpc('admin_moderation_members', {
+        p_search: search || null,
+        p_filter: filter || 'all',
+        p_limit: limit == null ? 50 : limit,
+        p_offset: offset == null ? 0 : offset
+      });
+    },
+    adminModerationHistory: function (userId) {
+      return moderationRpc('admin_moderation_history', { p_user: userId });
+    },
+    adminWarnUser: function (row) {
+      row = row || {};
+      return moderationRpc('admin_warn_user', {
+        p_user: row.userId,
+        p_rule_number: row.ruleNumber,
+        p_rule_name: row.ruleName,
+        p_reason: row.reason,
+        p_message_body: row.messageBody
+      });
+    },
+    adminMuteUser: function (row) {
+      row = row || {};
+      return moderationRpc('admin_mute_user', {
+        p_user: row.userId,
+        p_hours: row.hours,
+        p_rule_number: row.ruleNumber,
+        p_rule_name: row.ruleName,
+        p_reason: row.reason || null,
+        p_message_body: row.messageBody
+      });
+    },
+    adminUnmuteUser: function (userId, reason) {
+      return moderationRpc('admin_unmute_user', { p_user: userId, p_reason: reason || null });
+    },
+    adminDeleteHubItem: function (kind, id, reason) {
+      return moderationRpc('admin_delete_hub_item', { p_kind: kind, p_id: id, p_reason: reason || null });
+    },
+    adminBanUser: function (body) {
+      var fallback = 'Could not update that ban.';
+      return db().then(function (c) {
+        if (!c.functions || !c.functions.invoke) throw new Error(fallback);
+        return c.functions.invoke('admin-ban-user', { body: body || {} });
+      }).then(function (res) {
+        if (res && !res.error && res.data && res.data.ok === true) return res.data;
+        return invokeError(res, fallback);
+      }, function () {
+        throw new Error(fallback);
+      });
+    },
     trainerSearch: function (mode, lat, lng) {
       var args = { p_mode: mode || 'online', p_lat: null, p_lng: null };
       if (mode === 'near' && lat != null && lng != null && isFinite(Number(lat)) && isFinite(Number(lng))) {
@@ -2559,6 +2610,15 @@
       return res.data;
     });
   }
+  function moderationRpc(name, args) {
+    return db().then(function (c) { return c.rpc(name, args || {}); }).then(function (res) {
+      if (res.error) {
+        var msg = String((res.error && (res.error.message || res.error.details || res.error.hint)) || 'Could not update moderation.');
+        throw new Error(msg.split('\n')[0]);
+      }
+      return res.data;
+    });
+  }
   function workoutRpc(name, args) {
     return db().then(function (c) { return c.rpc(name, args || {}); }).then(function (res) {
       if (res.error) throw workoutError(res.error);
@@ -2802,6 +2862,8 @@
     else if (/only the admin/i.test(msg)) friendly = 'Only the admin can review a report.';
     else if (/only edit your own|only delete your own|only post as yourself|only reply as yourself|only report as yourself/i.test(msg)) {
       friendly = 'You can only change your own posts.';
+    } else if (/muted until/i.test(msg)) {
+      friendly = msg;
     } else if (!friendly) friendly = 'Could not use Trainer Hub.';
     var out = new Error(friendly.split('\n')[0]);
     out.hub = true;

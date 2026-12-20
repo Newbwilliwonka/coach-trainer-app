@@ -276,7 +276,7 @@ const names = { free_client: 'Free Client', enthusiast: 'Enthusiast', trainer: '
 
   const free = await settingsOf(profile('free_client'));
   const freeView = await readSettings(free);
-  assert.deepStrictEqual(freeView.rows.map(function (row) { return row.id; }), ['settings-plan', 'settings-appearance', 'settings-download', 'settings-delete']);
+  assert.deepStrictEqual(freeView.rows.map(function (row) { return row.id; }), ['settings-plan', 'settings-appearance', 'settings-rules', 'settings-download', 'settings-delete']);
   assert.strictEqual(freeView.rows[0].line, 'Free Client · Free');
   assert.strictEqual(freeView.upgrade, 'Change subscription');
   assert.strictEqual(freeView.href, '#/subscriptions');
@@ -292,11 +292,15 @@ const names = { free_client: 'Free Client', enthusiast: 'Enthusiast', trainer: '
     assert.strictEqual(row.svgW, 22);
     if (row.id !== 'settings-delete') assert.strictEqual(row.icoColor, 'rgb(100, 116, 139)');
   });
-  assert.strictEqual(freeView.rows[3].icoColor, 'rgb(248, 113, 113)');
+  assert.strictEqual(freeView.rows[4].icoColor, 'rgb(248, 113, 113)');
   assert.strictEqual(freeView.rows[1].soonTag, 'SPAN');
-  assert.strictEqual(freeView.rows[2].tag, 'BUTTON');
-  assert.strictEqual(freeView.rows[2].soon, false);
-  assert.strictEqual(freeView.rows[2].line, 'Export a copy of your account and training data');
+  assert.strictEqual(freeView.rows[2].tag, 'A');
+  assert.strictEqual(freeView.rows[2].title, 'Community Rules');
+  assert.strictEqual(freeView.rows[2].line, 'Rules for Trainer Hub and Messages');
+  assert.strictEqual(await free.$eval('#settings-rules', function (el) { return el.getAttribute('href'); }), 'guidelines.html');
+  assert.strictEqual(freeView.rows[3].tag, 'BUTTON');
+  assert.strictEqual(freeView.rows[3].soon, false);
+  assert.strictEqual(freeView.rows[3].line, 'Export a copy of your account and training data');
   await free.setViewport({ width: 320, height: 700, isMobile: true });
   const narrow = await free.$eval('#settings-upgrade', function (el) {
     var box = el.getBoundingClientRect();
@@ -321,7 +325,7 @@ const names = { free_client: 'Free Client', enthusiast: 'Enthusiast', trainer: '
     const bill = await settingsOf(profile(id, paid[id]));
     await bill.waitForSelector('#account-billing');
     const order = await bill.$$eval('#account-settings > .settings-row', function (els) { return els.map(function (el) { return el.id; }); });
-    assert.deepStrictEqual(order, ['settings-plan', 'settings-appearance', 'account-billing', 'settings-download', 'settings-delete']);
+    assert.deepStrictEqual(order, ['settings-plan', 'settings-appearance', 'account-billing', 'settings-rules', 'settings-download', 'settings-delete']);
     assert.strictEqual(await bill.$eval('#settings-plan-line', function (el) { return el.textContent; }), names[id] + ' · ' + prices[id]);
     assert.strictEqual(await bill.$eval('#settings-upgrade', function (el) { return el.textContent.trim(); }), 'Change subscription');
     assert.strictEqual(await bill.$eval('#account-billing .mute', function (el) { return el.textContent; }), 'Payment method, invoices, and plan billing');
