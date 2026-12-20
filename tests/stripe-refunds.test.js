@@ -632,6 +632,53 @@ async function main() {
   assert.ok(names(retrieveDb.calls).indexOf('clear_personal_beta_lock') === -1);
   assert.ok(names(retrieveDb.calls).indexOf('stripe_event_begin') === -1);
 
+  const unrecordedDb = dbMock({
+    profile: payer({
+      stripe_subscription_id: 'sub_kept001',
+      billing_status: 'active',
+      membership: 'trainer',
+      beta_locked: true
+    })
+  });
+  const unrecordedStripe = stripeMock({
+    subscriptionId: 'sub_duplicate',
+    created: { sub_duplicate: 200, sub_kept001: 100 }
+  });
+  const unrecorded = await post(webhook, unrecordedStripe, unrecordedDb, refundEvent('evt_unrecorded_dup', fullCharge()));
+  assert.strictEqual(unrecorded.status, 200);
+  assert.ok(names(unrecordedDb.calls).indexOf('clear_personal_beta_lock') === -1);
+  assert.ok(names(unrecordedStripe.calls).indexOf('subscriptions.cancel') === -1);
+  assert.ok(names(unrecordedDb.calls).indexOf('apply_stripe_membership') === -1);
+  assert.ok(unrecordedDb.calls.some(function (row) {
+    return row[0] === 'record_refunded_subscription'
+      && row[1].p_subscription_id === 'sub_duplicate'
+      && row[1].p_duplicate_cleanup === true;
+  }));
+
+  const unrecordedDisputeDb = dbMock({
+    profile: payer({
+      stripe_subscription_id: 'sub_kept001',
+      billing_status: 'active',
+      membership: 'trainer',
+      beta_locked: true
+    })
+  });
+  const unrecordedDisputeStripe = stripeMock({
+    subscriptionId: 'sub_duplicate',
+    created: { sub_duplicate: 200, sub_kept001: 100 }
+  });
+  const unrecordedDispute = await post(
+    webhook,
+    unrecordedDisputeStripe,
+    unrecordedDisputeDb,
+    disputeEvent('evt_unrecorded_dup_dispute', 'charge.dispute.created')
+  );
+  assert.strictEqual(unrecordedDispute.status, 200);
+  assert.ok(names(unrecordedDisputeDb.calls).indexOf('clear_personal_beta_lock') === -1);
+  assert.ok(unrecordedDisputeDb.calls.some(function (row) {
+    return row[0] === 'record_refunded_subscription' && row[1].p_duplicate_cleanup === true;
+  }));
+
   console.log('stripe refunds ok');
 }
 
