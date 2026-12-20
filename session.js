@@ -1216,8 +1216,12 @@
     ]).then(function (pair) {
       if (token !== loadToken || !ctx) return null;
       var clientId = queryValue('client') || pair[0];
-      return Promise.resolve().then(function () { return viewFn(clientId, placement); }).then(function (rows) {
-        return { rows: rows, userId: pair[0], profile: pair[1] };
+      var other = !!(clientId && pair[0] && String(clientId) !== String(pair[0]));
+      return Promise.all([
+        Promise.resolve().then(function () { return viewFn(clientId, placement); }),
+        other ? readRoster() : Promise.resolve([])
+      ]).then(function (got) {
+        return { rows: got[0], userId: pair[0], profile: pair[1], clientId: clientId, roster: got[1], other: other };
       });
     }).then(function (pack) {
       if (!pack || token !== loadToken || !ctx) return;
@@ -1230,7 +1234,16 @@
         data: data
       });
       if (!opened.ok) return showError('That circuit is not available.');
-      var person = viewerFrom(pack.userId, pack.profile);
+      var person = null;
+      if (pack.other) {
+        var found = null;
+        (pack.roster || []).forEach(function (item) {
+          if (item && String(item.id) === String(pack.clientId)) found = item;
+        });
+        person = found || model().linkedClient({ id: pack.clientId, name: '' });
+      } else {
+        person = viewerFrom(pack.userId, pack.profile);
+      }
       beginPlace(opened, person ? [person] : [], person);
     }, function () {
       if (token !== loadToken || !ctx) return;
@@ -1304,6 +1317,7 @@
   }
   function forgetStaleCircuitClient() {
     try {
+      sessionStorage.removeItem('wb.circuit.backDay');
       sessionStorage.removeItem('wb.circuit.backClient');
       sessionStorage.removeItem('wb.circuit.backReturn');
     } catch (e) {}

@@ -1998,22 +1998,23 @@
     try { day = sessionStorage.getItem('wb.circuit.backDay') || ''; } catch (e) {}
     try { client = sessionStorage.getItem('wb.circuit.backClient') || ''; } catch (e3) {}
     try { returned = sessionStorage.getItem('wb.circuit.backReturn') || ''; } catch (e5) {}
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
-      if (client || returned) {
+    if (returned !== 'programs' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+      if (day || client || returned) {
+        try { sessionStorage.removeItem('wb.circuit.backDay'); } catch (e2) {}
         try { sessionStorage.removeItem('wb.circuit.backClient'); } catch (e6) {}
         try { sessionStorage.removeItem('wb.circuit.backReturn'); } catch (e7) {}
       }
       return;
     }
-    try { sessionStorage.removeItem('wb.circuit.backDay'); } catch (e2) {}
+    try { sessionStorage.removeItem('wb.circuit.backDay'); } catch (e9) {}
     try { sessionStorage.removeItem('wb.circuit.backClient'); } catch (e4) {}
     try { sessionStorage.removeItem('wb.circuit.backReturn'); } catch (e8) {}
     state.circuitDayUsed = true;
     state.cursor = day;
     state.month = day.slice(0, 7);
-    if (returned === 'programs' && client) state.clientId = client;
+    if (client) state.clientId = client;
     state.sheet = { type: 'list', date: day };
-    if (returned === 'programs' && client && P.isTrainer(state.role)) loadClientShare(loadToken);
+    if (client && P.isTrainer(state.role)) loadClientShare(loadToken);
   }
   function openGuestCircuit(row) {
     var placement = row && row.placementId || '';

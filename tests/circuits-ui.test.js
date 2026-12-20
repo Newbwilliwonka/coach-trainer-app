@@ -87,6 +87,22 @@ async function stub(page, membership, userId) {
           window.__remotePrograms = remotePrograms().filter(function (row) { return row.local_id !== localId; });
           return Promise.resolve(true);
         };
+        api.circuitGuestView = function (clientId, placement) {
+          window.__guestView = { id: clientId, placement: placement };
+          if (placement !== 'g-ada' && placement !== 'g-ben') return Promise.resolve([]);
+          return Promise.resolve([{
+            placement_id: placement,
+            circuit_id: '11111111-1111-4111-8111-111111111111',
+            circuit_name: 'Guest only class',
+            trainer_name: 'Coach Lee',
+            circuit_data: {
+              stations: [{ id: 'st_guest01ab', col: 0, row: 0, exercise: { source: 'manual', name: 'Squat' } }],
+              order: ['st_guest01ab'],
+              clock: { workSec: 45, moveSec: 15, rounds: 3 },
+              format: 'grid'
+            }
+          }]);
+        };
         api.circuitGuestPlacements = function (clientId) {
           window.__guestCalls = window.__guestCalls || [];
           window.__guestCalls.push(clientId);
@@ -929,6 +945,11 @@ async function shot(page, name) {
   await page.waitForFunction(function () {
     return location.hash.indexOf('#/circuits/guest/view') === 0 && location.hash.indexOf('from=calendar') !== -1;
   });
+  await page.waitForSelector('#circuit-clients h2');
+  assert.strictEqual(await page.$eval('#circuit-clients h2', function (el) { return el.textContent; }), 'You');
+  assert.strictEqual(await page.$eval('#circuit-clients .c-name', function (el) { return el.textContent; }), 'Ada');
+  assert.strictEqual(await page.$eval('#circuit-clients .c-person', function (el) { return el.getAttribute('aria-label'); }), 'Ada Client');
+  assert.strictEqual(await page.evaluate(function () { return window.__guestView && window.__guestView.id; }), ADA);
   assert.strictEqual(await page.evaluate(function () { return sessionStorage.getItem('wb.circuit.backClient'); }), ADA);
   await page.click('#back');
   await page.waitForSelector('#pv-client');
@@ -949,8 +970,10 @@ async function shot(page, name) {
   await page.evaluate(function () { location.hash = '#/workouts'; });
   await page.waitForSelector('#calendar-open');
   assert.strictEqual(await page.evaluate(function () { return sessionStorage.getItem('wb.circuit.backClient'); }), null);
+  assert.strictEqual(await page.evaluate(function () { return sessionStorage.getItem('wb.circuit.backDay'); }), null);
   await page.evaluate(function () { location.hash = '#/programs'; });
   await page.waitForSelector('#pv-client');
+  assert.strictEqual(await page.$('#pv-day-sheet'), null);
   assert.notStrictEqual(await page.$eval('#pv-client', function (el) { return el.value; }), ADA);
   await page.select('#pv-client', 'all');
   await page.waitForFunction(function () {
