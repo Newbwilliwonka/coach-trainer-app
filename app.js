@@ -10320,7 +10320,7 @@
     }
     h += '<label>Notes</label><textarea data-b="notes" placeholder="Cues, tempo, equipment…">' + esc(d.notes) + '</textarea>' +
       editorMediaHtml(d) + '<div id="errs"></div>' +
-      '<div class="actions" style="margin-top:16px"><button class="pri grow" data-a="save">Save exercise</button><button data-a="cancel">Cancel</button></div></div>';
+      '<div class="actions" style="margin-top:16px"><button class="pri grow" data-a="save"' + (d.preparing ? ' disabled' : '') + '>Save exercise</button><button data-a="cancel">Cancel</button></div></div>';
     app.innerHTML = copyNote(w) + h;
     syncFieldPage();
     bindLibThumbs(app);
@@ -10335,7 +10335,6 @@
         if (!file) return;
         if (!/^image\//.test(file.type || '')) { toast('Choose an image'); return; }
         if (d.uploading) return;
-        var prevRef = { key: d.imageKey || '', path: d.imagePath || '' };
         var prevShown = {
           imageKey: d.imageKey || '', imagePath: d.imagePath || '', dataUrl: d.dataUrl || '',
           pendingBlob: d.pendingBlob || null, clearImage: !!d.clearImage
@@ -10343,46 +10342,38 @@
         var pickKey = '';
         releasePendingImage();
         d.uploading = true;
+        d.preparing = true;
         d.clearImage = false;
         d.imagePath = '';
         d.dataUrl = '';
         d.imageKey = M.uid('img');
         pickKey = d.imageKey;
-        d.storedKey = '';
-        var shrinkJob = window.WBMedia && WBMedia.shrink ? WBMedia.shrink(file) : Promise.resolve(file);
-        // Save writes the exercise right away, so this pipeline keeps going
-        // after Save as long as the saved exercise still uses this image.
-        d.uploadFlight = trackImageStore(shrinkJob.then(function (blob) {
-          if (draft !== d && !customRefInUse({ key: d.imageKey, path: '' })) return '';
+        // Save waits only for shrink + storing on this device (a split second), never for the cloud upload.
+        var prepJob = Promise.resolve().then(function () {
+          return window.WBMedia && WBMedia.shrink ? WBMedia.shrink(file) : file;
+        }).then(function (blob) {
+          if (draft !== d && !customRefInUse({ key: pickKey, path: '' })) return null;
           d.pendingBlob = blob;
           if (draft === d) d.pendingUrl = URL.createObjectURL(blob);
-          return (window.WBMedia ? WBMedia.put(d.imageKey, blob) : Promise.resolve()).then(function () {
-            d.storedKey = pickKey;
-            rememberPendingImage({ imageId: d.imageKey, imageKey: d.imageKey });
-            if (draft === d) renderEditor(w, exId);
-            // The new image is stored on this device; a replaced image saved earlier can go now.
-            if (d.dropAfterStore && d.dropAfterStore.key === pickKey) {
-              var later = d.dropAfterStore.ref;
-              d.dropAfterStore = null;
-              dropUnusedImage(later);
-            }
-            return uploadLocalImage(d.imageKey, d.imageKey, blob);
-          }).then(function (path) {
-            if (path) d.imagePath = path;
-            if (draft !== d) return path || '';
-            d.uploading = false;
-            d.uploadFlight = null;
-            if (prevRef.key || prevRef.path) {
-              // Keep the previous image until save, then drop it if unused.
-            }
-            renderEditor(w, exId);
-            return path || '';
-          });
-        }).catch(function () {
-          // Preparing or storing this pick failed, so it is not a real image.
-          if (d.dropAfterStore && d.dropAfterStore.key === pickKey) d.dropAfterStore = null;
+          return (window.WBMedia ? WBMedia.put(pickKey, blob) : Promise.resolve()).then(function () { return blob; });
+        });
+        var storedJob = prepJob.then(function (blob) {
+          d.preparing = false;
+          if (!blob) return '';
+          rememberPendingImage({ imageId: pickKey, imageKey: pickKey });
+          // An earlier unsaved pick that this one replaces is no longer wanted once this one is stored.
+          var savedRef = customMediaRef(d.savedMedia);
+          if (prevShown.imageKey && prevShown.imageKey !== pickKey && prevShown.imageKey !== savedRef.key &&
+              !customRefInUse({ key: prevShown.imageKey, path: '' })) {
+            dropUnusedImage({ key: prevShown.imageKey, path: prevShown.imagePath || '' });
+          }
+          if (draft === d) renderEditor(w, exId);
+          return blob;
+        }, function () {
+          // shrink or storing on this device failed, so this pick is not a real image.
+          d.preparing = false;
           if (draft === d && d.imageKey === pickKey) {
-            // Put back what the editor showed before this pick (for example the saved image).
+            // Put back what the editor showed before this pick (the saved image or an earlier pick).
             d.imageKey = prevShown.imageKey;
             d.imagePath = prevShown.imagePath;
             d.dataUrl = prevShown.dataUrl;
@@ -10392,29 +10383,35 @@
             d.uploadFlight = null;
             toast('Could not prepare that image');
             renderEditor(w, exId);
-            return '';
-          }
-          if (draft !== d && customRefInUse({ key: pickKey, path: '' })) {
-            // Save already stored this pick. Put the previous image back on the saved exercise.
-            var restore = null;
-            if (!prevShown.clearImage && (prevShown.imageKey || prevShown.imagePath || prevShown.dataUrl)) {
-              restore = { kind: 'custom', imageKey: prevShown.imageKey, imagePath: prevShown.imagePath };
-              if (prevShown.dataUrl) restore.dataUrl = prevShown.dataUrl;
-              restore = M.cleanMedia(restore);
-            }
-            var restored = false;
-            (data.workouts || []).forEach(function (wk) {
-              (wk && wk.items || []).forEach(function (it) {
-                var m = M.cleanMedia(it.media);
-                if (!m || m.kind !== 'custom' || m.imageKey !== pickKey) return;
-                it.media = restore;
-                restored = true;
-              });
-            });
-            if (restored) persist();
-            forgetPendingImage(pickKey);
+          } else {
             if (window.WBMedia) Promise.resolve(WBMedia.remove(pickKey)).catch(function () {});
+            // Left without saving: an earlier unsaved pick that this one replaced is not wanted either.
+            var savedBefore = customMediaRef(d.savedMedia);
+            if (prevShown.imageKey && prevShown.imageKey !== savedBefore.key && !customRefInUse({ key: prevShown.imageKey, path: '' })) {
+              dropUnusedImage({ key: prevShown.imageKey, path: prevShown.imagePath || '' });
+            }
           }
+          return '';
+        });
+        // Save writes the exercise right away, so the upload keeps going
+        // after Save as long as the saved exercise still uses this image.
+        d.uploadFlight = trackImageStore(storedJob.then(function (blob) {
+          if (!blob) return '';
+          return uploadLocalImage(pickKey, pickKey, blob);
+        }).then(function (path) {
+          if (path) d.imagePath = path;
+          if (draft !== d) return path || '';
+          d.uploading = false;
+          d.uploadFlight = null;
+          renderEditor(w, exId);
+          return path || '';
+        }, function () {
+          // The image is already stored on this device. Keep it and its pending retry row.
+          rememberPendingImage({ imageId: pickKey, imageKey: pickKey });
+          if (draft !== d) return '';
+          d.uploading = false;
+          d.uploadFlight = null;
+          renderEditor(w, exId);
           return '';
         }));
         renderEditor(w, exId);
@@ -10530,7 +10527,7 @@
         return renderEditor(w, exId);
       }
       if (b.dataset.a === 'save') {
-        if (d.saving) return;
+        if (d.saving || d.preparing) return;
         var timeKeys = d.mode === 'timer' ? [['wm', 'ws'], ['rm', 'rs']] : d.mode === 'intervals' ? [['wm', 'ws']] : d.mode === 'reps' ? [['rm', 'rs']] : d.mode === 'cardio' ? [['tm', 'ts']] : [];
         fillOpenTime(d.cfg[d.mode], timeKeys);
         syncTimeInputs(d.cfg[d.mode], timeKeys);
@@ -10570,16 +10567,9 @@
             }).catch(function () {});
           }
         }
-        // Replaced image cleanup never blocks leaving the editor.
-        if (plan.dropRef && (plan.dropRef.key || plan.dropRef.path)) {
-          if (savedMedia && savedMedia.kind === 'custom' && savedMedia.imageKey && d.storedKey !== savedMedia.imageKey && d.uploadFlight) {
-            // The new image is still being prepared. Drop the old one only once the new one is stored;
-            // if preparing fails, the saved exercise gets the old image back.
-            d.dropAfterStore = { key: savedMedia.imageKey, ref: plan.dropRef };
-          } else {
-            dropUnusedImage(plan.dropRef);
-          }
-        }
+        // Replaced image cleanup never blocks leaving the editor. Save only runs once the new
+        // image is stored on this device, so a replaced image can be dropped now.
+        if (plan.dropRef && (plan.dropRef.key || plan.dropRef.path)) dropUnusedImage(plan.dropRef);
         draft = null;
         toast('Saved');
         go('#/w/' + w.id);

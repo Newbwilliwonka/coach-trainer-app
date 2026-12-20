@@ -641,51 +641,138 @@ assert.ok(privacy.indexOf('private custom exercise image storage') !== -1);
   assert.strictEqual(deletedFailedReplace.indexOf(savedBeforeFail.media.imagePath), -1, JSON.stringify(deletedFailedReplace));
   assert.ok(await localHas(savedBeforeFail.media.imageKey), 'failed replacement keeps the saved local copy');
 
-  // 1b. Save while a replacement is still preparing, then preparing fails: the saved image comes back.
+  // 1b. While a replacement is preparing, Save is disabled and does nothing. Once stored (upload still held), Save works right away.
   await openFirstEdit();
   await page4.evaluate(function () {
     if (!window.__origShrink) window.__origShrink = WBMedia.shrink;
-    WBMedia.shrink = function () {
-      return new Promise(function (resolve, reject) { window.__rejectShrink = reject; });
-    };
-  });
-  await (await page4.$('#ex-photo')).uploadFile(fileA);
-  await page4.waitForFunction(function () { return typeof window.__rejectShrink === 'function'; });
-  await page4.$eval('[data-a=save]', function (el) { el.click(); });
-  await page4.waitForSelector('[data-a=add]', { timeout: 3000 });
-  await page4.evaluate(function () { window.__rejectShrink(new Error('bad image')); window.__rejectShrink = null; });
-  await wait(400);
-  await restoreShrink();
-  const afterMidFail = await firstItem();
-  const deletedMidFail = await page4.evaluate(function () { return window.__deleted || []; });
-  assert.strictEqual(afterMidFail.media && afterMidFail.media.imageKey, savedBeforeFail.media.imageKey, 'a replacement that fails after Save puts the saved image back: ' + JSON.stringify(afterMidFail.media));
-  assert.strictEqual(afterMidFail.media && afterMidFail.media.imagePath, savedBeforeFail.media.imagePath, JSON.stringify(afterMidFail.media));
-  assert.strictEqual(deletedMidFail.indexOf(savedBeforeFail.media.imagePath), -1, JSON.stringify(deletedMidFail));
-  assert.ok(await localHas(savedBeforeFail.media.imageKey), 'the saved local copy stays');
-
-  // 1c. Save while a replacement is still preparing, then it succeeds: the old image is dropped afterwards.
-  await openFirstEdit();
-  await page4.evaluate(function () {
+    window.__uploadHold = true;
+    window.__uploadHoldQueue = [];
     WBMedia.shrink = function (file) {
       return new Promise(function (resolve, reject) {
         window.__resolveShrink = function () { window.__origShrink(file).then(resolve, reject); };
+        window.__rejectShrink = reject;
       });
     };
   });
   await (await page4.$('#ex-photo')).uploadFile(fileA);
   await page4.waitForFunction(function () { return typeof window.__resolveShrink === 'function'; });
+  assert.strictEqual(await page4.$eval('[data-a=save]', function (el) { return el.disabled; }), true, 'Save is disabled while the image is preparing');
   await page4.$eval('[data-a=save]', function (el) { el.click(); });
-  await page4.waitForSelector('[data-a=add]', { timeout: 3000 });
+  await wait(300);
+  assert.ok(await page4.$('[data-b=name]'), 'clicking Save while preparing does not save or leave the editor');
+  const duringPrep = await firstItem();
+  assert.strictEqual(duringPrep.media && duringPrep.media.imageKey, savedBeforeFail.media.imageKey, JSON.stringify(duringPrep.media));
   await page4.evaluate(function () { window.__resolveShrink(); window.__resolveShrink = null; });
-  await page4.waitForFunction(function (oldPath) { return (window.__deleted || []).indexOf(oldPath) !== -1; }, {}, savedBeforeFail.media.imagePath);
+  await page4.waitForFunction(function () { return (window.__uploadHoldQueue || []).length >= 1; });
   await restoreShrink();
+  assert.strictEqual(await page4.$eval('[data-a=save]', function (el) { return el.disabled; }), false, 'Save is enabled once the image is stored, even while the upload runs');
+  await page4.click('[data-a=save]');
+  await page4.waitForSelector('[data-a=add]', { timeout: 3000 });
+  const afterPrepSave = await firstItem();
+  const deletedPrepSave = await page4.evaluate(function () { return window.__deleted || []; });
+  assert.ok(afterPrepSave.media && afterPrepSave.media.imageKey !== savedBeforeFail.media.imageKey, 'Save stores the replacement: ' + JSON.stringify(afterPrepSave.media));
+  assert.ok(deletedPrepSave.indexOf(savedBeforeFail.media.imagePath) !== -1, 'the replaced image is dropped on Save: ' + JSON.stringify(deletedPrepSave));
+  // Sign out right after: waits for the held upload and finishes it.
+  await page4.evaluate(function (k) {
+    window.__signedOut = 0;
+    sessionStorage.removeItem('wb.testSnap2');
+    var origRemove = Storage.prototype.removeItem;
+    Storage.prototype.removeItem = function (key) {
+      if (this === localStorage && key === k && !sessionStorage.getItem('wb.testSnap2')) {
+        try { sessionStorage.setItem('wb.testSnap2', localStorage.getItem(k) || ''); } catch (e) {}
+      }
+      return origRemove.apply(this, arguments);
+    };
+  }, M.STORAGE_KEY);
+  await page4.click('#account-me');
+  await page4.waitForSelector('#account-menu:not([hidden])');
+  await page4.click('[data-menu=signout]');
+  await page4.waitForSelector('#img-signout');
+  await wait(300);
+  assert.strictEqual(await page4.evaluate(function () { return window.__signedOut || 0; }), 0, 'sign-out waits for the held upload');
+  await releaseHeld(page4);
+  await page4.waitForFunction(function () { return !!sessionStorage.getItem('wb.testSnap2'); }, { timeout: 15000 });
+  let prepSnap = null;
+  for (let n = 0; n < 40 && !prepSnap; n++) {
+    try { prepSnap = await page4.evaluate(function () { return sessionStorage.getItem('wb.testSnap2'); }); } catch (e) {}
+    if (!prepSnap) await wait(250);
+  }
+  const prepSnapItem = JSON.parse(prepSnap).workouts[0].items[0];
+  assert.ok(prepSnapItem.media && prepSnapItem.media.imagePath, 'sign-out finished the held upload: ' + JSON.stringify(prepSnapItem.media));
+  await page4.evaluate(function (k, snap) {
+    localStorage.setItem(k, snap);
+    sessionStorage.removeItem('wb.testSnap2');
+  }, M.STORAGE_KEY, prepSnap);
+  await page4.goto(URL + '#/workouts');
+  await page4.reload();
+  await page4.waitForSelector('[data-a=new]');
+
+  // 1d. A replacement that fails while preparing puts back an earlier unsaved pick; Save then drops only the originally saved image.
+  const savedBeforeChain = await firstItem();
+  await openFirstEdit();
+  await (await page4.$('#ex-photo')).uploadFile(fileA);
+  await page4.waitForSelector('.media img');
+  await page4.waitForFunction(function () { return document.body.innerText.indexOf('Uploading image') < 0; });
+  await failNextShrink();
+  await (await page4.$('#ex-photo')).uploadFile(fileA);
+  await wait(400);
+  await restoreShrink();
+  await page4.click('[data-a=save]');
+  await page4.waitForSelector('[data-a=add]');
   await page4.waitForFunction(function (k) {
     var it = JSON.parse(localStorage.getItem(k)).workouts[0].items[0];
-    return it.media && it.media.imagePath && it.media.imageKey !== window.__oldKey;
-  }, {}, M.STORAGE_KEY).catch(function () {});
-  const afterMidOk = await firstItem();
-  assert.ok(afterMidOk.media && afterMidOk.media.imageKey !== savedBeforeFail.media.imageKey, JSON.stringify(afterMidOk.media));
-  assert.ok(!(await localHas(savedBeforeFail.media.imageKey)), 'the replaced local copy is removed after the new image is stored');
+    return it.media && it.media.imagePath;
+  }, {}, M.STORAGE_KEY);
+  const afterChain = await firstItem();
+  const deletedChain = await page4.evaluate(function () { return window.__deleted || []; });
+  assert.ok(afterChain.media && afterChain.media.imageKey !== savedBeforeChain.media.imageKey, 'the earlier unsaved pick is kept: ' + JSON.stringify(afterChain.media));
+  assert.ok(deletedChain.indexOf(savedBeforeChain.media.imagePath) !== -1, 'the originally saved image is dropped on Save: ' + JSON.stringify(deletedChain));
+  assert.strictEqual(deletedChain.indexOf(afterChain.media.imagePath), -1, JSON.stringify(deletedChain));
+  assert.ok(await localHas(afterChain.media.imageKey), 'the kept pick stays on this device');
+
+  // 1e. Picking a second replacement after an unsaved first replacement cleans up the first replacement.
+  await openFirstEdit();
+  const uploadsBefore = await page4.evaluate(function () { return (window.__uploads || []).length; });
+  await (await page4.$('#ex-photo')).uploadFile(fileA);
+  await page4.waitForSelector('.media img');
+  await page4.waitForFunction(function () { return document.body.innerText.indexOf('Uploading image') < 0; });
+  const firstPickId = await page4.evaluate(function (n) { return window.__uploads[n].imageId; }, uploadsBefore);
+  await (await page4.$('#ex-photo')).uploadFile(fileA);
+  await page4.waitForFunction(function (id) {
+    return (window.__deleted || []).indexOf('11111111-1111-4111-8111-111111111111/' + id + '.webp') !== -1;
+  }, {}, firstPickId);
+  assert.ok(!(await localHas(firstPickId)), 'the abandoned first replacement is removed from this device');
+  await page4.waitForFunction(function () { return document.body.innerText.indexOf('Uploading image') < 0; });
+  await page4.click('[data-a=cancel]');
+  await page4.waitForSelector('[data-a=add]');
+  await wait(300);
+
+  // 1f. An upload rejection after the image is stored does not roll back the saved image or delete its local copy.
+  await page4.evaluate(function () {
+    window.__deleted = [];
+    window.__origUpload = WBAuth.uploadExerciseImage;
+    WBAuth.uploadExerciseImage = function () { throw new Error('upload crashed'); };
+  });
+  await openFirstEdit();
+  await (await page4.$('#ex-photo')).uploadFile(fileA);
+  await page4.waitForSelector('.media img');
+  await wait(400);
+  await page4.click('[data-a=save]');
+  await page4.waitForSelector('[data-a=add]');
+  await wait(400);
+  await page4.evaluate(function () { WBAuth.uploadExerciseImage = window.__origUpload; });
+  const afterUploadThrow = await firstItem();
+  assert.ok(afterUploadThrow.media && afterUploadThrow.media.imageKey && !afterUploadThrow.media.imagePath, JSON.stringify(afterUploadThrow.media));
+  assert.ok(await localHas(afterUploadThrow.media.imageKey), 'an upload rejection keeps the stored local copy');
+  const pendingAfterThrow = await page4.evaluate(function (key) {
+    return JSON.parse(localStorage.getItem('wb.exerciseImagePending.v1') || '[]').some(function (row) { return row.imageKey === key; });
+  }, afterUploadThrow.media.imageKey);
+  assert.ok(pendingAfterThrow, 'an upload rejection keeps the pending retry row');
+  await page4.evaluate(function () { window.dispatchEvent(new Event('online')); });
+  await page4.waitForFunction(function (k) {
+    var it = JSON.parse(localStorage.getItem(k)).workouts[0].items[0];
+    return it.media && it.media.imagePath;
+  }, {}, M.STORAGE_KEY);
 
   // 3. Remove image after a replacement uploaded deletes that unused upload; Cancel keeps the saved image.
   const savedBeforeRemove = await firstItem();
@@ -899,6 +986,8 @@ assert.ok(privacy.indexOf('private custom exercise image storage') !== -1);
   });
   await openNewCustom(page4, 'Quick save');
   await (await page4.$('#ex-photo')).uploadFile(fileA);
+  // Save waits only until the image is stored on this device; the upload is still held.
+  await page4.waitForFunction(function () { return (window.__uploadHoldQueue || []).length >= 1; });
   await page4.$eval('[data-a=save]', function (el) { el.click(); });
   await page4.waitForSelector('[data-a=add]', { timeout: 3000 });
   const quick = await itemByName(page4, 'Quick save');
