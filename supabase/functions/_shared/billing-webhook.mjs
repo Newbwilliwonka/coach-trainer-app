@@ -298,7 +298,51 @@ async function endedPlanName(stripe, row, invoice) {
   }
 }
 
-function paymentFailedDecision(row, written, planName, allowAlreadyEnded) {
+function sameInstant(left, right) {
+  const a = Date.parse(left)
+  const b = Date.parse(right)
+  return isFinite(a) && isFinite(b) && a === b
+}
+
+// profiles.plan_end_email_kind is the choice for the plan_ended_at on that
+// row. A different plan end does not match. This is only a hint from the
+// profile loaded at the start of the event. The claim below is the check.
+function planEndedMarked(row, endedAt) {
+  if (!row || row.plan_end_email_kind !== 'plan_ended') return false
+  return sameInstant(row.plan_ended_at, endedAt)
+}
+
+function claimResult(found) {
+  if (found && typeof found === 'object' && (found.kind === 'plan_ended' || found.kind === 'payment_failed')) {
+    return found
+  }
+  if (typeof found === 'string') {
+    try {
+      return claimResult(JSON.parse(found))
+    } catch (_err) {
+      return null
+    }
+  }
+  return null
+}
+
+// Locks the profile row and claims the email for this plan end. A write
+// failure or a missing row throws, so the webhook returns 500 and Stripe
+// retries. The Resend send after this stays non-fatal.
+async function claimPlanEndEmail(db, profileId, planEndedAt, kind) {
+  if (!db || !profileId || !planEndedAt) {
+    throw new BillingError('Could not update billing.', 500)
+  }
+  const claimed = claimResult(await db.rpc('claim_plan_end_email', {
+    p_profile: profileId,
+    p_plan_ended_at: planEndedAt,
+    p_kind: kind
+  }))
+  if (!claimed) throw new BillingError('Could not update billing.', 500)
+  return claimed
+}
+
+async function paymentFailedDecision(db, row, written, planName, allowAlreadyEnded) {
   if (!row || !written) return null
   const newly = written.newly_ended === true
   const already = allowAlreadyEnded === true && written.membership === 'none' && !!written.plan_ended_at
@@ -309,38 +353,16 @@ function paymentFailedDecision(row, written, planName, allowAlreadyEnded) {
   if (deletingAccount(row)) {
     return { skip: true, kind: 'payment-failed', note: 'Account deletion started.' }
   }
+  const planEndedAt = written.plan_ended_at || row.plan_ended_at || ''
+  const claimed = await claimPlanEndEmail(db, row.id, planEndedAt, 'payment_failed')
+  if (claimed.kind !== 'payment_failed') return null
   return {
     kind: 'payment-failed',
     row: row,
     planName: planName,
-    planEndedAt: written.plan_ended_at || row.plan_ended_at || '',
+    planEndedAt: planEndedAt,
     beta: betaOn(row, written)
   }
-}
-
-function sameInstant(left, right) {
-  const a = Date.parse(left)
-  const b = Date.parse(right)
-  return isFinite(a) && isFinite(b) && a === b
-}
-
-// profiles.plan_end_email_kind is the choice for the plan_ended_at on that
-// row. A different plan end does not match.
-function planEndedMarked(row, endedAt) {
-  if (!row || row.plan_end_email_kind !== 'plan_ended') return false
-  return sameInstant(row.plan_ended_at, endedAt)
-}
-
-// The plan is already ended. A failure here must not fail the webhook.
-async function rememberPlanEndEmail(db, profileId, planEndedAt) {
-  if (!db || !profileId || !planEndedAt) return
-  try {
-    await db.rpc('remember_plan_end_email', {
-      p_profile: profileId,
-      p_plan_ended_at: planEndedAt,
-      p_kind: 'plan_ended'
-    })
-  } catch (_err) {}
 }
 
 async function planEndedDecision(db, row, written, scheduled) {
@@ -353,7 +375,8 @@ async function planEndedDecision(db, row, written, scheduled) {
     return { skip: true, kind: 'plan-ended', note: 'Account deletion started.' }
   }
   const planEndedAt = written.plan_ended_at || row.plan_ended_at || ''
-  await rememberPlanEndEmail(db, row.id, planEndedAt)
+  const claimed = await claimPlanEndEmail(db, row.id, planEndedAt, 'plan_ended')
+  if (claimed.kind !== 'plan_ended') return null
   return {
     kind: 'plan-ended',
     row: row,
@@ -365,9 +388,10 @@ async function planEndedDecision(db, row, written, scheduled) {
 
 // A failed renewal with a cancel already scheduled is one plan-ended email.
 // cancel_at is the schedule, read before this handler clears it. The choice
-// is stored on the profile for that plan_ended_at. A later event on another
-// worker reads it and does not send the payment-failed email after cancel_at
-// is cleared, including when the other Stripe event arrives first.
+// is claimed on the locked profile row for that plan_ended_at, right before
+// the send. A later event on another worker sees that claim and does not
+// send the payment-failed email after cancel_at is cleared, including when
+// the other Stripe event arrives first, and including a stale profile read.
 async function renewalEndDecision(db, row, written, planName, allowAlreadyEnded, subscription) {
   const endedAt = (written && written.plan_ended_at) || (row && row.plan_ended_at) || ''
   const scheduled = hadScheduledCancel(row, subscription) || planEndedMarked(row, endedAt)
@@ -375,7 +399,7 @@ async function renewalEndDecision(db, row, written, planName, allowAlreadyEnded,
     if (written && written.newly_ended === true) return planEndedDecision(db, row, written, true)
     return null
   }
-  return paymentFailedDecision(row, written, planName, allowAlreadyEnded)
+  return paymentFailedDecision(db, row, written, planName, allowAlreadyEnded)
 }
 
 // Runs only after the membership write. A failure here must not throw.

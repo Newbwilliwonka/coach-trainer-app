@@ -119,6 +119,9 @@ function dbMock(setup) {
       }
       if (name === 'keep_paid_subscription') return { applied: true };
       if (name === 'stripe_event_begin') return setup.begin === false ? false : true;
+      if (name === 'claim_plan_end_email') {
+        return { kind: args && args.p_kind, claimed: true };
+      }
       return { applied: true };
     }
   };
@@ -631,7 +634,9 @@ async function main() {
   const renewalRpc = failed.rpc;
   failed.rpc = async function (name, args) {
     const result = await renewalRpc(name, args);
-    if (name === 'apply_stripe_membership') return { applied: true, newly_ended: true, membership: 'none' };
+    if (name === 'apply_stripe_membership') {
+      return { applied: true, newly_ended: true, membership: 'none', plan_ended_at: '2026-12-15T12:00:00.000Z' };
+    }
     return result;
   };
   await webhook.handleWebhook({

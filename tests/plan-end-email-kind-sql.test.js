@@ -72,6 +72,7 @@ declare
   kind text;
   mem text;
   n int;
+  claimed jsonb;
 begin
   select plan_end_email_kind into kind from public.profiles where id = '${U}';
   if kind is not null then raise exception 'a new column was filled on an existing row'; end if;
@@ -85,19 +86,22 @@ begin
   if not has_column_privilege('service_role', 'public.profiles', 'plan_end_email_kind', 'update') then
     raise exception 'service role cannot write plan_end_email_kind';
   end if;
-  if has_function_privilege('authenticated', 'public.remember_plan_end_email(uuid, timestamptz, text)', 'execute')
-     or has_function_privilege('anon', 'public.remember_plan_end_email(uuid, timestamptz, text)', 'execute')
+  if has_function_privilege('authenticated', 'public.claim_plan_end_email(uuid, timestamptz, text)', 'execute')
+     or has_function_privilege('anon', 'public.claim_plan_end_email(uuid, timestamptz, text)', 'execute')
      or has_function_privilege('authenticated', 'private.sync_plan_end_email_kind()', 'execute')
      or has_function_privilege('anon', 'private.sync_plan_end_email_kind()', 'execute') then
     raise exception 'a client can run the plan-end choice functions';
   end if;
-  if not has_function_privilege('service_role', 'public.remember_plan_end_email(uuid, timestamptz, text)', 'execute') then
-    raise exception 'service role cannot remember a plan-end choice';
+  if not has_function_privilege('service_role', 'public.claim_plan_end_email(uuid, timestamptz, text)', 'execute') then
+    raise exception 'service role cannot claim a plan-end choice';
+  end if;
+  if exists (select 1 from pg_proc where proname = 'remember_plan_end_email') then
+    raise exception 'remember_plan_end_email is still present';
   end if;
 
   perform set_config('request.jwt.claim.role', 'authenticated', true);
   begin
-    perform public.remember_plan_end_email('${U}', now(), 'plan_ended');
+    perform public.claim_plan_end_email('${U}', now(), 'plan_ended');
     raise exception 'authenticated stored a plan end choice';
   exception
     when others then
@@ -145,20 +149,64 @@ begin
     raise exception 'a failed renewal without a cancel stored a choice: % / %', stamp, kind;
   end if;
 
-  perform public.remember_plan_end_email('${U}', stamp, 'plan_ended');
+  claimed := public.claim_plan_end_email('${U}', stamp, 'plan_ended');
+  if claimed ->> 'kind' is distinct from 'plan_ended'
+     or (claimed ->> 'claimed')::boolean is not true then
+    raise exception 'claim_plan_end_email did not store the choice: %', claimed;
+  end if;
   select plan_end_email_kind into kind from public.profiles where id = '${U}';
   if kind is distinct from 'plan_ended' then
-    raise exception 'remember_plan_end_email did not store the choice';
+    raise exception 'claim_plan_end_email did not store the choice';
   end if;
-  perform public.remember_plan_end_email('${U}', stamp, 'payment_failed');
+  claimed := public.claim_plan_end_email('${U}', stamp, 'payment_failed');
+  if claimed ->> 'kind' is distinct from 'plan_ended'
+     or (claimed ->> 'claimed')::boolean is not false then
+    raise exception 'a later kind replaced plan_ended: %', claimed;
+  end if;
   select plan_end_email_kind into kind from public.profiles where id = '${U}';
   if kind is distinct from 'plan_ended' then
     raise exception 'a later kind replaced plan_ended';
   end if;
-  perform public.remember_plan_end_email('${U}', stamp + interval '1 day', 'payment_failed');
+  begin
+    perform public.claim_plan_end_email('${U}', stamp + interval '1 day', 'payment_failed');
+    raise exception 'a different plan end claimed the stored choice';
+  exception
+    when others then
+      if sqlerrm = 'a different plan end claimed the stored choice' then
+        raise;
+      end if;
+  end;
   select plan_ended_at, plan_end_email_kind into stamp, kind from public.profiles where id = '${U}';
   if kind is distinct from 'plan_ended' then
     raise exception 'a different plan end changed the stored choice';
+  end if;
+  begin
+    perform public.claim_plan_end_email('00000000-0000-4000-8000-000000000000', stamp, 'payment_failed');
+    raise exception 'a missing profile claimed a plan end choice';
+  exception
+    when others then
+      if sqlerrm = 'a missing profile claimed a plan end choice' then
+        raise;
+      end if;
+  end;
+
+  update public.profiles
+    set plan_end_email_kind = null
+    where id = '${U}';
+  claimed := public.claim_plan_end_email('${U}', stamp, 'payment_failed');
+  if claimed ->> 'kind' is distinct from 'payment_failed'
+     or (claimed ->> 'claimed')::boolean is not true then
+    raise exception 'payment_failed was not claimed: %', claimed;
+  end if;
+  claimed := public.claim_plan_end_email('${U}', stamp, 'payment_failed');
+  if claimed ->> 'kind' is distinct from 'payment_failed'
+     or (claimed ->> 'claimed')::boolean is not false then
+    raise exception 'a second payment_failed claim wrote again: %', claimed;
+  end if;
+  claimed := public.claim_plan_end_email('${U}', stamp, 'plan_ended');
+  if claimed ->> 'kind' is distinct from 'payment_failed'
+     or (claimed ->> 'claimed')::boolean is not false then
+    raise exception 'plan_ended replaced a payment_failed claim: %', claimed;
   end if;
 
   update public.profiles set deletion_started_at = now(), plan_end_email_kind = null where id = '${U}';
@@ -230,6 +278,8 @@ begin
   from information_schema.columns
   where table_schema = 'public' and table_name = 'profiles' and column_name = 'plan_end_email_kind';
   if n <> 0 then raise exception 'rollback left plan_end_email_kind'; end if;
+  select count(*) into n from pg_proc where proname = 'claim_plan_end_email';
+  if n <> 0 then raise exception 'rollback left claim_plan_end_email'; end if;
   select count(*) into n from pg_proc where proname = 'remember_plan_end_email';
   if n <> 0 then raise exception 'rollback left remember_plan_end_email'; end if;
   select count(*) into n from pg_proc where proname = 'sync_plan_end_email_kind';

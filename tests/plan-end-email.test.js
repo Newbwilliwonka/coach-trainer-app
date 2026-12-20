@@ -117,6 +117,18 @@ function dbMock(row, write) {
     rpc: async function (name, args) {
       calls.push([name, args]);
       if (name === 'stripe_event_begin') return true;
+      if (name === 'claim_plan_end_email') {
+        if (typeof write === 'function') {
+          const custom = write(name, args);
+          if (custom && typeof custom === 'object' && (custom.kind === 'plan_ended' || custom.kind === 'payment_failed')) {
+            return custom;
+          }
+        }
+        if (row && (row.plan_end_email_kind === 'plan_ended' || row.plan_end_email_kind === 'payment_failed')) {
+          return { kind: row.plan_end_email_kind, claimed: false };
+        }
+        return { kind: args && args.p_kind, claimed: true };
+      }
       if (typeof write === 'function') return write(name, args);
       if (name === 'apply_stripe_membership' || name === 'billing_write') return endedWrite();
       return { applied: true };
@@ -143,13 +155,16 @@ function choiceDb(seed) {
     rpc: async function (name, args) {
       calls.push([name, args]);
       if (name === 'stripe_event_begin') return true;
-      if (name === 'remember_plan_end_email') {
-        if (row.plan_ended_at
-            && String(row.plan_ended_at) === String(args && args.p_plan_ended_at)
-            && (row.plan_end_email_kind == null || row.plan_end_email_kind === args.p_kind)) {
-          row.plan_end_email_kind = args.p_kind;
+      if (name === 'claim_plan_end_email') {
+        if (!row.id || !row.plan_ended_at
+            || String(row.plan_ended_at) !== String(args && args.p_plan_ended_at)) {
+          throw new Error('That plan end was not found.');
         }
-        return null;
+        if (row.plan_end_email_kind === 'plan_ended' || row.plan_end_email_kind === 'payment_failed') {
+          return { kind: row.plan_end_email_kind, claimed: false };
+        }
+        row.plan_end_email_kind = args.p_kind;
+        return { kind: args.p_kind, claimed: true };
       }
       if (name === 'set_subscription_cancel') {
         row.cancel_at = args ? args.p_cancel_at : null;
@@ -197,8 +212,16 @@ function freshWorkerEmails(evt, row) {
     '  db: {',
     '    eventSeen: async function () { return false; },',
     '    findProfile: async function () { return row; },',
-    '    rpc: async function (name) {',
+    '    rpc: async function (name, args) {',
     '      if (name === "stripe_event_begin") return true;',
+    '      if (name === "claim_plan_end_email") {',
+    '        if (row.plan_end_email_kind === "plan_ended" || row.plan_end_email_kind === "payment_failed") {',
+    '          return { kind: row.plan_end_email_kind, claimed: false };',
+    '        }',
+    '        if (!row.plan_ended_at) throw new Error("That plan end was not found.");',
+    '        row.plan_end_email_kind = args && args.p_kind;',
+    '        return { kind: row.plan_end_email_kind, claimed: true };',
+    '      }',
     '      if (name === "apply_stripe_membership" || name === "billing_write") {',
     '        return { applied: true, newly_ended: false, membership: "none", plan_ended_at: row.plan_ended_at, complimentary: row.complimentary === true, beta_locked: row.beta_locked === true };',
     '      }',
@@ -816,7 +839,12 @@ async function main() {
   assert.strictEqual(plainRenewal.net.calls.length, 1);
   assert.strictEqual(posted(plainRenewal.net).body.subject, 'Your Coach Trainer App payment failed');
   assert.ok(!plainRenewal.logs.some(function (row) { return String(row.result || '').indexOf('plan_ended_email') === 0; }));
-  assert.ok(!plainRenewal.db.calls.some(function (row) { return row[0] === 'remember_plan_end_email'; }));
+  assert.ok(plainRenewal.db.calls.some(function (row) {
+    return row[0] === 'claim_plan_end_email'
+      && row[1].p_profile === USER
+      && row[1].p_plan_ended_at === ENDED
+      && row[1].p_kind === 'payment_failed';
+  }));
 
   const payFirstSent = new Set();
   const payFirst = await run(event('evt_sched_pay_first', 'invoice.payment_failed', renewalInvoice()), {
@@ -825,12 +853,12 @@ async function main() {
   });
   assertOnlyPlanEnded(payFirst);
   assert.ok(payFirst.db.calls.some(function (row) {
-    return row[0] === 'remember_plan_end_email'
+    return row[0] === 'claim_plan_end_email'
       && row[1].p_profile === USER
       && row[1].p_plan_ended_at === ENDED
       && row[1].p_kind === 'plan_ended';
   }));
-  const payRemember = payFirst.db.calls.findIndex(function (row) { return row[0] === 'remember_plan_end_email'; });
+  const payRemember = payFirst.db.calls.findIndex(function (row) { return row[0] === 'claim_plan_end_email'; });
   const payClear = payFirst.db.calls.findIndex(function (row) { return row[0] === 'set_subscription_cancel'; });
   assert.ok(payRemember >= 0 && payRemember < payClear);
   assert.ok(payFirst.db.calls.some(function (row) {
@@ -885,7 +913,7 @@ async function main() {
   }), { db: dbMock(scheduledProfile()), sent: new Set() });
   assertOnlyPlanEnded(delFirstMarked);
   assert.ok(delFirstMarked.db.calls.some(function (row) {
-    return row[0] === 'remember_plan_end_email' && row[1].p_kind === 'plan_ended';
+    return row[0] === 'claim_plan_end_email' && row[1].p_kind === 'plan_ended';
   }));
   const payAfterClear = await run(event('evt_sched_pay_after_clear', 'invoice.payment_failed', renewalInvoice()), {
     db: dbMock(scheduledProfile({
@@ -935,7 +963,7 @@ async function main() {
   }));
   assert.ok(!guardedFail.logs.some(function (row) { return String(row.result || '').indexOf('payment_failed_email') === 0; }));
   assert.ok(guardedFail.db.calls.some(function (row) { return row[0] === 'apply_stripe_membership' && row[1].p_action === 'end'; }));
-  assert.ok(!guardedFail.db.calls.some(function (row) { return row[0] === 'remember_plan_end_email'; }));
+  assert.ok(!guardedFail.db.calls.some(function (row) { return row[0] === 'claim_plan_end_email'; }));
 
   // The marker is on the row. A new sent set, and a new process, still send
   // nothing else. Both orders: the plan-ended event first, or the failed
@@ -1000,8 +1028,10 @@ async function main() {
   });
   assert.strictEqual(noScheduleSend.net.calls.length, 1);
   assert.strictEqual(posted(noScheduleSend.net).body.subject, 'Your Coach Trainer App payment failed');
-  assert.strictEqual(noScheduleStore.row.plan_end_email_kind, null);
-  assert.ok(!noScheduleSend.db.calls.some(function (row) { return row[0] === 'remember_plan_end_email'; }));
+  assert.strictEqual(noScheduleStore.row.plan_end_email_kind, 'payment_failed');
+  assert.ok(noScheduleSend.db.calls.some(function (row) {
+    return row[0] === 'claim_plan_end_email' && row[1].p_kind === 'payment_failed';
+  }));
 
   const compStore = choiceDb(scheduledProfile({ complimentary: true }));
   const compKept = await run(event('evt_fresh_comp', 'invoice.payment_failed', renewalInvoice({ id: 'in_fresh_comp' })), {
@@ -1010,6 +1040,126 @@ async function main() {
   });
   assert.strictEqual(compKept.net.calls.length, 0);
   assert.strictEqual(compStore.row.plan_end_email_kind, null);
+  assert.ok(!compKept.db.calls.some(function (row) { return row[0] === 'claim_plan_end_email'; }));
+
+  // Stale snapshot: the profile read at the start of invoice.payment_failed
+  // still has no plan_end_email_kind, but the locked row already stored
+  // plan_ended. The claim sees that choice and does not send payment-failed.
+  const staleLive = scheduledProfile({
+    membership: 'none',
+    billing_status: 'canceled',
+    plan_ended_at: ENDED,
+    cancel_at: null,
+    plan_end_email_kind: 'plan_ended'
+  });
+  const staleSnap = Object.assign({}, staleLive, { plan_end_email_kind: null });
+  const staleDb = {
+    calls: [],
+    eventSeen: async function () { return false; },
+    findProfile: async function () { return Object.assign({}, staleSnap); },
+    rpc: async function (name, args) {
+      staleDb.calls.push([name, args]);
+      if (name === 'stripe_event_begin') return true;
+      if (name === 'claim_plan_end_email') {
+        if (staleLive.plan_end_email_kind) {
+          return { kind: staleLive.plan_end_email_kind, claimed: false };
+        }
+        staleLive.plan_end_email_kind = args.p_kind;
+        return { kind: args.p_kind, claimed: true };
+      }
+      if (name === 'apply_stripe_membership' || name === 'billing_write') {
+        return alreadyEnded();
+      }
+      return { applied: true };
+    }
+  };
+  const stalePay = await run(event('evt_stale_pay', 'invoice.payment_failed', renewalInvoice({ id: 'in_stale_pay' })), {
+    db: staleDb,
+    sent: new Set()
+  });
+  assert.strictEqual(stalePay.net.calls.length, 0);
+  assert.ok(!stalePay.logs.some(function (row) { return String(row.result || '').indexOf('payment_failed_email') === 0; }));
+  assert.ok(staleDb.calls.some(function (row) {
+    return row[0] === 'claim_plan_end_email' && row[1].p_kind === 'payment_failed';
+  }));
+  assert.strictEqual(staleLive.plan_end_email_kind, 'plan_ended');
+
+  const claimFailDb = dbMock(profile(), function (name) {
+    if (name === 'claim_plan_end_email') throw new Error('claim write failed');
+    if (name === 'apply_stripe_membership') return endedWrite();
+    return { applied: true };
+  });
+  await assert.rejects(function () {
+    return webhook.handleWebhook({
+      stripe: stripeMock(),
+      secretKey: TEST_KEY,
+      testMode: 'true',
+      webhookSecret: 'whsec_' + 'example',
+      rawBody: '{}',
+      signature: 'good',
+      constructEvent: function () {
+        return event('evt_claim_fail', 'invoice.payment_failed', renewalInvoice({ id: 'in_claim_fail' }));
+      },
+      db: claimFailDb,
+      fetch: fetchMock().fetch,
+      resendKey: RESEND,
+      sentEmails: new Set()
+    });
+  }, /claim write failed/);
+  assert.ok(!claimFailDb.calls.some(function (row) { return row[0] === 'stripe_event_begin'; }));
+
+  const missingClaimDb = dbMock(profile(), function (name) {
+    if (name === 'claim_plan_end_email') throw new Error('That plan end was not found.');
+    if (name === 'apply_stripe_membership') return endedWrite();
+    return { applied: true };
+  });
+  await assert.rejects(function () {
+    return webhook.handleWebhook({
+      stripe: stripeMock(),
+      secretKey: TEST_KEY,
+      testMode: 'true',
+      webhookSecret: 'whsec_' + 'example',
+      rawBody: '{}',
+      signature: 'good',
+      constructEvent: function () {
+        return event('evt_claim_missing', 'invoice.payment_failed', renewalInvoice({ id: 'in_claim_missing' }));
+      },
+      db: missingClaimDb,
+      fetch: fetchMock().fetch,
+      resendKey: RESEND,
+      sentEmails: new Set()
+    });
+  }, /That plan end was not found/);
+  assert.ok(!missingClaimDb.calls.some(function (row) { return row[0] === 'stripe_event_begin'; }));
+
+  const planClaimFailDb = dbMock(scheduledProfile(), function (name) {
+    if (name === 'claim_plan_end_email') throw new Error('claim write failed');
+    if (name === 'apply_stripe_membership') return endedWrite();
+    return { applied: true };
+  });
+  await assert.rejects(function () {
+    return webhook.handleWebhook({
+      stripe: stripeMock(),
+      secretKey: TEST_KEY,
+      testMode: 'true',
+      webhookSecret: 'whsec_' + 'example',
+      rawBody: '{}',
+      signature: 'good',
+      constructEvent: function () {
+        return event('evt_plan_claim_fail', 'customer.subscription.deleted', {
+          id: 'sub_payer001',
+          customer: 'cus_Existing1',
+          status: 'canceled',
+          metadata: { user_id: USER }
+        });
+      },
+      db: planClaimFailDb,
+      fetch: fetchMock().fetch,
+      resendKey: RESEND,
+      sentEmails: new Set()
+    });
+  }, /claim write failed/);
+  assert.ok(!planClaimFailDb.calls.some(function (row) { return row[0] === 'stripe_event_begin'; }));
 
   const emailSrc = fs.readFileSync(path.join(shared, 'plan-end-email.mjs'), 'utf8');
   const webhookSrc = fs.readFileSync(path.join(shared, 'billing-webhook.mjs'), 'utf8');
@@ -1026,7 +1176,8 @@ async function main() {
   assert.ok(webhookSrc.indexOf('notePlanEnded') === -1);
   assert.ok(webhookSrc.indexOf('rememberPlanEndedChoice') === -1);
   assert.ok(webhookSrc.indexOf('planEndedChoiceRemembered') === -1);
-  assert.ok(webhookSrc.indexOf('remember_plan_end_email') !== -1);
+  assert.ok(webhookSrc.indexOf('claim_plan_end_email') !== -1);
+  assert.ok(webhookSrc.indexOf('remember_plan_end_email') === -1);
   assert.ok(webhookSrc.indexOf('plan_end_email_kind') !== -1);
   assert.ok(hookSrc.indexOf('RESEND_API_KEY') !== -1);
   assert.ok(hookSrc.indexOf('deletion_started_at') !== -1);
@@ -1050,15 +1201,16 @@ async function main() {
     'plan_end_email_kind',
     'profiles_plan_end_email_kind_check',
     'private.sync_plan_end_email_kind',
-    'remember_plan_end_email',
+    'claim_plan_end_email',
     "plan_end_email_kind in ('plan_ended', 'payment_failed')",
-    'grant execute on function public.remember_plan_end_email(uuid, timestamptz, text) to service_role',
-    'revoke all on function public.remember_plan_end_email(uuid, timestamptz, text) from public, anon, authenticated'
+    'for update',
+    'grant execute on function public.claim_plan_end_email(uuid, timestamptz, text) to service_role',
+    'revoke all on function public.claim_plan_end_email(uuid, timestamptz, text) from public, anon, authenticated'
   ].forEach(function (bit) {
     assert.ok(kindMigration.indexOf(bit) !== -1, bit);
   });
   assert.ok(kindRollback.indexOf('drop column if exists plan_end_email_kind') !== -1);
-  assert.ok(kindRollback.indexOf('drop function if exists public.remember_plan_end_email(uuid, timestamptz, text)') !== -1);
+  assert.ok(kindRollback.indexOf('drop function if exists public.claim_plan_end_email(uuid, timestamptz, text)') !== -1);
   assert.ok(kindRollback.indexOf('drop trigger if exists profiles_plan_end_email_kind') !== -1);
   assert.ok(!/\b(sk|rk)_(live|test)_/i.test(migration + rollback + kindMigration + kindRollback + emailSrc));
   assert.ok(emailSrc.indexOf(RESEND) === -1);

@@ -6,6 +6,8 @@ drop trigger if exists profiles_plan_end_email_kind on public.profiles;
 
 drop function if exists private.sync_plan_end_email_kind();
 
+drop function if exists public.claim_plan_end_email(uuid, timestamptz, text);
+
 drop function if exists public.remember_plan_end_email(uuid, timestamptz, text);
 
 alter table public.profiles

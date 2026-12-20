@@ -11,10 +11,11 @@
 -- (plan_ended_at), so it is a column on that row rather than a second table.
 --
 -- The column is written in the same membership update when that update still
--- sees cancel_at. remember_plan_end_email covers a schedule that exists only
+-- sees cancel_at. claim_plan_end_email locks that profile row and records the
+-- choice right before the email is sent, including a schedule that exists only
 -- on the Stripe event. A later event for the same plan_ended_at reads the
--- column and sends nothing else. A new plan end clears the column, because
--- plan_ended_at changes in that update.
+-- stored choice and does not send the other email. A new plan end clears the
+-- column, because plan_ended_at changes in that update.
 --
 -- Signed-in members cannot write the new column. Their update grant is a
 -- listed set of profile columns, and this column is not in that list.
@@ -89,39 +90,68 @@ create trigger profiles_plan_end_email_kind
   before update on public.profiles
   for each row execute function private.sync_plan_end_email_kind();
 
--- Service role only. Sets the choice for the plan end that is already stored.
--- A different plan_ended_at does not match. A choice already stored is kept.
-create or replace function public.remember_plan_end_email(
+drop function if exists public.remember_plan_end_email(uuid, timestamptz, text);
+
+-- Service role only. Locks the profile, checks the stored plan end, and
+-- claims the email choice. A missing row or a different plan_ended_at raises.
+-- A choice already stored is kept and returned. claimed is true only when
+-- this call wrote the choice.
+create or replace function public.claim_plan_end_email(
   p_profile uuid,
   p_plan_ended_at timestamptz,
   p_kind text
 )
-returns void
+returns jsonb
 language plpgsql
 security definer
 set search_path = ''
 as $fn$
 declare
   v_kind text := nullif(lower(btrim(coalesce(p_kind, ''))), '');
+  v_row public.profiles;
+  v_existing text;
 begin
   perform private.billing_service_only();
   perform set_config('request.jwt.claim.sub', '', true);
   perform set_config('request.jwt.claims', '{}', true);
 
   if p_profile is null or p_plan_ended_at is null then
-    return;
+    raise exception 'That plan end was not found.';
   end if;
   if v_kind is null or v_kind not in ('plan_ended', 'payment_failed') then
     raise exception 'That plan end email is not valid.';
   end if;
 
+  select * into v_row
+    from public.profiles
+    where id = p_profile
+    for update;
+
+  if not found then
+    raise exception 'That plan end was not found.';
+  end if;
+  if v_row.plan_ended_at is distinct from p_plan_ended_at then
+    raise exception 'That plan end was not found.';
+  end if;
+
+  v_existing := v_row.plan_end_email_kind;
+  if v_existing is not null then
+    return jsonb_build_object(
+      'kind', v_existing,
+      'claimed', false
+    );
+  end if;
+
   update public.profiles
     set plan_end_email_kind = v_kind
-    where id = p_profile
-      and plan_ended_at = p_plan_ended_at
-      and (plan_end_email_kind is null or plan_end_email_kind = v_kind);
+    where id = p_profile;
+
+  return jsonb_build_object(
+    'kind', v_kind,
+    'claimed', true
+  );
 end;
 $fn$;
 
-revoke all on function public.remember_plan_end_email(uuid, timestamptz, text) from public, anon, authenticated;
-grant execute on function public.remember_plan_end_email(uuid, timestamptz, text) to service_role;
+revoke all on function public.claim_plan_end_email(uuid, timestamptz, text) from public, anon, authenticated;
+grant execute on function public.claim_plan_end_email(uuid, timestamptz, text) to service_role;
