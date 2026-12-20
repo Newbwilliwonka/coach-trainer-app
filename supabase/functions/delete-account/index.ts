@@ -31,19 +31,19 @@ function publicDeleteMessage(err: unknown): string {
   return 'Could not delete the account.'
 }
 
-async function verifyPassword(email: string, password: string): Promise<boolean> {
-  const url = (Deno.env.get('SUPABASE_URL') || '').replace(/\/$/, '')
-  const key = Deno.env.get('SUPABASE_ANON_KEY') || Deno.env.get('SUPABASE_PUBLISHABLE_KEY') || ''
-  if (!url || !key) throw new DeleteAccountError('Could not delete the account.', 500)
-  const res = await fetch(url + '/auth/v1/token?grant_type=password', {
-    method: 'POST',
-    headers: {
-      apikey: key,
-      'content-type': 'application/json'
-    },
-    body: JSON.stringify({ email: email, password: password })
+async function verifyPassword(
+  admin: { rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }> },
+  userId: string,
+  password: string
+): Promise<boolean> {
+  const { data, error } = await admin.rpc('verify_user_password', {
+    p_user: userId,
+    p_password: password
   })
-  return res.ok
+  if (error || typeof data !== 'boolean') {
+    throw new DeleteAccountError('Could not delete the account.', 500)
+  }
+  return data
 }
 
 const authed = withSupabase({ auth: 'user', cors: 'disabled' }, async (req, ctx) => {
@@ -67,7 +67,9 @@ const authed = withSupabase({ auth: 'user', cors: 'disabled' }, async (req, ctx)
       email: email,
       body: body,
       openStripe: function () { return stripeClient(env.key, env.testMode) },
-      verifyPassword: verifyPassword,
+      verifyPassword: function (_email: string, password: string) {
+        return verifyPassword(admin, userId, password)
+      },
       db: {
         isAdmin: async function (address: string) {
           const { data, error } = await admin.from('admins').select('email').eq('email', String(address || '').toLowerCase()).maybeSingle()
