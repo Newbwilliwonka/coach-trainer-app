@@ -9498,10 +9498,12 @@
   function customKeyInUse(key, exceptId) {
     return customRefInUse({ key: key, path: '' }, exceptId);
   }
+  // Storage writes require an active membership (private.exercise_image_can_write_role),
+  // so intended_plan never counts here.
   function canUploadExerciseImages() {
-    var tier = levelTier(cachedProfile);
-    if (!tier) return false;
-    return tier.id === 'enthusiast' || tier.id === 'trainer' || tier.id === 'master_trainer';
+    if (!cachedProfile) return false;
+    var m = cachedProfile.membership;
+    return m === 'enthusiast' || m === 'trainer' || m === 'master_trainer';
   }
   function pendingImageRows() {
     try {
@@ -9628,6 +9630,11 @@
     }
     var rows = pendingImageRows();
     if (!rows.length) return Promise.resolve(true);
+    if (!cachedProfile) {
+      // The profile is not loaded yet, so it is unknown whether this account can upload.
+      // Keep the pending rows and report unfinished so sign-out warns instead of wiping.
+      return Promise.resolve(false);
+    }
     if (!canUploadExerciseImages()) {
       rows.forEach(function (row) { forgetPendingImage(row.imageKey); });
       return Promise.resolve(true);
@@ -10329,12 +10336,19 @@
         if (!/^image\//.test(file.type || '')) { toast('Choose an image'); return; }
         if (d.uploading) return;
         var prevRef = { key: d.imageKey || '', path: d.imagePath || '' };
+        var prevShown = {
+          imageKey: d.imageKey || '', imagePath: d.imagePath || '', dataUrl: d.dataUrl || '',
+          pendingBlob: d.pendingBlob || null, clearImage: !!d.clearImage
+        };
+        var pickKey = '';
         releasePendingImage();
         d.uploading = true;
         d.clearImage = false;
         d.imagePath = '';
         d.dataUrl = '';
         d.imageKey = M.uid('img');
+        pickKey = d.imageKey;
+        d.storedKey = '';
         var shrinkJob = window.WBMedia && WBMedia.shrink ? WBMedia.shrink(file) : Promise.resolve(file);
         // Save writes the exercise right away, so this pipeline keeps going
         // after Save as long as the saved exercise still uses this image.
@@ -10343,8 +10357,15 @@
           d.pendingBlob = blob;
           if (draft === d) d.pendingUrl = URL.createObjectURL(blob);
           return (window.WBMedia ? WBMedia.put(d.imageKey, blob) : Promise.resolve()).then(function () {
+            d.storedKey = pickKey;
             rememberPendingImage({ imageId: d.imageKey, imageKey: d.imageKey });
             if (draft === d) renderEditor(w, exId);
+            // The new image is stored on this device; a replaced image saved earlier can go now.
+            if (d.dropAfterStore && d.dropAfterStore.key === pickKey) {
+              var later = d.dropAfterStore.ref;
+              d.dropAfterStore = null;
+              dropUnusedImage(later);
+            }
             return uploadLocalImage(d.imageKey, d.imageKey, blob);
           }).then(function (path) {
             if (path) d.imagePath = path;
@@ -10358,11 +10379,42 @@
             return path || '';
           });
         }).catch(function () {
-          if (draft !== d) return '';
-          d.uploading = false;
-          d.uploadFlight = null;
-          toast('Could not prepare that image');
-          renderEditor(w, exId);
+          // Preparing or storing this pick failed, so it is not a real image.
+          if (d.dropAfterStore && d.dropAfterStore.key === pickKey) d.dropAfterStore = null;
+          if (draft === d && d.imageKey === pickKey) {
+            // Put back what the editor showed before this pick (for example the saved image).
+            d.imageKey = prevShown.imageKey;
+            d.imagePath = prevShown.imagePath;
+            d.dataUrl = prevShown.dataUrl;
+            d.pendingBlob = prevShown.pendingBlob;
+            d.clearImage = prevShown.clearImage;
+            d.uploading = false;
+            d.uploadFlight = null;
+            toast('Could not prepare that image');
+            renderEditor(w, exId);
+            return '';
+          }
+          if (draft !== d && customRefInUse({ key: pickKey, path: '' })) {
+            // Save already stored this pick. Put the previous image back on the saved exercise.
+            var restore = null;
+            if (!prevShown.clearImage && (prevShown.imageKey || prevShown.imagePath || prevShown.dataUrl)) {
+              restore = { kind: 'custom', imageKey: prevShown.imageKey, imagePath: prevShown.imagePath };
+              if (prevShown.dataUrl) restore.dataUrl = prevShown.dataUrl;
+              restore = M.cleanMedia(restore);
+            }
+            var restored = false;
+            (data.workouts || []).forEach(function (wk) {
+              (wk && wk.items || []).forEach(function (it) {
+                var m = M.cleanMedia(it.media);
+                if (!m || m.kind !== 'custom' || m.imageKey !== pickKey) return;
+                it.media = restore;
+                restored = true;
+              });
+            });
+            if (restored) persist();
+            forgetPendingImage(pickKey);
+            if (window.WBMedia) Promise.resolve(WBMedia.remove(pickKey)).catch(function () {});
+          }
           return '';
         }));
         renderEditor(w, exId);
@@ -10468,6 +10520,12 @@
       if (b.dataset.a === 'clearphoto') {
         if (d.uploading) return;
         releasePendingImage();
+        var savedNow = customMediaRef(d.savedMedia);
+        if (d.imageKey && d.imageKey !== savedNow.key && !customRefInUse({ key: d.imageKey, path: '' })) {
+          // An unsaved pick (already uploaded or waiting to retry) is no longer wanted.
+          abandonDraftImage(d);
+          d.imageKey = '';
+        }
         d.pendingBlob = null; d.clearImage = true; d.imagePath = ''; d.dataUrl = '';
         return renderEditor(w, exId);
       }
@@ -10513,7 +10571,15 @@
           }
         }
         // Replaced image cleanup never blocks leaving the editor.
-        if (plan.dropRef && (plan.dropRef.key || plan.dropRef.path)) dropUnusedImage(plan.dropRef);
+        if (plan.dropRef && (plan.dropRef.key || plan.dropRef.path)) {
+          if (savedMedia && savedMedia.kind === 'custom' && savedMedia.imageKey && d.storedKey !== savedMedia.imageKey && d.uploadFlight) {
+            // The new image is still being prepared. Drop the old one only once the new one is stored;
+            // if preparing fails, the saved exercise gets the old image back.
+            d.dropAfterStore = { key: savedMedia.imageKey, ref: plan.dropRef };
+          } else {
+            dropUnusedImage(plan.dropRef);
+          }
+        }
         draft = null;
         toast('Saved');
         go('#/w/' + w.id);

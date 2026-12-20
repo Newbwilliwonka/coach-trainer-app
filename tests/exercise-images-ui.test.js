@@ -587,6 +587,126 @@ assert.ok(privacy.indexOf('private custom exercise image storage') !== -1);
   const deletedAfterReplace = await page4.evaluate(function () { return window.__deleted || []; });
   assert.ok(deletedAfterReplace.indexOf(beforeReplace.media.imagePath) !== -1, JSON.stringify(deletedAfterReplace));
 
+  // Bugbot round on d6923c1.
+  async function openFirstEdit() {
+    await page4.evaluate(function (k) {
+      window.__deleted = [];
+      location.hash = '#/w/' + JSON.parse(localStorage.getItem(k)).workouts[0].id;
+    }, M.STORAGE_KEY);
+    await page4.waitForSelector('[data-a=edit]');
+    await page4.click('[data-a=edit]');
+    await page4.waitForSelector('#ex-photo');
+  }
+  function firstItem() {
+    return page4.evaluate(function (k) { return JSON.parse(localStorage.getItem(k)).workouts[0].items[0]; }, M.STORAGE_KEY);
+  }
+  function localHas(key) {
+    return page4.evaluate(function (k) {
+      return new Promise(function (resolve) {
+        var req = indexedDB.open('wb.exercise-images');
+        req.onsuccess = function () {
+          var get = req.result.transaction('images', 'readonly').objectStore('images').get(k);
+          get.onsuccess = function () { resolve(!!get.result); };
+          get.onerror = function () { resolve(false); };
+        };
+        req.onerror = function () { resolve(false); };
+      });
+    }, key);
+  }
+  async function failNextShrink() {
+    await page4.evaluate(function () {
+      if (!window.__origShrink) window.__origShrink = WBMedia.shrink;
+      WBMedia.shrink = function () { return Promise.reject(new Error('bad image')); };
+    });
+  }
+  async function restoreShrink() {
+    await page4.evaluate(function () { if (window.__origShrink) WBMedia.shrink = window.__origShrink; });
+  }
+
+  // 1a. A replacement that fails to prepare keeps the saved image when Save is tapped.
+  const savedBeforeFail = await firstItem();
+  assert.ok(savedBeforeFail.media && savedBeforeFail.media.imagePath, JSON.stringify(savedBeforeFail));
+  await openFirstEdit();
+  await failNextShrink();
+  await (await page4.$('#ex-photo')).uploadFile(fileA);
+  await wait(400);
+  await restoreShrink();
+  await page4.click('[data-a=save]');
+  await page4.waitForSelector('[data-a=add]');
+  await wait(300);
+  const afterFailedReplace = await firstItem();
+  const deletedFailedReplace = await page4.evaluate(function () { return window.__deleted || []; });
+  assert.strictEqual(afterFailedReplace.media && afterFailedReplace.media.imageKey, savedBeforeFail.media.imageKey, 'failed replacement keeps the saved image: ' + JSON.stringify(afterFailedReplace.media));
+  assert.strictEqual(afterFailedReplace.media && afterFailedReplace.media.imagePath, savedBeforeFail.media.imagePath, JSON.stringify(afterFailedReplace.media));
+  assert.strictEqual(deletedFailedReplace.indexOf(savedBeforeFail.media.imagePath), -1, JSON.stringify(deletedFailedReplace));
+  assert.ok(await localHas(savedBeforeFail.media.imageKey), 'failed replacement keeps the saved local copy');
+
+  // 1b. Save while a replacement is still preparing, then preparing fails: the saved image comes back.
+  await openFirstEdit();
+  await page4.evaluate(function () {
+    if (!window.__origShrink) window.__origShrink = WBMedia.shrink;
+    WBMedia.shrink = function () {
+      return new Promise(function (resolve, reject) { window.__rejectShrink = reject; });
+    };
+  });
+  await (await page4.$('#ex-photo')).uploadFile(fileA);
+  await page4.waitForFunction(function () { return typeof window.__rejectShrink === 'function'; });
+  await page4.$eval('[data-a=save]', function (el) { el.click(); });
+  await page4.waitForSelector('[data-a=add]', { timeout: 3000 });
+  await page4.evaluate(function () { window.__rejectShrink(new Error('bad image')); window.__rejectShrink = null; });
+  await wait(400);
+  await restoreShrink();
+  const afterMidFail = await firstItem();
+  const deletedMidFail = await page4.evaluate(function () { return window.__deleted || []; });
+  assert.strictEqual(afterMidFail.media && afterMidFail.media.imageKey, savedBeforeFail.media.imageKey, 'a replacement that fails after Save puts the saved image back: ' + JSON.stringify(afterMidFail.media));
+  assert.strictEqual(afterMidFail.media && afterMidFail.media.imagePath, savedBeforeFail.media.imagePath, JSON.stringify(afterMidFail.media));
+  assert.strictEqual(deletedMidFail.indexOf(savedBeforeFail.media.imagePath), -1, JSON.stringify(deletedMidFail));
+  assert.ok(await localHas(savedBeforeFail.media.imageKey), 'the saved local copy stays');
+
+  // 1c. Save while a replacement is still preparing, then it succeeds: the old image is dropped afterwards.
+  await openFirstEdit();
+  await page4.evaluate(function () {
+    WBMedia.shrink = function (file) {
+      return new Promise(function (resolve, reject) {
+        window.__resolveShrink = function () { window.__origShrink(file).then(resolve, reject); };
+      });
+    };
+  });
+  await (await page4.$('#ex-photo')).uploadFile(fileA);
+  await page4.waitForFunction(function () { return typeof window.__resolveShrink === 'function'; });
+  await page4.$eval('[data-a=save]', function (el) { el.click(); });
+  await page4.waitForSelector('[data-a=add]', { timeout: 3000 });
+  await page4.evaluate(function () { window.__resolveShrink(); window.__resolveShrink = null; });
+  await page4.waitForFunction(function (oldPath) { return (window.__deleted || []).indexOf(oldPath) !== -1; }, {}, savedBeforeFail.media.imagePath);
+  await restoreShrink();
+  await page4.waitForFunction(function (k) {
+    var it = JSON.parse(localStorage.getItem(k)).workouts[0].items[0];
+    return it.media && it.media.imagePath && it.media.imageKey !== window.__oldKey;
+  }, {}, M.STORAGE_KEY).catch(function () {});
+  const afterMidOk = await firstItem();
+  assert.ok(afterMidOk.media && afterMidOk.media.imageKey !== savedBeforeFail.media.imageKey, JSON.stringify(afterMidOk.media));
+  assert.ok(!(await localHas(savedBeforeFail.media.imageKey)), 'the replaced local copy is removed after the new image is stored');
+
+  // 3. Remove image after a replacement uploaded deletes that unused upload; Cancel keeps the saved image.
+  const savedBeforeRemove = await firstItem();
+  await openFirstEdit();
+  await (await page4.$('#ex-photo')).uploadFile(fileA);
+  await page4.waitForSelector('.media img');
+  await page4.waitForFunction(function () { return document.body.innerText.indexOf('Uploading image') < 0; });
+  await page4.click('[data-a=clearphoto]');
+  await page4.waitForFunction(function (k) {
+    return (window.__deleted || []).some(function (pth) { return pth !== k; });
+  }, {}, savedBeforeRemove.media.imagePath);
+  const deletedOnRemove = await page4.evaluate(function () { return window.__deleted || []; });
+  assert.strictEqual(deletedOnRemove.indexOf(savedBeforeRemove.media.imagePath), -1, 'Remove does not delete the saved image before Save: ' + JSON.stringify(deletedOnRemove));
+  await page4.click('[data-a=cancel]');
+  await page4.waitForSelector('[data-a=add]');
+  await wait(200);
+  const afterRemoveCancel = await firstItem();
+  const deletedAfterRemoveCancel = await page4.evaluate(function () { return window.__deleted || []; });
+  assert.strictEqual(afterRemoveCancel.media && afterRemoveCancel.media.imagePath, savedBeforeRemove.media.imagePath, 'Cancel after Remove keeps the saved image: ' + JSON.stringify(afterRemoveCancel.media));
+  assert.strictEqual(deletedAfterRemoveCancel.indexOf(savedBeforeRemove.media.imagePath), -1, JSON.stringify(deletedAfterRemoveCancel));
+
   // 5. Cancel during an in-flight upload deletes the remote object once it finishes.
   await page4.evaluate(function (k) {
     window.__deleted = [];
@@ -958,6 +1078,110 @@ assert.ok(privacy.indexOf('private custom exercise image storage') !== -1);
   assert.strictEqual(await page6.evaluate(function () { return !!document.getElementById('img-signout'); }), false, 'blocked uploads do not trap sign-out');
   const blockedPending = await page6.evaluate(function () { return JSON.parse(localStorage.getItem('wb.exerciseImagePending.v1') || '[]'); });
   assert.strictEqual(blockedPending.length, 0, 'accounts that cannot upload drop pending rows');
+
+  // 2. A profile that has not loaded keeps pending rows and makes sign-out warn instead of wiping.
+  const page7 = await browser.newPage();
+  page7.on('pageerror', function (err) { errors.push(String(err)); });
+  await page7.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+  await require('./allow.js').stubAuth(page7, { profile: null });
+  await page7.evaluateOnNewDocument(function () {
+    var desc = Object.getOwnPropertyDescriptor(window, 'WBAuth');
+    var current;
+    function patch(api) {
+      if (!api || api.__exImgStub) return api;
+      api.__exImgStub = true;
+      api.profile = function () { return Promise.resolve(null); };
+      api.signOut = function () { window.__signedOut = (window.__signedOut || 0) + 1; return Promise.resolve(); };
+      return api;
+    }
+    Object.defineProperty(window, 'WBAuth', {
+      configurable: true,
+      enumerable: true,
+      get: function () { return current; },
+      set: function (v) {
+        if (desc && desc.set) desc.set(v);
+        current = patch(v);
+      }
+    });
+  });
+  await page7.goto(URL);
+  await page7.evaluate(function (storageKey) {
+    localStorage.removeItem(storageKey);
+    localStorage.setItem('wb.exerciseImagePending.v1', JSON.stringify([{ imageId: 'img_unloaded', imageKey: 'img_unloaded' }]));
+  }, M.STORAGE_KEY);
+  await page7.goto(URL + '#/workouts');
+  await page7.reload();
+  await wait(1500);
+  const unloadedBefore = await page7.evaluate(function () { return JSON.parse(localStorage.getItem('wb.exerciseImagePending.v1') || '[]'); });
+  assert.strictEqual(unloadedBefore.length, 1, 'an unloaded profile keeps pending rows on load: ' + JSON.stringify(unloadedBefore));
+  const levelSignOut = await page7.evaluate(function () {
+    var el = document.getElementById('level-signout');
+    if (!el || !el.getClientRects().length) return false;
+    el.click();
+    return true;
+  });
+  assert.ok(levelSignOut, 'the level page offers Sign out');
+  await wait(1500);
+  const unloadedState = await page7.evaluate(function () {
+    return { modal: !!document.getElementById('img-signout'), signedOut: window.__signedOut || 0, hash: location.hash,
+      pending: JSON.parse(localStorage.getItem('wb.exerciseImagePending.v1') || '[]').length };
+  });
+  assert.strictEqual(unloadedState.signedOut, 0, 'sign-out does not proceed while the profile is unknown: ' + JSON.stringify(unloadedState));
+  assert.ok(unloadedState.modal, 'sign-out warns while the profile is unknown: ' + JSON.stringify(unloadedState));
+  assert.strictEqual(unloadedState.pending, 1, 'pending rows stay while the profile is unknown: ' + JSON.stringify(unloadedState));
+
+  // 4. An intended plan without an active membership does not try to upload.
+  const page8 = await browser.newPage();
+  page8.on('pageerror', function (err) { errors.push(String(err)); });
+  await page8.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+  await require('./allow.js').stubAuth(page8, {
+    profile: { id: USER, email: 'pending@example.com', membership: 'none', intended_plan: 'trainer' }
+  });
+  await page8.evaluateOnNewDocument(function (userId) {
+    var desc = Object.getOwnPropertyDescriptor(window, 'WBAuth');
+    var current;
+    function patch(api) {
+      if (!api || api.__exImgStub) return api;
+      api.__exImgStub = true;
+      api.uploadExerciseImage = function (imageId) {
+        window.__uploads = (window.__uploads || 0) + 1;
+        return Promise.resolve(userId + '/' + imageId + '.webp');
+      };
+      return api;
+    }
+    Object.defineProperty(window, 'WBAuth', {
+      configurable: true,
+      enumerable: true,
+      get: function () { return current; },
+      set: function (v) {
+        if (desc && desc.set) desc.set(v);
+        current = patch(v);
+      }
+    });
+  }, USER);
+  page8.on('dialog', function (dlg) { dlg.type() === 'prompt' ? dlg.accept('Intended workout') : dlg.accept(); });
+  await page8.goto(URL);
+  await page8.evaluate(function (storageKey) {
+    localStorage.removeItem(storageKey);
+    localStorage.removeItem('wb.exerciseImagePending.v1');
+  }, M.STORAGE_KEY);
+  await page8.goto(URL + '#/workouts');
+  await page8.reload();
+  await page8.waitForSelector('[data-a=new]');
+  await page8.click('[data-a=new]');
+  await page8.waitForSelector('[data-a=add]');
+  await page8.click('[data-a=add]');
+  await page8.waitForSelector('[data-b=name]');
+  await page8.click('[data-seg=source][data-v=custom]');
+  await page8.waitForSelector('#ex-photo');
+  await page8.type('[data-b=name]', 'Intended only');
+  await (await page8.$('#ex-photo')).uploadFile(fileA);
+  await page8.waitForSelector('.media img');
+  await wait(600);
+  await page8.click('[data-a=save]');
+  await page8.waitForSelector('[data-a=add]');
+  await wait(400);
+  assert.strictEqual(await page8.evaluate(function () { return window.__uploads || 0; }), 0, 'intended_plan alone does not upload');
 
   assert.deepStrictEqual(errors, []);
   console.log('EXERCISE IMAGES UI OK');
