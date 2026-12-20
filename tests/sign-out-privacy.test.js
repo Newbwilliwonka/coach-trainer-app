@@ -288,6 +288,10 @@ function exercise() {
             access_approved: true, display_name: 'Ada'
           });
         };
+        api.onAuth = function (fn) {
+          window.__authWatchers = window.__authWatchers || [];
+          if (typeof fn === 'function') window.__authWatchers.push(fn);
+        };
         api.signOut = function () {
           window.__signOutStarted = (window.__signOutStarted || 0) + 1;
           try { sessionStorage.setItem('wb.signOutStarted', String(window.__signOutStarted)); } catch (e0) {}
@@ -305,10 +309,11 @@ function exercise() {
         api.workoutCopies = function () { return Promise.resolve([]); };
         api.roster = function () { return Promise.resolve({ role: null, clients: [] }); };
         api.myConnection = function () {
-          if (mode === 'enable') return Promise.resolve({ trainerId: '11111111-1111-4111-8111-111111111111', trainerName: 'Coach' });
+          if (mode === 'enable' || mode === 'share-ready') return Promise.resolve({ trainerId: '11111111-1111-4111-8111-111111111111', trainerName: 'Coach' });
           return Promise.resolve(null);
         };
-        api.setShare = function () {
+        api.setShare = function (on) {
+          if (mode === 'share-ready') return Promise.resolve({ on: on === true, enthusiast: true, linked: true });
           if (mode !== 'enable') return Promise.resolve({ on: false, enthusiast: true });
           return new Promise(function (resolve) {
             window.__releaseSetShare = function () { resolve({ on: true, enthusiast: true }); };
@@ -329,7 +334,8 @@ function exercise() {
               };
             });
           }
-          if (mode === 'share-ready' || mode === 'share-401' || mode === 'share-skip' || mode === 'share-out') {
+          if (mode === 'share-ready') return Promise.resolve({ on: true, enthusiast: true, linked: true });
+          if (mode === 'share-401' || mode === 'share-skip' || mode === 'share-out') {
             return Promise.resolve({ on: true, enthusiast: true });
           }
           if (mode === 'free') return Promise.resolve({ on: false, enthusiast: false });
@@ -458,13 +464,36 @@ function exercise() {
   await shareReady.waitForFunction(function () { return document.body.innerText.indexOf('Alpha workout') !== -1; });
   await shareReady.waitForFunction(function () { return (window.__sharePushCalls || []).length === 1; });
   assert.strictEqual(await shareReady.evaluate(function () { return window.__sharePushCalls[0].expectedUserId; }), A);
+  await shareReady.evaluate(function () { location.hash = '#/account'; });
+  await shareReady.waitForSelector('#share-account');
+  await new Promise(function (r) { setTimeout(r, 400); });
+  var beforeSkip = await shareReady.evaluate(function () { return (window.__sharePushCalls || []).length; });
   await shareReady.evaluate(function () {
     sessionStorage.setItem('wb.testSignedOut', '1');
     window.dispatchEvent(new Event('online'));
   });
-  await shareReady.evaluate(function () { location.hash = '#/account'; });
-  await new Promise(function (r) { setTimeout(r, 1600); });
-  assert.strictEqual(await shareReady.evaluate(function () { return (window.__sharePushCalls || []).length; }), 1);
+  await shareReady.click('#share-account');
+  await shareReady.waitForFunction(function () {
+    var el = document.getElementById('share-account');
+    return el && el.getAttribute('aria-checked') === 'false';
+  });
+  await shareReady.click('#share-account');
+  await shareReady.waitForFunction(function () {
+    var el = document.getElementById('share-account');
+    return el && el.getAttribute('aria-checked') === 'true';
+  });
+  await new Promise(function (r) { setTimeout(r, 400); });
+  assert.strictEqual(await shareReady.evaluate(function () { return (window.__sharePushCalls || []).length; }), beforeSkip);
+  await shareReady.evaluate(function () {
+    sessionStorage.removeItem('wb.testSignedOut');
+    (window.__authWatchers || []).forEach(function (fn) { fn('SIGNED_IN'); });
+  });
+  await new Promise(function (r) { setTimeout(r, 800); });
+  assert.strictEqual(await shareReady.evaluate(function () { return (window.__sharePushCalls || []).length; }), beforeSkip + 1);
+  assert.strictEqual(await shareReady.evaluate(function () {
+    var calls = window.__sharePushCalls || [];
+    return calls[calls.length - 1].expectedUserId;
+  }), A);
   await shareReady.close();
 
   var share401 = await openCase('share-401');

@@ -796,6 +796,7 @@
   var shareUser = '', shareLoadGen = 0, shareSaveGen = 0, linkShareChoice = true;
   var shareLookup = null, shareSessionFlight = false, shareRetryTimer = null, shareRetryWait = 1000;
   var pushFlight = null, pushPending = false, pushTimer = null, pushWait = 1000;
+  var sharePushNeedsResume = false;
   var COPY_RETURN = 'wb.copyReturn';
   function setCopyReturn(hash) {
     try {
@@ -2766,8 +2767,31 @@
   }
   function sharePushStopped(err) {
     var status = err && (err.status || err.statusCode);
+    var code = String((err && err.code) || '');
     var msg = String((err && (err.message || err.details || err.hint)) || err || '');
-    return status === 401 || /(?:^|\b)401\b|unauthenticated|sign in first/i.test(msg);
+    return status === 401 || status === 403
+      || code === 'PGRST301' || code === '42501'
+      || /401|403|pgrst301|42501|jwt expired|invalid jwt|permission denied|unauthenticated|sign in first/i.test(msg);
+  }
+  function loadedShareAccountId() {
+    return shareUser || libraryUserId || libraryOwner() || (cachedProfile && cachedProfile.id) || '';
+  }
+  function noteSharePushStopped() {
+    sharePushNeedsResume = true;
+    pushPending = false;
+    stopPushRetry();
+  }
+  function resumeSharePush() {
+    if (!sharePushNeedsResume || !WBAuth.session) return;
+    Promise.resolve().then(function () { return WBAuth.session(); }).then(function (session) {
+      var uid = session && session.user && session.user.id;
+      if (!sharePushNeedsResume || !uid) return;
+      var loaded = loadedShareAccountId();
+      if (loaded && loaded !== uid) return;
+      if (!window.WBSharing || !WBSharing.shouldPush(shareState)) return;
+      sharePushNeedsResume = false;
+      scheduleSharePush();
+    }, function () {});
   }
   function scheduleSharePush(force) {
     if (!window.WBSharing || !WBAuth.pushOwn) return;
@@ -2783,33 +2807,47 @@
     }
     if (pushFlight) { pushPending = true; return; }
     stopPushRetry();
-    var log = WBSharing.readLog(localStorage);
-    var body = WBSharing.payload(data, log);
-    if (!body) { pushPending = true; return; }
     pushPending = false;
     var run = Promise.resolve().then(function () {
-      if (!WBAuth.session) return { skipped: true, reason: 'signed_out' };
+      if (!WBAuth.session) {
+        noteSharePushStopped();
+        return { skipped: true, reason: 'signed_out' };
+      }
       return Promise.resolve().then(function () { return WBAuth.session(); }).then(function (session) {
         var uid = session && session.user && session.user.id;
-        if (!uid) return { skipped: true, reason: 'signed_out' };
+        if (!uid) {
+          noteSharePushStopped();
+          return { skipped: true, reason: 'signed_out' };
+        }
+        var loaded = loadedShareAccountId();
+        if (loaded && loaded !== uid) {
+          noteSharePushStopped();
+          return { skipped: true, reason: 'user_mismatch' };
+        }
+        var log = WBSharing.readLog(localStorage);
+        var body = WBSharing.payload(data, log);
+        if (!body) {
+          pushPending = true;
+          return { deferred: true };
+        }
         return WBAuth.pushOwn(body.workouts, body.sessions, uid);
       });
     });
     pushFlight = run.then(function (result) {
       pushFlight = null;
       if (result && result.skipped) {
-        pushPending = false;
-        stopPushRetry();
+        noteSharePushStopped();
         return;
       }
+      if (result && result.deferred) return;
+      if (result) sharePushNeedsResume = false;
       pushWait = 1000;
       if (shareState && shareState.busy) return;
       if (pushPending && WBSharing.shouldPush(shareState)) scheduleSharePush();
     }, function (err) {
       pushFlight = null;
       if (sharePushStopped(err)) {
-        pushPending = false;
-        stopPushRetry();
+        noteSharePushStopped();
         return;
       }
       if (shareState && shareState.busy) { pushPending = true; return; }
@@ -3122,6 +3160,7 @@
     shareUser = '';
     resetShareLookup();
     pushPending = false;
+    sharePushNeedsResume = false;
     stopPushRetry();
     resetLibraryMemory();
     librarySwitched = false;
@@ -10296,7 +10335,7 @@
     WBAuth.onAuth(function (event) {
       if (event !== 'SIGNED_IN' && event !== 'TOKEN_REFRESHED' && event !== 'INITIAL_SESSION') return;
       // This callback runs while the sign-in client holds its lock. Sync after it lets go.
-      setTimeout(function () { scheduleAccountSync(); }, 0);
+      setTimeout(function () { scheduleAccountSync(); resumeSharePush(); }, 0);
     });
   }
   fillLandingPlans();
