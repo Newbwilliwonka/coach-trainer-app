@@ -1341,6 +1341,7 @@
   }
   function adoptAccount(userId) {
     var owner = libraryOwner();
+    var prevUser = shareUser || libraryUserId || owner || (cachedProfile && cachedProfile.id) || '';
     librarySwitched = !!(owner && owner !== userId);
     if (librarySwitched) {
       data.workouts = [];
@@ -1364,7 +1365,18 @@
     }
     setLibraryOwner(userId);
     libraryUserId = userId;
-    shareUser = userId || '';
+    if (prevUser && userId && prevUser !== userId) {
+      shareLoadGen++;
+      shareSaveGen++;
+      resetShareLookup();
+      if (window.WBSharing) shareState = WBSharing.initialState();
+      pushPending = false;
+      sharePushNeedsResume = false;
+      stopPushRetry();
+      try { localStorage.removeItem('wb.ownSessions.v1'); } catch (e) {}
+      shareUser = '';
+      ensureShare();
+    }
     if (cachedProfile && cachedProfile.id !== userId) cachedProfile = null;
   }
   function blankOutcome() {

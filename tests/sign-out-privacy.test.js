@@ -341,7 +341,23 @@ function exercise() {
               };
             });
           }
-          if (mode === 'share-ready' || mode === 'share-switch') return Promise.resolve({ on: true, enthusiast: true, linked: true });
+          if (mode === 'share-switch') {
+            var who = 'A';
+            try { who = sessionStorage.getItem('wb.testWho') || 'A'; } catch (e) {}
+            if (who === 'B') {
+              window.__shareBCalls = (window.__shareBCalls || 0) + 1;
+              if (window.__shareBHold) {
+                return new Promise(function (resolve) {
+                  window.__releaseShareB = function () {
+                    resolve({ on: window.__shareBOn !== false, enthusiast: true, linked: true });
+                  };
+                });
+              }
+              return Promise.resolve({ on: window.__shareBOn !== false, enthusiast: true, linked: true });
+            }
+            return Promise.resolve({ on: true, enthusiast: true, linked: true });
+          }
+          if (mode === 'share-ready') return Promise.resolve({ on: true, enthusiast: true, linked: true });
           if (mode === 'share-401' || mode === 'share-skip' || mode === 'share-out') {
             return Promise.resolve({ on: true, enthusiast: true });
           }
@@ -351,7 +367,11 @@ function exercise() {
         api.pushOwn = function (workouts, sessions, expectedUserId) {
           window.__sharePushed = true;
           window.__sharePushCalls = window.__sharePushCalls || [];
-          window.__sharePushCalls.push({ expectedUserId: expectedUserId || null });
+          window.__sharePushCalls.push({
+            expectedUserId: expectedUserId || null,
+            workouts: workouts || [],
+            sessions: sessions || []
+          });
           try { sessionStorage.setItem('wb.testShare', '1'); } catch (e) {}
           if (mode === 'share-401') {
             var err = new Error('Sign in first.');
@@ -523,11 +543,16 @@ function exercise() {
   await shareSwitch.waitForFunction(function () { return document.body.innerText.indexOf('Alpha workout') !== -1; });
   await shareSwitch.waitForFunction(function () { return (window.__sharePushCalls || []).length >= 1; });
   assert.strictEqual(await shareSwitch.evaluate(function () { return window.__sharePushCalls[0].expectedUserId; }), A);
+  assert.ok((await shareSwitch.evaluate(function () { return localStorage.getItem('wb.ownSessions.v1') || ''; })).indexOf('se_alpha') !== -1);
+  var beforeSwitch = await shareSwitch.evaluate(function () { return (window.__sharePushCalls || []).length; });
   await shareSwitch.evaluate(function () {
+    window.__shareBHold = true;
+    window.__shareBOn = true;
     sessionStorage.setItem('wb.testWho', 'B');
     (window.__authWatchers || []).forEach(function (fn) { fn('SIGNED_IN'); });
   });
   await shareSwitch.waitForFunction(function () { return document.body.innerText.indexOf('Beta workout') !== -1; });
+  assert.strictEqual(await shareSwitch.evaluate(function () { return localStorage.getItem('wb.ownSessions.v1'); }), null);
   await shareSwitch.waitForSelector('[data-a="open"][data-id="wo_beta"]');
   await shareSwitch.evaluate(function () {
     document.querySelector('[data-a="open"][data-id="wo_beta"]').click();
@@ -540,10 +565,62 @@ function exercise() {
     input.value = 'Beta later';
     input.blur();
   });
+  await new Promise(function (r) { setTimeout(r, 400); });
+  var duringLoad = await shareSwitch.evaluate(function (n) {
+    return (window.__sharePushCalls || []).slice(n);
+  }, beforeSwitch);
+  assert.deepStrictEqual(duringLoad, []);
+  await shareSwitch.evaluate(function () {
+    window.__shareBHold = false;
+    if (window.__releaseShareB) window.__releaseShareB();
+  });
   await shareSwitch.waitForFunction(function (b) {
     return (window.__sharePushCalls || []).some(function (row) { return row && row.expectedUserId === b; });
   }, {}, B);
+  var bPushes = await shareSwitch.evaluate(function (b) {
+    return (window.__sharePushCalls || []).filter(function (row) { return row && row.expectedUserId === b; });
+  }, B);
+  assert.ok(bPushes.length >= 1);
+  bPushes.forEach(function (row) {
+    assert.strictEqual(JSON.stringify(row).indexOf('se_alpha'), -1);
+    assert.strictEqual(JSON.stringify(row.sessions || []).indexOf('Alpha tracked'), -1);
+  });
   await shareSwitch.close();
+
+  var shareSwitchOff = await openCase('share-switch');
+  await install(shareSwitchOff, 'share-switch');
+  await shareSwitchOff.goto(URL + '?case=share-switch-off#/workouts');
+  await shareSwitchOff.waitForFunction(function () { return (window.__sharePushCalls || []).length >= 1; });
+  var beforeOff = await shareSwitchOff.evaluate(function () { return (window.__sharePushCalls || []).length; });
+  await shareSwitchOff.evaluate(function () {
+    window.__shareBHold = false;
+    window.__shareBOn = false;
+    sessionStorage.setItem('wb.testWho', 'B');
+    (window.__authWatchers || []).forEach(function (fn) { fn('SIGNED_IN'); });
+  });
+  await shareSwitchOff.waitForFunction(function () { return document.body.innerText.indexOf('Beta workout') !== -1; });
+  await shareSwitchOff.waitForSelector('[data-a="open"][data-id="wo_beta"]');
+  await shareSwitchOff.evaluate(function () {
+    document.querySelector('[data-a="open"][data-id="wo_beta"]').click();
+  });
+  await shareSwitchOff.waitForSelector('#wo-name');
+  await shareSwitchOff.evaluate(function () { document.getElementById('wo-name').click(); });
+  await shareSwitchOff.waitForSelector('#wo-name-input');
+  await shareSwitchOff.evaluate(function () {
+    var input = document.getElementById('wo-name-input');
+    input.value = 'Beta off';
+    input.blur();
+  });
+  await new Promise(function (r) { setTimeout(r, 500); });
+  var offPushes = await shareSwitchOff.evaluate(function (n) {
+    return (window.__sharePushCalls || []).slice(n);
+  }, beforeOff);
+  offPushes.forEach(function (row) {
+    assert.notStrictEqual(row.expectedUserId, B);
+    assert.strictEqual(JSON.stringify(row).indexOf('se_alpha'), -1);
+  });
+  assert.strictEqual(await shareSwitchOff.evaluate(function () { return localStorage.getItem('wb.ownSessions.v1'); }), null);
+  await shareSwitchOff.close();
 
   var share401 = await openCase('share-401');
   await install(share401, 'share-401');

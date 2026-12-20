@@ -11,7 +11,8 @@ assert.ok(authSrc.indexOf("p_expected_user: expected") !== -1, 'pushOwn sends p_
 assert.ok(authSrc.indexOf("reason: 'signed_out'") !== -1, 'pushOwn skips when signed out');
 assert.ok(authSrc.indexOf("reason: 'fn_missing'") !== -1, 'pushOwn skips when the 3-arg share_push is missing');
 assert.ok(authSrc.indexOf("shareRpc('share_push', { p_workouts: workouts, p_sessions: sessions })") === -1, 'pushOwn does not fall back to the unguarded 2-arg share_push');
-assert.ok(appSrc.indexOf('shareUser = userId || \'\'') !== -1, 'adoptAccount updates shareUser to the adopted account');
+assert.ok(appSrc.indexOf('shareUser = \'\'') !== -1, 'adoptAccount clears shareUser on an account switch');
+assert.ok(appSrc.indexOf("localStorage.removeItem('wb.ownSessions.v1')") !== -1, 'adoptAccount clears the previous account session log');
 assert.ok(authSrc.indexOf('out.status') !== -1 && authSrc.indexOf('out.code') !== -1, 'shareError keeps status and code');
 assert.ok(appSrc.indexOf('WBAuth.pushOwn(body.workouts, body.sessions, uid)') !== -1, 'scheduleSharePush passes the signed-in user');
 assert.ok(appSrc.indexOf('WBSharing.payload(data, log)') !== -1, 'payload is still built for a push');
