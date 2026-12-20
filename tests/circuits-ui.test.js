@@ -914,6 +914,44 @@ async function shot(page, name) {
     }
     return false;
   }, {}, ADA);
+  await page.evaluate(function () {
+    document.querySelector('.pv-day.today .pv-day-h').click();
+  });
+  await page.waitForSelector('#pv-day-sheet .pv-day-row');
+  await page.evaluate(function () {
+    var rows = document.querySelectorAll('#pv-day-sheet .pv-day-row');
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].innerText.indexOf('Guest only class') !== -1) { rows[i].click(); return; }
+    }
+  });
+  await page.waitForSelector('[data-view-wo]');
+  await page.click('[data-view-wo]');
+  await page.waitForFunction(function () {
+    return location.hash.indexOf('#/circuits/guest/view') === 0 && location.hash.indexOf('from=calendar') !== -1;
+  });
+  assert.strictEqual(await page.evaluate(function () { return sessionStorage.getItem('wb.circuit.backClient'); }), ADA);
+  await page.click('#back');
+  await page.waitForSelector('#pv-client');
+  assert.strictEqual(await page.evaluate(function () { return location.hash; }), '#/programs');
+  assert.strictEqual(await page.$eval('#pv-client', function (el) { return el.value; }), ADA);
+  await page.waitForSelector('#pv-day-sheet .pv-day-row');
+  await page.evaluate(function () {
+    var rows = document.querySelectorAll('#pv-day-sheet .pv-day-row');
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].innerText.indexOf('Guest only class') !== -1) { rows[i].click(); return; }
+    }
+  });
+  await page.waitForSelector('[data-view-wo]');
+  await page.click('[data-view-wo]');
+  await page.waitForFunction(function () {
+    return location.hash.indexOf('#/circuits/guest/view') === 0 && document.getElementById('app') && document.getElementById('app').innerText.indexOf('My calendar') === -1;
+  });
+  await page.evaluate(function () { location.hash = '#/workouts'; });
+  await page.waitForSelector('#calendar-open');
+  assert.strictEqual(await page.evaluate(function () { return sessionStorage.getItem('wb.circuit.backClient'); }), null);
+  await page.evaluate(function () { location.hash = '#/programs'; });
+  await page.waitForSelector('#pv-client');
+  assert.notStrictEqual(await page.$eval('#pv-client', function (el) { return el.value; }), ADA);
   await page.select('#pv-client', 'all');
   await page.waitForFunction(function () {
     var today = document.querySelector('.pv-day.today');

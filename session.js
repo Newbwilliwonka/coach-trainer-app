@@ -1295,7 +1295,24 @@
     if (guest) tracking = false;
     load(parts[1]);
   }
+  function hashPage() {
+    return hashParts()[0] || '';
+  }
+  function stillOnCircuitPage() {
+    var parts = hashParts();
+    return parts[0] === 'circuits' && (parts[2] === 'run' || parts[2] === 'view' || parts[2] === 'prepare');
+  }
+  function forgetStaleCircuitClient() {
+    try {
+      sessionStorage.removeItem('wb.circuit.backClient');
+      sessionStorage.removeItem('wb.circuit.backReturn');
+    } catch (e) {}
+  }
+  function markCircuitReturn() {
+    try { sessionStorage.setItem('wb.circuit.backReturn', 'programs'); } catch (e) {}
+  }
   function stop() {
+    var leaving = !!ctx;
     loadToken++;
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
@@ -1308,6 +1325,10 @@
       ctx.app.onpointerdown = null;
     }
     clearPage();
+    if (leaving && !stillOnCircuitPage()) {
+      if (hashPage() === 'programs') markCircuitReturn();
+      else forgetStaleCircuitClient();
+    }
     ctx = null;
     doc = null;
     state = null;
