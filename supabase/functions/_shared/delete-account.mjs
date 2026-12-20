@@ -68,7 +68,7 @@ export async function deleteAccount(input) {
   const stripe = input && input.stripe
   const verifyPassword = input && input.verifyPassword
   if (!userId || !email) throw new DeleteAccountError('Sign in first.', 401)
-  if (!db || !db.isAdmin || !db.loadProfile || !db.markDeletionStarted || !db.prepareDeletion || !db.deleteHubEvents || !db.deleteAvatar || !db.deleteAuthUser) {
+  if (!db || !db.isAdmin || !db.loadProfile || !db.markDeletionStarted || !db.prepareDeletion || !db.deleteHubEvents || !db.deleteAvatar || !db.deleteExerciseImages || !db.deleteAuthUser) {
     throw new DeleteAccountError('Could not delete the account.', 500)
   }
 
@@ -115,6 +115,7 @@ export async function deleteAccount(input) {
     await db.prepareDeletion(userId)
     await db.deleteHubEvents(userId)
     await db.deleteAvatar(userId)
+    await db.deleteExerciseImages(userId)
     await db.deleteAuthUser(userId)
   } catch (err) {
     await clearDeletionMarker(db, userId)
@@ -122,6 +123,46 @@ export async function deleteAccount(input) {
     throw new DeleteAccountError('Could not delete the account.', 500)
   }
   return { status: 200, body: { ok: true } }
+}
+
+function isMissingBucket(err) {
+  if (!err) return false
+  const status = err.statusCode != null ? err.statusCode : err.status
+  const msg = String(err.message || err.error || '').trim()
+  if (/^bucket not found\.?$/i.test(msg)) return true
+  return (status === 404 || status === '404') && /bucket not found/i.test(msg)
+}
+
+// Remove every object under <user_id>/ in a Storage bucket.
+// Lists from the start each time so a large folder is not skipped after deletes.
+export async function removeStorageFolder(storage, bucket, folder) {
+  const userFolder = text(folder)
+  if (!storage || !userFolder) return
+  const api = storage.from(bucket)
+  const pageSize = 100
+  for (let page = 0; page < 1000; page++) {
+    const listed = await api.list(userFolder, { limit: pageSize, offset: 0 })
+    if (listed && listed.error) {
+      if (isMissingBucket(listed.error)) return
+      throw listed.error
+    }
+    const rows = (listed && listed.data) || []
+    const paths = rows
+      .map(function (row) { return row && row.name ? userFolder + '/' + row.name : '' })
+      .filter(Boolean)
+    if (!paths.length) return
+    const removed = await api.remove(paths)
+    if (removed && removed.error) {
+      const msg = removed.error && removed.error.message ? String(removed.error.message) : ''
+      if (/not found|does not exist/i.test(msg)) {
+        if (rows.length < pageSize) return
+        continue
+      }
+      throw removed.error
+    }
+    if (rows.length < pageSize) return
+  }
+  throw new DeleteAccountError('Could not delete the account.', 500)
 }
 
 // The marker has to actually clear, or later plan emails stay off.

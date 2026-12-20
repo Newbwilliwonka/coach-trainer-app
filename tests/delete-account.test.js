@@ -140,6 +140,9 @@ assert.ok(config.indexOf('[functions.delete-account]') !== -1);
   'hub_events',
   'avatars',
   'avatar.jpg',
+  'exercise-images',
+  'removeStorageFolder',
+  'deleteExerciseImages',
   'verify_user_password',
   'Do not deploy until William says so.',
   'disconnectGoogle',
@@ -313,6 +316,9 @@ function dbMock(setup) {
     deleteAvatar: async function (id) {
       calls.push(['deleteAvatar', id]);
     },
+    deleteExerciseImages: async function (id) {
+      calls.push(['deleteExerciseImages', id]);
+    },
     deleteAuthUser: async function (id) {
       calls.push(['deleteAuthUser', id]);
       if (setup.failDelete) throw new Error('delete failed');
@@ -408,7 +414,7 @@ async function main() {
   assert.deepStrictEqual(freeResult, { status: 200, body: { ok: true } });
   assert.deepStrictEqual(freeStripe.calls, []);
   assert.deepStrictEqual(freeDb.calls.map(function (row) { return row[0]; }), [
-    'isAdmin', 'loadProfile', 'markDeletionStarted', 'prepareDeletion', 'deleteHubEvents', 'deleteAvatar', 'deleteAuthUser'
+    'isAdmin', 'loadProfile', 'markDeletionStarted', 'prepareDeletion', 'deleteHubEvents', 'deleteAvatar', 'deleteExerciseImages', 'deleteAuthUser'
   ]);
 
   const paidDb = dbMock({
@@ -647,6 +653,74 @@ async function main() {
     return true;
   });
   assert.strictEqual(rolls, 3);
+
+  const listed = [];
+  const removedFolders = [];
+  let remaining = [];
+  for (let i = 0; i < 250; i++) remaining.push({ name: 'img_' + i + '.jpg' });
+  await mod.removeStorageFolder({
+    from: function (bucket) {
+      assert.strictEqual(bucket, 'exercise-images');
+      return {
+        list: async function (folder, opts) {
+          listed.push({ folder: folder, limit: opts.limit, offset: opts.offset });
+          return { data: remaining.slice(0, opts.limit), error: null };
+        },
+        remove: async function (paths) {
+          removedFolders.push(paths.slice());
+          const gone = {};
+          paths.forEach(function (item) { gone[item.split('/').pop()] = true; });
+          remaining = remaining.filter(function (row) { return !gone[row.name]; });
+          return { data: paths, error: null };
+        }
+      };
+    }
+  }, 'exercise-images', USER);
+  assert.strictEqual(remaining.length, 0);
+  assert.ok(listed.length >= 3, 'account delete pages through a large exercise image folder');
+  assert.ok(listed.every(function (row) { return row.folder === USER && row.offset === 0; }));
+  assert.strictEqual(removedFolders[0].length, 100);
+  assert.strictEqual(removedFolders[0][0], USER + '/img_0.jpg');
+
+  const missingBucket = await mod.removeStorageFolder({
+    from: function () {
+      return {
+        list: async function () { return { data: null, error: { message: 'Bucket not found' } }; },
+        remove: async function () { throw new Error('should not remove'); }
+      };
+    }
+  }, 'exercise-images', USER);
+  assert.strictEqual(missingBucket, undefined);
+
+  await assert.rejects(function () {
+    return mod.removeStorageFolder({
+      from: function () {
+        return {
+          list: async function () {
+            return { data: null, error: { message: 'permission denied for bucket exercise-images', statusCode: 403 } };
+          },
+          remove: async function () { throw new Error('should not remove'); }
+        };
+      }
+    }, 'exercise-images', USER);
+  }, function (err) {
+    assert.ok(/permission denied for bucket/i.test(String(err && err.message)));
+    return true;
+  });
+
+  await assert.rejects(function () {
+    return mod.removeStorageFolder({
+      from: function () {
+        return {
+          list: async function () { return { data: [{ name: 'img_left.jpg' }], error: null }; },
+          remove: async function () { return { data: null, error: { message: 'storage unavailable', statusCode: 500 } }; }
+        };
+      }
+    }, 'exercise-images', USER);
+  }, function (err) {
+    assert.ok(/storage unavailable/i.test(String(err && err.message)));
+    return true;
+  });
 
   console.log('DELETE ACCOUNT OK');
 }

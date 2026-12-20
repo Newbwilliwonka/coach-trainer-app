@@ -4,7 +4,7 @@
 import { withSupabase } from 'npm:@supabase/server@1'
 import { bridgeServiceRole } from '../_shared/stripe-env.ts'
 import { readStripeEnv, stripeClient } from '../_shared/stripe-client.ts'
-import { DeleteAccountError, deleteAccount } from '../_shared/delete-account.mjs'
+import { DeleteAccountError, deleteAccount, removeStorageFolder } from '../_shared/delete-account.mjs'
 import { applyCors, preflightResponse } from '../_shared/billing-cors.mjs'
 import { disconnectUser, googleClient, tokenKeyMaterial } from '../_shared/gcal.mjs'
 import { supabaseDb } from '../_shared/gcal-handlers.mjs'
@@ -110,6 +110,9 @@ const authed = withSupabase({ auth: 'user', cors: 'disabled' }, async (req, ctx)
           if (error && !/not found|does not exist/i.test(messageOf(error))) {
             throw new Error(messageOf(error))
           }
+        },
+        deleteExerciseImages: async function (id: string) {
+          await removeStorageFolder(admin.storage, 'exercise-images', id)
         },
         deleteAuthUser: async function (id: string) {
           const { error } = await admin.auth.admin.deleteUser(id)

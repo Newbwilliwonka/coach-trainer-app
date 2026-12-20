@@ -20,6 +20,14 @@
   var avatarFlight = {};
   var AVATAR_OK_MS = 50 * 60 * 1000;
   var AVATAR_MISS_MS = 15000;
+  var exerciseImageMemo = {};
+  var exerciseImageFlight = {};
+  var exerciseImageUser = '';
+  var exerciseImageEpoch = 0;
+  var EXERCISE_IMAGE_OK_MS = 50 * 60 * 1000;
+  var EXERCISE_IMAGE_MISS_MS = 15000;
+  var EXERCISE_IMAGE_SIGN_SEC = 60 * 60;
+  var EXERCISE_IMAGE_BUCKET = 'exercise-images';
   function avatarLookup(path) {
     path = String(path || '');
     if (!path) return null;
@@ -40,6 +48,89 @@
     if (!path) { avatarMemo = {}; return; }
     delete avatarMemo[String(path)];
     delete avatarFlight[String(path)];
+  }
+  function exerciseImageLookup(path) {
+    path = String(path || '');
+    if (!path) return null;
+    var hit = exerciseImageMemo[path];
+    if (!hit) return null;
+    if (Date.now() - hit.at > hit.ttl) {
+      delete exerciseImageMemo[path];
+      return null;
+    }
+    return hit.url;
+  }
+  function exerciseImageCacheCurrent(epoch, userId) {
+    return epoch === exerciseImageEpoch && String(userId || '') === exerciseImageUser;
+  }
+  function rememberExerciseImage(path, url, epoch, userId) {
+    path = String(path || '');
+    if (!path) return;
+    if (epoch != null && !exerciseImageCacheCurrent(epoch, userId)) return;
+    exerciseImageMemo[path] = { url: url || '', at: Date.now(), ttl: url ? EXERCISE_IMAGE_OK_MS : EXERCISE_IMAGE_MISS_MS };
+  }
+  function forgetExerciseImage(path) {
+    if (!path) {
+      exerciseImageMemo = {};
+      exerciseImageFlight = {};
+      return;
+    }
+    delete exerciseImageMemo[String(path)];
+    delete exerciseImageFlight[String(path)];
+  }
+  function clearExerciseImageFlight(path, job, epoch, userId) {
+    if (!exerciseImageCacheCurrent(epoch, userId)) return;
+    if (exerciseImageFlight[path] === job) delete exerciseImageFlight[path];
+  }
+  function syncExerciseImageUser(userId) {
+    userId = String(userId || '');
+    if (exerciseImageUser !== userId) {
+      exerciseImageEpoch += 1;
+      forgetExerciseImage();
+    }
+    exerciseImageUser = userId;
+  }
+  function exerciseImageExt(blob) {
+    var type = String((blob && blob.type) || '').toLowerCase();
+    if (type === 'image/webp') return 'webp';
+    if (type === 'image/png') return 'png';
+    if (type === 'image/gif') return 'gif';
+    if (type === 'image/jpeg' || type === 'image/jpg') return 'jpg';
+    return 'jpg';
+  }
+  function exerciseImageContentType(ext) {
+    if (ext === 'webp') return 'image/webp';
+    if (ext === 'png') return 'image/png';
+    if (ext === 'gif') return 'image/gif';
+    return 'image/jpeg';
+  }
+  function cleanExerciseImageId(imageId) {
+    imageId = String(imageId || '').trim();
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/.test(imageId)) return '';
+    if (imageId.indexOf('..') !== -1) return '';
+    if (imageId.charAt(0) === '.' || imageId.charAt(imageId.length - 1) === '.') return '';
+    return imageId;
+  }
+  function exerciseImageObjectPath(userId, imageId, ext) {
+    userId = String(userId || '');
+    imageId = cleanExerciseImageId(imageId);
+    ext = String(ext || 'jpg').toLowerCase();
+    if (ext === 'jpeg') ext = 'jpg';
+    if (!userId || !imageId) return '';
+    if (!/^(webp|jpg|png|gif)$/.test(ext)) return '';
+    return userId + '/' + imageId + '.' + ext;
+  }
+  function exerciseImageError(err) {
+    var msg = (err && (err.message || err.details || err.hint || err.error)) || '';
+    msg = String(msg);
+    if (/bucket not found|Bucket not found|exercise-images/i.test(msg)) {
+      return new Error('Custom exercise images are not available yet. Apply the exercise images SQL in the Supabase SQL editor.');
+    }
+    return new Error(msg || 'Could not save the image.');
+  }
+  function signedUrlOf(res) {
+    if (!res || res.error || !res.data) return '';
+    return res.data.signedUrl || res.data.signedURL || '';
   }
   var Mem = root.WBMembership;
   // Snapshot the URL before app.js routing can replace the hash. Recovery links
@@ -62,6 +153,8 @@
         // while the client reads the URL is not missed.
         client.auth.onAuthStateChange(function (event, session) {
           if (event === 'PASSWORD_RECOVERY') recoveryEvent = true;
+          if (event === 'SIGNED_OUT') syncExerciseImageUser('');
+          else if (session && session.user) syncExerciseImageUser(session.user.id);
           authWatchers.slice().forEach(function (fn) {
             try { fn(event, session || null); } catch (e) {}
           });
@@ -726,6 +819,7 @@
       });
     },
     signOut: function () {
+      syncExerciseImageUser('');
       return db().then(function (c) { return c.auth.signOut(); }).then(function (res) {
         if (res.error) throw res.error;
       });
@@ -1003,6 +1097,161 @@
       return avatarLookup(String(path || '')) != null;
     },
     forgetAvatarUrl: function (path) { forgetAvatar(path); },
+    uploadExerciseImage: function (imageId, blob) {
+      if (!blob) return Promise.reject(new Error('Choose an image.'));
+      imageId = cleanExerciseImageId(imageId);
+      if (!imageId) return Promise.reject(new Error('Could not save the image.'));
+      return db().then(function (c) {
+        return c.auth.getSession().then(function (res) {
+          if (res.error) throw res.error;
+          var user = userOf(res.data.session);
+          if (!user) throw new Error('Sign in first.');
+          syncExerciseImageUser(user.id);
+          var ext = exerciseImageExt(blob);
+          var path = exerciseImageObjectPath(user.id, imageId, ext);
+          return c.storage.from(EXERCISE_IMAGE_BUCKET).upload(path, blob, {
+            upsert: true,
+            contentType: exerciseImageContentType(ext),
+            cacheControl: '3600'
+          }).then(function (up) {
+            if (up.error) throw up.error;
+            forgetExerciseImage(path);
+            return path;
+          });
+        });
+      }).then(function (path) { return path; }, function (err) { throw exerciseImageError(err); });
+    },
+    exerciseImageUrl: function (path) {
+      path = String(path || '');
+      if (!path) return Promise.resolve('');
+      return db().then(function (c) {
+        return c.auth.getSession().then(function (res) {
+          var user = userOf(res && res.data && res.data.session);
+          syncExerciseImageUser(user ? user.id : '');
+          var known = exerciseImageLookup(path);
+          if (known != null) return known;
+          if (exerciseImageFlight[path]) return exerciseImageFlight[path];
+          var epoch = exerciseImageEpoch;
+          var userId = exerciseImageUser;
+          var job = c.storage.from(EXERCISE_IMAGE_BUCKET).createSignedUrl(path, EXERCISE_IMAGE_SIGN_SEC).then(function (signed) {
+            var url = signedUrlOf(signed);
+            rememberExerciseImage(path, url, epoch, userId);
+            clearExerciseImageFlight(path, job, epoch, userId);
+            return url;
+          }, function () {
+            rememberExerciseImage(path, '', epoch, userId);
+            clearExerciseImageFlight(path, job, epoch, userId);
+            return '';
+          });
+          exerciseImageFlight[path] = job;
+          return job;
+        });
+      });
+    },
+    exerciseImageUrlSync: function (path) {
+      var known = exerciseImageLookup(String(path || ''));
+      return known == null ? '' : known;
+    },
+    exerciseImageKnown: function (path) {
+      return exerciseImageLookup(String(path || '')) != null;
+    },
+    warmExerciseImageUrls: function (paths) {
+      var list = [];
+      var seen = {};
+      (Array.isArray(paths) ? paths : []).forEach(function (path) {
+        path = String(path || '');
+        if (!path || seen[path]) return;
+        seen[path] = true;
+        list.push(path);
+      });
+      if (!list.length) return Promise.resolve({});
+      return db().then(function (c) {
+        return c.auth.getSession().then(function (res) {
+          var user = userOf(res && res.data && res.data.session);
+          syncExerciseImageUser(user ? user.id : '');
+          var missing = list.filter(function (path) { return exerciseImageLookup(path) == null && !exerciseImageFlight[path]; });
+          var pending = list.filter(function (path) { return exerciseImageFlight[path]; }).map(function (path) {
+            return exerciseImageFlight[path];
+          });
+          var job = Promise.resolve();
+          var epoch = exerciseImageEpoch;
+          var userId = exerciseImageUser;
+          var warmedUrls = {};
+          if (missing.length) {
+            var store = c.storage.from(EXERCISE_IMAGE_BUCKET);
+            if (typeof store.createSignedUrls === 'function') {
+              job = store.createSignedUrls(missing, EXERCISE_IMAGE_SIGN_SEC).then(function (signed) {
+                var rows = (signed && signed.data) || [];
+                var byPath = {};
+                rows.forEach(function (row) {
+                  if (row && row.path) byPath[row.path] = row.signedUrl || row.signedURL || '';
+                });
+                missing.forEach(function (path, i) {
+                  var row = rows[i] || {};
+                  var url = byPath[path] || row.signedUrl || row.signedURL || '';
+                  if (signed && signed.error) url = '';
+                  warmedUrls[path] = url;
+                  rememberExerciseImage(path, url, epoch, userId);
+                });
+              }, function () {
+                missing.forEach(function (path) {
+                  warmedUrls[path] = '';
+                  rememberExerciseImage(path, '', epoch, userId);
+                });
+              });
+            } else {
+              job = Promise.all(missing.map(function (path) {
+                return store.createSignedUrl(path, EXERCISE_IMAGE_SIGN_SEC).then(function (signed) {
+                  var url = signedUrlOf(signed);
+                  warmedUrls[path] = url;
+                  rememberExerciseImage(path, url, epoch, userId);
+                  return url;
+                }, function () {
+                  warmedUrls[path] = '';
+                  rememberExerciseImage(path, '', epoch, userId);
+                  return '';
+                });
+              }));
+            }
+            missing.forEach(function (path) {
+              var pathJob = job.then(function () {
+                var url = Object.prototype.hasOwnProperty.call(warmedUrls, path) ? warmedUrls[path] : '';
+                clearExerciseImageFlight(path, pathJob, epoch, userId);
+                return url || '';
+              });
+              exerciseImageFlight[path] = pathJob;
+            });
+          }
+          return Promise.all(pending.concat(job ? [job] : [])).then(function () {
+            var out = {};
+            list.forEach(function (path) {
+              var known = exerciseImageLookup(path);
+              out[path] = known == null ? '' : known;
+            });
+            return out;
+          });
+        });
+      });
+    },
+    deleteExerciseImage: function (path) {
+      var paths = Array.isArray(path) ? path : [path];
+      paths = paths.map(function (item) { return String(item || ''); }).filter(Boolean);
+      if (!paths.length) return Promise.resolve([]);
+      return db().then(function (c) {
+        return c.auth.getSession().then(function (res) {
+          if (res.error) throw res.error;
+          var user = userOf(res.data.session);
+          if (!user) throw new Error('Sign in first.');
+          syncExerciseImageUser(user.id);
+          return c.storage.from(EXERCISE_IMAGE_BUCKET).remove(paths).then(function (removed) {
+            if (removed.error) throw removed.error;
+            paths.forEach(function (item) { forgetExerciseImage(item); });
+            return paths;
+          });
+        });
+      }).then(function (done) { return done; }, function (err) { throw exerciseImageError(err); });
+    },
+    forgetExerciseImageUrl: function (path) { forgetExerciseImage(path); },
     myVerifications: function () {
       return db().then(function (c) {
         return c.auth.getSession().then(function (res) {
