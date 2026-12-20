@@ -1,7 +1,27 @@
 // Sharing choice, local payload, and read-only client view. No network.
 const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
 const S = require('../sharing.js');
 const Inv = require('../invites.js');
+const root = path.join(__dirname, '..');
+const authSrc = fs.readFileSync(path.join(root, 'auth.js'), 'utf8');
+const appSrc = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+assert.ok(authSrc.indexOf("p_expected_user: expected") !== -1, 'pushOwn sends p_expected_user');
+assert.ok(authSrc.indexOf("reason: 'signed_out'") !== -1, 'pushOwn skips when signed out');
+assert.ok(authSrc.indexOf("reason: 'fn_missing'") !== -1, 'pushOwn skips when the 3-arg share_push is missing');
+assert.ok(authSrc.indexOf("shareRpc('share_push', { p_workouts: workouts, p_sessions: sessions })") === -1, 'pushOwn does not fall back to the unguarded 2-arg share_push');
+assert.ok(appSrc.indexOf('shareUser = \'\'') !== -1, 'adoptAccount clears shareUser on an account switch');
+assert.ok(appSrc.indexOf("localStorage.removeItem('wb.ownSessions.v1')") !== -1, 'adoptAccount clears the previous account session log');
+assert.ok(authSrc.indexOf('out.status') !== -1 && authSrc.indexOf('out.code') !== -1, 'shareError keeps status and code');
+assert.ok(appSrc.indexOf('WBAuth.pushOwn(body.workouts, body.sessions, uid)') !== -1, 'scheduleSharePush passes the signed-in user');
+assert.ok(appSrc.indexOf('WBSharing.payload(data, log)') !== -1, 'payload is still built for a push');
+assert.ok(appSrc.indexOf('var uid = session && session.user && session.user.id') !== -1, 'scheduleSharePush reads the session user');
+assert.ok(appSrc.indexOf('var uid = session && session.user && session.user.id') < appSrc.indexOf('var body = WBSharing.payload(data, log)'), 'session user is read before the payload');
+assert.ok(appSrc.indexOf('result && result.skipped') !== -1, 'skipped share_push stops cleanly');
+assert.ok(appSrc.indexOf('sign in first') !== -1, '401 / Sign in first stops the retry loop');
+assert.ok(appSrc.indexOf('jwt expired') !== -1 && appSrc.indexOf('PGRST301') !== -1, 'auth/JWT errors stop the retry loop');
+assert.ok(appSrc.indexOf('sharePushNeedsResume') !== -1 && appSrc.indexOf('resumeSharePush') !== -1, 'stopped share push resumes when a session returns');
 
 assert.strictEqual(S.parseSetting(null).ok, false);
 assert.strictEqual(S.parseSetting({}).ok, false);

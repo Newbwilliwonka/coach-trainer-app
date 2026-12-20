@@ -26,7 +26,7 @@ const E = '33333333-3333-4333-8333-333333333333';
     var stub = {
       session: function () {
         var cfg = read();
-        if (cfg.who === 'out') return Promise.resolve(null);
+        if (cfg.who === 'out' || cfg.sessionOut) return Promise.resolve(null);
         var person = cfg.who === 'trainer'
           ? { id: T, email: 'coach@example.com' }
           : cfg.who === 'free'
@@ -132,10 +132,32 @@ const E = '33333333-3333-4333-8333-333333333333';
         write(cfg);
         return Promise.resolve({ on: on, enthusiast: true, linked: !!cfg.linked });
       },
-      pushOwn: function (workouts, sessions) {
-        window.__pushes.push({ workouts: workouts, sessions: sessions });
+      onAuth: function (fn) {
+        window.__authWatchers = window.__authWatchers || [];
+        if (typeof fn === 'function') window.__authWatchers.push(fn);
+      },
+      pushOwn: function (workouts, sessions, expectedUserId) {
+        window.__pushes.push({ workouts: workouts, sessions: sessions, expectedUserId: expectedUserId });
         var cfg = read();
         if (cfg.mode === 'push-fail') return Promise.reject(new Error('Failed to fetch'));
+        if (cfg.mode === 'push-401') {
+          var err = new Error('Sign in first.');
+          err.status = 401;
+          return Promise.reject(err);
+        }
+        if (cfg.mode === 'push-403') {
+          var denied = new Error('permission denied');
+          denied.status = 403;
+          denied.code = '42501';
+          return Promise.reject(denied);
+        }
+        if (cfg.mode === 'push-jwt') {
+          var jwt = new Error('JWT expired');
+          jwt.code = 'PGRST301';
+          return Promise.reject(jwt);
+        }
+        if (cfg.mode === 'push-skip') return Promise.resolve({ skipped: true, reason: 'user_mismatch' });
+        if (cfg.mode === 'push-signed-out') return Promise.resolve({ skipped: true, reason: 'signed_out' });
         if (cfg.mode === 'push-slow-fail') {
           cfg.pushFails = (cfg.pushFails || 0) + 1;
           if (cfg.pushFails >= 3) cfg.mode = 'ok';
@@ -284,6 +306,7 @@ const E = '33333333-3333-4333-8333-333333333333';
   var pushed = await page.evaluate(function () { return window.__pushes[0]; });
   assert.deepStrictEqual(pushed.workouts.map(function (w) { return w.name; }), ['Saturday easy']);
   assert.deepStrictEqual(pushed.sessions.map(function (s) { return s.workoutName; }), ['Saturday easy']);
+  assert.strictEqual(pushed.expectedUserId, E);
   assert.ok(JSON.stringify(pushed).indexOf('Secret') === -1);
   assert.ok(JSON.stringify(pushed).indexOf('Trainer day') === -1);
   await shot('share-account-on.png', '#share-card');
@@ -344,6 +367,70 @@ const E = '33333333-3333-4333-8333-333333333333';
   await page.waitForSelector('#share-wait');
   assert.ok((await page.$eval('#share-wait', function (el) { return el.textContent; })).includes('Not available yet'));
   assert.strictEqual(await page.$('#share-account'), null);
+
+  await boot({ who: 'out', linked: true, mode: 'ok', on: true }, '#/workouts', ownData());
+  await wait(400);
+  assert.deepStrictEqual(await page.evaluate(function () { return window.__pushes; }), []);
+
+  await boot({ who: 'enthusiast', linked: true, mode: 'push-401', on: true }, '#/account', ownData());
+  await page.waitForSelector('#share-account');
+  await page.waitForFunction(function () { return window.__pushes.length === 1; });
+  await wait(1600);
+  assert.strictEqual(await page.evaluate(function () { return window.__pushes.length; }), 1);
+
+  await boot({ who: 'enthusiast', linked: true, mode: 'push-403', on: true }, '#/account', ownData());
+  await page.waitForSelector('#share-account');
+  await page.waitForFunction(function () { return window.__pushes.length === 1; });
+  await wait(1600);
+  assert.strictEqual(await page.evaluate(function () { return window.__pushes.length; }), 1);
+
+  await boot({ who: 'enthusiast', linked: true, mode: 'push-jwt', on: true }, '#/account', ownData());
+  await page.waitForSelector('#share-account');
+  await page.waitForFunction(function () { return window.__pushes.length === 1; });
+  await wait(1600);
+  assert.strictEqual(await page.evaluate(function () { return window.__pushes.length; }), 1);
+
+  await boot({ who: 'enthusiast', linked: true, mode: 'ok', on: true }, '#/account', ownData());
+  await page.waitForSelector('#share-account');
+  await page.waitForFunction(function () { return window.__pushes.length === 1; });
+  await page.evaluate(function () {
+    var cfg = JSON.parse(localStorage.getItem('wb.sharetest'));
+    cfg.sessionOut = true;
+    localStorage.setItem('wb.sharetest', JSON.stringify(cfg));
+  });
+  await page.click('#share-account');
+  await page.waitForFunction(function () {
+    var el = document.getElementById('share-account');
+    return el && el.getAttribute('aria-checked') === 'false';
+  });
+  await page.click('#share-account');
+  await page.waitForFunction(function () {
+    var el = document.getElementById('share-account');
+    return el && el.getAttribute('aria-checked') === 'true';
+  });
+  await wait(400);
+  assert.strictEqual(await page.evaluate(function () { return window.__pushes.length; }), 1);
+  await page.evaluate(function () {
+    var cfg = JSON.parse(localStorage.getItem('wb.sharetest'));
+    cfg.sessionOut = false;
+    localStorage.setItem('wb.sharetest', JSON.stringify(cfg));
+    (window.__authWatchers || []).forEach(function (fn) { fn('SIGNED_IN'); });
+  });
+  await page.waitForFunction(function () { return window.__pushes.length === 2; });
+  assert.strictEqual((await page.evaluate(function () { return window.__pushes[1]; })).expectedUserId, E);
+
+  await boot({ who: 'enthusiast', linked: true, mode: 'push-skip', on: true }, '#/account', ownData());
+  await page.waitForSelector('#share-account');
+  await page.waitForFunction(function () { return window.__pushes.length === 1; });
+  await wait(1600);
+  assert.strictEqual(await page.evaluate(function () { return window.__pushes.length; }), 1);
+  assert.strictEqual((await page.evaluate(function () { return window.__pushes[0]; })).expectedUserId, E);
+
+  await boot({ who: 'enthusiast', linked: true, mode: 'push-signed-out', on: true }, '#/account', ownData());
+  await page.waitForSelector('#share-account');
+  await page.waitForFunction(function () { return window.__pushes.length === 1; });
+  await wait(1600);
+  assert.strictEqual(await page.evaluate(function () { return window.__pushes.length; }), 1);
 
   await boot({ who: 'enthusiast', linked: true, mode: 'push-fail', on: true }, '#/account', ownData());
   await page.waitForSelector('#share-account');

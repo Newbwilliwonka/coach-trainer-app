@@ -796,6 +796,7 @@
   var shareUser = '', shareLoadGen = 0, shareSaveGen = 0, linkShareChoice = true;
   var shareLookup = null, shareSessionFlight = false, shareRetryTimer = null, shareRetryWait = 1000;
   var pushFlight = null, pushPending = false, pushTimer = null, pushWait = 1000;
+  var sharePushNeedsResume = false;
   var COPY_RETURN = 'wb.copyReturn';
   function setCopyReturn(hash) {
     try {
@@ -1340,6 +1341,7 @@
   }
   function adoptAccount(userId) {
     var owner = libraryOwner();
+    var prevUser = shareUser || libraryUserId || owner || (cachedProfile && cachedProfile.id) || '';
     librarySwitched = !!(owner && owner !== userId);
     if (librarySwitched) {
       data.workouts = [];
@@ -1363,6 +1365,19 @@
     }
     setLibraryOwner(userId);
     libraryUserId = userId;
+    if (prevUser && userId && prevUser !== userId) {
+      shareLoadGen++;
+      shareSaveGen++;
+      resetShareLookup();
+      if (window.WBSharing) shareState = WBSharing.initialState();
+      pushPending = false;
+      sharePushNeedsResume = false;
+      stopPushRetry();
+      try { localStorage.removeItem('wb.ownSessions.v1'); } catch (e) {}
+      shareUser = '';
+      ensureShare();
+    }
+    if (cachedProfile && cachedProfile.id !== userId) cachedProfile = null;
   }
   function blankOutcome() {
     return { offline: false, auth: false, notice: '', missing: false, permanent: false };
@@ -2764,6 +2779,34 @@
       scheduleSharePush();
     }, wait);
   }
+  function sharePushStopped(err) {
+    var status = err && (err.status || err.statusCode);
+    var code = String((err && err.code) || '');
+    var msg = String((err && (err.message || err.details || err.hint)) || err || '');
+    return status === 401 || status === 403
+      || code === 'PGRST301' || code === '42501'
+      || /401|403|pgrst301|42501|jwt expired|invalid jwt|permission denied|unauthenticated|sign in first/i.test(msg);
+  }
+  function loadedShareAccountId() {
+    return shareUser || libraryUserId || libraryOwner() || (cachedProfile && cachedProfile.id) || '';
+  }
+  function noteSharePushStopped() {
+    sharePushNeedsResume = true;
+    pushPending = false;
+    stopPushRetry();
+  }
+  function resumeSharePush() {
+    if (!sharePushNeedsResume || !WBAuth.session) return;
+    Promise.resolve().then(function () { return WBAuth.session(); }).then(function (session) {
+      var uid = session && session.user && session.user.id;
+      if (!sharePushNeedsResume || !uid) return;
+      var loaded = loadedShareAccountId();
+      if (loaded && loaded !== uid) return;
+      if (!window.WBSharing || !WBSharing.shouldPush(shareState)) return;
+      sharePushNeedsResume = false;
+      scheduleSharePush();
+    }, function () {});
+  }
   function scheduleSharePush(force) {
     if (!window.WBSharing || !WBAuth.pushOwn) return;
     if (shareState && shareState.busy) { pushPending = true; return; }
@@ -2778,18 +2821,49 @@
     }
     if (pushFlight) { pushPending = true; return; }
     stopPushRetry();
-    var log = WBSharing.readLog(localStorage);
-    var body = WBSharing.payload(data, log);
-    if (!body) { pushPending = true; return; }
     pushPending = false;
-    var run = Promise.resolve().then(function () { return WBAuth.pushOwn(body.workouts, body.sessions); });
-    pushFlight = run.then(function () {
+    var run = Promise.resolve().then(function () {
+      if (!WBAuth.session) {
+        noteSharePushStopped();
+        return { skipped: true, reason: 'signed_out' };
+      }
+      return Promise.resolve().then(function () { return WBAuth.session(); }).then(function (session) {
+        var uid = session && session.user && session.user.id;
+        if (!uid) {
+          noteSharePushStopped();
+          return { skipped: true, reason: 'signed_out' };
+        }
+        var loaded = loadedShareAccountId();
+        if (loaded && loaded !== uid) {
+          noteSharePushStopped();
+          return { skipped: true, reason: 'user_mismatch' };
+        }
+        var log = WBSharing.readLog(localStorage);
+        var body = WBSharing.payload(data, log);
+        if (!body) {
+          pushPending = true;
+          return { deferred: true };
+        }
+        return WBAuth.pushOwn(body.workouts, body.sessions, uid);
+      });
+    });
+    pushFlight = run.then(function (result) {
       pushFlight = null;
+      if (result && result.skipped) {
+        noteSharePushStopped();
+        return;
+      }
+      if (result && result.deferred) return;
+      if (result) sharePushNeedsResume = false;
       pushWait = 1000;
       if (shareState && shareState.busy) return;
       if (pushPending && WBSharing.shouldPush(shareState)) scheduleSharePush();
-    }, function () {
+    }, function (err) {
       pushFlight = null;
+      if (sharePushStopped(err)) {
+        noteSharePushStopped();
+        return;
+      }
       if (shareState && shareState.busy) { pushPending = true; return; }
       if (!window.WBSharing || !WBSharing.shouldPush(shareState)) { pushPending = false; return; }
       pushPending = true;
@@ -3100,6 +3174,7 @@
     shareUser = '';
     resetShareLookup();
     pushPending = false;
+    sharePushNeedsResume = false;
     stopPushRetry();
     resetLibraryMemory();
     librarySwitched = false;
@@ -10274,7 +10349,7 @@
     WBAuth.onAuth(function (event) {
       if (event !== 'SIGNED_IN' && event !== 'TOKEN_REFRESHED' && event !== 'INITIAL_SESSION') return;
       // This callback runs while the sign-in client holds its lock. Sync after it lets go.
-      setTimeout(function () { scheduleAccountSync(); }, 0);
+      setTimeout(function () { scheduleAccountSync(); resumeSharePush(); }, 0);
     });
   }
   fillLandingPlans();
