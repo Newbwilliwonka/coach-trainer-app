@@ -7641,10 +7641,29 @@
         img.src = u;
         el.appendChild(img);
       }
-      if (M.isExerciseImagePath && M.isExerciseImagePath(key) && window.WBAuth && WBAuth.exerciseImageUrl) {
-        var sync = WBAuth.exerciseImageUrlSync ? WBAuth.exerciseImageUrlSync(key) : '';
+      if (M.isExerciseImagePath && M.isExerciseImagePath(key)) {
+        function localKey() {
+          var found = '';
+          (data.workouts || []).forEach(function (w) {
+            (w && w.items || []).forEach(function (it) {
+              var media = M.cleanMedia(it && it.media);
+              if (media && media.kind === 'custom' && media.imagePath === key && media.imageKey) found = media.imageKey;
+            });
+          });
+          return found;
+        }
+        function paintLocal() {
+          var local = localKey();
+          if (!local || !window.WBMedia) { paint(''); return; }
+          WBMedia.url(local).then(paint).catch(function () { paint(''); });
+        }
+        var sync = window.WBAuth && WBAuth.exerciseImageUrlSync ? WBAuth.exerciseImageUrlSync(key) : '';
         if (sync) { paint(sync); return; }
-        WBAuth.exerciseImageUrl(key).then(paint, function () { paint(''); });
+        if (!window.WBAuth || !WBAuth.exerciseImageUrl) { paintLocal(); return; }
+        WBAuth.exerciseImageUrl(key).then(function (u) {
+          if (u) paint(u);
+          else paintLocal();
+        }, paintLocal);
         return;
       }
       if (M.isDataImageUrl && M.isDataImageUrl(key)) { paint(key); return; }
@@ -9502,8 +9521,10 @@
     if (ref.key) forgetPendingImage(ref.key);
     return Promise.all(jobs);
   }
+  var uploadFlights = {};
   function uploadLocalImage(imageId, imageKey, blob) {
     if (!blob) return Promise.resolve('');
+    if (imageKey && uploadFlights[imageKey]) return uploadFlights[imageKey];
     if (!canUploadExerciseImages() || !window.WBAuth || !WBAuth.uploadExerciseImage) {
       rememberPendingImage({ imageId: imageId, imageKey: imageKey });
       return Promise.resolve('');
@@ -9512,7 +9533,7 @@
       rememberPendingImage({ imageId: imageId, imageKey: imageKey });
       return Promise.resolve('');
     }
-    return Promise.resolve().then(function () {
+    var job = Promise.resolve().then(function () {
       return WBAuth.uploadExerciseImage(imageId, blob);
     }).then(function (path) {
       forgetPendingImage(imageKey);
@@ -9521,7 +9542,12 @@
     }, function () {
       rememberPendingImage({ imageId: imageId, imageKey: imageKey });
       return '';
+    }).then(function (path) {
+      if (imageKey) delete uploadFlights[imageKey];
+      return path;
     });
+    if (imageKey) uploadFlights[imageKey] = job;
+    return job;
   }
   function flushPendingUploads(timeoutMs) {
     var rows = pendingImageRows();
@@ -9863,7 +9889,9 @@
       pic = '<img class="ex-gif" alt="" src="' + esc(d.dataUrl) + '">';
     } else if (!d.clearImage && d.imagePath) {
       var signed = window.WBAuth && WBAuth.exerciseImageUrlSync ? WBAuth.exerciseImageUrlSync(d.imagePath) : '';
-      pic = signed ? '<img class="ex-gif" alt="" src="' + esc(signed) + '">' : '<span class="media-note" data-exercise-path="' + esc(d.imagePath) + '"></span>';
+      pic = signed
+        ? '<img class="ex-gif" alt="" src="' + esc(signed) + '">'
+        : '<span class="media-note" data-exercise-path="' + esc(d.imagePath) + '"' + (d.imageKey ? ' data-local-img="' + esc(d.imageKey) + '"' : '') + '></span>';
     } else if (!d.clearImage && d.imageKey) {
       pic = '<span class="media-note" data-local-img="' + esc(d.imageKey) + '">No image on this device</span>';
     }
@@ -10224,7 +10252,7 @@
         d.dataUrl = '';
         d.imageKey = M.uid('img');
         var shrinkJob = window.WBMedia && WBMedia.shrink ? WBMedia.shrink(file) : Promise.resolve(file);
-        shrinkJob.then(function (blob) {
+        d.uploadFlight = shrinkJob.then(function (blob) {
           if (!draft || draft !== d) return;
           d.pendingBlob = blob;
           d.pendingUrl = URL.createObjectURL(blob);
@@ -10235,6 +10263,7 @@
           }).then(function (path) {
             if (!draft || draft !== d) return;
             d.uploading = false;
+            d.uploadFlight = null;
             if (path) d.imagePath = path;
             if (prevRef.key || prevRef.path) {
               // Keep the previous image until save, then drop it if unused.
@@ -10244,6 +10273,7 @@
         }).catch(function () {
           if (!draft || draft !== d) return;
           d.uploading = false;
+          d.uploadFlight = null;
           toast('Could not prepare that image');
           renderEditor(w, exId);
         });
@@ -10380,6 +10410,16 @@
         d.saving = true;
         var write = plan.blob && window.WBMedia ? WBMedia.put(plan.key, plan.blob) : Promise.resolve();
         write.then(function () {
+          var flight = d.uploadFlight;
+          if (flight) {
+            return flight.then(function (path) {
+              if (path) return path;
+              if (d.imagePath) return d.imagePath;
+              if (plan.blob && plan.key) return uploadLocalImage(plan.key, plan.key, plan.blob);
+              return '';
+            });
+          }
+          if (d.imagePath) return d.imagePath;
           if (plan.blob && plan.key) return uploadLocalImage(plan.key, plan.key, plan.blob);
         }).then(function (path) {
           if (path && res.ex && res.ex.media && res.ex.media.kind === 'custom') res.ex.media.imagePath = path;

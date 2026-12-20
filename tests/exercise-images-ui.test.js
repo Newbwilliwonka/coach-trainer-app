@@ -197,11 +197,54 @@ assert.ok(privacy.indexOf('private custom exercise image storage') !== -1);
   await page.waitForSelector('[data-a=new]');
   await page.evaluate(function () { window.__signedMiss = true; window.__signed = {}; });
   await page.goto(URL + '#/play/' + (await page.evaluate(function (k) { return JSON.parse(localStorage.getItem(k)).workouts[0].id; }, M.STORAGE_KEY)));
-  await page.waitForSelector('.pl-media');
-  await wait(400);
-  const miss = await page.$eval('.pl-media', function (el) { return { html: el.innerHTML, broken: !!el.querySelector('img[src=""]') }; });
-  assert.ok(!miss.broken, miss.html);
-  assert.ok(miss.html.indexOf('data-exercise-path') < 0 || miss.html.indexOf('<img') < 0, miss.html);
+  await page.waitForSelector('.pl-media img');
+  const missPlayer = await page.$eval('.pl-media img', function (el) { return el.getAttribute('src'); });
+  assert.ok(missPlayer && missPlayer.indexOf('blob:') === 0, missPlayer);
+  const missCarousel = await page.$eval('.pl-ci.cur img', function (el) { return el.getAttribute('src'); });
+  assert.ok(missCarousel && missCarousel.indexOf('blob:') === 0, missCarousel);
+  await page.evaluate(function () { location.hash = '#/w/' + JSON.parse(localStorage.getItem('wb.data.v1')).workouts[0].id; });
+  await page.waitForSelector('[data-a=edit]');
+  await page.click('[data-a=edit]');
+  await page.waitForSelector('.media img');
+  const missEditor = await page.$eval('.media img', function (el) { return el.getAttribute('src'); });
+  assert.ok(missEditor && missEditor.indexOf('blob:') === 0, missEditor);
+  await page.click('[data-a=cancel]');
+  await page.waitForSelector('[data-a=add]');
+
+  // Save during an in-flight upload reuses that upload instead of starting another.
+  await page.evaluate(function () {
+    window.__signedMiss = false;
+    window.__uploadHold = true;
+    window.__uploadHoldQueue = [];
+    window.__uploads = [];
+    location.hash = '#/workouts';
+  });
+  await page.waitForSelector('[data-a=new]');
+  await page.click('[data-a=new]');
+  await page.waitForSelector('[data-a=add]');
+  await page.click('[data-a=add]');
+  await page.waitForSelector('[data-b=name]');
+  await page.click('[data-seg=source][data-v=custom]');
+  await page.waitForSelector('#ex-photo');
+  await page.type('[data-b=name]', 'Held squat');
+  await (await page.$('#ex-photo')).uploadFile(fileA);
+  await page.waitForFunction(function () { return (window.__uploadHoldQueue || []).length >= 1; });
+  await page.click('[data-a=save]');
+  await wait(200);
+  assert.strictEqual(await page.evaluate(function () { return (window.__uploads || []).length; }), 1, 'Save mid-upload does not start a second upload');
+  await page.evaluate(function () {
+    window.__uploadHold = false;
+    (window.__uploadHoldQueue || []).forEach(function (row) {
+      row.resolve('11111111-1111-4111-8111-111111111111/' + row.imageId + '.webp');
+    });
+    window.__uploadHoldQueue = [];
+  });
+  await page.waitForSelector('[data-a=add]');
+  assert.strictEqual(await page.evaluate(function () { return (window.__uploads || []).length; }), 1, 'Save still uses the one in-flight upload');
+  const held = await page.evaluate(function (k) {
+    return JSON.parse(localStorage.getItem(k)).workouts.filter(function (w) { return w.name === 'Image workout' || true; })[0].items.filter(function (it) { return it.name === 'Held squat'; })[0];
+  }, M.STORAGE_KEY);
+  assert.ok(held && held.media && held.media.imagePath, JSON.stringify(held));
 
   // Pending queue: failed upload stays local and retries when asked.
   await page.evaluate(function () { window.__signedMiss = false; window.__uploadFail = true; location.hash = '#/workouts'; });

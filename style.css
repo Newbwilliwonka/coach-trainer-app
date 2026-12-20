@@ -1960,7 +1960,7 @@ body.wp-exercise .wp18b-pair .file-btn.is-off,
 body.wp-exercise .wp18b-pair [data-a=clearphoto]:disabled{opacity:.45;pointer-events:none}
 .img-signout{position:fixed;inset:0;background:rgba(17,24,39,.45);display:flex;align-items:center;justify-content:center;z-index:80;padding:20px}
 .img-signout .card{width:350px;max-width:350px;background:#fff;border-radius:4px;padding:24px 16px 16px;box-shadow:0 1px 2px rgba(0,0,0,.06),0 12px 28px rgba(17,24,39,.22);text-align:center}
-.img-signout .face-spin{width:64px;height:64px;border-width:6px;margin:0 auto 12px}
+.img-signout .face-spin{width:64px;height:64px;border-width:6px;margin:0 auto 16px}
 .img-signout h2{margin:0;font-size:18px;font-weight:700;color:#111827;line-height:1.25}
 .img-signout p{margin:8px 0 0;font-size:14px;line-height:1.45;color:#374151}
 .img-signout .row{display:flex;gap:12px;margin-top:20px;justify-content:center}

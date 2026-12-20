@@ -99,8 +99,30 @@
     img.className = imgClass(el);
     img.alt = '';
     img.src = src;
-    img.addEventListener('error', function () { hideEmpty(img); });
+    img.addEventListener('error', function () {
+      var key = img.getAttribute('data-local-img') || '';
+      if (key) {
+        url(key).then(function (u) {
+          if (!img.isConnected) return;
+          if (u) { img.src = u; return; }
+          hideEmpty(img);
+        }).catch(function () { if (img.isConnected) hideEmpty(img); });
+        return;
+      }
+      hideEmpty(img);
+    });
+    if (el.getAttribute && el.getAttribute('data-local-img')) img.setAttribute('data-local-img', el.getAttribute('data-local-img'));
     el.replaceWith(img);
+  }
+  function fallbackLocal(el) {
+    if (!el || !el.isConnected) return;
+    var key = el.getAttribute('data-local-img') || '';
+    if (!key) { hideEmpty(el); return; }
+    url(key).then(function (u) {
+      if (!el.isConnected) return;
+      if (!u) { hideEmpty(el); return; }
+      placeImg(el, u);
+    }).catch(function () { if (el.isConnected) hideEmpty(el); });
   }
   function shrink(file) {
     return new Promise(function (resolve, reject) {
@@ -172,6 +194,7 @@
       });
     });
     Array.prototype.forEach.call(rootEl.querySelectorAll('[data-local-img]'), function (el) {
+      if (el.getAttribute('data-exercise-path')) return;
       var key = el.getAttribute('data-local-img');
       url(key).then(function (u) {
         if (!el.isConnected) return;
@@ -194,12 +217,12 @@
         var path = el.getAttribute('data-exercise-path');
         var sync = window.WBAuth && WBAuth.exerciseImageUrlSync ? WBAuth.exerciseImageUrlSync(path) : '';
         if (sync) { placeImg(el, sync); return; }
-        if (!window.WBAuth || !WBAuth.exerciseImageUrl) { hideEmpty(el); return; }
+        if (!window.WBAuth || !WBAuth.exerciseImageUrl) { fallbackLocal(el); return; }
         WBAuth.exerciseImageUrl(path).then(function (u) {
           if (!el.isConnected) return;
-          if (!u) { hideEmpty(el); return; }
+          if (!u) { fallbackLocal(el); return; }
           placeImg(el, u);
-        }).catch(function () { if (el.isConnected) hideEmpty(el); });
+        }).catch(function () { if (el.isConnected) fallbackLocal(el); });
       });
     }
     if (paths.length && window.WBAuth && WBAuth.warmExerciseImageUrls) {
