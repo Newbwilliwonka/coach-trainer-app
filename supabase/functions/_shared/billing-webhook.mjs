@@ -543,6 +543,162 @@ async function billingWrite(db, args) {
   return db.rpc('billing_write', args)
 }
 
+function fullRefund(charge) {
+  if (!charge) return false
+  if (charge.refunded === true) return true
+  const amount = Number(charge.amount)
+  const refunded = Number(charge.amount_refunded)
+  return amount > 0 && isFinite(amount) && isFinite(refunded) && refunded >= amount
+}
+
+function partialRefund(charge) {
+  if (!charge || fullRefund(charge)) return false
+  const amount = Number(charge.amount)
+  const refunded = Number(charge.amount_refunded)
+  return isFinite(amount) && isFinite(refunded) && refunded > 0 && refunded < amount
+}
+
+async function invoiceIdForCharge(stripe, charge) {
+  const direct = idOf(charge && charge.invoice)
+  if (direct) return direct
+  if (!stripe || !stripe.invoicePayments || !stripe.invoicePayments.list) return null
+  const intent = idOf(charge && charge.payment_intent)
+  const lookups = []
+  if (intent) lookups.push({ payment: { type: 'payment_intent', payment_intent: intent }, limit: 10 })
+  const chargeId = idOf(charge)
+  if (chargeId) lookups.push({ payment: { type: 'charge', charge: chargeId }, limit: 10 })
+  for (let i = 0; i < lookups.length; i++) {
+    const listed = await stripe.invoicePayments.list(lookups[i])
+    const rows = (listed && listed.data) || []
+    for (let j = 0; j < rows.length; j++) {
+      const invoiceId = idOf(rows[j] && rows[j].invoice)
+      if (invoiceId) return invoiceId
+    }
+  }
+  return null
+}
+
+async function subscriptionIdForCharge(stripe, charge) {
+  const invoiceId = await invoiceIdForCharge(stripe, charge)
+  if (!invoiceId) return null
+  if (!stripe || !stripe.invoices || !stripe.invoices.retrieve) {
+    throw new BillingError('Could not update billing.', 502)
+  }
+  const invoice = await stripe.invoices.retrieve(invoiceId)
+  const sub = invoiceSubscription(invoice)
+  return typeof sub === 'string' ? sub : idOf(sub)
+}
+
+// Cancel a refunded or disputed subscription even when it is still active.
+// An already-canceled or missing subscription is left alone.
+async function cancelRefundedSubscription(stripe, subId) {
+  if (!subId) return
+  if (!stripe || !stripe.subscriptions || !stripe.subscriptions.cancel || !stripe.subscriptions.retrieve) {
+    throw new BillingError('Could not update billing.', 502)
+  }
+  let status = ''
+  try {
+    status = await subscriptionStatus(stripe, subId)
+  } catch (err) {
+    if (err && (err.code === 'resource_missing' || err.statusCode === 404)) return
+    throw err
+  }
+  if (status === 'canceled' || status === 'incomplete_expired') return
+  try {
+    await stripe.subscriptions.cancel(subId, { prorate: false, invoice_now: false }, {
+      idempotencyKey: 'cancel-refunded-' + subId
+    })
+  } catch (err) {
+    if (err && (err.code === 'resource_missing' || err.statusCode === 404)) return
+    let after = ''
+    try {
+      after = await subscriptionStatus(stripe, subId)
+    } catch (readErr) {
+      if (readErr && (readErr.code === 'resource_missing' || readErr.statusCode === 404)) return
+      throw err
+    }
+    if (after !== 'canceled' && after !== 'incomplete_expired') throw err
+  }
+}
+
+async function loadCharge(stripe, chargeOrId) {
+  if (chargeOrId && typeof chargeOrId === 'object' && chargeOrId.id) return chargeOrId
+  const chargeId = idOf(chargeOrId)
+  if (!chargeId) return null
+  if (!stripe || !stripe.charges || !stripe.charges.retrieve) {
+    throw new BillingError('Could not update billing.', 502)
+  }
+  return stripe.charges.retrieve(chargeId)
+}
+
+// Full refund or dispute: cancel that charge's own subscription, end app
+// access, and clear the personal lifetime lock. A duplicate-subscription
+// auto-refund belongs to the newer canceled sub, so the kept primary is
+// left alone. Complimentary accounts are left alone. No billing email.
+async function endPlanForRefundedCharge(stripe, db, log, charge, eventType) {
+  if (!charge) return
+  const customerId = idOf(charge.customer)
+  const userId = metaUser(charge.metadata)
+  const row = await billingRow(db, customerId, userId)
+  if (!row) {
+    safeLog(log, {
+      event_type: eventType,
+      customer_id: customerId,
+      result: 'refund_ignored',
+      note: 'No matching account.'
+    })
+    return
+  }
+  if (row.complimentary === true) {
+    safeLog(log, {
+      event_type: eventType,
+      customer_id: customerId,
+      subscription_id: row.stripe_subscription_id,
+      result: 'refund_ignored',
+      note: 'Complimentary account.'
+    })
+    return
+  }
+
+  const refundedSub = await subscriptionIdForCharge(stripe, charge)
+  if (!refundedSub) {
+    if (idOf(charge.payment_intent) || idOf(charge.invoice)) {
+      throw new BillingError('Could not update billing.', 500)
+    }
+    safeLog(log, {
+      event_type: eventType,
+      customer_id: customerId,
+      result: 'refund_ignored',
+      note: 'Charge is not linked to a subscription.'
+    })
+    return
+  }
+
+  // Duplicate cleanup refunds the newer canceled subscription. The kept
+  // primary stays on the profile and must not be canceled here.
+  if (row.stripe_subscription_id && row.stripe_subscription_id !== refundedSub) {
+    safeLog(log, {
+      event_type: eventType,
+      customer_id: customerId,
+      subscription_id: refundedSub,
+      result: 'refund_ignored',
+      note: 'Refund belongs to a different subscription.'
+    })
+    return
+  }
+
+  await clearStoredCancel(db, row, refundedSub)
+  await cancelRefundedSubscription(stripe, refundedSub)
+  await endStoredPlan(db, log, row, refundedSub, customerId, null)
+  await db.rpc('clear_personal_beta_lock', { p_profile: row.id })
+  safeLog(log, {
+    event_type: eventType,
+    customer_id: customerId,
+    subscription_id: refundedSub,
+    result: 'refund_ended_plan'
+  })
+}
+
 const LIVE_SUBSCRIPTION = { active: true, trialing: true, past_due: true }
 
 async function sweepNewerSubscriptions(stripe, log, keptId, customerId, eventType) {
@@ -773,6 +929,26 @@ async function dispatch(stripe, db, event, log, mail) {
         await clearThenNotify(db, mail, row, subId, await renewalEndDecision(db, row, written, await endedPlanName(stripe, row, object), true, subObject))
       }
     }
+    return
+  }
+
+  if (type === 'charge.refunded') {
+    if (partialRefund(object) || !fullRefund(object)) {
+      safeLog(log, {
+        event_type: type,
+        customer_id: idOf(object.customer),
+        result: 'partial_refund',
+        note: 'Partial refund left the subscription unchanged.'
+      })
+      return
+    }
+    await endPlanForRefundedCharge(stripe, db, log, object, type)
+    return
+  }
+
+  if (type === 'charge.dispute.created' || type === 'charge.dispute.funds_withdrawn') {
+    const charge = await loadCharge(stripe, object.charge)
+    await endPlanForRefundedCharge(stripe, db, log, charge, type)
   }
 }
 

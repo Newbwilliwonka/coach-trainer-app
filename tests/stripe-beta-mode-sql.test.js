@@ -188,6 +188,10 @@ from generate_series(1, 118) g;
 update public.profiles
   set beta_locked = true
 where email like 'lock%@example.com';
+insert into private.beta_lock_claims (profile_id)
+select id from public.profiles
+where email like 'lock%@example.com'
+on conflict (profile_id) do nothing;
 `);
 
 psql(DB, `
@@ -196,13 +200,13 @@ declare
   n integer;
   flag boolean;
 begin
-  select count(*) into n from public.profiles where beta_locked;
-  if n <> 119 then raise exception 'setup locked %', n; end if;
+  n := public.beta_paid_count();
+  if n <> 119 then raise exception 'setup claimed %', n; end if;
 
   if public.lock_beta_if_room('${SEAT}'::uuid) is not true then
     raise exception 'seat 120 was refused';
   end if;
-  select count(*) into n from public.profiles where beta_locked;
+  n := public.beta_paid_count();
   if n <> 120 then raise exception 'cap count is %', n; end if;
 
   if public.lock_beta_if_room('${FULL}'::uuid) is not false then
@@ -210,7 +214,7 @@ begin
   end if;
   select beta_locked into flag from public.profiles where id = '${FULL}';
   if flag then raise exception 'the 121st profile was marked locked'; end if;
-  select count(*) into n from public.profiles where beta_locked;
+  n := public.beta_paid_count();
   if n <> 120 then raise exception 'refused lock changed the count to %', n; end if;
 
   perform public.billing_write(
