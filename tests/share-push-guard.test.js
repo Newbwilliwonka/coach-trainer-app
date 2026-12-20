@@ -16,25 +16,31 @@ assert.ok(appSrc.indexOf('function authenticatedShareSession(session)') !== -1, 
 assert.ok(appSrc.indexOf('if (!authenticatedShareSession(session)) return { skipped: true };') !== -1, 'app.js skips share_push without a real session');
 assert.ok(appSrc.indexOf('function sharePushDenied(err)') !== -1, 'app.js recognizes denied share_push errors');
 assert.ok(appSrc.indexOf('function sharePushAuthExpired(err)') !== -1, 'app.js recognizes expired share_push auth');
-assert.ok(appSrc.indexOf('if (sharePushDenied(err) || sharePushRefreshFailed(err))') !== -1, 'share_push error handler stops on denied errors');
-assert.ok(appSrc.indexOf('if (sharePushAuthExpired(err))') !== -1, 'share_push error handler refreshes expired auth');
+assert.ok(appSrc.indexOf('if (sharePushDenied(err) || sharePushDeadAuth(err) || sharePushAuthExpired(err))') !== -1, 'share_push error handler stops on denied or dead auth');
+assert.ok(appSrc.indexOf('return refreshAndRetrySharePush(body);') !== -1, 'share_push 401 recovery forces one refresh and retries');
 assert.ok(appSrc.indexOf('WBAuth.freshSession || WBAuth.session') !== -1, 'share_push reads a refreshable session');
 assert.ok(appSrc.indexOf('WBAuth.forceRefreshSession') !== -1, 'share_push 401 recovery forces a real session refresh');
-assert.ok(appSrc.indexOf('sharePushRefreshFailed(err)') !== -1, 'failed session refresh stops share push');
+assert.ok(appSrc.indexOf('function sharePushTemporary(err)') !== -1, 'temporary share_push failures stay retryable');
 assert.ok(appSrc.indexOf("event === 'TOKEN_REFRESHED'") !== -1, 'TOKEN_REFRESHED retries a pending share push');
 assert.ok(appSrc.indexOf("event === 'SIGNED_IN'") !== -1, 'SIGNED_IN resumes sharing after a same-tab sign-in');
+assert.ok(appSrc.indexOf("event === 'SIGNED_OUT'") !== -1, 'SIGNED_OUT resets share_push auth state');
 assert.ok(appSrc.indexOf('if (pushAuthStopped || !pushAuthDeferred) return;') !== -1, 'TOKEN_REFRESHED does not restart stopped or idle share pushes');
-assert.ok(appSrc.indexOf('pushAuthEpoch = 0') !== -1, 'share_push tracks an auth epoch');
-assert.ok(appSrc.indexOf('if (pushFlight || pushAuthRefreshFlight) { pushPending = true; return; }') !== -1, 'overlapping share_push waits for an in-flight refresh');
-assert.ok(appSrc.indexOf('if (epoch !== pushAuthEpoch) return;') !== -1, 'stale refresh handlers cannot stop a newer sign-in');
-assert.ok(appSrc.indexOf('function sharePushRefreshOffline(err)') !== -1, 'offline refresh failures stay retryable');
+assert.ok(appSrc.indexOf("var pushAuthDeferred = false, pushAuthStopped = false, pushShareUser = '';") !== -1, 'share_push keeps retry-later, stopped, and last user state');
+assert.ok(appSrc.indexOf('if (pushFlight) { pushPending = true; return; }') !== -1, 'overlapping share_push waits for the in-flight push or refresh');
+assert.ok(appSrc.indexOf('var sameUser = !!(nextUser && pushShareUser && nextUser === pushShareUser);') !== -1, 'repeat SIGNED_IN compares the event user with the last known user');
+assert.ok(appSrc.indexOf('if (sharePushTemporary(err))') !== -1, 'offline and temporary failures stay retryable');
 assert.ok(appSrc.indexOf('resumeSharePushIfNeeded()') !== -1, 'online and visibility resume a deferred share push');
 assert.ok(authSrc.indexOf('forceRefreshSession: function ()') !== -1, 'auth can force a session refresh after a rejected token');
+assert.ok(authSrc.indexOf("name === 'AuthRetryableFetchError'") !== -1, 'forceRefreshSession treats retryable fetch errors as offline');
+assert.ok(authSrc.indexOf("again.error.name === 'AuthRefreshDiscardedError'") !== -1, 'forceRefreshSession rereads the session after a discarded refresh');
 assert.ok(appSrc.indexOf("code === '42501'") !== -1, 'denied handler covers Postgres 42501');
 assert.ok(authSrc.indexOf('if (!authenticatedShareSession(session)) return { skipped: true };') !== -1, 'pushOwn skips share_push without a real session');
 assert.ok(authSrc.indexOf('var read = api.freshSession || api.session;') !== -1, 'pushOwn refreshes the session before share_push');
 assert.ok(allowSrc.indexOf('api.pushOwn') !== -1, 'stubAuth stubs pushOwn');
 assert.ok(allowSrc.indexOf('Network.setBlockedURLs') !== -1, 'UI helper blocks supabase.co at the network level');
+assert.ok(appSrc.indexOf('pushAuthEpoch') === -1, 'share_push no longer tracks an auth epoch');
+assert.ok(appSrc.indexOf('pushAuthRefreshFlight') === -1, 'share_push no longer tracks a separate refresh flight');
+assert.ok(appSrc.indexOf('pushAuthRefreshTried') === -1, 'share_push no longer tracks a refresh-tried flag');
 
 fs.readdirSync(__dirname).forEach(function (name) {
   if (!/\.js$/.test(name) || name === 'allow.js' || name === 'history-fixture.js') return;
@@ -73,6 +79,10 @@ async function installShareStub(page, cfg) {
     window.__authWatchers = [];
     var session = cfg.session;
     var current;
+    if (cfg.offline) {
+      window.__wbOnline = false;
+      Object.defineProperty(navigator, 'onLine', { configurable: true, get: function () { return window.__wbOnline !== false; } });
+    }
     function patch(api) {
       if (!api || api.__guardStub) return api;
       api.__guardStub = true;
@@ -84,6 +94,12 @@ async function installShareStub(page, cfg) {
           var early = new Error('Sign in again');
           early.auth = true;
           return Promise.reject(early);
+        }
+        if (cfg.refresh === 'offline-retry' && window.__pushCalls.length >= 1) {
+          var later = new Error('Sign in again');
+          later.auth = true;
+          later.name = 'AuthApiError';
+          return Promise.reject(later);
         }
         if (cfg.refresh === 'fail' && window.__pushCalls.length >= 1) {
           var failed = new Error('Sign in again');
@@ -102,9 +118,10 @@ async function installShareStub(page, cfg) {
       };
       api.forceRefreshSession = function () {
         window.__forceRefreshCalls = (window.__forceRefreshCalls || 0) + 1;
-        if (cfg.refresh === 'offline') {
+        if (cfg.refresh === 'offline' || cfg.refresh === 'offline-retry') {
           var offline = new Error('Failed to fetch');
           offline.offline = true;
+          offline.name = 'AuthRetryableFetchError';
           return Promise.reject(offline);
         }
         if (cfg.refresh === 'fail' || cfg.refresh === 'fail-before-push') {
@@ -138,7 +155,11 @@ async function installShareStub(page, cfg) {
         return Promise.resolve(finish());
       };
       api.onAuth = function (fn) {
-        if (typeof fn === 'function') window.__authWatchers.push(fn);
+        if (typeof fn === 'function') {
+          window.__authWatchers.push(function (event, nextSession) {
+            fn(event, arguments.length > 1 ? nextSession : session);
+          });
+        }
       };
       api.profile = function () {
         return Promise.resolve({
@@ -399,8 +420,8 @@ async function installShareStub(page, cfg) {
   await signedIn.evaluate(function () {
     (window.__authWatchers || []).forEach(function (fn) { fn('SIGNED_IN'); });
   });
-  await signedIn.waitForFunction(function () { return window.__pushCalls.length === 2; }, { timeout: 8000 });
-  assert.strictEqual(await signedIn.evaluate(function () { return window.__pushCalls.length; }), 2, 'SIGNED_IN resumes a share push when sharing is already on');
+  await new Promise(function (resolve) { setTimeout(resolve, 800); });
+  assert.strictEqual(await signedIn.evaluate(function () { return window.__pushCalls.length; }), 1, 'repeat SIGNED_IN for the same user does not upload again');
   await signedIn.close();
 
   const signedInAnon = await open({
@@ -452,17 +473,13 @@ async function installShareStub(page, cfg) {
   await signInDuringRefresh.waitForFunction(function () { return window.__forceRefreshCalls >= 1; }, { timeout: 8000 });
   await signInDuringRefresh.evaluate(function () {
     (window.__authWatchers || []).forEach(function (fn) { fn('SIGNED_IN'); });
-    window.__releaseRefresh(true);
   });
-  await new Promise(function (resolve) { setTimeout(resolve, 1200); });
-  const afterStaleFail = await signInDuringRefresh.evaluate(function () { return window.__pushCalls.length; });
-  assert.ok(afterStaleFail >= 1, 'SIGNED_IN during refresh still attempts a share push');
-  await signInDuringRefresh.evaluate(function () {
-    (window.__authWatchers || []).forEach(function (fn) { fn('SIGNED_IN'); });
-  });
-  await signInDuringRefresh.waitForFunction(function (before) {
-    return window.__pushCalls.length > before;
-  }, { timeout: 8000 }, afterStaleFail);
+  await new Promise(function (resolve) { setTimeout(resolve, 400); });
+  assert.strictEqual(await signInDuringRefresh.evaluate(function () { return window.__forceRefreshCalls; }), 1, 'repeat SIGNED_IN during refresh does not start a second refresh');
+  await signInDuringRefresh.evaluate(function () { window.__releaseRefresh(); });
+  await signInDuringRefresh.waitForFunction(function () {
+    return window.__pushCalls.some(function (row) { return row.token === 'fresh-token'; });
+  }, { timeout: 8000 });
   await signInDuringRefresh.close();
 
   const offlineRefresh = await open({
@@ -511,6 +528,84 @@ async function installShareStub(page, cfg) {
   assert.deepStrictEqual(unrefreshable.__finished, [], 'unrefreshable 401 finishes zero supabase.co requests');
   assert.deepStrictEqual(unrefreshable.__denied, [], 'unrefreshable 401 emits zero live share_push 401 calls');
   await unrefreshable.close();
+
+  const deferredOffline = await open({
+    session: {
+      user: { id: 'guard-user', email: 'guard@example.com', role: 'authenticated' },
+      access_token: 'stale-token',
+      expires_at: Math.floor(Date.now() / 1000) + 3600
+    },
+    refresh: 'offline-retry',
+    offline: true,
+    pushErrorUntilRefresh: { message: 'JWT expired', status: 401, code: 'PGRST301' }
+  });
+  await deferredOffline.waitForFunction(function () { return window.__pushCalls.length >= 1; }, { timeout: 8000 });
+  await deferredOffline.waitForFunction(function () { return window.__refreshCalls >= 2; }, { timeout: 8000 });
+  const deferredRefreshCalls = await deferredOffline.evaluate(function () { return window.__refreshCalls; });
+  await new Promise(function (resolve) { setTimeout(resolve, 2500); });
+  assert.ok(await deferredOffline.evaluate(function (before) {
+    return window.__refreshCalls > before;
+  }, deferredRefreshCalls), 'offline refresh failure during a deferred retry keeps sharing retryable');
+  await deferredOffline.close();
+
+  const sameUserRefresh = await open({
+    session: {
+      user: { id: 'guard-user', email: 'guard@example.com', role: 'authenticated' },
+      access_token: 'stale-token',
+      expires_at: Math.floor(Date.now() / 1000) + 3600
+    },
+    refresh: 'hold',
+    pushErrorUntilRefresh: { message: 'JWT expired', status: 401, code: 'PGRST301' }
+  });
+  await sameUserRefresh.waitForFunction(function () { return window.__forceRefreshCalls >= 1; }, { timeout: 8000 });
+  await sameUserRefresh.evaluate(function () {
+    (window.__authWatchers || []).forEach(function (fn) { fn('SIGNED_IN'); });
+  });
+  await new Promise(function (resolve) { setTimeout(resolve, 500); });
+  assert.strictEqual(await sameUserRefresh.evaluate(function () { return window.__forceRefreshCalls; }), 1, 'repeat SIGNED_IN for the same user during refresh does not start a second refresh');
+  await sameUserRefresh.evaluate(function () { window.__releaseRefresh(); });
+  await sameUserRefresh.waitForFunction(function () {
+    return window.__pushCalls.some(function (row) { return row.token === 'fresh-token'; });
+  }, { timeout: 8000 });
+  await sameUserRefresh.close();
+
+  const newSignIn = await open({
+    session: {
+      user: { id: 'guard-user', email: 'guard@example.com', role: 'authenticated' },
+      access_token: 'real-looking-token'
+    },
+    pushError: { message: 'permission denied for function share_push', status: 401, code: '42501' }
+  });
+  await newSignIn.waitForFunction(function () { return window.__pushCalls.length === 1; }, { timeout: 8000 });
+  await newSignIn.evaluate(function () {
+    (window.__authWatchers || []).forEach(function (fn) { fn('SIGNED_IN'); });
+  });
+  await new Promise(function (resolve) { setTimeout(resolve, 800); });
+  assert.strictEqual(await newSignIn.evaluate(function () { return window.__pushCalls.length; }), 1, 'repeat SIGNED_IN for the same user does not resume a stopped share push');
+  await newSignIn.evaluate(function () {
+    (window.__authWatchers || []).forEach(function (fn) { fn('SIGNED_OUT', null); });
+  });
+  await new Promise(function (resolve) { setTimeout(resolve, 200); });
+  await newSignIn.evaluate(function () {
+    window.WBAuth.pushOwn = function (workouts, sessions) {
+      window.__pushCalls.push({
+        workouts: workouts,
+        sessions: sessions,
+        token: 'real-looking-token',
+        at: Date.now()
+      });
+      return Promise.resolve({ ok: true, workouts: (workouts || []).length, sessions: (sessions || []).length });
+    };
+    (window.__authWatchers || []).forEach(function (fn) {
+      fn('SIGNED_IN', {
+        user: { id: 'guard-user-2', email: 'guard2@example.com', role: 'authenticated' },
+        access_token: 'real-looking-token'
+      });
+    });
+  });
+  await newSignIn.waitForFunction(function () { return window.__pushCalls.length === 2; }, { timeout: 8000 });
+  assert.strictEqual(await newSignIn.evaluate(function () { return window.__pushCalls.length; }), 2, 'a real new sign-in after sharing stopped resumes sharing');
+  await newSignIn.close();
 
   const leak = await browser.newPage();
   await allow.stubAuth(leak, {

@@ -672,18 +672,33 @@
     // After the server rejects a token, refresh even when the client still
     // thinks the cached access token is valid.
     forceRefreshSession: function () {
+      function refreshFailure(err) {
+        var name = err && err.name;
+        var failed = new Error((err && err.message) || 'Sign in again');
+        if (name) failed.name = name;
+        if (err && err.code) failed.code = err.code;
+        if (err && typeof err.status === 'number') failed.status = err.status;
+        if (name === 'AuthRetryableFetchError' || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+          failed.offline = true;
+        } else {
+          failed.auth = true;
+        }
+        return failed;
+      }
+      function readRefresh(again) {
+        if (again && again.error) {
+          if (again.error.name === 'AuthRefreshDiscardedError') return api.session();
+          throw refreshFailure(again.error);
+        }
+        return (again && again.data && again.data.session) || null;
+      }
       return api.session().then(function (session) {
         if (!session) return null;
         return db().then(function (c) {
           if (!c.auth.refreshSession) return session;
-          return c.auth.refreshSession().then(function (again) {
-            if (again.error) {
-              var failed = new Error((again.error && again.error.message) || 'Sign in again');
-              if (/failed to fetch|network|timeout|load failed/i.test(failed.message)) failed.offline = true;
-              else failed.auth = true;
-              throw failed;
-            }
-            return (again.data && again.data.session) || null;
+          return c.auth.refreshSession().then(readRefresh, function (err) {
+            if (err && err.name === 'AuthRefreshDiscardedError') return api.session();
+            throw refreshFailure(err);
           });
         });
       });
