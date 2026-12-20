@@ -281,6 +281,7 @@ function tierProfile(membership) {
 
 async function preparePage(browser, url, profile, storageKey, storageValue) {
   const page = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(page);
   page.on('pageerror', function (err) { page.__errors.push(String(err)); });
   page.__errors = [];
   page.on('dialog', function (dialog) { dialog.accept(); });

@@ -176,6 +176,7 @@ async function shot(page, name) {
   const browser = await pp.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   const errors = [];
   const enthusiast = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(enthusiast);
   enthusiast.on('pageerror', function (err) { errors.push('enthusiast ' + err); });
   await enthusiast.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
   await stub(enthusiast, 'enthusiast');
@@ -185,6 +186,7 @@ async function shot(page, name) {
   await shot(enthusiast, 'home-before.png');
 
   const trainerOnly = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(trainerOnly);
   trainerOnly.on('pageerror', function (err) { errors.push('trainer ' + err); });
   await trainerOnly.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
   await stub(trainerOnly, 'trainer', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
@@ -205,6 +207,7 @@ async function shot(page, name) {
   await trainerOnly.close();
 
   const page = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(page);
   const dialogs = [];
   page.on('pageerror', function (err) { errors.push(String(err)); });
   page.on('dialog', function (dialog) {

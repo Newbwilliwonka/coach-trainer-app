@@ -7,6 +7,7 @@ const URL = process.argv[2] || 'http://127.0.0.1:8787/';
 (async () => {
   const b = await pp.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   const p = await b.newPage();
+  await require('./allow.js').blockLiveSupabase(p);
   await p.setViewport({ width: 412, height: 915, isMobile: true, deviceScaleFactor: 2 });
   const errs = [];
   p.on('pageerror', e => errs.push(String(e)));

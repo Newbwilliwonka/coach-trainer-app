@@ -63,6 +63,7 @@ function workout(name) {
   const browser = await pp.launch({ executablePath: chrome, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   const errors = [];
   const page = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(page);
   page.on('pageerror', function (err) { errors.push(String(err)); });
   await page.setViewport({ width: 390, height: 780, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
   await require('./allow.js').stubAuth(page, {

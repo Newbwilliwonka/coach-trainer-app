@@ -38,6 +38,7 @@ const names = { free_client: 'Free Client', enthusiast: 'Enthusiast', trainer: '
 
   async function open(row, hash) {
     const page = await browser.newPage();
+    await require('./allow.js').blockLiveSupabase(page);
     page.on('pageerror', function (err) { errs.push(String(err)); });
     await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
     await stubAuth(page, {
@@ -357,6 +358,7 @@ const names = { free_client: 'Free Client', enthusiast: 'Enthusiast', trainer: '
   await locked.close();
 
   const signedOut = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(signedOut);
   signedOut.on('pageerror', function (err) { errs.push(String(err)); });
   await stubAuth(signedOut, { session: null, profile: null });
   await signedOut.goto(URL + '#/', { waitUntil: 'domcontentloaded' });

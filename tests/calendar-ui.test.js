@@ -250,6 +250,7 @@ async function toastText(page) {
   }
 
   const phone = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(phone);
   watch(phone);
   await phone.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   await phone.setUserAgent(IPHONE_UA);
@@ -424,6 +425,7 @@ async function toastText(page) {
   await phone.waitForFunction(function () { return !document.getElementById('pv-gcal-sheet'); });
 
   const desktop = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(desktop);
   watch(desktop);
   await desktop.setViewport({ width: 1200, height: 800, isMobile: false, hasTouch: false, deviceScaleFactor: 1 });
   await desktop.setUserAgent(DESKTOP_UA, {
@@ -540,6 +542,7 @@ async function toastText(page) {
   await desktop.waitForSelector('.pv-week');
 
   const narrow = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(narrow);
   watch(narrow);
   await narrow.setViewport({ width: 390, height: 844, isMobile: false, hasTouch: false, deviceScaleFactor: 1 });
   await narrow.setUserAgent(DESKTOP_UA);
@@ -553,6 +556,7 @@ async function toastText(page) {
   assert.strictEqual(await narrow.$eval('#pv-gcal-connect', function (el) { return el.textContent; }), 'Connect Google Calendar');
 
   const widePhone = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(widePhone);
   watch(widePhone);
   await widePhone.setViewport({ width: 1200, height: 800, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
   await widePhone.setUserAgent(IPHONE_UA);
@@ -565,6 +569,7 @@ async function toastText(page) {
   assert.strictEqual(await widePhone.$eval('#pv-gcal-info', function (el) { return el.textContent; }), INFO);
 
   const android = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(android);
   watch(android);
   await android.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
   await android.setUserAgent(ANDROID_UA);
@@ -576,6 +581,7 @@ async function toastText(page) {
   await absent(android, '#pv-gcal-open');
 
   const ipad = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(ipad);
   watch(ipad);
   await ipad.setViewport({ width: 768, height: 1024, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
   await ipad.setUserAgent(IPAD_UA);
@@ -587,6 +593,7 @@ async function toastText(page) {
   await absent(ipad, '#pv-gcal-open');
 
   const ipadMac = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(ipadMac);
   watch(ipadMac);
   await ipadMac.setViewport({ width: 1024, height: 768, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
   await ipadMac.setUserAgent(MAC_UA, {
@@ -622,6 +629,7 @@ async function toastText(page) {
   await absent(ipadMac, '#pv-gcal-open');
 
   const uaData = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(uaData);
   watch(uaData);
   await uaData.setViewport({ width: 1200, height: 800, isMobile: false, hasTouch: false, deviceScaleFactor: 1 });
   await uaData.setUserAgent(DESKTOP_UA, {
@@ -674,6 +682,7 @@ async function toastText(page) {
 
   async function openFeedMode(feed, ua, viewport) {
     const page = await browser.newPage();
+    await require('./allow.js').blockLiveSupabase(page);
     watch(page);
     await page.setViewport(viewport);
     if (ua) await page.setUserAgent(ua);
@@ -729,6 +738,7 @@ async function toastText(page) {
   assert.ok((await sheetText(errorPhone)).indexOf('Sync now') === -1);
 
   const signedOut = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(signedOut);
   watch(signedOut);
   await signedOut.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   await require('./allow.js').stubAuth(signedOut, { session: null, profile: null });

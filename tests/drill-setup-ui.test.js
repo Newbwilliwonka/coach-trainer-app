@@ -22,6 +22,7 @@ function profile(membership, extra) {
 
 async function openTier(browser, membership, extra) {
   const page = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(page);
   const errors = [];
   page.on('pageerror', function (err) { errors.push(String(err)); });
   page.on('dialog', function (dialog) { dialog.dismiss(); });

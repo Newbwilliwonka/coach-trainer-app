@@ -20,6 +20,7 @@ function birthdayForAge(age) {
   fs.mkdirSync(ART, { recursive: true });
   const browser = await pp.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   const page = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(page);
   const errs = [];
   page.on('pageerror', function (err) { errs.push(String(err)); });
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });

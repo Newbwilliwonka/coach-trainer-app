@@ -30,6 +30,7 @@ data.workouts.push(w);
 (async () => {
   const b = await pp.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
   const p = await b.newPage();
+  await require('./allow.js').blockLiveSupabase(p);
   await p.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
   await require('./allow.js')(p);
   const errs = [];

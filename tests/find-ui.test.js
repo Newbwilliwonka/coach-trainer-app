@@ -16,6 +16,7 @@ const QUINN = '66666666-6666-4666-8666-666666666666';
   const chrome = process.env.CHROME || (fs.existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : '/usr/local/bin/google-chrome');
   const b = await pp.launch({ executablePath: chrome, args: ['--no-sandbox', '--hide-scrollbars'] });
   const p = await b.newPage();
+  await require('./allow.js').blockLiveSupabase(p);
   const errs = [];
   p.on('pageerror', function (e) { errs.push(String(e)); });
   p.on('dialog', function (d) { d.accept(); });

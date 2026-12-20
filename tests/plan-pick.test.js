@@ -21,6 +21,7 @@ assert.ok(appSrc.indexOf('WBAuth.startCheckout(plan)') !== -1);
   const errors = [];
   try {
     const page = await browser.newPage();
+    await require('./allow.js').blockLiveSupabase(page);
     page.on('pageerror', function (err) { errors.push(String(err)); });
     await page.setViewport({ width: 390, height: 844, isMobile: true, deviceScaleFactor: 1 });
     await stubAuth(page, { session: null, profile: null });
@@ -79,6 +80,7 @@ assert.ok(appSrc.indexOf('WBAuth.startCheckout(plan)') !== -1);
     assert.strictEqual(await page.evaluate(function () { return sessionStorage.getItem('wb.plan.pick'); }), 'trainer');
 
     const paying = await browser.newPage();
+    await require('./allow.js').blockLiveSupabase(paying);
     paying.on('pageerror', function (err) { errors.push(String(err)); });
     await stubAuth(paying, { session: null, profile: null });
     await paying.goto(URL + '#/signin', { waitUntil: 'domcontentloaded' });
@@ -112,6 +114,7 @@ assert.ok(appSrc.indexOf('WBAuth.startCheckout(plan)') !== -1);
     });
 
     const failed = await browser.newPage();
+    await require('./allow.js').blockLiveSupabase(failed);
     failed.on('pageerror', function (err) { errors.push(String(err)); });
     await stubAuth(failed, { session: null, profile: null });
     await failed.goto(URL + '#/signin', { waitUntil: 'domcontentloaded' });

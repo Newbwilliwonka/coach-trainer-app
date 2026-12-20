@@ -67,6 +67,7 @@ async function shot(page, name) {
   const circuit = savedCircuit('Evening class');
   const browser = await pp.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   const page = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(page);
   const errors = [];
   page.on('pageerror', function (err) { errors.push(String(err)); });
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });

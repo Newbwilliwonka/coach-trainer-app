@@ -24,6 +24,7 @@ const PIN = {
 
   async function boot(profile) {
     const p = await b.newPage();
+    await require('./allow.js').blockLiveSupabase(p);
     p.on('pageerror', function (e) { errs.push(String(e)); });
     await p.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
     await p.evaluateOnNewDocument(function (start) {

@@ -71,6 +71,7 @@ async function stub(page, extra) {
 
   const phone = { width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
   const editor = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(editor);
   editor.on('pageerror', function (err) { errors.push(String(err)); });
   await editor.setViewport(phone);
   await stub(editor, {
@@ -230,6 +231,7 @@ async function stub(page, extra) {
   await editor.waitForFunction(function () { return !document.getElementById('pv-sheet') && location.hash === '#/programs'; });
 
   const client = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(client);
   client.on('pageerror', function (err) { errors.push(String(err)); });
   await client.setViewport(phone);
   await stub(client, {
@@ -282,6 +284,7 @@ async function stub(page, extra) {
   });
 
   const trainer = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(trainer);
   trainer.on('pageerror', function (err) { errors.push(String(err)); });
   await trainer.setViewport(phone);
   await stub(trainer, {

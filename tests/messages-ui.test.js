@@ -190,6 +190,7 @@ function install(page, who) {
   const browser = await pp.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   const errs = [];
   const trainer = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(trainer);
   trainer.on('pageerror', function (e) { errs.push(String(e)); });
   await trainer.setViewport({ width: 412, height: 915, isMobile: true, deviceScaleFactor: 2 });
   await install(trainer, { id: T, email: 'kinisiathletics@gmail.com', membership: 'trainer' });
@@ -253,6 +254,7 @@ function install(page, who) {
   await trainer.waitForSelector('#thread-list');
 
   const client = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(client);
   client.on('pageerror', function (e) { errs.push('client ' + e); });
   await client.setViewport({ width: 412, height: 915, isMobile: true, deviceScaleFactor: 2 });
   await install(client, { id: C, email: 'ada@example.com', membership: 'free_client' });
@@ -407,6 +409,7 @@ function install(page, who) {
   await trainer.waitForSelector('[data-a=new]');
 
   const closed = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(closed);
   closed.on('pageerror', function (e) { errs.push('closed ' + e); });
   await closed.setViewport({ width: 412, height: 915, isMobile: true, deviceScaleFactor: 2 });
   await closed.evaluateOnNewDocument(function () {
@@ -431,6 +434,7 @@ function install(page, who) {
   await closed.waitForFunction(function () { return document.body.innerText.indexOf('Choose how you want to train') !== -1; });
 
   const signedOut = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(signedOut);
   signedOut.on('pageerror', function (e) { errs.push('out ' + e); });
   await signedOut.evaluateOnNewDocument(function () {
     var stub = { session: function () { return Promise.resolve(null); } };

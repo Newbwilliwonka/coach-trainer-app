@@ -109,6 +109,7 @@ async function sheetText(page) {
   const ua = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
 
   const off = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(off);
   watch(off);
   await off.setViewport(phone);
   await off.setUserAgent(ua);
@@ -139,6 +140,7 @@ async function sheetText(page) {
   await off.screenshot({ path: path.join(shots, 'gcal-not-connected.png') });
 
   const hang = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(hang);
   watch(hang);
   await hang.setViewport(phone);
   await hang.setUserAgent(ua);
@@ -152,6 +154,7 @@ async function sheetText(page) {
   assert.strictEqual(await hang.evaluate(function () { return window.__gcalConnects; }), 1);
 
   const on = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(on);
   watch(on);
   await on.setViewport(phone);
   await on.setUserAgent(ua);
@@ -212,6 +215,7 @@ async function sheetText(page) {
   assert.strictEqual(await on.$('#pv-gcal-status'), null);
 
   const again = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(again);
   watch(again);
   await again.setViewport(phone);
   await again.setUserAgent(ua);
@@ -224,6 +228,7 @@ async function sheetText(page) {
   assert.ok((await sheetText(again)).indexOf('Connect Google Calendar') !== -1);
 
   const returned = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(returned);
   watch(returned);
   await returned.setViewport(phone);
   await returned.setUserAgent(ua);

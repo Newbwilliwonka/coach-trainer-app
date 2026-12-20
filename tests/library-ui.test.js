@@ -49,6 +49,7 @@ data.workouts.push(w);
 (async () => {
   const b = await pp.launch({ executablePath: process.env.CHROME || '/usr/local/bin/google-chrome', args: ['--no-sandbox'] });
   const p = await b.newPage();
+  await require('./allow.js').blockLiveSupabase(p);
   await p.setViewport({ width: 390, height: 844, isMobile: true });
   await require('./allow.js')(p);
   await p.evaluateOnNewDocument(function (pressDesc, otherDesc) {

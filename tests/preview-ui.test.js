@@ -140,6 +140,7 @@ async function shareMode(page, mode) {
   });
   const errors = [];
   const desktop = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(desktop);
   desktop.on('pageerror', function (err) { errors.push(String(err)); });
   await desktop.setViewport({ width: 1200, height: 800, isMobile: false, hasTouch: false });
   await desktop.setUserAgent(DESKTOP_UA);
@@ -196,6 +197,7 @@ async function shareMode(page, mode) {
   assert.deepStrictEqual(helper, { iphone: true, android: true, ipadMac: true, mac: false, flag: true });
 
   const phone = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(phone);
   phone.on('pageerror', function (err) { errors.push(String(err)); });
   await phone.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   await phone.setUserAgent(IPHONE_UA);

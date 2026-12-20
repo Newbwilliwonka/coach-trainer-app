@@ -7,6 +7,7 @@ const URL = process.argv[2] || 'http://127.0.0.1:8787/';
 (async () => {
   const browser = await pp.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   const page = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(page);
   await page.goto(URL);
   await page.waitForFunction(function () { return window.WBAuth && window.WBAuth.saveProgramEntry; });
   const result = await page.evaluate(function () {

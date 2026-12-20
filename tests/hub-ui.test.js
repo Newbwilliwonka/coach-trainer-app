@@ -12,6 +12,7 @@ const ART = '/opt/cursor/artifacts';
   const chrome = process.env.CHROME || (fs.existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : '/usr/local/bin/google-chrome');
   const b = await pp.launch({ executablePath: chrome, args: ['--no-sandbox', '--hide-scrollbars'] });
   const p = await b.newPage();
+  await require('./allow.js').blockLiveSupabase(p);
   const errs = [];
   p.on('pageerror', function (e) { errs.push(String(e)); });
   p.on('dialog', function (d) { d.accept(); });

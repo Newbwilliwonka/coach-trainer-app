@@ -30,6 +30,7 @@ function profile(membership, extra) {
 
   async function open(row) {
     const page = await browser.newPage();
+    await require('./allow.js').blockLiveSupabase(page);
     page.on('pageerror', function (err) { errs.push(String(err)); });
     await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
     await stubAuth(page, {

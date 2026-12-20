@@ -15,6 +15,7 @@ const chosen = { membership: 'none', intended_plan: 'enthusiast' };
   const errs = [];
   async function open(session, profile) {
     const p = await b.newPage();
+    await require('./allow.js').blockLiveSupabase(p);
     p.on('pageerror', e => errs.push(String(e)));
     await p.setViewport({ width: 412, height: 915, isMobile: true, deviceScaleFactor: 2 });
     const opts = {};
@@ -214,6 +215,7 @@ const chosen = { membership: 'none', intended_plan: 'enthusiast' };
   await other.close();
 
   const fresh = await b.newPage();
+  await require('./allow.js').blockLiveSupabase(fresh);
   fresh.on('pageerror', e => errs.push(String(e)));
   await fresh.setViewport({ width: 390, height: 844, isMobile: true, deviceScaleFactor: 2 });
   await stubAuth(fresh, {
@@ -235,6 +237,7 @@ const chosen = { membership: 'none', intended_plan: 'enthusiast' };
   await fresh.screenshot({ path: '/tmp/signup-subscriptions-390.png' });
 
   const invited = await b.newPage();
+  await require('./allow.js').blockLiveSupabase(invited);
   invited.on('pageerror', e => errs.push(String(e)));
   await invited.setViewport({ width: 390, height: 844, isMobile: true, deviceScaleFactor: 2 });
   await stubAuth(invited, {
@@ -268,6 +271,7 @@ const chosen = { membership: 'none', intended_plan: 'enthusiast' };
   assert.strictEqual(await invited.$('#level-lock'), null);
 
   const client = await b.newPage();
+  await require('./allow.js').blockLiveSupabase(client);
   client.on('pageerror', e => errs.push(String(e)));
   client.on('dialog', d => d.dismiss());
   await client.setViewport({ width: 390, height: 844, isMobile: true, deviceScaleFactor: 2 });

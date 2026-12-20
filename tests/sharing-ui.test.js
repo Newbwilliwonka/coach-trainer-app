@@ -13,6 +13,7 @@ const E = '33333333-3333-4333-8333-333333333333';
   fs.mkdirSync(ART, { recursive: true });
   const browser = await pp.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   const page = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(page);
   await page.setViewport({ width: 412, height: 915, isMobile: true, deviceScaleFactor: 2 });
   const errs = [];
   page.on('pageerror', function (e) { errs.push(String(e)); });
@@ -32,7 +33,8 @@ const E = '33333333-3333-4333-8333-333333333333';
           : cfg.who === 'free'
             ? { id: C, email: 'ada@example.com' }
             : { id: E, email: cfg.builder ? 'kinisiathletics@gmail.com' : 'fan@example.com' };
-        return Promise.resolve({ user: person });
+        person.role = 'authenticated';
+        return Promise.resolve({ user: person, access_token: 'share-ui-session', token_type: 'bearer' });
       },
       profile: function () {
         var cfg = read();

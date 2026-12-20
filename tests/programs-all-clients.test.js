@@ -200,6 +200,7 @@ function remoteSession(clientId, programId, workoutId) {
   }];
 
   const trainer = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(trainer);
   trainer.on('pageerror', function (err) { errors.push('trainer ' + err); });
   trainer.on('dialog', function (dialog) { dialog.accept(); });
   await trainer.setViewport(phone);
@@ -611,6 +612,7 @@ function remoteSession(clientId, programId, workoutId) {
   ninaData.programs = [entry('nina1', NINA, ninaWo, '13:00', '14:00', 'solo')];
   ninaData.sessions = [];
   const client = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(client);
   client.on('pageerror', function (err) { errors.push('client ' + err); });
   await client.setViewport(phone);
   await stub(client, {

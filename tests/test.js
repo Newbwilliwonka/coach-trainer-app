@@ -149,7 +149,9 @@ console.log('MODEL OK');
 (async () => {
   const pp = require('puppeteer-core');
   const b = await pp.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
-  const p = await b.newPage(); await p.setViewport({ width: 390, height: 844, isMobile: true });
+  const p = await b.newPage();
+  await require('./allow.js').blockLiveSupabase(p);
+  await p.setViewport({ width: 390, height: 844, isMobile: true });
   await require('./allow.js')(p);
   const errs = []; p.on('pageerror', e => errs.push(e.message));
   p.on('dialog', dl => dl.type() === 'prompt' ? dl.accept('UI Test') : dl.accept());

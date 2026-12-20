@@ -65,6 +65,7 @@ const pp = require('puppeteer-core');
   const chrome = process.env.CHROME || (fs.existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : '/usr/local/bin/google-chrome');
   const browser = await pp.launch({ executablePath: chrome, args: ['--no-sandbox'] });
   const page = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(page);
   const seen = [];
   page.on('request', function (req) {
     if (req.resourceType() === 'script') seen.push(req.url());

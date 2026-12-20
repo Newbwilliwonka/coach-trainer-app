@@ -116,6 +116,7 @@ function plateOf() {
 
   const browser = await pp.launch({ executablePath: CHROME, args: ['--no-sandbox', '--hide-scrollbars'] });
   const page = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(page);
   const errors = [];
   page.on('pageerror', function (err) { errors.push(String(err)); });
   page.on('dialog', function (d) { return d.accept(); });

@@ -65,6 +65,7 @@ async function stub(page, extra) {
   base.workouts.push(lift, easy);
 
   const enthusiast = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(enthusiast);
   enthusiast.on('pageerror', function (err) { errors.push(String(err)); });
   enthusiast.on('dialog', function (dialog) {
     if (dialog.message().indexOf('Nothing is tracked') !== -1 || dialog.message().indexOf('Logged sets will be saved') !== -1) { dialog.accept(); return; }
@@ -544,6 +545,7 @@ async function stub(page, extra) {
   await enthusiast.waitForFunction(function () { return !document.getElementById('pv-sheet'); });
 
   const client = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(client);
   client.on('pageerror', function (err) { errors.push(String(err)); });
   await client.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
   await stub(client, {
@@ -690,6 +692,7 @@ async function stub(page, extra) {
   assert.strictEqual(await client.$('#pv-day-sheet .pv-presence'), null);
 
   const trainer = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(trainer);
   trainer.on('pageerror', function (err) { errors.push(String(err)); });
   await trainer.setViewport({ width: 1100, height: 900 });
   await stub(trainer, {
@@ -781,6 +784,7 @@ async function stub(page, extra) {
   assert.strictEqual((await trainer.$eval('#pv-cal', function (el) { return el.innerText; })).indexOf('My lift'), -1);
 
   const lone = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(lone);
   lone.on('pageerror', function (err) { errors.push(String(err)); });
   await lone.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
   await stub(lone, {
@@ -819,6 +823,7 @@ async function stub(page, extra) {
   });
 
   const link = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(link);
   link.on('pageerror', function (err) { errors.push(String(err)); });
   await stub(link, {
     profile: { id: 'allow-test', email: 'kinisiathletics@gmail.com', membership: 'enthusiast' },
@@ -844,6 +849,7 @@ async function stub(page, extra) {
     { id: 'c5', name: 'Eli Client', plan: 'Free Client' }
   ];
   const scrollPage = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(scrollPage);
   scrollPage.on('pageerror', function (err) { errors.push(String(err)); });
   await scrollPage.setViewport({ width: 1100, height: 800 });
   await stub(scrollPage, {

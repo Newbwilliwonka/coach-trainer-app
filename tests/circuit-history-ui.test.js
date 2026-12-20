@@ -14,6 +14,7 @@ const CHROME = process.env.CHROME || (fs.existsSync('/usr/bin/google-chrome') ? 
   fs.mkdirSync(OUT, { recursive: true });
   const browser = await pp.launch({ executablePath: CHROME, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   const page = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(page);
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   await page.setCacheEnabled(false);
   await page.goto(URL + '?shot=1#/history', { waitUntil: 'load' });

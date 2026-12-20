@@ -30,6 +30,7 @@ function exercise() {
     args: ['--no-sandbox', '--disable-dev-shm-usage']
   });
   const page = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(page);
   const errors = [];
   page.on('pageerror', function (err) { errors.push(String(err)); });
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
@@ -229,6 +230,7 @@ function exercise() {
 
   async function openCase(name) {
     var extra = await browser.newPage();
+    await require('./allow.js').blockLiveSupabase(extra);
     extra.on('pageerror', function (err) { errors.push(name + ' ' + String(err)); });
     await extra.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
     return extra;

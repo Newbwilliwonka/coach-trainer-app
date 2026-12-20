@@ -44,6 +44,7 @@ function fits(box) {
   const browser = await pp.launch({ executablePath: CHROME, args: ['--no-sandbox', '--hide-scrollbars'] });
   const errors = [];
   const page = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(page);
   page.on('pageerror', function (err) { errors.push(String(err)); });
   page.on('dialog', function (dialog) { return dialog.accept(); });
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
@@ -313,6 +314,7 @@ function fits(box) {
   assert.ok(logged.segments.every(function (seg) { return seg.ms !== 10000 && seg.ms !== 13000; }));
 
   const historyPage = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(historyPage);
   historyPage.on('pageerror', function (err) { errors.push(String(err)); });
   await historyPage.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   await require('./allow.js').stubAuth(historyPage, {
@@ -381,6 +383,7 @@ function fits(box) {
   await shot(historyPage, 'cardio-history.png');
 
   const dash = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(dash);
   dash.on('pageerror', function (err) { errors.push(String(err)); });
   await dash.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   await require('./allow.js').stubAuth(dash, {
@@ -456,6 +459,7 @@ function fits(box) {
   await shot(dash, 'cardio-dashboard.png');
 
   const free = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(free);
   free.on('pageerror', function (err) { errors.push(String(err)); });
   free.on('dialog', function (dialog) { return dialog.accept(); });
   await free.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });

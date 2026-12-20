@@ -144,6 +144,7 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
   const errors = [];
   try {
     const page = await browser.newPage();
+    await require('./allow.js').blockLiveSupabase(page);
     page.on('pageerror', function (err) { errors.push(String(err)); });
     await stubAuth(page, { session: null });
     await page.evaluateOnNewDocument(function () {
@@ -552,6 +553,7 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
     });
 
     const signedIn = await browser.newPage();
+    await require('./allow.js').blockLiveSupabase(signedIn);
     signedIn.on('pageerror', function (err) { errors.push(String(err)); });
     await stubAuth(signedIn);
     await signedIn.goto(URL, { waitUntil: 'domcontentloaded' });
@@ -583,6 +585,7 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
 
     async function neverShowsLanding(setup, url, ready) {
       const p = await browser.newPage();
+      await require('./allow.js').blockLiveSupabase(p);
       p.on('pageerror', function (err) { errors.push(String(err)); });
       await p.evaluateOnNewDocument(function () {
         window.__landingShown = false;

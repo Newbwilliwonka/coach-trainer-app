@@ -19,6 +19,7 @@ assert.ok(src.indexOf('updateUser({ password: password })') !== -1, 'updateUser'
   const errs = [];
   async function open(cfg) {
     const p = await b.newPage();
+    await require('./allow.js').blockLiveSupabase(p);
     p.on('pageerror', e => errs.push(String(e)));
     await p.setViewport({ width: 412, height: 915, isMobile: true, deviceScaleFactor: 2 });
     await p.evaluateOnNewDocument(function (cfg) {

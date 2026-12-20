@@ -1348,7 +1348,10 @@
       if (!Array.isArray(workouts) || !Array.isArray(sessions)) {
         return Promise.reject(new Error('Could not read workouts to share.'));
       }
-      return shareRpc('share_push', { p_workouts: workouts, p_sessions: sessions });
+      return api.session().then(function (session) {
+        if (!authenticatedShareSession(session)) return { skipped: true };
+        return shareRpc('share_push', { p_workouts: workouts, p_sessions: sessions });
+      });
     },
     clientStatus: function (clientId) { return shareRpc('share_status', { p_client: clientId }); },
     clientWorkouts: function (clientId) {
@@ -2427,9 +2430,18 @@
     var msg = (err && (err.message || err.details || err.hint)) || '';
     return /schema cache|could not find the function|PGRST202/i.test(msg);
   }
+  function authenticatedShareSession(session) {
+    if (!session || !session.user || !session.user.id) return false;
+    var user = session.user;
+    if (user.is_anonymous === true) return false;
+    var role = user.role || session.role || '';
+    if (role === 'anon' || role === 'anonymous') return false;
+    if (typeof session.access_token !== 'string' || !session.access_token) return false;
+    return true;
+  }
   function shareRpc(name, args) {
     return db().then(function (c) { return c.rpc(name, args || {}); }).then(function (res) {
-      if (res.error) throw shareError(res.error);
+      if (res.error) throw shareError(res.error, res);
       return res.data;
     });
   }
@@ -2548,12 +2560,18 @@
     if (/too long/i.test(msg)) return new Error('Certification details are too long.');
     return new Error(msg || 'Could not save verification.');
   }
-  function shareError(err) {
+  function shareError(err, res) {
     var msg = (err && (err.message || err.details || err.hint)) || '';
+    var out;
     if (/schema cache|could not find the function|does not exist|PGRST202|PGRST205|42P01|share_with_trainer|own_workouts|own_sessions/i.test(msg)) {
-      return new Error('Sharing workouts is not available yet. Apply the sharing SQL in the Supabase SQL editor.');
+      out = new Error('Sharing workouts is not available yet. Apply the sharing SQL in the Supabase SQL editor.');
+    } else {
+      out = new Error(msg || 'Could not update sharing.');
     }
-    return new Error(msg || 'Could not update sharing.');
+    if (err && err.code) out.code = err.code;
+    var status = (res && typeof res.status === 'number') ? res.status : (err && err.status);
+    if (typeof status === 'number') out.status = status;
+    return out;
   }
   function inviteError(err, res) {
     res = res || {};

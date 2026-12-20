@@ -16,6 +16,7 @@ const TIERS = ['free_client', 'enthusiast', 'trainer', 'master_trainer'];
 
   async function boot(profile) {
     const p = await b.newPage();
+    await require('./allow.js').blockLiveSupabase(p);
     p.on('pageerror', function (e) { errs.push(String(e)); });
     await p.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
     await p.evaluateOnNewDocument(function (start) {

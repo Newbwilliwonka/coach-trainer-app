@@ -77,6 +77,7 @@ function pngSize(buf) {
   const chrome = process.env.CHROME || (fs.existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : '/usr/local/bin/google-chrome');
   const browser = await pp.launch({ executablePath: chrome, args: ['--no-sandbox'] });
   const page = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(page);
   const errors = [];
   page.on('pageerror', function (err) { errors.push(String(err)); });
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });

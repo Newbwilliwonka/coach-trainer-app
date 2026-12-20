@@ -77,6 +77,7 @@ async function shot(page, name) {
   };
 
   const trainer = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(trainer);
   trainer.on('pageerror', function (err) { errors.push(String(err)); });
   trainer.on('request', function (req) {
     if (/supabase\.co/i.test(req.url())) errors.push('live database request ' + req.url());
@@ -433,6 +434,7 @@ async function shot(page, name) {
   await trainer.waitForFunction(function () { return location.hash === '#/tracking' && document.getElementById('client-pick'); });
 
   const free = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(free);
   free.on('pageerror', function (err) { errors.push('free ' + err); });
   await free.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   await require('./allow.js').stubAuth(free, {

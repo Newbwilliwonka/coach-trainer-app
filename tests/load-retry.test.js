@@ -67,6 +67,7 @@ function installAccount(page, queued) {
 (async function () {
   const browser = await pp.launch({ executablePath: chromePath(), args: ['--no-sandbox', '--hide-scrollbars'] });
   const page = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(page);
   const errors = [];
   page.on('pageerror', function (err) { errors.push(String(err)); });
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
@@ -107,6 +108,7 @@ function installAccount(page, queued) {
 
   await page.setRequestInterception(false);
   const profile = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(profile);
   profile.on('pageerror', function (err) { errors.push(String(err)); });
   await profile.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
   await installAccount(profile, false);
@@ -141,6 +143,7 @@ function installAccount(page, queued) {
   await profile.waitForSelector('#profile-sheet', { timeout: 8000 });
 
   const queued = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(queued);
   queued.on('pageerror', function (err) { errors.push(String(err)); });
   const circuitHits = [];
   queued.on('request', function (req) {
@@ -155,6 +158,7 @@ function installAccount(page, queued) {
   assert.ok(circuitHits.length >= 1, 'queued circuit history loads the module at startup');
 
   const empty = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(empty);
   empty.on('pageerror', function (err) { errors.push(String(err)); });
   const emptyHits = [];
   empty.on('request', function (req) {

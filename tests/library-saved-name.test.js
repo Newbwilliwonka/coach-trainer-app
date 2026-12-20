@@ -49,6 +49,7 @@ const pp = require('puppeteer-core');
     args: ['--no-sandbox', '--hide-scrollbars']
   });
   const p = await b.newPage();
+  await require('./allow.js').blockLiveSupabase(p);
   await p.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   await require('./allow.js')(p);
   await p.evaluateOnNewDocument(function (catalog) {

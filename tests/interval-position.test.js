@@ -7,6 +7,7 @@ const mk = o => M.normalizeExercise(M.newExercise(o));
 (async () => {
   const b = await pp.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
   const p = await b.newPage();
+  await require('./allow.js').blockLiveSupabase(p);
   await require('./allow.js')(p);
   const errs = []; p.on('pageerror', e => errs.push(String(e)));
   const wait = ms => new Promise(r => setTimeout(r, ms));

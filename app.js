@@ -789,7 +789,7 @@
   var shareState = window.WBSharing ? WBSharing.initialState() : null;
   var shareUser = '', shareLoadGen = 0, shareSaveGen = 0, linkShareChoice = true;
   var shareLookup = null, shareSessionFlight = false, shareRetryTimer = null, shareRetryWait = 1000;
-  var pushFlight = null, pushPending = false, pushTimer = null, pushWait = 1000;
+  var pushFlight = null, pushPending = false, pushTimer = null, pushWait = 1000, lastSharePushError = null;
   var COPY_RETURN = 'wb.copyReturn';
   function setCopyReturn(hash) {
     try {
@@ -2748,8 +2748,32 @@
   function stopPushRetry() {
     if (pushTimer) { clearTimeout(pushTimer); pushTimer = null; }
   }
+  function authenticatedShareSession(session) {
+    if (!session || !session.user || !session.user.id) return false;
+    var user = session.user;
+    if (user.is_anonymous === true) return false;
+    var role = user.role || session.role || '';
+    if (role === 'anon' || role === 'anonymous') return false;
+    if (typeof session.access_token !== 'string' || !session.access_token) return false;
+    return true;
+  }
+  function sharePushDenied(err) {
+    if (!err) return false;
+    var status = err.status || err.statusCode;
+    if (status === 401 || status === 403) return true;
+    var code = String(err.code || (err.cause && err.cause.code) || '');
+    if (code === '42501' || code === 'PGRST301') return true;
+    var msg = String((err && (err.message || err.details || err.hint)) || '');
+    return /\b401\b|\b403\b|\b42501\b|permission denied|jwt expired|invalid jwt|invalid claim|not authenticated|pgrst301/i.test(msg);
+  }
   function retrySharePush() {
     if (pushTimer || pushFlight || !pushPending) return;
+    if (sharePushDenied(lastSharePushError)) {
+      pushPending = false;
+      lastSharePushError = null;
+      stopPushRetry();
+      return;
+    }
     var wait = pushWait;
     pushWait = Math.min(pushWait * 2, 15000);
     pushTimer = setTimeout(function () {
@@ -2776,14 +2800,32 @@
     var body = WBSharing.payload(data, log);
     if (!body) { pushPending = true; return; }
     pushPending = false;
-    var run = Promise.resolve().then(function () { return WBAuth.pushOwn(body.workouts, body.sessions); });
-    pushFlight = run.then(function () {
+    var run = Promise.resolve().then(function () {
+      if (!WBAuth.session) return null;
+      return WBAuth.session();
+    }).then(function (session) {
+      if (!authenticatedShareSession(session)) return { skipped: true };
+      return WBAuth.pushOwn(body.workouts, body.sessions);
+    });
+    pushFlight = run.then(function (result) {
       pushFlight = null;
       pushWait = 1000;
+      lastSharePushError = null;
+      if (result && result.skipped) {
+        pushPending = false;
+        stopPushRetry();
+        return;
+      }
       if (shareState && shareState.busy) return;
       if (pushPending && WBSharing.shouldPush(shareState)) scheduleSharePush();
-    }, function () {
+    }, function (err) {
       pushFlight = null;
+      lastSharePushError = err || lastSharePushError;
+      if (sharePushDenied(err)) {
+        pushPending = false;
+        stopPushRetry();
+        return;
+      }
       if (shareState && shareState.busy) { pushPending = true; return; }
       if (!window.WBSharing || !WBSharing.shouldPush(shareState)) { pushPending = false; return; }
       pushPending = true;

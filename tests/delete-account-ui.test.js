@@ -34,6 +34,7 @@ const paid = { billing_status: 'active', stripe_customer_id: 'cus_paid', complim
 
   async function open(row, hash, hooks) {
     const page = await browser.newPage();
+    await require('./allow.js').blockLiveSupabase(page);
     page.on('pageerror', function (err) { errs.push(String(err)); });
     await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
     await stubAuth(page, {

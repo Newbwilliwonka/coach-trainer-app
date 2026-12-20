@@ -44,6 +44,7 @@ function profile(membership) {
   stored.workouts.push(workout);
 
   const page = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(page);
   page.on('pageerror', function (err) { errs.push(String(err)); });
   page.on('dialog', function (dialog) { dialog.accept('Phone workout'); });
   await page.setViewport({ width: 412, height: 915, isMobile: true, hasTouch: true });
@@ -140,6 +141,7 @@ function profile(membership) {
   for (let i = 0; i < tiers.length; i++) {
     const id = tiers[i];
     const view = await browser.newPage();
+    await require('./allow.js').blockLiveSupabase(view);
     view.on('pageerror', function (err) { errs.push(id + ' ' + err); });
     view.on('dialog', function (dialog) { dialog.accept('Phone workout'); });
     await view.setViewport({ width: 412, height: 915, isMobile: true, hasTouch: true });

@@ -416,6 +416,7 @@ async function shotEl(page, sel, file) {
   const phone = { width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
 
   const enthusiast = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(enthusiast);
   enthusiast.on('pageerror', function (err) { errors.push('enthusiast ' + err); });
   await enthusiast.setViewport(phone);
   await stub(enthusiast, {
@@ -553,6 +554,7 @@ async function shotEl(page, sel, file) {
   await shotEl(enthusiast, '.pv-week', path.join(ART, 'checks_week_desktop_860.png'));
 
   const free = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(free);
   free.on('pageerror', function (err) { errors.push('free ' + err); });
   await free.setViewport(phone);
   await stub(free, {
@@ -564,6 +566,7 @@ async function shotEl(page, sel, file) {
 
   async function bootTrainer(id, membership) {
     const page = await browser.newPage();
+    await require('./allow.js').blockLiveSupabase(page);
     page.on('pageerror', function (err) { errors.push(membership + ' ' + err); });
     await page.setViewport(phone);
     await stub(page, {

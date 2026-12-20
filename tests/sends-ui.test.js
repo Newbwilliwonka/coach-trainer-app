@@ -231,6 +231,7 @@ function armSlow() {
 
   const trainerCtx = await browser.createBrowserContext();
   const trainer = await trainerCtx.newPage();
+  await require('./allow.js').blockLiveSupabase(trainer);
   trainer.on('pageerror', function (e) { errs.push('trainer ' + e); });
   await trainer.setViewport({ width: 412, height: 915, isMobile: true, deviceScaleFactor: 2 });
   await install(trainer, { id: T, email: 'kinisiathletics@gmail.com', membership: 'trainer' });
@@ -609,6 +610,7 @@ function armSlow() {
 
   const enthusiastCtx = await browser.createBrowserContext();
   const enthusiast = await enthusiastCtx.newPage();
+  await require('./allow.js').blockLiveSupabase(enthusiast);
   enthusiast.on('pageerror', function (e) { errs.push('enthusiast ' + e); });
   enthusiast.on('dialog', function (d) { errs.push('dialog ' + d.message()); d.dismiss(); });
   await enthusiast.setViewport({ width: 412, height: 915, isMobile: true, deviceScaleFactor: 2 });
@@ -660,6 +662,7 @@ function armSlow() {
 
   const clientCtx = await browser.createBrowserContext();
   const client = await clientCtx.newPage();
+  await require('./allow.js').blockLiveSupabase(client);
   client.on('pageerror', function (e) { errs.push('client ' + e); });
   await client.setViewport({ width: 412, height: 915, isMobile: true, deviceScaleFactor: 2 });
   await install(client, { id: C, email: 'ada@example.com', membership: 'free_client' });
@@ -689,6 +692,7 @@ function armSlow() {
 
   const closedCtx = await browser.createBrowserContext();
   const closed = await closedCtx.newPage();
+  await require('./allow.js').blockLiveSupabase(closed);
   closed.on('pageerror', function (e) { errs.push('closed ' + e); });
   await closed.setViewport({ width: 412, height: 915, isMobile: true, deviceScaleFactor: 2 });
   await install(closed, { id: T, email: 'kinisiathletics@gmail.com', membership: 'trainer' }, { unavailable: true });
@@ -706,6 +710,7 @@ function armSlow() {
   box.profileDown = true;
   const unknownCtx = await browser.createBrowserContext();
   const unknown = await unknownCtx.newPage();
+  await require('./allow.js').blockLiveSupabase(unknown);
   unknown.on('pageerror', function (e) { errs.push('unknown ' + e); });
   await unknown.setViewport({ width: 412, height: 915, isMobile: true, deviceScaleFactor: 2 });
   await install(unknown, { id: E, email: 'hempled@gmail.com', membership: 'enthusiast', intended: 'enthusiast' }, { uncertainProfile: true });
@@ -728,6 +733,7 @@ function armSlow() {
   box.saves = [];
   const pendingCtx = await browser.createBrowserContext();
   const pending = await pendingCtx.newPage();
+  await require('./allow.js').blockLiveSupabase(pending);
   pending.on('pageerror', function (e) { errs.push('pending ' + e); });
   await pending.setViewport({ width: 412, height: 915, isMobile: true, deviceScaleFactor: 2 });
   await install(pending, { id: E, email: 'hempled@gmail.com', membership: 'enthusiast', intended: 'enthusiast' });

@@ -57,6 +57,7 @@ function titleState() {
     args: ['--no-sandbox', '--disable-dev-shm-usage']
   });
   const page = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(page);
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   const errors = [];
   const unexpected = [];

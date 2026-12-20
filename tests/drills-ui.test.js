@@ -47,6 +47,7 @@ function drills() {
 
 async function openTier(browser, membership, rows, extra) {
   const page = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(page);
   const errors = [];
   const dialogs = [];
   page.on('pageerror', function (err) { errors.push(String(err)); });

@@ -59,6 +59,7 @@ async function shot(page, name, full) {
 
 async function openPage(browser, cfg) {
   const page = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(page);
   page.__errors = [];
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   page.on('pageerror', function (err) { page.__errors.push(String(err)); });

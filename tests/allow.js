@@ -1,6 +1,95 @@
 // UI tests install a signed-in stub session before the page loads.
 // The default stub is a trainer profile. Pass session or profile to override it.
+// Headless Chrome must never call the live Supabase project.
+
+function isLiveSupabase(url) {
+  return /supabase\.co/i.test(String(url || ''));
+}
+
+async function blockLiveSupabase(page) {
+  if (!page || page.__wbBlockSupabase) return;
+  page.__wbBlockSupabase = true;
+  await page.evaluateOnNewDocument(function () {
+    function blocked(url) {
+      return /supabase\.co/i.test(String(url || ''));
+    }
+    function stubPush(api) {
+      if (!api || api.__uiPushOwnStub) return api;
+      api.__uiPushOwnStub = true;
+      api.pushOwn = function () {
+        return Promise.resolve({ ok: true, workouts: 0, sessions: 0 });
+      };
+      return api;
+    }
+    if (typeof window.fetch === 'function') {
+      var origFetch = window.fetch;
+      window.fetch = function (input, init) {
+        var url = typeof input === 'string' ? input : (input && input.url) || '';
+        if (blocked(url)) return Promise.reject(new TypeError('Failed to fetch'));
+        return origFetch.apply(this, arguments);
+      };
+    }
+    if (window.XMLHttpRequest && XMLHttpRequest.prototype) {
+      var origOpen = XMLHttpRequest.prototype.open;
+      var origSend = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.open = function (method, url) {
+        this.__wbBlockSupabase = blocked(url);
+        return origOpen.apply(this, arguments);
+      };
+      XMLHttpRequest.prototype.send = function () {
+        if (this.__wbBlockSupabase) {
+          var self = this;
+          setTimeout(function () {
+            try { self.dispatchEvent(new Event('error')); } catch (e) {}
+            if (typeof self.onerror === 'function') self.onerror(new Event('error'));
+          }, 0);
+          return;
+        }
+        return origSend.apply(this, arguments);
+      };
+    }
+    if (window.WebSocket) {
+      var OrigWS = window.WebSocket;
+      function WrappedWS(url, protocols) {
+        if (blocked(url)) throw new DOMException('Failed to construct WebSocket', 'SecurityError');
+        return protocols !== undefined ? new OrigWS(url, protocols) : new OrigWS(url);
+      }
+      WrappedWS.prototype = OrigWS.prototype;
+      WrappedWS.CONNECTING = OrigWS.CONNECTING;
+      WrappedWS.OPEN = OrigWS.OPEN;
+      WrappedWS.CLOSING = OrigWS.CLOSING;
+      WrappedWS.CLOSED = OrigWS.CLOSED;
+      window.WebSocket = WrappedWS;
+    }
+    if (navigator.sendBeacon) {
+      var origBeacon = navigator.sendBeacon.bind(navigator);
+      navigator.sendBeacon = function (url, data) {
+        if (blocked(url)) return false;
+        return origBeacon(url, data);
+      };
+    }
+    var current;
+    try { current = window.WBAuth; } catch (e) { current = undefined; }
+    Object.defineProperty(window, 'WBAuth', {
+      configurable: true,
+      enumerable: true,
+      get: function () { return current; },
+      set: function (v) { current = stubPush(v); }
+    });
+    if (current) stubPush(current);
+  });
+  try {
+    var client = await page.target().createCDPSession();
+    await client.send('Network.enable');
+    await client.send('Network.setBlockedURLs', {
+      urls: ['*supabase.co*', '*://*.supabase.co/*', '*://supabase.co/*']
+    });
+    page.__wbSupabaseCdp = client;
+  } catch (e) {}
+}
+
 async function stubAuth(page, opts) {
+  await blockLiveSupabase(page);
   var hasSession = opts && Object.prototype.hasOwnProperty.call(opts, 'session');
   var session = hasSession ? opts.session : { user: { id: 'allow-test', email: 'kinisiathletics@gmail.com' } };
   var hasProfile = opts && Object.prototype.hasOwnProperty.call(opts, 'profile');
@@ -34,6 +123,9 @@ async function stubAuth(page, opts) {
       api.googleCalendarStatus = function () {
         return Promise.resolve({ connected: false, calendar_summary: 'Coach Trainer', needs_reconnect: false });
       };
+      api.pushOwn = function () {
+        return Promise.resolve({ ok: true, workouts: 0, sessions: 0 });
+      };
       return api;
     }
     Object.defineProperty(window, 'WBAuth', {
@@ -47,3 +139,5 @@ async function stubAuth(page, opts) {
 function allowBuilder(page) { return stubAuth(page); }
 module.exports = allowBuilder;
 module.exports.stubAuth = stubAuth;
+module.exports.blockLiveSupabase = blockLiveSupabase;
+module.exports.isLiveSupabase = isLiveSupabase;

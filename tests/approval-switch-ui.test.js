@@ -13,6 +13,7 @@ const SHOTS = process.env.SHOTS || '';
   const b = await pp.launch({ executablePath: chrome, args: ['--no-sandbox', '--hide-scrollbars'] });
   async function open(mode, hash) {
     const p = await b.newPage();
+    await require('./allow.js').blockLiveSupabase(p);
     const errs = [];
     p.on('pageerror', function (e) { errs.push(String(e)); });
     await p.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });

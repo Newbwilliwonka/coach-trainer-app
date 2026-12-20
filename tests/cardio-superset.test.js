@@ -270,6 +270,7 @@ const near = (n, want, msg) => assert.ok(Math.abs(n - want) <= 2, (msg || '') + 
 
   const b = await pp.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--hide-scrollbars'] });
   const p = await b.newPage();
+  await require('./allow.js').blockLiveSupabase(p);
   await p.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
   await require('./allow.js')(p);
   const errs = [];

@@ -52,6 +52,7 @@ function actionsFor(id) {
   fs.mkdirSync(ART, { recursive: true });
   const b = await pp.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   const p = await b.newPage();
+  await require('./allow.js').blockLiveSupabase(p);
   await p.setViewport({ width: 412, height: 915, isMobile: true, deviceScaleFactor: 2 });
   await require('./allow.js').stubAuth(p, {
     session: { user: { id: 'allow-test', email: 'kinisiathletics@gmail.com' } },

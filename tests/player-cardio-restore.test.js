@@ -59,6 +59,7 @@ const data = M.emptyData();
 (async () => {
   const b = await pp.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--hide-scrollbars'] });
   const p = await b.newPage();
+  await require('./allow.js').blockLiveSupabase(p);
   await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
   await require('./allow.js')(p);
   const errs = [];

@@ -173,6 +173,7 @@ function entry(id, ownerId, wo, start, end, presence, when) {
   ];
 
   const trainer = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(trainer);
   trainer.on('pageerror', function (err) { errors.push('trainer ' + err); });
   await trainer.setViewport(desktop);
   await stub(trainer, {
@@ -305,6 +306,7 @@ function entry(id, ownerId, wo, start, end, presence, when) {
     startedAt: 1, endedAt: 2, results: [{ logged: true, name: 'Press' }]
   }];
   const free = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(free);
   free.on('pageerror', function (err) { errors.push('free ' + err); });
   await free.setViewport(desktop);
   await stub(free, {
@@ -335,6 +337,7 @@ function entry(id, ownerId, wo, start, end, presence, when) {
   joyData.workouts.push(open);
   joyData.programs = [entry('pg-open', JOY, open, '18:00', '19:00', 'solo', 'FUTURE')];
   const joy = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(joy);
   joy.on('pageerror', function (err) { errors.push('joy ' + err); });
   joy.on('dialog', function (dialog) {
     if (dialog.message().indexOf('End workout') !== -1 || dialog.message().indexOf('Logged sets') !== -1) { dialog.accept(); return; }

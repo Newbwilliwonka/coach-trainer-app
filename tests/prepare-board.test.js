@@ -22,6 +22,7 @@ function stations() {
     args: ['--no-sandbox', '--disable-dev-shm-usage', '--hide-scrollbars']
   });
   const page = await browser.newPage();
+  await require('./allow.js').blockLiveSupabase(page);
   const errors = [];
   page.on('pageerror', function (err) { errors.push(String(err)); });
   var manualN = 0;
