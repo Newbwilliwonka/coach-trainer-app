@@ -10,18 +10,18 @@ const pp = require('puppeteer-core');
 const URL = process.argv[2] || 'http://127.0.0.1:8787/';
 const OUT = process.env.SPEED_SHOTS || '/opt/cursor/artifacts';
 
-function profile(membership) {
-  return {
+function profile(membership, extra) {
+  return Object.assign({
     id: 'allow-test',
     email: 'coach@example.com',
     membership: membership,
     intended_plan: membership,
     display_name: 'Coach Lee',
     access_approved: true
-  };
+  }, extra || {});
 }
 
-async function openTier(browser, membership) {
+async function openTier(browser, membership, extra) {
   const page = await browser.newPage();
   await require('./allow.js').blockLiveSupabase(page);
   const errors = [];
@@ -29,8 +29,8 @@ async function openTier(browser, membership) {
   page.on('dialog', function (dialog) { dialog.dismiss(); });
   await page.setViewport({ width: 412, height: 915, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
   await require('./allow.js').stubAuth(page, {
-    profile: profile(membership),
-    session: { user: { id: 'allow-test', email: 'coach@example.com' } }
+    profile: profile(membership, extra),
+    session: { user: { id: 'allow-test', email: (extra && extra.email) || 'coach@example.com' } }
   });
   const seeded = M.emptyData();
   const lift = M.newWorkout('Morning lift');
@@ -282,10 +282,9 @@ async function layout(page) {
   assert.ok(lead.send.left >= lead.neu.right - 1);
   assert.ok(Math.abs(lead.send.top - lead.neu.top) < 2);
   assert.strictEqual(lead.workouts, 'Saved workouts');
-  assert.strictEqual(lead.drills, 'Saved drills');
-  assert.strictEqual(lead.emptyDrills, 'No drills yet.');
+  assert.strictEqual(lead.drills, '');
+  assert.strictEqual(lead.emptyDrills, '');
   assert.ok(lead.workoutsTop < lead.cardTop);
-  assert.ok(lead.drillsTop > lead.cardBottom);
   assert.ok(lead.tileScroll <= 1);
   assert.ok(lead.actionScroll <= 1);
   assert.strictEqual(lead.titleSelect, 'none');
@@ -307,20 +306,48 @@ async function layout(page) {
   assert.strictEqual(await master.evaluate(function () { return location.hash; }), '#/workouts');
   assert.strictEqual(await master.$('#drill-name'), null);
   assert.strictEqual(await master.$('#level-note'), null);
+  assert.strictEqual(await master.$('#saved-drills'), null);
   await master.evaluate(function () { location.hash = '#/drills/new'; });
-  await master.waitForSelector('#drill-name');
-  assert.strictEqual(await master.evaluate(function () { return location.hash; }), '#/drills/new');
-  assert.strictEqual(await master.$eval('#title', function (el) { return el.textContent; }), 'New drill');
-  assert.strictEqual(await master.$('#level-note'), null);
-  assert.strictEqual(await master.$('#drill-save-new'), null);
-  assert.ok(await master.$('#drill-save'));
-  await master.screenshot({ path: path.join(OUT, 'workouts-master-setup-412.png') });
-  await master.click('#back');
-  await master.waitForSelector('#circuits-open');
+  await master.waitForFunction(function () { return location.hash === '#/workouts' && !!document.getElementById('saved-workouts-label'); });
+  assert.strictEqual(await master.$('#drill-name'), null);
+  await master.evaluate(function () { location.hash = '#/drills/dddddddd-dddd-4ddd-8ddd-000000000099/setup'; });
+  await master.waitForFunction(function () { return location.hash === '#/workouts' && !!document.getElementById('saved-workouts-label'); });
+  assert.strictEqual(await master.$('#drill-name'), null);
   await master.click('#circuits-open');
   await master.waitForFunction(function () { return location.hash.indexOf('#/circuits') === 0; });
   assert.strictEqual(master.__errors.length, 0, master.__errors.join('\n'));
   await master.close();
+
+  const owner = await openTier(browser, 'master_trainer', { email: '  KinisiAthletics@gmail.com  ' });
+  const live = await layout(owner);
+  assert.deepStrictEqual(live.ids, ['circuits-open', 'speed-skills-open']);
+  assert.strictEqual(live.speed.text, 'Speed Skills Master Trainer');
+  assert.strictEqual(live.soon, null);
+  assert.strictEqual(live.workouts, 'Saved workouts');
+  assert.strictEqual(live.drills, 'Saved drills');
+  assert.strictEqual(live.emptyDrills, 'No drills yet.');
+  assert.ok(live.workoutsTop < live.cardTop);
+  assert.ok(live.drillsTop > live.cardBottom);
+  await owner.screenshot({ path: path.join(OUT, 'workouts-owner-412.png') });
+  await owner.click('#speed-skills-open');
+  await owner.waitForSelector('#drill-name');
+  assert.strictEqual(await owner.evaluate(function () { return location.hash; }), '#/drills/new');
+  assert.strictEqual(await owner.$eval('#title', function (el) { return el.textContent; }), 'New drill');
+  assert.strictEqual(await owner.$('#level-note'), null);
+  assert.strictEqual(await owner.$('#drill-save-new'), null);
+  assert.ok(await owner.$('#drill-save'));
+  await owner.screenshot({ path: path.join(OUT, 'workouts-owner-setup-412.png') });
+  await owner.click('#back');
+  await owner.waitForSelector('#circuits-open');
+  await owner.evaluate(function () { location.hash = '#/drills/dddddddd-dddd-4ddd-8ddd-000000000099/setup'; });
+  await owner.waitForFunction(function () { return location.hash.indexOf('/setup') !== -1 && !!document.getElementById('drill-setup'); });
+  assert.strictEqual(await owner.evaluate(function () { return location.hash; }), '#/drills/dddddddd-dddd-4ddd-8ddd-000000000099/setup');
+  await owner.click('#back');
+  await owner.waitForSelector('#saved-drills-label');
+  await owner.click('#circuits-open');
+  await owner.waitForFunction(function () { return location.hash.indexOf('#/circuits') === 0; });
+  assert.strictEqual(owner.__errors.length, 0, owner.__errors.join('\n'));
+  await owner.close();
 
   await browser.close();
 })().catch(function (err) {

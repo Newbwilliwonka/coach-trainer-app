@@ -113,7 +113,7 @@ async function tapYard(page, x, y) {
   assert.strictEqual(await free.$('#speed-skills-open'), null);
   await free.screenshot({ path: path.join(OUT, 'setup-free-390.png') });
   await free.evaluate(function () { location.hash = '#/drills/new'; });
-  await free.waitForSelector('#level-note');
+  await free.waitForFunction(function () { return location.hash === '#/workouts' && !!document.getElementById('saved-workouts-label'); });
   assert.strictEqual(await free.$('#drill-name'), null);
   await free.close();
 
@@ -121,7 +121,7 @@ async function tapYard(page, x, y) {
   assert.strictEqual(await enthusiast.$('#speed-skills-open'), null);
   await enthusiast.screenshot({ path: path.join(OUT, 'setup-enthusiast-390.png') });
   await enthusiast.evaluate(function () { location.hash = '#/drills/new'; });
-  await enthusiast.waitForSelector('#level-note');
+  await enthusiast.waitForFunction(function () { return location.hash === '#/workouts' && !!document.getElementById('saved-workouts-label'); });
   assert.strictEqual(await enthusiast.$('#drill-name'), null);
   await enthusiast.close();
 
@@ -136,6 +136,10 @@ async function tapYard(page, x, y) {
   assert.strictEqual(await trainer.evaluate(function () { return location.hash; }), '#/workouts');
   assert.strictEqual(await trainer.$('#drill-name'), null);
   assert.strictEqual(await trainer.$('#level-note'), null);
+  assert.ok(await trainer.$('#speed-skills-open .speed-soon'));
+  await trainer.evaluate(function () { location.hash = '#/drills/new'; });
+  await trainer.waitForFunction(function () { return location.hash === '#/workouts' && !!document.getElementById('saved-workouts-label'); });
+  assert.strictEqual(await trainer.$('#drill-name'), null);
   await trainer.screenshot({ path: path.join(OUT, 'setup-trainer-upgrade-390.png') });
   await trainer.close();
 
@@ -146,30 +150,37 @@ async function tapYard(page, x, y) {
   await waiting.screenshot({ path: path.join(OUT, 'setup-waiting-390.png') });
   await waiting.close();
 
-  const admin = await openTier(browser, 'trainer', { email: 'kinisiathletics@gmail.com' });
-  await admin.waitForSelector('#speed-skills-open');
-  await admin.tap('#speed-skills-open');
-  await admin.waitForFunction(function () {
+  const otherMaster = await openTier(browser, 'master_trainer');
+  await otherMaster.waitForSelector('#speed-skills-open');
+  assert.ok(await otherMaster.$('#speed-skills-open .speed-soon'));
+  await otherMaster.tap('#speed-skills-open');
+  await otherMaster.waitForFunction(function () {
     var toast = document.getElementById('toast');
     return toast && toast.classList.contains('show') && toast.textContent === 'Speed Skills is coming soon';
   });
-  assert.strictEqual(await admin.evaluate(function () { return location.hash; }), '#/workouts');
-  assert.strictEqual(await admin.$('#drill-name'), null);
-  await admin.evaluate(function () { location.hash = '#/drills/new'; });
+  assert.strictEqual(await otherMaster.evaluate(function () { return location.hash; }), '#/workouts');
+  assert.strictEqual(await otherMaster.$('#saved-drills'), null);
+  await otherMaster.evaluate(function () { location.hash = '#/drills/new'; });
+  await otherMaster.waitForFunction(function () { return location.hash === '#/workouts' && !!document.getElementById('saved-workouts-label'); });
+  assert.strictEqual(await otherMaster.$('#drill-name'), null);
+  await otherMaster.evaluate(function () { location.hash = '#/drills/dddddddd-dddd-4ddd-8ddd-000000000099/setup'; });
+  await otherMaster.waitForFunction(function () { return location.hash === '#/workouts' && !!document.getElementById('saved-workouts-label'); });
+  assert.strictEqual(await otherMaster.$('#drill-name'), null);
+  await otherMaster.close();
+
+  const admin = await openTier(browser, 'trainer', { email: 'kinisiathletics@gmail.com' });
+  await admin.waitForSelector('#speed-skills-open');
+  assert.strictEqual(await admin.$('#speed-skills-open .speed-soon'), null);
+  await admin.tap('#speed-skills-open');
   await admin.waitForSelector('#drill-name');
   assert.strictEqual(await admin.evaluate(function () { return location.hash; }), '#/drills/new');
   assert.strictEqual(await admin.$('#level-note'), null);
   await admin.close();
 
-  const page = await openTier(browser, 'master_trainer');
+  const page = await openTier(browser, 'master_trainer', { email: 'kinisiathletics@gmail.com' });
   await page.waitForSelector('#speed-skills-open');
+  assert.strictEqual(await page.$('#speed-skills-open .speed-soon'), null);
   await page.tap('#speed-skills-open');
-  await page.waitForFunction(function () {
-    var toast = document.getElementById('toast');
-    return toast && toast.classList.contains('show') && toast.textContent === 'Speed Skills is coming soon';
-  });
-  assert.strictEqual(await page.evaluate(function () { return location.hash; }), '#/workouts');
-  await page.evaluate(function () { location.hash = '#/drills/new'; });
   await page.waitForSelector('#drill-canvas');
   await page.waitForFunction(function () {
     return window.WBDrills && WBDrills.snapshot && WBDrills.snapshot().zoom > 0;
