@@ -24,6 +24,11 @@ assert.ok(appSrc.indexOf('sharePushRefreshFailed(err)') !== -1, 'failed session 
 assert.ok(appSrc.indexOf("event === 'TOKEN_REFRESHED'") !== -1, 'TOKEN_REFRESHED retries a pending share push');
 assert.ok(appSrc.indexOf("event === 'SIGNED_IN'") !== -1, 'SIGNED_IN resumes sharing after a same-tab sign-in');
 assert.ok(appSrc.indexOf('if (pushAuthStopped || !pushAuthDeferred) return;') !== -1, 'TOKEN_REFRESHED does not restart stopped or idle share pushes');
+assert.ok(appSrc.indexOf('pushAuthEpoch = 0') !== -1, 'share_push tracks an auth epoch');
+assert.ok(appSrc.indexOf('if (pushFlight || pushAuthRefreshFlight) { pushPending = true; return; }') !== -1, 'overlapping share_push waits for an in-flight refresh');
+assert.ok(appSrc.indexOf('if (epoch !== pushAuthEpoch) return;') !== -1, 'stale refresh handlers cannot stop a newer sign-in');
+assert.ok(appSrc.indexOf('function sharePushRefreshOffline(err)') !== -1, 'offline refresh failures stay retryable');
+assert.ok(appSrc.indexOf('resumeSharePushIfNeeded()') !== -1, 'online and visibility resume a deferred share push');
 assert.ok(authSrc.indexOf('forceRefreshSession: function ()') !== -1, 'auth can force a session refresh after a rejected token');
 assert.ok(appSrc.indexOf("code === '42501'") !== -1, 'denied handler covers Postgres 42501');
 assert.ok(authSrc.indexOf('if (!authenticatedShareSession(session)) return { skipped: true };') !== -1, 'pushOwn skips share_push without a real session');
@@ -97,19 +102,40 @@ async function installShareStub(page, cfg) {
       };
       api.forceRefreshSession = function () {
         window.__forceRefreshCalls = (window.__forceRefreshCalls || 0) + 1;
+        if (cfg.refresh === 'offline') {
+          var offline = new Error('Failed to fetch');
+          offline.offline = true;
+          return Promise.reject(offline);
+        }
         if (cfg.refresh === 'fail' || cfg.refresh === 'fail-before-push') {
           var failed = new Error('Sign in again');
           failed.auth = true;
           return Promise.reject(failed);
         }
-        if (cfg.refresh === 'after-fail' || cfg.refresh === 'ok' || cfg.refresh === 'force') {
-          session = {
-            user: session.user,
-            access_token: 'fresh-token',
-            expires_at: Math.floor(Date.now() / 1000) + 3600
-          };
+        function finish() {
+          if (cfg.refresh === 'after-fail' || cfg.refresh === 'ok' || cfg.refresh === 'force' || cfg.refresh === 'hold') {
+            session = {
+              user: session.user,
+              access_token: 'fresh-token',
+              expires_at: Math.floor(Date.now() / 1000) + 3600
+            };
+          }
+          return session;
         }
-        return Promise.resolve(session);
+        if (cfg.refresh === 'hold') {
+          return new Promise(function (resolve, reject) {
+            window.__releaseRefresh = function (fail) {
+              if (fail) {
+                var failed = new Error('Sign in again');
+                failed.auth = true;
+                reject(failed);
+                return;
+              }
+              resolve(finish());
+            };
+          });
+        }
+        return Promise.resolve(finish());
       };
       api.onAuth = function (fn) {
         if (typeof fn === 'function') window.__authWatchers.push(fn);
@@ -387,6 +413,71 @@ async function installShareStub(page, cfg) {
   await new Promise(function (resolve) { setTimeout(resolve, 800); });
   assert.deepStrictEqual(await signedInAnon.evaluate(function () { return window.__pushCalls; }), [], 'SIGNED_IN does not push for an anonymous session');
   await signedInAnon.close();
+
+  const overlap = await open({
+    session: {
+      user: { id: 'guard-user', email: 'guard@example.com', role: 'authenticated' },
+      access_token: 'stale-token',
+      expires_at: Math.floor(Date.now() / 1000) + 3600
+    },
+    refresh: 'hold',
+    pushErrorUntilRefresh: { message: 'JWT expired', status: 401, code: 'PGRST301' }
+  });
+  await overlap.waitForFunction(function () { return window.__forceRefreshCalls >= 1; }, { timeout: 8000 });
+  await overlap.click('[data-a="open"][data-id="wo_guard"]');
+  await overlap.waitForSelector('#wo-name');
+  await overlap.click('#wo-name');
+  await overlap.waitForSelector('#wo-name-input');
+  await overlap.evaluate(function () {
+    var input = document.getElementById('wo-name-input');
+    input.value = 'Guard overlap';
+    input.blur();
+  });
+  await new Promise(function (resolve) { setTimeout(resolve, 400); });
+  await overlap.evaluate(function () { window.__releaseRefresh(); });
+  await overlap.waitForFunction(function () {
+    return window.__pushCalls.some(function (row) { return row.token === 'fresh-token'; });
+  }, { timeout: 8000 });
+  await overlap.close();
+
+  const signInDuringRefresh = await open({
+    session: {
+      user: { id: 'guard-user', email: 'guard@example.com', role: 'authenticated' },
+      access_token: 'stale-token',
+      expires_at: Math.floor(Date.now() / 1000) + 3600
+    },
+    refresh: 'hold',
+    pushErrorUntilRefresh: { message: 'JWT expired', status: 401, code: 'PGRST301' }
+  });
+  await signInDuringRefresh.waitForFunction(function () { return window.__forceRefreshCalls >= 1; }, { timeout: 8000 });
+  await signInDuringRefresh.evaluate(function () {
+    (window.__authWatchers || []).forEach(function (fn) { fn('SIGNED_IN'); });
+    window.__releaseRefresh(true);
+  });
+  await new Promise(function (resolve) { setTimeout(resolve, 1200); });
+  const afterStaleFail = await signInDuringRefresh.evaluate(function () { return window.__pushCalls.length; });
+  assert.ok(afterStaleFail >= 1, 'SIGNED_IN during refresh still attempts a share push');
+  await signInDuringRefresh.evaluate(function () {
+    (window.__authWatchers || []).forEach(function (fn) { fn('SIGNED_IN'); });
+  });
+  await signInDuringRefresh.waitForFunction(function (before) {
+    return window.__pushCalls.length > before;
+  }, { timeout: 8000 }, afterStaleFail);
+  await signInDuringRefresh.close();
+
+  const offlineRefresh = await open({
+    session: {
+      user: { id: 'guard-user', email: 'guard@example.com', role: 'authenticated' },
+      access_token: 'stale-token',
+      expires_at: Math.floor(Date.now() / 1000) + 3600
+    },
+    refresh: 'offline',
+    pushErrorUntilRefresh: { message: 'JWT expired', status: 401, code: 'PGRST301' }
+  });
+  await offlineRefresh.waitForFunction(function () { return window.__pushCalls.length >= 1; }, { timeout: 8000 });
+  await new Promise(function (resolve) { setTimeout(resolve, 2500); });
+  assert.ok(await offlineRefresh.evaluate(function () { return window.__pushCalls.length >= 2; }), 'offline refresh failure retries instead of stopping sharing');
+  await offlineRefresh.close();
 
   const stoppedRefresh = await open({
     session: {
