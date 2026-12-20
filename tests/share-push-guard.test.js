@@ -16,8 +16,9 @@ assert.ok(appSrc.indexOf('function authenticatedShareSession(session)') !== -1, 
 assert.ok(appSrc.indexOf('if (!authenticatedShareSession(session)) return { skipped: true };') !== -1, 'app.js skips share_push without a real session');
 assert.ok(appSrc.indexOf('function sharePushDenied(err)') !== -1, 'app.js recognizes denied share_push errors');
 assert.ok(appSrc.indexOf('function sharePushAuthExpired(err)') !== -1, 'app.js recognizes expired share_push auth');
-assert.ok(appSrc.indexOf('if (sharePushDenied(err) || sharePushDeadAuth(err) || sharePushAuthExpired(err))') !== -1, 'share_push error handler stops on denied or dead auth');
-assert.ok(appSrc.indexOf('return refreshAndRetrySharePush(body);') !== -1, 'share_push 401 recovery forces one refresh and retries');
+assert.ok(appSrc.indexOf('if (sharePushDenied(err))') !== -1, 'share_push error handler stops on denied errors before offline retry');
+assert.ok(appSrc.indexOf('if (sharePushDeadAuth(err) || sharePushAuthExpired(err))') !== -1, 'share_push error handler stops on dead or expired auth');
+assert.ok(appSrc.indexOf('return refreshAndRetrySharePush(body, gen);') !== -1, 'share_push 401 recovery forces one refresh and retries');
 assert.ok(appSrc.indexOf('WBAuth.freshSession || WBAuth.session') !== -1, 'share_push reads a refreshable session');
 assert.ok(appSrc.indexOf('WBAuth.forceRefreshSession') !== -1, 'share_push 401 recovery forces a real session refresh');
 assert.ok(appSrc.indexOf('function sharePushTemporary(err)') !== -1, 'temporary share_push failures stay retryable');
@@ -25,7 +26,7 @@ assert.ok(appSrc.indexOf("event === 'TOKEN_REFRESHED'") !== -1, 'TOKEN_REFRESHED
 assert.ok(appSrc.indexOf("event === 'SIGNED_IN'") !== -1, 'SIGNED_IN resumes sharing after a same-tab sign-in');
 assert.ok(appSrc.indexOf("event === 'SIGNED_OUT'") !== -1, 'SIGNED_OUT resets share_push auth state');
 assert.ok(appSrc.indexOf('if (pushAuthStopped || !pushAuthDeferred) return;') !== -1, 'TOKEN_REFRESHED does not restart stopped or idle share pushes');
-assert.ok(appSrc.indexOf("var pushAuthDeferred = false, pushAuthStopped = false, pushShareUser = '';") !== -1, 'share_push keeps retry-later, stopped, and last user state');
+assert.ok(appSrc.indexOf("var pushAuthDeferred = false, pushAuthStopped = false, pushShareUser = '', pushGen = 0;") !== -1, 'share_push keeps retry-later, stopped, last user, and generation state');
 assert.ok(appSrc.indexOf('if (pushFlight) { pushPending = true; return; }') !== -1, 'overlapping share_push waits for the in-flight push or refresh');
 assert.ok(appSrc.indexOf('var sameUser = !!(nextUser && pushShareUser && nextUser === pushShareUser);') !== -1, 'repeat SIGNED_IN compares the event user with the last known user');
 assert.ok(appSrc.indexOf('if (sharePushTemporary(err))') !== -1, 'offline and temporary failures stay retryable');
@@ -88,6 +89,7 @@ async function installShareStub(page, cfg) {
       api.__guardStub = true;
       api.TURNSTILE_SITE_KEY = '';
       api.session = function () { return Promise.resolve(session); };
+      window.__setShareSession = function (next) { session = next; };
       api.freshSession = function () {
         window.__refreshCalls += 1;
         if (cfg.refresh === 'fail-before-push') {
@@ -180,8 +182,23 @@ async function installShareStub(page, cfg) {
           workouts: workouts,
           sessions: sessions,
           token: session && session.access_token,
+          user: session && session.user && session.user.id,
           at: Date.now()
         });
+        if (cfg.holdPush && window.__pushCalls.length === 1) {
+          return new Promise(function (resolve, reject) {
+            window.__releasePush = function (fail) {
+              if (fail) {
+                var held = new Error(fail.message || 'permission denied for function share_push');
+                if (fail.status) held.status = fail.status;
+                if (fail.code) held.code = fail.code;
+                reject(held);
+                return;
+              }
+              resolve({ ok: true, workouts: (workouts || []).length, sessions: (sessions || []).length });
+            };
+          });
+        }
         if (cfg.pushErrorUntilRefresh && (!session || session.access_token !== 'fresh-token')) {
           var expired = new Error(cfg.pushErrorUntilRefresh.message);
           if (cfg.pushErrorUntilRefresh.status) expired.status = cfg.pushErrorUntilRefresh.status;
@@ -606,6 +623,71 @@ async function installShareStub(page, cfg) {
   await newSignIn.waitForFunction(function () { return window.__pushCalls.length === 2; }, { timeout: 8000 });
   assert.strictEqual(await newSignIn.evaluate(function () { return window.__pushCalls.length; }), 2, 'a real new sign-in after sharing stopped resumes sharing');
   await newSignIn.close();
+
+  const staleAccount = await open({
+    session: {
+      user: { id: 'guard-user', email: 'guard@example.com', role: 'authenticated' },
+      access_token: 'account-a-token'
+    },
+    holdPush: true
+  });
+  await staleAccount.waitForFunction(function () { return window.__pushCalls.length === 1 && typeof window.__releasePush === 'function'; }, { timeout: 8000 });
+  await staleAccount.evaluate(function () {
+    (window.__authWatchers || []).forEach(function (fn) { fn('SIGNED_OUT', null); });
+  });
+  await new Promise(function (resolve) { setTimeout(resolve, 50); });
+  await staleAccount.evaluate(function () {
+    window.__setShareSession({
+      user: { id: 'guard-user-2', email: 'guard2@example.com', role: 'authenticated' },
+      access_token: 'account-b-token'
+    });
+    (window.__authWatchers || []).forEach(function (fn) {
+      fn('SIGNED_IN', {
+        user: { id: 'guard-user-2', email: 'guard2@example.com', role: 'authenticated' },
+        access_token: 'account-b-token'
+      });
+    });
+  });
+  await staleAccount.waitForFunction(function () {
+    return window.__pushCalls.some(function (row) { return row.user === 'guard-user-2' && row.token === 'account-b-token'; });
+  }, { timeout: 8000 });
+  const beforeRelease = await staleAccount.evaluate(function () { return window.__pushCalls.length; });
+  await staleAccount.evaluate(function () {
+    window.__releasePush({ message: 'permission denied for function share_push', status: 403, code: '42501' });
+  });
+  await new Promise(function (resolve) { setTimeout(resolve, 800); });
+  await staleAccount.click('[data-a="open"][data-id="wo_guard"]');
+  await staleAccount.waitForSelector('#wo-name');
+  await staleAccount.click('#wo-name');
+  await staleAccount.waitForSelector('#wo-name-input');
+  await staleAccount.evaluate(function () {
+    var input = document.getElementById('wo-name-input');
+    input.value = 'Account B save';
+    input.blur();
+  });
+  await staleAccount.waitForFunction(function (before) {
+    return window.__pushCalls.length > before;
+  }, { timeout: 8000 }, beforeRelease);
+  const staleCalls = await staleAccount.evaluate(function () { return window.__pushCalls; });
+  assert.ok(staleCalls.some(function (row) { return row.user === 'guard-user-2'; }), 'account switch still shares for the new user');
+  assert.ok(staleCalls.filter(function (row) { return row.user === 'guard-user'; }).length === 1, 'the stale account A push is not retried after the account switch');
+  assert.ok(staleCalls.every(function (row) {
+    return row.user !== 'guard-user-2' || row.token === 'account-b-token';
+  }), 'a stale account A push does not retry account A under account B');
+  await staleAccount.close();
+
+  const offlineDenied = await open({
+    session: {
+      user: { id: 'guard-user', email: 'guard@example.com', role: 'authenticated' },
+      access_token: 'real-looking-token'
+    },
+    offline: true,
+    pushError: { message: 'permission denied for function share_push', status: 403, code: '42501' }
+  });
+  await offlineDenied.waitForFunction(function () { return window.__pushCalls.length === 1; }, { timeout: 8000 });
+  await new Promise(function (resolve) { setTimeout(resolve, 2500); });
+  assert.strictEqual(await offlineDenied.evaluate(function () { return window.__pushCalls.length; }), 1, 'offline 403/42501 stops sharing instead of retrying');
+  await offlineDenied.close();
 
   const leak = await browser.newPage();
   await allow.stubAuth(leak, {

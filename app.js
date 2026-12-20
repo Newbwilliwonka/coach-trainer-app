@@ -796,7 +796,7 @@
   var shareUser = '', shareLoadGen = 0, shareSaveGen = 0, linkShareChoice = true;
   var shareLookup = null, shareSessionFlight = false, shareRetryTimer = null, shareRetryWait = 1000;
   var pushFlight = null, pushPending = false, pushTimer = null, pushWait = 1000, lastSharePushError = null;
-  var pushAuthDeferred = false, pushAuthStopped = false, pushShareUser = '';
+  var pushAuthDeferred = false, pushAuthStopped = false, pushShareUser = '', pushGen = 0;
   var COPY_RETURN = 'wb.copyReturn';
   function setCopyReturn(hash) {
     try {
@@ -2790,6 +2790,7 @@
     return /\b401\b|jwt expired|invalid jwt|invalid claim|not authenticated|pgrst301/i.test(msg);
   }
   function sharePushTemporary(err) {
+    if (sharePushDenied(err)) return false;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
     if (!err) return false;
     if (err.offline === true) return true;
@@ -2824,6 +2825,8 @@
     stopPushRetry();
   }
   function resetSharePushAuth() {
+    pushGen += 1;
+    pushFlight = null;
     pushPending = false;
     pushAuthDeferred = false;
     pushAuthStopped = false;
@@ -2859,15 +2862,23 @@
       scheduleSharePush();
     }, wait);
   }
-  function pushOwnWorkouts(body) {
+  function staleSharePush(gen) {
+    return gen !== pushGen;
+  }
+  function pushOwnWorkouts(body, gen) {
     return readShareSession().then(function (session) {
+      if (staleSharePush(gen)) return { stale: true };
       rememberShareUser(session);
       if (!authenticatedShareSession(session)) return { skipped: true };
-      return WBAuth.pushOwn(body.workouts, body.sessions);
+      return WBAuth.pushOwn(body.workouts, body.sessions).then(function (result) {
+        if (staleSharePush(gen)) return { stale: true };
+        return result;
+      });
     });
   }
-  function refreshAndRetrySharePush(body) {
+  function refreshAndRetrySharePush(body, gen) {
     return forceShareSessionRefresh().then(function (session) {
+      if (staleSharePush(gen)) return { stale: true };
       rememberShareUser(session);
       if (!authenticatedShareSession(session)) {
         if (sharePushTemporary()) {
@@ -2880,7 +2891,10 @@
         dead.auth = true;
         throw dead;
       }
-      return WBAuth.pushOwn(body.workouts, body.sessions);
+      return WBAuth.pushOwn(body.workouts, body.sessions).then(function (result) {
+        if (staleSharePush(gen)) return { stale: true };
+        return result;
+      });
     });
   }
   function scheduleSharePush(force) {
@@ -2902,17 +2916,22 @@
     var body = WBSharing.payload(data, log);
     if (!body) { pushPending = true; return; }
     pushPending = false;
-    var run = pushOwnWorkouts(body).then(function (result) {
+    var gen = pushGen;
+    var run = pushOwnWorkouts(body, gen).then(function (result) {
+      if (staleSharePush(gen)) return { stale: true };
       return result;
     }, function (err) {
-      if (sharePushTemporary(err) || sharePushDenied(err) || !sharePushAuthExpired(err)) throw err;
-      return refreshAndRetrySharePush(body);
+      if (staleSharePush(gen)) return { stale: true };
+      if (sharePushDenied(err) || sharePushTemporary(err) || !sharePushAuthExpired(err)) throw err;
+      return refreshAndRetrySharePush(body, gen);
     });
     pushFlight = run.then(function (result) {
+      if (staleSharePush(gen)) return;
       pushFlight = null;
       pushWait = 1000;
       lastSharePushError = null;
       pushAuthDeferred = false;
+      if (result && result.stale) return;
       if (result && result.skipped) {
         stopSharePushAuth();
         return;
@@ -2920,13 +2939,18 @@
       if (shareState && shareState.busy) return;
       if (pushPending && WBSharing.shouldPush(shareState)) scheduleSharePush();
     }, function (err) {
+      if (staleSharePush(gen)) return;
       pushFlight = null;
       lastSharePushError = err || lastSharePushError;
+      if (sharePushDenied(err)) {
+        stopSharePushAuth();
+        return;
+      }
       if (sharePushTemporary(err)) {
         deferSharePushRetry();
         return;
       }
-      if (sharePushDenied(err) || sharePushDeadAuth(err) || sharePushAuthExpired(err)) {
+      if (sharePushDeadAuth(err) || sharePushAuthExpired(err)) {
         stopSharePushAuth();
         return;
       }
@@ -10426,7 +10450,10 @@
         if (event === 'SIGNED_IN') {
           var nextUser = shareSessionUserId(session);
           var sameUser = !!(nextUser && pushShareUser && nextUser === pushShareUser);
-          if (nextUser && !sameUser) {
+          if (nextUser && pushShareUser && nextUser !== pushShareUser) {
+            resetSharePushAuth();
+            pushShareUser = nextUser;
+          } else if (nextUser && !sameUser) {
             pushShareUser = nextUser;
             pushAuthStopped = false;
             pushAuthDeferred = false;
