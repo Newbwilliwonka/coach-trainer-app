@@ -1,4 +1,4 @@
-/* Images the user adds for their own exercises. Stored in this browser only. */
+/* Images the user adds for their own exercises. Local cache in IndexedDB; account copies live in private Storage. */
 (function (root) {
   'use strict';
   var DB_NAME = 'wb.exercise-images';
@@ -85,6 +85,81 @@
       return u;
     });
   }
+  function imgClass(el) {
+    if (el && el.closest && (el.closest('.pl-ci') || el.closest('.pl-stillbox'))) return 'pl-still';
+    return 'ex-gif';
+  }
+  function hideEmpty(el) {
+    if (el && el.parentNode) el.parentNode.removeChild(el);
+  }
+  function placeImg(el, src) {
+    if (!el || !el.isConnected) return;
+    if (!src) { hideEmpty(el); return; }
+    var img = document.createElement('img');
+    img.className = imgClass(el);
+    img.alt = '';
+    img.src = src;
+    img.addEventListener('error', function () { hideEmpty(img); });
+    el.replaceWith(img);
+  }
+  function shrink(file) {
+    return new Promise(function (resolve, reject) {
+      if (!file) { reject(new Error('Choose an image')); return; }
+      var url = root.URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        var w = img.naturalWidth || img.width;
+        var h = img.naturalHeight || img.height;
+        if (!w || !h) {
+          root.URL.revokeObjectURL(url);
+          reject(new Error('Could not read that image'));
+          return;
+        }
+        var max = 1600;
+        var scale = Math.min(1, max / Math.max(w, h));
+        var cw = Math.max(1, Math.round(w * scale));
+        var ch = Math.max(1, Math.round(h * scale));
+        var canvas = document.createElement('canvas');
+        canvas.width = cw;
+        canvas.height = ch;
+        var ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, cw, ch);
+        ctx.drawImage(img, 0, 0, cw, ch);
+        root.URL.revokeObjectURL(url);
+        function finish(blob) {
+          if (!blob) { reject(new Error('Could not prepare that image')); return; }
+          resolve(blob);
+        }
+        if (!canvas.toBlob) { reject(new Error('Could not prepare that image')); return; }
+        canvas.toBlob(function (webp) {
+          if (webp && String(webp.type || '').indexOf('webp') !== -1) { finish(webp); return; }
+          canvas.toBlob(finish, 'image/jpeg', 0.82);
+        }, 'image/webp', 0.82);
+      };
+      img.onerror = function () {
+        root.URL.revokeObjectURL(url);
+        reject(new Error('Could not read that image'));
+      };
+      img.src = url;
+    });
+  }
+  function dataUrlToBlob(dataUrl) {
+    dataUrl = String(dataUrl || '');
+    var comma = dataUrl.indexOf(',');
+    if (comma < 0) return null;
+    var meta = dataUrl.slice(0, comma);
+    var b64 = dataUrl.slice(comma + 1);
+    var type = 'image/jpeg';
+    var m = meta.match(/^data:(image\/[a-z0-9.+-]+);base64$/i);
+    if (m) type = m[1];
+    try {
+      var bin = root.atob(b64);
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new Blob([bytes], { type: type });
+    } catch (e) { return null; }
+  }
   function bind(rootEl) {
     if (!rootEl || !rootEl.querySelectorAll) return;
     Array.prototype.forEach.call(rootEl.querySelectorAll('img[data-gif]'), function (img) {
@@ -99,14 +174,37 @@
     Array.prototype.forEach.call(rootEl.querySelectorAll('[data-local-img]'), function (el) {
       var key = el.getAttribute('data-local-img');
       url(key).then(function (u) {
-        if (!u || !el.isConnected) return;
-        var img = document.createElement('img');
-        img.className = 'ex-gif';
-        img.alt = '';
-        img.src = u;
-        el.replaceWith(img);
+        if (!el.isConnected) return;
+        if (!u) return;
+        placeImg(el, u);
       }).catch(function () {});
     });
+    Array.prototype.forEach.call(rootEl.querySelectorAll('[data-exercise-data]'), function (el) {
+      placeImg(el, el.getAttribute('data-exercise-data') || '');
+    });
+    var pathEls = Array.prototype.slice.call(rootEl.querySelectorAll('[data-exercise-path]'));
+    var paths = [];
+    pathEls.forEach(function (el) {
+      var path = el.getAttribute('data-exercise-path');
+      if (path && paths.indexOf(path) < 0) paths.push(path);
+    });
+    function fillPaths() {
+      pathEls.forEach(function (el) {
+        if (!el.isConnected) return;
+        var path = el.getAttribute('data-exercise-path');
+        var sync = window.WBAuth && WBAuth.exerciseImageUrlSync ? WBAuth.exerciseImageUrlSync(path) : '';
+        if (sync) { placeImg(el, sync); return; }
+        if (!window.WBAuth || !WBAuth.exerciseImageUrl) { hideEmpty(el); return; }
+        WBAuth.exerciseImageUrl(path).then(function (u) {
+          if (!el.isConnected) return;
+          if (!u) { hideEmpty(el); return; }
+          placeImg(el, u);
+        }).catch(function () { if (el.isConnected) hideEmpty(el); });
+      });
+    }
+    if (paths.length && window.WBAuth && WBAuth.warmExerciseImageUrls) {
+      WBAuth.warmExerciseImageUrls(paths).then(fillPaths, fillPaths);
+    } else fillPaths();
   }
 
   function clear() {
@@ -122,7 +220,7 @@
     });
   }
 
-  var api = { DB_NAME: DB_NAME, put: put, get: get, remove: remove, copy: copy, peek: peek, url: url, bind: bind, clear: clear };
+  var api = { DB_NAME: DB_NAME, put: put, get: get, remove: remove, copy: copy, peek: peek, url: url, bind: bind, clear: clear, shrink: shrink, dataUrlToBlob: dataUrlToBlob };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.WBMedia = api;
 })(typeof window !== 'undefined' ? window : this);

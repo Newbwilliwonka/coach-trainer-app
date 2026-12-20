@@ -601,10 +601,19 @@
       if (url) return '<img class="ex-gif" alt="" data-gif="1" src="' + esc(url) + '">';
       return '<span class="media-note">Demo isn\u2019t connected yet</span>';
     }
-    if (m && m.kind === 'custom' && m.imageKey) {
-      var cached = window.WBMedia && WBMedia.peek(m.imageKey);
-      if (cached) return '<img class="ex-gif" alt="" src="' + esc(cached) + '">';
-      return '<span class="media-note" data-local-img="' + esc(m.imageKey) + '">No image on this device</span>';
+    if (m && m.kind === 'custom') {
+      if (m.dataUrl) return '<img class="ex-gif" alt="" src="' + esc(m.dataUrl) + '">';
+      if (m.imagePath) {
+        var signed = window.WBAuth && WBAuth.exerciseImageUrlSync ? WBAuth.exerciseImageUrlSync(m.imagePath) : '';
+        if (signed) return '<img class="ex-gif" alt="" src="' + esc(signed) + '">';
+        return '<span data-exercise-path="' + esc(m.imagePath) + '"></span>';
+      }
+      if (m.imageKey && String(m.imageKey).indexOf('data:image') === 0) return '<img class="ex-gif" alt="" src="' + esc(m.imageKey) + '">';
+      if (m.imageKey) {
+        var cached = window.WBMedia && WBMedia.peek(m.imageKey);
+        if (cached) return '<img class="ex-gif" alt="" src="' + esc(cached) + '">';
+        return '<span class="media-note" data-local-img="' + esc(m.imageKey) + '">No image on this device</span>';
+      }
     }
     return '<svg viewBox="0 0 24 24" width="34" height="34"><path fill="currentColor" d="M8 5v14l11-7z"/></svg><span>Exercise media coming soon</span>';
   }
@@ -616,10 +625,19 @@
       if (url) return '<img class="pl-still" alt="" data-still="1" src="' + esc(url) + '">';
       return '';
     }
-    if (m && m.kind === 'custom' && m.imageKey) {
-      var cached = window.WBMedia && WBMedia.peek(m.imageKey);
-      if (cached) return '<img class="pl-still" alt="" src="' + esc(cached) + '">';
-      return '<span data-local-img="' + esc(m.imageKey) + '"></span>';
+    if (m && m.kind === 'custom') {
+      if (m.dataUrl) return '<img class="pl-still" alt="" src="' + esc(m.dataUrl) + '">';
+      if (m.imagePath) {
+        var signed = window.WBAuth && WBAuth.exerciseImageUrlSync ? WBAuth.exerciseImageUrlSync(m.imagePath) : '';
+        if (signed) return '<img class="pl-still" alt="" src="' + esc(signed) + '">';
+        return '<span data-exercise-path="' + esc(m.imagePath) + '"></span>';
+      }
+      if (m.imageKey && String(m.imageKey).indexOf('data:image') === 0) return '<img class="pl-still" alt="" src="' + esc(m.imageKey) + '">';
+      if (m.imageKey) {
+        var cached = window.WBMedia && WBMedia.peek(m.imageKey);
+        if (cached) return '<img class="pl-still" alt="" src="' + esc(cached) + '">';
+        return '<span data-local-img="' + esc(m.imageKey) + '"></span>';
+      }
     }
     return '';
   }

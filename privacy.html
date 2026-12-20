@@ -80,7 +80,7 @@
 </ul>
 <h3>Images</h3>
 <p>Profile photos you upload are stored with your account so they can appear on your profile and in the Service.</p>
-<p>Custom photos you add to your own exercises are stored on that device in the browser (IndexedDB) and are not currently uploaded to our servers. If you switch devices or clear that browser's site data, those custom exercise photos may not appear. Catalog demonstration images (the exercise library GIFs and stills) are served from our image CDN and are not your personal photos.</p>
+<p>Custom images you add to your own exercises are saved privately to your account. They are visible to linked clients on workouts you send, and to a linked trainer while sharing is on. Access is removed when those links end or when the account is deleted. Catalog demonstration images (the exercise library GIFs and stills) are served from our image CDN and are not your personal images.</p>
 <h3>Billing</h3>
 <p>If you subscribe to a paid plan, Stripe processes your payment card and billing details. We receive subscription status, plan, and related billing records, such as a Stripe customer identifier. We do not store your full card number on our servers.</p>
 <h3>Calendar connections</h3>
@@ -131,7 +131,7 @@
 <tr><th scope="col">Processor</th><th scope="col">What it does</th></tr>
 </thead>
 <tbody>
-<tr><th scope="row">Supabase</th><td>Account authentication, database, profile-photo storage, realtime updates, and background functions.</td></tr>
+<tr><th scope="row">Supabase</th><td>Account authentication, database, profile-photo storage, private custom exercise image storage, realtime updates, and background functions.</td></tr>
 <tr><th scope="row">Stripe</th><td>Payment processing, invoices, and the customer billing portal.</td></tr>
 <tr><th scope="row">Bunny CDN</th><td>Delivery of catalog exercise demonstration images.</td></tr>
 <tr><th scope="row">Cloudflare</th><td>Turnstile bot protection at sign-in and sign-up.</td></tr>
@@ -159,11 +159,11 @@
 <p>We do not use advertising cookies or third-party analytics pixels. The Service uses on-device storage that is needed to run the app:</p>
 <ul>
 <li>Your signed-in session and some app preferences and workout copies are stored in the browser's local storage so you can stay signed in and keep working if you are briefly offline.</li>
-<li>Custom exercise photos you add are stored in IndexedDB on that device, as described above, and are not currently synced to your account.</li>
+<li>Custom exercise images you add are saved privately to your account. A copy may also stay on the device so the image can still appear while you are offline.</li>
 <li>Cloudflare Turnstile may use cookies or similar storage to complete the sign-in and sign-up bot check.</li>
 <li>Stripe may set its own cookies on Stripe-hosted checkout and billing pages.</li>
 </ul>
-<p>A service worker is installed so the app can load, but it does not cache your account data or images. You can clear site data in your browser to remove on-device storage. Clearing it will sign you out and will remove any custom exercise photos stored only on that device.</p>
+<p>A service worker is installed so the app can load, but it does not cache your account data or images. You can clear site data in your browser to remove on-device storage. Clearing it will sign you out and will remove any custom exercise images cached on that device. Images already saved to your account stay with the account.</p>
 </section>
 
 <section id="retention">

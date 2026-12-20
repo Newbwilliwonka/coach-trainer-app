@@ -107,7 +107,7 @@ pageOk(terms, 'Terms of Service | Coach Trainer App', 'privacy.html', 'Privacy P
   'will not be used to train generalized artificial-intelligence or machine-learning models',
   'Free Client accounts invited by a trainer are not put through this paid-plan data hold.',
   'The Service is for adults 18 years of age or older.',
-  'Account authentication, database, profile-photo storage, realtime updates, and background functions.',
+  'Account authentication, database, profile-photo storage, private custom exercise image storage, realtime updates, and background functions.',
   'Optional Google Calendar connection that keeps a separate Coach Trainer calendar updated, and a private calendar feed for other calendar apps.',
   'https://www.googleapis.com/auth/calendar.app.created'
 ].forEach(function (line) {

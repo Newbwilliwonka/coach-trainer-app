@@ -18,7 +18,7 @@ A signed-out visit to `#/` shows the public landing page. A signed-in visit open
 - Workout builder: sets and reps, intervals, timers, cardio, and supersets.
 - Workout player, history, and tracking dashboards a trainer can freeze and share with a client.
 - Program calendar, with a private calendar feed and Google Calendar sync.
-- Exercise library animations, plus photos a person adds for their own exercises (stored in this browser, IndexedDB `wb.exercise-images`).
+- Exercise library animations, plus images a person adds for their own exercises (saved privately to the account, with a local IndexedDB cache `wb.exercise-images`).
 - Messages, invites, and the Trainer Hub forum. Free Clients and Enthusiasts can search for a trainer online or near them.
 - Group Circuit Training for Master Trainers.
 - Account, profile, data download, and account deletion.
