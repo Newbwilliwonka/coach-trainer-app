@@ -737,6 +737,12 @@
     var ent = window.WBMembership && WBMembership.entitlements(profile);
     return !!(ent && ent.active && ent.tier && ent.tier.id === 'master_trainer');
   }
+  // Speed Skills live pages stay with the signed-in owner account only.
+  function speedSkillsOwnerOnly(profile) {
+    if (!profile || typeof profile !== 'object') return false;
+    var email = String(profile.email == null ? '' : profile.email).replace(/^\s+|\s+$/g, '').toLowerCase();
+    return email === 'kinisiathletics@gmail.com';
+  }
   function trainerPlanHtml() {
     return '<div id="level-note" role="dialog" aria-label="Your plan">' +
       '<h2 class="plan-note-title">Your plan: Trainer</h2>' +
@@ -2390,7 +2396,7 @@
           return openCircuits(token);
         }
         if (page === 'drills') {
-          if (!circuitsAllowed(profile)) return renderLevelNote(profile);
+          if (!speedSkillsOwnerOnly(profile)) return goWorkouts();
           return openDrillScreen();
         }
         if (page === 'send') {
@@ -8530,7 +8536,7 @@
   // ---------- Workout list ----------
   function drillsOnNow() {
     var trainerHome = !!(window.WBPrograms && WBPrograms.isTrainer(WBPrograms.roleOf(cachedProfile)));
-    return trainerHome && circuitsAllowed(cachedProfile);
+    return trainerHome && speedSkillsOwnerOnly(cachedProfile);
   }
   function coneCount(row) {
     var cones = row && row.data && row.data.cones;
@@ -8776,7 +8782,7 @@
     return h + '</div>';
   }
   function openDrill(id, mode) {
-    if (!circuitsAllowed(cachedProfile)) { levelNoteOn = true; return renderList(); }
+    if (!speedSkillsOwnerOnly(cachedProfile)) return renderList();
     if (!id) return;
     go('#/drills/' + encodeURIComponent(id) + '/' + mode);
   }
@@ -8851,7 +8857,7 @@
   // server write and the following reload have both finished.
   function moveDrill(id, dir) {
     if (drillLock || !drillRows) return;
-    if (!circuitsAllowed(cachedProfile)) { levelNoteOn = true; return renderList(); }
+    if (!speedSkillsOwnerOnly(cachedProfile)) return renderList();
     var i = -1;
     drillRows.forEach(function (row, idx) {
       if (i < 0 && row && String(row.id) === String(id)) i = idx;
@@ -8875,7 +8881,7 @@
   }
   function deleteDrill(id) {
     if (drillLock || !drillRows) return;
-    if (!circuitsAllowed(cachedProfile)) { levelNoteOn = true; return renderList(); }
+    if (!speedSkillsOwnerOnly(cachedProfile)) return renderList();
     var row = drillById(id);
     if (!row) return;
     if (!confirm('Delete “' + row.name + '”? This cannot be undone.')) return;
@@ -8891,6 +8897,7 @@
     var note = listInviteNotice();
     var trainerHome = !!(window.WBPrograms && WBPrograms.isTrainer(WBPrograms.roleOf(cachedProfile)));
     var drillsOn = drillsOnNow();
+    var speedLive = speedSkillsOwnerOnly(cachedProfile);
     var tileIco = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path fill="currentColor" d="M12 8v5l3 2"/></svg>';
     var runIco = '<svg class="speed-run" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M13.49 5.48c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm-3.6 13.9 1-4.4 2.1 2v6h2v-7.5l-2.1-2 .6-3c1.3 1.5 3.3 2.5 5.5 2.5v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7-1.6 8.1-4.9-1-.4 2 7 1.4z"/></svg>';
     var sendIco = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M3 11.5 21 3l-7.2 18-2.3-7.2z"/></svg>';
@@ -8908,7 +8915,7 @@
       (note ? '<div class="' + (note.isError ? 'errs' : 'card') + '">' + esc(note.text) + '</div>' : '') +
       '<div class="home-tiles" id="home-tiles">' +
       (trainerHome ? homeLink('circuits-open', 'circuits', tileIco, 'Circuits', 'Master Trainer') : '') +
-      (trainerHome ? homeLink('speed-skills-open', 'speed-skills', runIco, 'Speed Skills', 'Master Trainer', '', '<span class="speed-soon">Coming soon</span>') : '') +
+      (trainerHome ? homeLink('speed-skills-open', 'speed-skills', runIco, 'Speed Skills', 'Master Trainer', '', speedLive ? '' : '<span class="speed-soon">Coming soon</span>') : '') +
       '</div>' +
       '<div class="home-links" id="home-actions">' +
       '<div class="home-bundle">' + homeLink('new-workout', 'new', clientBack ? backIco : plusIco, clientBack ? 'Back' : 'New workout', null, clientBack ? ' data-wp18b-back="1" aria-label="Back"' : '') + '</div>' +
@@ -8987,6 +8994,7 @@
         return go('#/circuits');
       }
       if (a === 'speed-skills') {
+        if (speedSkillsOwnerOnly(cachedProfile)) return go('#/drills/new');
         toast('Speed Skills is coming soon');
         return;
       }
