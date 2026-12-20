@@ -122,12 +122,118 @@ global.__wbTestDb = {
   const bUrl = await global.WBAuth.exerciseImageUrl(USER_A + '/img_keep.jpg');
   assert.notStrictEqual(aUrl, bUrl, 'switching accounts does not reuse the previous signed URL');
 
+  currentUser = USER_A;
   await assert.rejects(function () {
     return global.WBAuth.uploadExerciseImage('../etc', blob());
   }, function (err) {
     assert.strictEqual(err.message, 'Could not save the image.');
     return true;
   });
+  await assert.rejects(function () {
+    return global.WBAuth.uploadExerciseImage('photo.', blob());
+  }, function (err) {
+    assert.strictEqual(err.message, 'Could not save the image.');
+    return true;
+  });
+  await assert.rejects(function () {
+    return global.WBAuth.uploadExerciseImage('a..b', blob());
+  }, function (err) {
+    assert.strictEqual(err.message, 'Could not save the image.');
+    return true;
+  });
+  const dotted = await global.WBAuth.uploadExerciseImage('img.v1', blob('image/jpeg'));
+  assert.strictEqual(dotted, USER_A + '/img.v1.jpg');
+
+  let releaseSign;
+  const delayed = new Promise(function (resolve) { releaseSign = resolve; });
+  const originalFrom = global.__wbTestDb.storage.from;
+  global.__wbTestDb.storage.from = function (bucket) {
+    const api = originalFrom(bucket);
+    return {
+      upload: api.upload,
+      remove: api.remove,
+      createSignedUrls: api.createSignedUrls,
+      createSignedUrl: function (path, ttl) {
+        signed += 1;
+        signedPaths.push(path);
+        return delayed.then(function () {
+          return { data: { signedUrl: 'https://cdn.example/late/' + path } };
+        });
+      }
+    };
+  };
+  const latePath = USER_A + '/img_late.jpg';
+  const lateLookup = global.WBAuth.exerciseImageUrl(latePath);
+  await new Promise(function (resolve) { setTimeout(resolve, 20); });
+  await global.WBAuth.signOut();
+  currentUser = USER_B;
+  releaseSign();
+  await lateLookup;
+  assert.strictEqual(global.WBAuth.exerciseImageKnown(latePath), false, 'a late signed URL is not stored after sign-out');
+  const afterSwitch = await global.WBAuth.exerciseImageUrl(USER_B + '/img_b.jpg');
+  assert.ok(afterSwitch.indexOf(USER_B + '/img_b.jpg') !== -1);
+  assert.strictEqual(global.WBAuth.exerciseImageKnown(latePath), false, 'the next account does not inherit a late signed URL');
+
+  global.__wbTestDb.storage.from = originalFrom;
+  currentUser = USER_A;
+  let releaseWarm;
+  const delayedWarm = new Promise(function (resolve) { releaseWarm = resolve; });
+  global.__wbTestDb.storage.from = function (bucket) {
+    const api = originalFrom(bucket);
+    return {
+      upload: api.upload,
+      remove: api.remove,
+      createSignedUrl: api.createSignedUrl,
+      createSignedUrls: function (paths, ttl) {
+        batch += 1;
+        return delayedWarm.then(function () {
+          return {
+            data: paths.map(function (path) {
+              signed += 1;
+              return { path: path, signedUrl: 'https://cdn.example/warm/' + path };
+            }),
+            error: null
+          };
+        });
+      }
+    };
+  };
+  const warmPath = USER_A + '/img_concurrent.webp';
+  const warming = global.WBAuth.warmExerciseImageUrls([warmPath]);
+  await new Promise(function (resolve) { setTimeout(resolve, 20); });
+  const concurrent = global.WBAuth.exerciseImageUrl(warmPath);
+  releaseWarm();
+  const concurrentUrl = await concurrent;
+  const warmedNow = await warming;
+  assert.strictEqual(typeof concurrentUrl, 'string');
+  assert.ok(concurrentUrl.indexOf('https://cdn.example/warm/' + warmPath) !== -1, 'concurrent lookup returns the signed URL string');
+  assert.strictEqual(warmedNow[warmPath], concurrentUrl);
+
+  let releaseFallback;
+  const delayedFallback = new Promise(function (resolve) { releaseFallback = resolve; });
+  global.__wbTestDb.storage.from = function (bucket) {
+    const api = originalFrom(bucket);
+    return {
+      upload: api.upload,
+      remove: api.remove,
+      createSignedUrl: function (path) {
+        signed += 1;
+        return delayedFallback.then(function () {
+          return { data: { signedUrl: 'https://cdn.example/fallback/' + path } };
+        });
+      }
+    };
+  };
+  const fallbackPath = USER_A + '/img_fallback.png';
+  const fallbackWarm = global.WBAuth.warmExerciseImageUrls([fallbackPath]);
+  await new Promise(function (resolve) { setTimeout(resolve, 20); });
+  const fallbackConcurrent = global.WBAuth.exerciseImageUrl(fallbackPath);
+  releaseFallback();
+  const fallbackUrl = await fallbackConcurrent;
+  const fallbackWarmed = await fallbackWarm;
+  assert.strictEqual(typeof fallbackUrl, 'string');
+  assert.ok(fallbackUrl.indexOf('https://cdn.example/fallback/' + fallbackPath) !== -1, 'fallback concurrent lookup returns the signed URL string');
+  assert.strictEqual(fallbackWarmed[fallbackPath], fallbackUrl);
 
   delete global.__wbTestDb;
   console.log('exercise-images-auth ok', { signed: signed, batch: batch });

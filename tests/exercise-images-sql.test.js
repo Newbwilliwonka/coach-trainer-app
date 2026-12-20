@@ -20,6 +20,9 @@ const sqlText = fs.readFileSync(path.join(root, migration), 'utf8');
   'exercise_images_delete_own',
   'public.share_can_read',
   'public.workout_linked',
+  'public.share_is_enthusiast',
+  'public.account_is_trainer',
+  'public.account_is_free_client',
   'revoke all on function private.exercise_image_can_read(text) from public, anon',
   'grant execute on function private.exercise_image_can_read(text) to authenticated'
 ].forEach(function (bit) {
@@ -36,11 +39,16 @@ const P = '44444444-4444-4444-8444-444444444444';
 const S = '55555555-5555-4555-8555-555555555555';
 const U = '66666666-6666-4666-8666-666666666666';
 const N = '77777777-7777-4777-8777-777777777777';
+const IE = '88888888-8888-4888-8888-888888888888';
+const IT = '99999999-9999-4999-8999-999999999999';
+const NE = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const IMG_T = T + '/img_coach.jpg';
 const IMG_E = E + '/img_fan.png';
 const IMG_P = P + '/img_priv.webp';
 const IMG_M = M + '/img_master.gif';
 const IMG_N = N + '/img_nina.jpg';
+const IMG_IT = IT + '/img_intended.jpg';
+const IMG_NE = NE + '/img_neo.jpg';
 
 function psql(db, sql, filePath) {
   const args = ['-u', 'postgres', 'psql', '-v', 'ON_ERROR_STOP=1', '-d', db];
@@ -122,7 +130,10 @@ insert into auth.users (id, email) values
   ('${P}', 'priv@example.com'),
   ('${S}', 'stranger@example.com'),
   ('${U}', 'wait@example.com'),
-  ('${N}', 'nina@example.com');
+  ('${N}', 'nina@example.com'),
+  ('${IE}', 'intended-fan@example.com'),
+  ('${IT}', 'intended-coach@example.com'),
+  ('${NE}', 'neo@example.com');
 update public.profiles set access_approved = true, membership = 'trainer', display_name = 'Coach' where id = '${T}';
 update public.profiles set access_approved = true, membership = 'master_trainer', display_name = 'Master' where id = '${M}';
 update public.profiles set access_approved = true, membership = 'free_client', display_name = 'Free' where id = '${F}';
@@ -131,11 +142,16 @@ update public.profiles set access_approved = true, membership = 'enthusiast', in
 update public.profiles set access_approved = true, membership = 'trainer', display_name = 'Other' where id = '${S}';
 update public.profiles set access_approved = false, membership = 'enthusiast', display_name = 'Wait' where id = '${U}';
 update public.profiles set access_approved = true, membership = 'enthusiast', intended_plan = 'enthusiast', share_with_trainer = true, display_name = 'Nina' where id = '${N}';
+update public.profiles set access_approved = true, membership = 'none', intended_plan = 'enthusiast', display_name = 'Intended Fan' where id = '${IE}';
+update public.profiles set access_approved = true, membership = 'none', intended_plan = 'trainer', display_name = 'Intended Coach' where id = '${IT}';
+update public.profiles set access_approved = true, membership = 'enthusiast', intended_plan = 'enthusiast', share_with_trainer = true, display_name = 'Neo' where id = '${NE}';
 insert into public.trainer_clients (trainer_id, client_id) values
   ('${T}', '${F}'),
   ('${T}', '${E}'),
   ('${T}', '${P}'),
-  ('${M}', '${N}');
+  ('${T}', '${IE}'),
+  ('${M}', '${N}'),
+  ('${IT}', '${NE}');
 
 insert into storage.objects (bucket_id, name, owner) values
   ('exercise-images', '${IMG_T}', '${T}'),
@@ -143,6 +159,8 @@ insert into storage.objects (bucket_id, name, owner) values
   ('exercise-images', '${IMG_P}', '${P}'),
   ('exercise-images', '${IMG_M}', '${M}'),
   ('exercise-images', '${IMG_N}', '${N}'),
+  ('exercise-images', '${IMG_IT}', '${IT}'),
+  ('exercise-images', '${IMG_NE}', '${NE}'),
   ('avatars', '${T}/avatar.jpg', '${T}');
 `;
 psql('wb_exercise_images_test', setup);
@@ -180,6 +198,12 @@ begin
   end if;
   if private.exercise_image_owner_id('${T}/img_coach.exe') is not null then
     raise exception 'unsafe extension was accepted';
+  end if;
+  if private.exercise_image_owner_id('${T}/photo..jpg') is not null then
+    raise exception 'double-dot image id was accepted';
+  end if;
+  if private.exercise_image_owner_id('${T}/a..b.jpg') is not null then
+    raise exception 'embedded double-dot image id was accepted';
   end if;
 end $$;
 
@@ -297,6 +321,32 @@ begin
   if n <> 1 then raise exception 'enthusiast cannot read own private image'; end if;
   select count(*) into n from storage.objects where bucket_id = 'exercise-images' and name = '${IMG_T}';
   if n <> 1 then raise exception 'linked enthusiast lost trainer images when sharing is off'; end if;
+end $$;
+`)}
+
+${asUser(IE, `
+do $$
+declare n int;
+begin
+  select count(*) into n from storage.objects where bucket_id = 'exercise-images' and name = '${IMG_T}';
+  if n <> 1 then raise exception 'linked intended enthusiast cannot read trainer image'; end if;
+  begin
+    insert into storage.objects (bucket_id, name, owner) values ('exercise-images', '${IE}/img_ie.jpg', '${IE}');
+    raise exception 'intended enthusiast without membership wrote an exercise image';
+  exception when insufficient_privilege then null;
+  when check_violation then null;
+  end;
+end $$;
+`)}
+
+${asUser(IT, `
+do $$
+declare n int;
+begin
+  select count(*) into n from storage.objects where bucket_id = 'exercise-images' and name = '${IMG_NE}';
+  if n <> 1 then raise exception 'intended trainer cannot read sharing enthusiast image'; end if;
+  select count(*) into n from storage.objects where bucket_id = 'exercise-images' and name = '${IMG_IT}';
+  if n <> 1 then raise exception 'intended trainer cannot read own image'; end if;
 end $$;
 `)}
 

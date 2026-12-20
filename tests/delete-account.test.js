@@ -692,6 +692,36 @@ async function main() {
   }, 'exercise-images', USER);
   assert.strictEqual(missingBucket, undefined);
 
+  await assert.rejects(function () {
+    return mod.removeStorageFolder({
+      from: function () {
+        return {
+          list: async function () {
+            return { data: null, error: { message: 'permission denied for bucket exercise-images', statusCode: 403 } };
+          },
+          remove: async function () { throw new Error('should not remove'); }
+        };
+      }
+    }, 'exercise-images', USER);
+  }, function (err) {
+    assert.ok(/permission denied for bucket/i.test(String(err && err.message)));
+    return true;
+  });
+
+  await assert.rejects(function () {
+    return mod.removeStorageFolder({
+      from: function () {
+        return {
+          list: async function () { return { data: [{ name: 'img_left.jpg' }], error: null }; },
+          remove: async function () { return { data: null, error: { message: 'storage unavailable', statusCode: 500 } }; }
+        };
+      }
+    }, 'exercise-images', USER);
+  }, function (err) {
+    assert.ok(/storage unavailable/i.test(String(err && err.message)));
+    return true;
+  });
+
   console.log('DELETE ACCOUNT OK');
 }
 

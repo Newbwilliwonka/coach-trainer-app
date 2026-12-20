@@ -125,6 +125,14 @@ export async function deleteAccount(input) {
   return { status: 200, body: { ok: true } }
 }
 
+function isMissingBucket(err) {
+  if (!err) return false
+  const status = err.statusCode != null ? err.statusCode : err.status
+  const msg = String(err.message || err.error || '').trim()
+  if (/^bucket not found\.?$/i.test(msg)) return true
+  return (status === 404 || status === '404') && /bucket not found/i.test(msg)
+}
+
 // Remove every object under <user_id>/ in a Storage bucket.
 // Lists from the start each time so a large folder is not skipped after deletes.
 export async function removeStorageFolder(storage, bucket, folder) {
@@ -135,8 +143,7 @@ export async function removeStorageFolder(storage, bucket, folder) {
   for (let page = 0; page < 1000; page++) {
     const listed = await api.list(userFolder, { limit: pageSize, offset: 0 })
     if (listed && listed.error) {
-      const msg = listed.error && listed.error.message ? String(listed.error.message) : ''
-      if (/not found|does not exist|bucket/i.test(msg)) return
+      if (isMissingBucket(listed.error)) return
       throw listed.error
     }
     const rows = (listed && listed.data) || []

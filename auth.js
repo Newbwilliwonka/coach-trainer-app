@@ -23,6 +23,7 @@
   var exerciseImageMemo = {};
   var exerciseImageFlight = {};
   var exerciseImageUser = '';
+  var exerciseImageEpoch = 0;
   var EXERCISE_IMAGE_OK_MS = 50 * 60 * 1000;
   var EXERCISE_IMAGE_MISS_MS = 15000;
   var EXERCISE_IMAGE_SIGN_SEC = 60 * 60;
@@ -59,9 +60,13 @@
     }
     return hit.url;
   }
-  function rememberExerciseImage(path, url) {
+  function exerciseImageCacheCurrent(epoch, userId) {
+    return epoch === exerciseImageEpoch && String(userId || '') === exerciseImageUser;
+  }
+  function rememberExerciseImage(path, url, epoch, userId) {
     path = String(path || '');
     if (!path) return;
+    if (epoch != null && !exerciseImageCacheCurrent(epoch, userId)) return;
     exerciseImageMemo[path] = { url: url || '', at: Date.now(), ttl: url ? EXERCISE_IMAGE_OK_MS : EXERCISE_IMAGE_MISS_MS };
   }
   function forgetExerciseImage(path) {
@@ -73,11 +78,17 @@
     delete exerciseImageMemo[String(path)];
     delete exerciseImageFlight[String(path)];
   }
+  function clearExerciseImageFlight(path, job, epoch, userId) {
+    if (!exerciseImageCacheCurrent(epoch, userId)) return;
+    if (exerciseImageFlight[path] === job) delete exerciseImageFlight[path];
+  }
   function syncExerciseImageUser(userId) {
     userId = String(userId || '');
-    if (exerciseImageUser && exerciseImageUser !== userId) forgetExerciseImage();
+    if (exerciseImageUser !== userId) {
+      exerciseImageEpoch += 1;
+      forgetExerciseImage();
+    }
     exerciseImageUser = userId;
-    if (!userId) forgetExerciseImage();
   }
   function exerciseImageExt(blob) {
     var type = String((blob && blob.type) || '').toLowerCase();
@@ -96,6 +107,8 @@
   function cleanExerciseImageId(imageId) {
     imageId = String(imageId || '').trim();
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/.test(imageId)) return '';
+    if (imageId.indexOf('..') !== -1) return '';
+    if (imageId.charAt(0) === '.' || imageId.charAt(imageId.length - 1) === '.') return '';
     return imageId;
   }
   function exerciseImageObjectPath(userId, imageId, ext) {
@@ -1118,14 +1131,16 @@
           var known = exerciseImageLookup(path);
           if (known != null) return known;
           if (exerciseImageFlight[path]) return exerciseImageFlight[path];
+          var epoch = exerciseImageEpoch;
+          var userId = exerciseImageUser;
           var job = c.storage.from(EXERCISE_IMAGE_BUCKET).createSignedUrl(path, EXERCISE_IMAGE_SIGN_SEC).then(function (signed) {
             var url = signedUrlOf(signed);
-            rememberExerciseImage(path, url);
-            delete exerciseImageFlight[path];
+            rememberExerciseImage(path, url, epoch, userId);
+            clearExerciseImageFlight(path, job, epoch, userId);
             return url;
           }, function () {
-            rememberExerciseImage(path, '');
-            delete exerciseImageFlight[path];
+            rememberExerciseImage(path, '', epoch, userId);
+            clearExerciseImageFlight(path, job, epoch, userId);
             return '';
           });
           exerciseImageFlight[path] = job;
@@ -1159,6 +1174,9 @@
             return exerciseImageFlight[path];
           });
           var job = Promise.resolve();
+          var epoch = exerciseImageEpoch;
+          var userId = exerciseImageUser;
+          var warmedUrls = {};
           if (missing.length) {
             var store = c.storage.from(EXERCISE_IMAGE_BUCKET);
             if (typeof store.createSignedUrls === 'function') {
@@ -1172,27 +1190,37 @@
                   var row = rows[i] || {};
                   var url = byPath[path] || row.signedUrl || row.signedURL || '';
                   if (signed && signed.error) url = '';
-                  rememberExerciseImage(path, url);
-                  delete exerciseImageFlight[path];
+                  warmedUrls[path] = url;
+                  rememberExerciseImage(path, url, epoch, userId);
                 });
               }, function () {
                 missing.forEach(function (path) {
-                  rememberExerciseImage(path, '');
-                  delete exerciseImageFlight[path];
+                  warmedUrls[path] = '';
+                  rememberExerciseImage(path, '', epoch, userId);
                 });
               });
             } else {
               job = Promise.all(missing.map(function (path) {
                 return store.createSignedUrl(path, EXERCISE_IMAGE_SIGN_SEC).then(function (signed) {
-                  rememberExerciseImage(path, signedUrlOf(signed));
-                  delete exerciseImageFlight[path];
+                  var url = signedUrlOf(signed);
+                  warmedUrls[path] = url;
+                  rememberExerciseImage(path, url, epoch, userId);
+                  return url;
                 }, function () {
-                  rememberExerciseImage(path, '');
-                  delete exerciseImageFlight[path];
+                  warmedUrls[path] = '';
+                  rememberExerciseImage(path, '', epoch, userId);
+                  return '';
                 });
               }));
             }
-            missing.forEach(function (path) { exerciseImageFlight[path] = job; });
+            missing.forEach(function (path) {
+              var pathJob = job.then(function () {
+                var url = Object.prototype.hasOwnProperty.call(warmedUrls, path) ? warmedUrls[path] : '';
+                clearExerciseImageFlight(path, pathJob, epoch, userId);
+                return url || '';
+              });
+              exerciseImageFlight[path] = pathJob;
+            });
           }
           return Promise.all(pending.concat(job ? [job] : [])).then(function () {
             var out = {};

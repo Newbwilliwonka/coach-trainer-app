@@ -13,9 +13,11 @@
 -- Master Trainer. Free Client cannot insert, update, or delete.
 -- Who can read:
 --   the approved owner
---   an approved linked Free Client or Enthusiast, for their trainer's images
---   an approved linked Trainer or Master Trainer, for a linked Enthusiast's
---     images only while share_with_trainer is on (public.share_can_read)
+--   an approved linked Free Client or Enthusiast (including intended_plan),
+--     for their trainer's images
+--   an approved linked Trainer or Master Trainer (including intended_plan),
+--     for a linked Enthusiast's images only while share_with_trainer is on
+--     (public.share_can_read)
 -- Ending the trainer-client link removes both sides' access.
 -- The access_approved gate (private.is_approved) stays on every policy.
 
@@ -60,6 +62,9 @@ begin
   image_id := regexp_replace(filename, '\.(webp|jpg|jpeg|png|gif)$', '');
   ext := substring(filename from '\.([^.]+)$');
   if image_id is null or image_id = '' or ext is null then
+    return null;
+  end if;
+  if image_id like '%..%' or image_id like '.%' or image_id like '%.' then
     return null;
   end if;
   return folder::uuid;
@@ -117,8 +122,7 @@ as $fn$
 declare
   owner uuid;
   reader uuid;
-  reader_membership text;
-  owner_membership text;
+  reader_is_client boolean;
 begin
   reader := (select auth.uid());
   owner := private.exercise_image_owner_id(object_name);
@@ -129,21 +133,16 @@ begin
     return true;
   end if;
 
-  select p.membership into reader_membership
-  from public.profiles p
-  where p.id = reader;
+  reader_is_client := public.account_is_free_client(reader)
+    or public.share_is_enthusiast(reader);
 
-  select p.membership into owner_membership
-  from public.profiles p
-  where p.id = owner;
-
-  if reader_membership in ('free_client', 'enthusiast')
-     and owner_membership in ('trainer', 'master_trainer')
+  if reader_is_client
+     and public.account_is_trainer(owner)
      and public.workout_linked(owner, reader) then
     return true;
   end if;
 
-  if reader_membership in ('trainer', 'master_trainer')
+  if public.account_is_trainer(reader)
      and public.share_can_read(owner) then
     return true;
   end if;
