@@ -94,6 +94,9 @@ begin
   if locked is not true then raise exception 'paid Beta was not locked'; end if;
   n := public.beta_paid_count();
   if n <> 1 then raise exception 'repeat lock changed the count to %', n; end if;
+  update public.profiles set beta_locked = false where id = '${USER}';
+  n := public.beta_paid_count();
+  if n <> 1 then raise exception 'clearing the personal lock changed the count to %', n; end if;
 
   select beta_locked into locked from public.profiles where id = '${OTHER}';
   if locked then raise exception 'the other account was locked'; end if;
