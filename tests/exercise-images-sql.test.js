@@ -18,11 +18,9 @@ const sqlText = fs.readFileSync(path.join(root, migration), 'utf8');
   'exercise_images_insert_own',
   'exercise_images_update_own',
   'exercise_images_delete_own',
-  'public.share_can_read',
   'public.workout_linked',
-  'public.share_is_enthusiast',
-  'public.account_is_trainer',
-  'public.account_is_free_client',
+  'private.exercise_image_effective_role',
+  'Membership wins over intended_plan',
   'revoke all on function private.exercise_image_can_read(text) from public, anon',
   'grant execute on function private.exercise_image_can_read(text) to authenticated'
 ].forEach(function (bit) {
@@ -42,6 +40,10 @@ const N = '77777777-7777-4777-8777-777777777777';
 const IE = '88888888-8888-4888-8888-888888888888';
 const IT = '99999999-9999-4999-8999-999999999999';
 const NE = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const UT = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const UM = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+const FC = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+const FR = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
 const IMG_T = T + '/img_coach.jpg';
 const IMG_E = E + '/img_fan.png';
 const IMG_P = P + '/img_priv.webp';
@@ -49,6 +51,7 @@ const IMG_M = M + '/img_master.gif';
 const IMG_N = N + '/img_nina.jpg';
 const IMG_IT = IT + '/img_intended.jpg';
 const IMG_NE = NE + '/img_neo.jpg';
+const IMG_FC = FC + '/img_free_owner.jpg';
 
 function psql(db, sql, filePath) {
   const args = ['-u', 'postgres', 'psql', '-v', 'ON_ERROR_STOP=1', '-d', db];
@@ -133,7 +136,11 @@ insert into auth.users (id, email) values
   ('${N}', 'nina@example.com'),
   ('${IE}', 'intended-fan@example.com'),
   ('${IT}', 'intended-coach@example.com'),
-  ('${NE}', 'neo@example.com');
+  ('${NE}', 'neo@example.com'),
+  ('${UT}', 'upgraded-trainer@example.com'),
+  ('${UM}', 'upgraded-master@example.com'),
+  ('${FC}', 'free-owner@example.com'),
+  ('${FR}', 'free-reader@example.com');
 update public.profiles set access_approved = true, membership = 'trainer', display_name = 'Coach' where id = '${T}';
 update public.profiles set access_approved = true, membership = 'master_trainer', display_name = 'Master' where id = '${M}';
 update public.profiles set access_approved = true, membership = 'free_client', display_name = 'Free' where id = '${F}';
@@ -145,13 +152,20 @@ update public.profiles set access_approved = true, membership = 'enthusiast', in
 update public.profiles set access_approved = true, membership = 'none', intended_plan = 'enthusiast', display_name = 'Intended Fan' where id = '${IE}';
 update public.profiles set access_approved = true, membership = 'none', intended_plan = 'trainer', display_name = 'Intended Coach' where id = '${IT}';
 update public.profiles set access_approved = true, membership = 'enthusiast', intended_plan = 'enthusiast', share_with_trainer = true, display_name = 'Neo' where id = '${NE}';
+update public.profiles set access_approved = true, membership = 'trainer', intended_plan = 'enthusiast', display_name = 'Upgraded Trainer' where id = '${UT}';
+update public.profiles set access_approved = true, membership = 'master_trainer', intended_plan = 'enthusiast', display_name = 'Upgraded Master' where id = '${UM}';
+update public.profiles set access_approved = true, membership = 'free_client', intended_plan = 'trainer', display_name = 'Free Owner' where id = '${FC}';
+update public.profiles set access_approved = true, membership = 'free_client', display_name = 'Free Reader' where id = '${FR}';
 insert into public.trainer_clients (trainer_id, client_id) values
   ('${T}', '${F}'),
   ('${T}', '${E}'),
   ('${T}', '${P}'),
   ('${T}', '${IE}'),
+  ('${T}', '${UT}'),
+  ('${T}', '${UM}'),
   ('${M}', '${N}'),
-  ('${IT}', '${NE}');
+  ('${IT}', '${NE}'),
+  ('${FC}', '${FR}');
 
 insert into storage.objects (bucket_id, name, owner) values
   ('exercise-images', '${IMG_T}', '${T}'),
@@ -161,6 +175,7 @@ insert into storage.objects (bucket_id, name, owner) values
   ('exercise-images', '${IMG_N}', '${N}'),
   ('exercise-images', '${IMG_IT}', '${IT}'),
   ('exercise-images', '${IMG_NE}', '${NE}'),
+  ('exercise-images', '${IMG_FC}', '${FC}'),
   ('avatars', '${T}/avatar.jpg', '${T}');
 `;
 psql('wb_exercise_images_test', setup);
@@ -347,6 +362,33 @@ begin
   if n <> 1 then raise exception 'intended trainer cannot read sharing enthusiast image'; end if;
   select count(*) into n from storage.objects where bucket_id = 'exercise-images' and name = '${IMG_IT}';
   if n <> 1 then raise exception 'intended trainer cannot read own image'; end if;
+end $$;
+`)}
+
+${asUser(UT, `
+do $$
+declare n int;
+begin
+  select count(*) into n from storage.objects where bucket_id = 'exercise-images' and name = '${IMG_T}';
+  if n <> 0 then raise exception 'upgraded trainer still read the other trainer images'; end if;
+end $$;
+`)}
+
+${asUser(UM, `
+do $$
+declare n int;
+begin
+  select count(*) into n from storage.objects where bucket_id = 'exercise-images' and name = '${IMG_T}';
+  if n <> 0 then raise exception 'upgraded master trainer still read the other trainer images'; end if;
+end $$;
+`)}
+
+${asUser(FR, `
+do $$
+declare n int;
+begin
+  select count(*) into n from storage.objects where bucket_id = 'exercise-images' and name = '${IMG_FC}';
+  if n <> 0 then raise exception 'free client owner was treated as a trainer'; end if;
 end $$;
 `)}
 

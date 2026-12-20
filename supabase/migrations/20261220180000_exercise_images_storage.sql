@@ -13,11 +13,13 @@
 -- Master Trainer. Free Client cannot insert, update, or delete.
 -- Who can read:
 --   the approved owner
---   an approved linked Free Client or Enthusiast (including intended_plan),
---     for their trainer's images
---   an approved linked Trainer or Master Trainer (including intended_plan),
---     for a linked Enthusiast's images only while share_with_trainer is on
---     (public.share_can_read)
+--   an approved linked Free Client or Enthusiast, for their trainer's images
+--   an approved linked Trainer or Master Trainer, for a linked Enthusiast's
+--     images only while share_with_trainer is on
+-- Membership wins over intended_plan whenever membership is a real tier.
+-- intended_plan counts only when membership is none. A Trainer or Master
+-- Trainer is never treated as a client reader, even if intended_plan is
+-- still enthusiast. A Free Client owner is never treated as a trainer.
 -- Ending the trainer-client link removes both sides' access.
 -- The access_approved gate (private.is_approved) stays on every policy.
 
@@ -110,8 +112,31 @@ $fn$;
 revoke all on function private.exercise_image_owns(text) from public, anon;
 grant execute on function private.exercise_image_owns(text) to authenticated;
 
+-- Membership wins over intended_plan when membership is a real tier.
+create or replace function private.exercise_image_effective_role(uid uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = ''
+as $fn$
+  select case
+    when p.membership in ('free_client', 'enthusiast', 'trainer', 'master_trainer')
+      then p.membership
+    when p.intended_plan in ('enthusiast', 'trainer', 'master_trainer')
+      then p.intended_plan
+    else p.membership
+  end
+  from public.profiles p
+  where p.id = uid;
+$fn$;
+
+revoke all on function private.exercise_image_effective_role(uuid) from public, anon;
+grant execute on function private.exercise_image_effective_role(uuid) to authenticated;
+
 -- Linked client sees the trainer's images. Linked trainer sees a linked
--- Enthusiast's images only while public.share_can_read is true.
+-- Enthusiast's images only while sharing is on. Membership wins over
+-- intended_plan, so a Trainer is never treated as a client reader.
 create or replace function private.exercise_image_can_read(object_name text)
 returns boolean
 language plpgsql
@@ -122,7 +147,9 @@ as $fn$
 declare
   owner uuid;
   reader uuid;
-  reader_is_client boolean;
+  reader_role text;
+  owner_role text;
+  sharing_on boolean;
 begin
   reader := (select auth.uid());
   owner := private.exercise_image_owner_id(object_name);
@@ -133,18 +160,23 @@ begin
     return true;
   end if;
 
-  reader_is_client := public.account_is_free_client(reader)
-    or public.share_is_enthusiast(reader);
+  reader_role := private.exercise_image_effective_role(reader);
+  owner_role := private.exercise_image_effective_role(owner);
 
-  if reader_is_client
-     and public.account_is_trainer(owner)
+  if reader_role in ('free_client', 'enthusiast')
+     and owner_role in ('trainer', 'master_trainer')
      and public.workout_linked(owner, reader) then
     return true;
   end if;
 
-  if public.account_is_trainer(reader)
-     and public.share_can_read(owner) then
-    return true;
+  if reader_role in ('trainer', 'master_trainer')
+     and owner_role = 'enthusiast' then
+    select coalesce(p.share_with_trainer, false) into sharing_on
+    from public.profiles p
+    where p.id = owner;
+    if sharing_on and public.workout_linked(reader, owner) then
+      return true;
+    end if;
   end if;
 
   return false;
