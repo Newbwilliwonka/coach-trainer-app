@@ -47,7 +47,7 @@ assert.strictEqual(byId.enthusiast.includes, 'Everything in the Free Client subs
 assert.strictEqual(byId.enthusiast.available.indexOf(byId.enthusiast.includes), -1);
 assert.deepStrictEqual(byId.enthusiast.available, [
   'Build workouts with sets and reps, intervals, timers, cardio, and supersets',
-  'Create your own exercises, rename them, and add a photo',
+  'Create your own exercises, rename them, and add an image',
   'Access animations in the exercise library',
   'Save up to 6 of your own workouts',
   'Plan your training on a program calendar',
@@ -73,7 +73,7 @@ assert.strictEqual(byId.trainer.value, 'Coach your clients from the workout to t
 assert.strictEqual(byId.trainer.cta, 'Choose Trainer');
 assert.deepStrictEqual(byId.trainer.available, [
   'Build workouts with sets and reps, intervals, timers, cardio, and supersets',
-  'Create your own exercises, rename them, and add a photo',
+  'Create your own exercises, rename them, and add an image',
   'Access animations in the exercise library',
   'Send workouts and programs to clients and enthusiasts',
   'Plan solo sessions and sessions you attend on a shared calendar',

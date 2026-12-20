@@ -108,6 +108,11 @@ const libEx = M.normalizeExercise(mk({ name: 'Test press', media: { kind: 'libra
 assert.deepStrictEqual(libEx.media, { kind: 'library', libraryId: '0101', view: '360' });
 const photoEx = M.normalizeExercise(mk({ name: 'Mine', media: { kind: 'custom', imageKey: 'img_local1' } }));
 assert.deepStrictEqual(photoEx.media, { kind: 'custom', imageKey: 'img_local1' });
+const pathEx = M.normalizeExercise(mk({ name: 'Path', media: { kind: 'custom', imageKey: 'img_path1', imagePath: '11111111-1111-4111-8111-111111111111/img_path1.webp' } }));
+assert.deepStrictEqual(pathEx.media, { kind: 'custom', imageKey: 'img_path1', imagePath: '11111111-1111-4111-8111-111111111111/img_path1.webp' });
+assert.deepStrictEqual(M.cleanMedia({ kind: 'custom', imagePath: '11111111-1111-4111-8111-111111111111/img_only.jpg' }), { kind: 'custom', imageKey: 'img_only', imagePath: '11111111-1111-4111-8111-111111111111/img_only.jpg' });
+assert.strictEqual(M.isExerciseImagePath('11111111-1111-4111-8111-111111111111/img_only.jpg'), true);
+assert.strictEqual(M.isExerciseImagePath('img_local1'), false);
 assert.strictEqual(M.normalizeExercise(mk({ name: 'x', media: { kind: 'library', libraryId: '' } })).media, null);
 assert.strictEqual(M.cleanMedia({ type: 'image', src: 'https://example.test/secret.gif' }), null);
 assert.strictEqual(M.cleanMedia(null), null);

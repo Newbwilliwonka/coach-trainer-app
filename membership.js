@@ -51,7 +51,7 @@
       includes: 'Everything in the Free Client subscription, plus:',
       available: [
         'Build workouts with sets and reps, intervals, timers, cardio, and supersets',
-        'Create your own exercises, rename them, and add a photo',
+        'Create your own exercises, rename them, and add an image',
         'Access animations in the exercise library',
         'Save up to 6 of your own workouts',
         'Plan your training on a program calendar',
@@ -81,7 +81,7 @@
       value: 'Coach your clients from the workout to the calendar.',
       available: [
         'Build workouts with sets and reps, intervals, timers, cardio, and supersets',
-        'Create your own exercises, rename them, and add a photo',
+        'Create your own exercises, rename them, and add an image',
         'Access animations in the exercise library',
         'Send workouts and programs to clients and enthusiasts',
         'Plan solo sessions and sessions you attend on a shared calendar',

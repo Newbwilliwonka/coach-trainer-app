@@ -44,7 +44,7 @@
       mode: 'reps', modeConfig: defaultModeConfig('reps'),
       notes: '',
       groupId: null,   // superset link: 2 or more exercises sharing a groupId (kept contiguous)
-      media: null      // library: { kind:'library', libraryId, view:'180'|'360' }; custom image: { kind:'custom', imageKey }
+      media: null      // library: { kind:'library', libraryId, view:'180'|'360' }; custom image: { kind:'custom', imageKey, imagePath }
     };
     return Object.assign(ex, over || {});
   }
@@ -153,7 +153,24 @@
     return out;
   }
 
-  // Library ids and local image keys only. Never a remote image address.
+  function isLocalImageKey(key) {
+    return /^[A-Za-z0-9_-]{1,80}$/.test(String(key || ''));
+  }
+  function isExerciseImagePath(path) {
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(webp|jpg|jpeg|png|gif)$/i.test(String(path || ''));
+  }
+  function isDataImageUrl(value) {
+    return /^data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+$/i.test(String(value || ''));
+  }
+  function imageIdFromPath(path) {
+    path = String(path || '');
+    var slash = path.lastIndexOf('/');
+    var file = slash >= 0 ? path.slice(slash + 1) : path;
+    var dot = file.lastIndexOf('.');
+    return dot > 0 ? file.slice(0, dot) : file;
+  }
+
+  // Library ids, local image keys, private storage paths, and legacy data URLs.
   function cleanMedia(media) {
     if (!media || typeof media !== 'object') return null;
     if (media.kind === 'library') {
@@ -163,8 +180,26 @@
     }
     if (media.kind === 'custom') {
       var key = String(media.imageKey || '').trim();
-      if (!/^[A-Za-z0-9_-]{1,80}$/.test(key)) return null;
-      return { kind: 'custom', imageKey: key };
+      var path = String(media.imagePath || '').trim();
+      var dataUrl = String(media.dataUrl || '').trim();
+      if (isDataImageUrl(key)) {
+        if (!dataUrl) dataUrl = key;
+        key = '';
+      }
+      if (isExerciseImagePath(key) && !path) {
+        path = key;
+        key = '';
+      }
+      if (path && !isExerciseImagePath(path)) path = '';
+      if (key && !isLocalImageKey(key)) key = '';
+      if (dataUrl && !isDataImageUrl(dataUrl)) dataUrl = '';
+      if (!key && path) key = imageIdFromPath(path);
+      if (!key && !path && !dataUrl) return null;
+      var out = { kind: 'custom' };
+      if (key) out.imageKey = key;
+      if (path) out.imagePath = path;
+      if (dataUrl) out.dataUrl = dataUrl;
+      return out;
     }
     return null;
   }
@@ -468,7 +503,7 @@
     SCHEMA_VERSION: SCHEMA_VERSION, STORAGE_KEY: STORAGE_KEY, MODES: MODES, REPS_TYPES: REPS_TYPES, UNITS: UNITS,
     SAVE_SESSIONS: SAVE_SESSIONS, REPS_MODE_TYPES: REPS_MODE_TYPES, repsText: repsText, uid: uid, clone: clone, formatStopwatch: formatStopwatch, migrate: migrate, num: num, fmtTime: fmtTime, toSec: toSec,
     defaultModeConfig: defaultModeConfig, newExercise: newExercise, newWorkout: newWorkout, emptyData: emptyData,
-    validateExercise: validateExercise, normalizeExercise: normalizeExercise, cleanMedia: cleanMedia, exerciseGifUrl: exerciseGifUrl, exerciseStillUrl: exerciseStillUrl, summarize: summarize,
+    validateExercise: validateExercise, normalizeExercise: normalizeExercise, cleanMedia: cleanMedia, isLocalImageKey: isLocalImageKey, isExerciseImagePath: isExerciseImagePath, isDataImageUrl: isDataImageUrl, imageIdFromPath: imageIdFromPath, exerciseGifUrl: exerciseGifUrl, exerciseStillUrl: exerciseStillUrl, summarize: summarize,
     blocks: blocks, cleanGroups: cleanGroups, upsertExercise: upsertExercise, deleteExercise: deleteExercise,
     moveExercise: moveExercise, moveGroup: moveGroup, supersetLinkSize: supersetLinkSize, linkSuperset: linkSuperset, unlinkGroup: unlinkGroup,
     unlinkExercise: unlinkExercise, buildPlayQueue: buildPlayQueue, withoutStopwatch: withoutStopwatch,
