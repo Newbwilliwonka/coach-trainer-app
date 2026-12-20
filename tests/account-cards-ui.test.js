@@ -279,7 +279,13 @@ function birthdayIso() {
     return cells[3] && cells[3].textContent === '160 lb';
   });
   await page.click('#client-bio-save');
-  await page.waitForSelector('#bio-saved');
+  await page.waitForFunction(function () {
+    var saved = document.getElementById('bio-saved');
+    var btn = document.querySelector('[data-fold="bio"]');
+    var body = document.querySelector('#client-biometrics .client-fold-body');
+    return saved && saved.textContent === 'Last saved Nov 29, 2026'
+      && btn && btn.getAttribute('aria-expanded') === 'false' && body && body.hidden;
+  });
   assert.strictEqual(await page.evaluate(function () { return window.__bioSaves || 0; }), 1);
   assert.strictEqual(await page.$eval('#bio-saved', function (el) { return el.textContent; }), 'Last saved Nov 29, 2026');
   const savedFields = await page.evaluate(function () { return window.__bioFields; });

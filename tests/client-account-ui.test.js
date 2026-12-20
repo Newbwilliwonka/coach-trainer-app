@@ -103,6 +103,7 @@ function birthdayForAge(age) {
         return Promise.resolve(cfg.bio || null);
       },
       saveBiometrics: function (fields, clientId) {
+        if (window.__bioFail) return Promise.reject(new Error(window.__bioFail));
         window.__bioSave = { clientId: clientId || '', restingHr: fields && fields.restingHr };
         var row = {
           saved_at: '2026-11-29T12:00:00',
@@ -407,12 +408,34 @@ function birthdayForAge(age) {
   });
   await page.click('#client-bio-save');
   await page.waitForFunction(function () {
-    return window.__bioSave && window.__bioSave.restingHr === 70 && document.getElementById('bio-rhr').value === '70';
+    var btn = document.querySelector('[data-fold="bio"]');
+    var body = document.querySelector('#client-biometrics .client-fold-body');
+    return window.__bioSave && window.__bioSave.restingHr === 70 && document.getElementById('bio-rhr').value === '70'
+      && btn && btn.getAttribute('aria-expanded') === 'false' && body && body.hidden;
   });
   assert.strictEqual(await page.evaluate(function () { return window.__bioSave.clientId; }), ADA);
   assert.strictEqual(await page.$eval('#title', function (el) { return el.textContent; }), 'Ada Rivera');
   assert.strictEqual(await page.evaluate(function () { return location.hash; }), '#/account/client/' + ADA);
   assert.strictEqual(await page.$('#client-metrics-save'), null);
+
+  await openFold('bio');
+  await page.$eval('#bio-rhr', function (el) {
+    el.value = '80';
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await page.evaluate(function () { window.__bioFail = 'Could not save biometrics.'; });
+  await page.click('#client-bio-save');
+  await page.waitForFunction(function () {
+    var err = document.getElementById('client-bio-err');
+    var btn = document.querySelector('[data-fold="bio"]');
+    var body = document.querySelector('#client-biometrics .client-fold-body');
+    return err && !err.hidden && err.offsetParent !== null
+      && err.textContent.indexOf('Could not save biometrics.') !== -1
+      && btn && btn.getAttribute('aria-expanded') === 'true' && body && !body.hidden
+      && document.getElementById('bio-rhr').value === '80'
+      && window.__bioSave && window.__bioSave.restingHr === 70;
+  });
+  await page.evaluate(function () { window.__bioFail = ''; });
 
   await page.click('#back');
   await page.waitForSelector('#invites');

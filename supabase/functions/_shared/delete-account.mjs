@@ -68,7 +68,7 @@ export async function deleteAccount(input) {
   const stripe = input && input.stripe
   const verifyPassword = input && input.verifyPassword
   if (!userId || !email) throw new DeleteAccountError('Sign in first.', 401)
-  if (!db || !db.isAdmin || !db.loadProfile || !db.prepareDeletion || !db.deleteHubEvents || !db.deleteAvatar || !db.deleteAuthUser) {
+  if (!db || !db.isAdmin || !db.loadProfile || !db.markDeletionStarted || !db.prepareDeletion || !db.deleteHubEvents || !db.deleteAvatar || !db.deleteAuthUser) {
     throw new DeleteAccountError('Could not delete the account.', 500)
   }
 
@@ -84,9 +84,26 @@ export async function deleteAccount(input) {
 
   const profile = await db.loadProfile(userId)
   const subId = profile && profile.stripe_subscription_id ? String(profile.stripe_subscription_id) : ''
+
+  // Set before the Stripe cancel. A scheduled cancel must not get the
+  // plan-ended email while this account is being deleted. If marking fails,
+  // stop before canceling. Any failure after this clears the marker.
+  try {
+    await db.markDeletionStarted(userId)
+  } catch (err) {
+    if (err instanceof DeleteAccountError) throw err
+    throw new DeleteAccountError('Could not delete the account.', 500)
+  }
+
   if (subId) {
-    const client = typeof input.openStripe === 'function' ? input.openStripe() : stripe
-    await cancelSubscriptionNow(client, subId)
+    try {
+      const client = typeof input.openStripe === 'function' ? input.openStripe() : stripe
+      await cancelSubscriptionNow(client, subId)
+    } catch (err) {
+      await clearDeletionMarker(db, userId)
+      if (err instanceof DeleteAccountError) throw err
+      throw new DeleteAccountError('Could not delete the account.', 500)
+    }
   }
 
   // Best-effort. A Google failure must not block the account from closing.
@@ -94,19 +111,27 @@ export async function deleteAccount(input) {
     try { await input.disconnectGoogle(userId) } catch (_google) {}
   }
 
-  let prepared = false
   try {
     await db.prepareDeletion(userId)
-    prepared = true
     await db.deleteHubEvents(userId)
     await db.deleteAvatar(userId)
     await db.deleteAuthUser(userId)
   } catch (err) {
-    if (prepared && db.rollbackDeparture) {
-      try { await db.rollbackDeparture(userId) } catch (_rollback) {}
-    }
+    await clearDeletionMarker(db, userId)
     if (err instanceof DeleteAccountError) throw err
     throw new DeleteAccountError('Could not delete the account.', 500)
   }
   return { status: 200, body: { ok: true } }
+}
+
+// The marker has to actually clear, or later plan emails stay off.
+// A failed clear is tried again. The original delete error is still returned.
+async function clearDeletionMarker(db, userId) {
+  if (!db || !db.rollbackDeparture) return
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await db.rollbackDeparture(userId)
+      return
+    } catch (_err) {}
+  }
 }

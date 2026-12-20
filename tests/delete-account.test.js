@@ -133,6 +133,8 @@ assert.ok(config.indexOf('[functions.delete-account]') !== -1);
   'prorate: false',
   'invoice_now: false',
   'prepare_account_deletion',
+  'mark_account_deletion_started',
+  'markDeletionStarted',
   'deleteUser',
   'hub_events',
   'avatars',
@@ -247,6 +249,7 @@ function stripeMock(status) {
           err.code = 'resource_missing';
           throw err;
         }
+        if (status === 'cancel-fails') throw new Error('stripe down');
         return { id: id, status: 'canceled' };
       }
     }
@@ -265,6 +268,10 @@ function dbMock(setup) {
     loadProfile: async function (id) {
       calls.push(['loadProfile', id]);
       return setup.profile || null;
+    },
+    markDeletionStarted: async function (id) {
+      calls.push(['markDeletionStarted', id]);
+      if (setup.failMark) throw new Error('mark failed');
     },
     prepareDeletion: async function (id) {
       calls.push(['prepareDeletion', id]);
@@ -374,7 +381,7 @@ async function main() {
   assert.deepStrictEqual(freeResult, { status: 200, body: { ok: true } });
   assert.deepStrictEqual(freeStripe.calls, []);
   assert.deepStrictEqual(freeDb.calls.map(function (row) { return row[0]; }), [
-    'isAdmin', 'loadProfile', 'prepareDeletion', 'deleteHubEvents', 'deleteAvatar', 'deleteAuthUser'
+    'isAdmin', 'loadProfile', 'markDeletionStarted', 'prepareDeletion', 'deleteHubEvents', 'deleteAvatar', 'deleteAuthUser'
   ]);
 
   const paidDb = dbMock({
@@ -450,6 +457,147 @@ async function main() {
   assert.ok(googleDb.calls.some(function (row) { return row[0] === 'deleteAuthUser'; }));
   const prepareAt = googleDb.calls.findIndex(function (row) { return row[0] === 'prepareDeletion'; });
   assert.ok(prepareAt >= 0);
+
+  const badPassword = dbMock({ profile: { stripe_subscription_id: 'sub_payer001' } });
+  await assert.rejects(function () {
+    return mod.deleteAccount({
+      userId: USER,
+      email: 'coach@example.com',
+      body: { password: 'nope', confirm: 'DELETE' },
+      db: badPassword,
+      stripe: stripeMock('active'),
+      verifyPassword: function () { return false; }
+    });
+  }, function (err) {
+    assert.strictEqual(err.status, 401);
+    return true;
+  });
+  assert.ok(!badPassword.calls.some(function (row) { return row[0] === 'markDeletionStarted'; }));
+
+  const unmarked = dbMock({ profile: { stripe_subscription_id: 'sub_payer001' } });
+  delete unmarked.markDeletionStarted;
+  const unmarkedStripe = stripeMock('active');
+  await assert.rejects(function () {
+    return mod.deleteAccount({
+      userId: USER,
+      email: 'coach@example.com',
+      body: { password: 'secret', confirm: 'DELETE' },
+      db: unmarked,
+      stripe: unmarkedStripe,
+      verifyPassword: function () { return true; }
+    });
+  }, function (err) {
+    assert.strictEqual(err.status, 500);
+    return true;
+  });
+  assert.deepStrictEqual(unmarkedStripe.calls, []);
+
+  const markFail = dbMock({ profile: { stripe_subscription_id: 'sub_payer001' }, failMark: true });
+  const markFailStripe = stripeMock('active');
+  await assert.rejects(function () {
+    return mod.deleteAccount({
+      userId: USER,
+      email: 'coach@example.com',
+      body: { password: 'secret', confirm: 'DELETE' },
+      db: markFail,
+      stripe: markFailStripe,
+      verifyPassword: function () { return true; }
+    });
+  }, function (err) {
+    assert.strictEqual(err.status, 500);
+    return true;
+  });
+  assert.ok(markFail.calls.some(function (row) { return row[0] === 'markDeletionStarted'; }));
+  assert.deepStrictEqual(markFailStripe.calls, []);
+  assert.ok(!markFail.calls.some(function (row) { return row[0] === 'rollbackDeparture'; }));
+  assert.ok(!markFail.calls.some(function (row) { return row[0] === 'prepareDeletion'; }));
+
+  const markedBeforeCancel = [];
+  const orderedDb = dbMock({ profile: { stripe_subscription_id: 'sub_payer001' } });
+  const orderedMark = orderedDb.markDeletionStarted;
+  orderedDb.markDeletionStarted = async function (id) {
+    markedBeforeCancel.push('mark');
+    return orderedMark(id);
+  };
+  const orderedStripe = stripeMock('active');
+  const orderedCancel = orderedStripe.subscriptions.cancel;
+  orderedStripe.subscriptions.cancel = async function (id, params, opts) {
+    markedBeforeCancel.push('cancel');
+    return orderedCancel(id, params, opts);
+  };
+  await mod.deleteAccount({
+    userId: USER,
+    email: 'coach@example.com',
+    body: { password: 'secret', confirm: 'DELETE' },
+    db: orderedDb,
+    stripe: orderedStripe,
+    verifyPassword: function () { return true; }
+  });
+  assert.deepStrictEqual(markedBeforeCancel, ['mark', 'cancel']);
+
+  const early = dbMock({ profile: { stripe_subscription_id: 'sub_payer001' }, failPrepare: true });
+  const earlyStripe = stripeMock('active');
+  await assert.rejects(function () {
+    return mod.deleteAccount({
+      userId: USER,
+      email: 'coach@example.com',
+      body: { password: 'secret', confirm: 'DELETE' },
+      db: early,
+      stripe: earlyStripe,
+      verifyPassword: function () { return true; }
+    });
+  }, function (err) {
+    assert.strictEqual(err.status, 500);
+    return true;
+  });
+  const earlyMark = early.calls.findIndex(function (row) { return row[0] === 'markDeletionStarted'; });
+  const earlyPrepare = early.calls.findIndex(function (row) { return row[0] === 'prepareDeletion'; });
+  const earlyRollback = early.calls.findIndex(function (row) { return row[0] === 'rollbackDeparture'; });
+  assert.ok(earlyMark >= 0 && earlyMark < earlyPrepare);
+  assert.ok(earlyStripe.calls.some(function (row) { return row[0] === 'subscriptions.cancel'; }));
+  assert.ok(earlyRollback > earlyPrepare);
+  assert.ok(!early.calls.some(function (row) { return row[0] === 'deleteAuthUser'; }));
+
+  const cancelFail = dbMock({ profile: { stripe_subscription_id: 'sub_payer001' } });
+  const cancelFailStripe = stripeMock('cancel-fails');
+  await assert.rejects(function () {
+    return mod.deleteAccount({
+      userId: USER,
+      email: 'coach@example.com',
+      body: { password: 'secret', confirm: 'DELETE' },
+      db: cancelFail,
+      stripe: cancelFailStripe,
+      verifyPassword: function () { return true; }
+    });
+  }, function (err) {
+    assert.strictEqual(err.status, 502);
+    return true;
+  });
+  assert.ok(cancelFail.calls.some(function (row) { return row[0] === 'markDeletionStarted'; }));
+  assert.ok(cancelFail.calls.some(function (row) { return row[0] === 'rollbackDeparture'; }));
+  assert.ok(!cancelFail.calls.some(function (row) { return row[0] === 'prepareDeletion'; }));
+
+  const retryDb = dbMock({ profile: { membership: 'trainer' }, failDelete: true });
+  let rolls = 0;
+  retryDb.rollbackDeparture = async function (id) {
+    rolls += 1;
+    retryDb.calls.push(['rollbackDeparture', id]);
+    if (rolls < 3) throw new Error('rollback down');
+  };
+  await assert.rejects(function () {
+    return mod.deleteAccount({
+      userId: USER,
+      email: 'coach@example.com',
+      body: { password: 'secret', confirm: 'DELETE' },
+      db: retryDb,
+      verifyPassword: function () { return true; }
+    });
+  }, function (err) {
+    assert.strictEqual(err.status, 500);
+    assert.strictEqual(err.message, 'Could not delete the account.');
+    return true;
+  });
+  assert.strictEqual(rolls, 3);
 
   console.log('DELETE ACCOUNT OK');
 }

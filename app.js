@@ -5430,6 +5430,8 @@
     if (which) cardDirty[which] = false;
     syncCardDirty();
     if (hashPage() !== 'account') return;
+    // Close only the card that just saved. A failed save never reaches here.
+    if (which) openFolds[which] = false;
     paintClientInfo(true);
   }
   function cardPayload(which, fields) {
@@ -5498,6 +5500,8 @@
       cardDirty.bio = false;
       syncCardDirty();
       if (hashPage() !== 'account') return;
+      // Close Biometrics after the save lands, including a trainer saving a client's card.
+      openFolds.bio = false;
       paintClientInfo(true);
     }, function (err) {
       if (saveGen !== clientBioSaveGen || uid !== clientInfoUser || hashPage() !== 'account') return;
