@@ -621,6 +621,8 @@ async function shot(page, name) {
       && document.querySelector('[data-act=skip]');
   });
   assert.ok(await page.$('#pv-not-tracked'));
+  await page.click('[data-act=pause]');
+  await page.waitForSelector('#c-bar');
   await page.evaluate(function () {
     var guard = 0;
     while (guard++ < 40 && !document.getElementById('circuit-summary')) {

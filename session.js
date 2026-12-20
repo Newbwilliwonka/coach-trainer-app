@@ -233,7 +233,7 @@
       '<div class="circuit-phase round"><div class="kicker"><span class="circuit-pill rounds" id="c-round">' + esc(roundLabel(info)) + '</span></div>' +
       '<div class="circuit-plays">' +
       '<button type="button" class="circuit-play" data-act="pause" aria-label="' + playLabel + '"' + (armed ? '' : ' disabled') + '>' + (running ? iconPause() : iconPlay()) + '</button>' +
-      '<button type="button" class="circuit-play" data-act="skip" aria-label="Skip"' + (armed ? '' : ' disabled') + '>' + iconSkip() + '</button>' +
+      '<button type="button" class="circuit-play" data-act="skip" aria-label="Skip"' + (armed && played ? '' : ' disabled') + '>' + iconSkip() + '</button>' +
       '</div></div></div>';
   }
   function stationName(station) {
@@ -362,8 +362,8 @@
       '<div class="circuit-plus-rule"></div><span class="circuit-plus-caret" aria-hidden="true"></span>';
     people.forEach(function (person) {
       var color = person.manual ? '' : model().avatarColor(person.name);
-      h += '<div class="circuit-plus-row"><span class="c-ava' + (person.manual ? ' is-manual' : '') + '"' +
-        (color ? ' style="background:' + color + '"' : '') + '>' + esc(model().initials(person.name)) + '</span><span>' + esc(person.name) + '</span></div>';
+      h += '<button type="button" class="circuit-plus-row' + (selected === person.key ? ' is-picked' : '') + '" data-person="' + esc(person.key) + '" data-label="' + esc(model().firstName(person.name)) + '" aria-label="' + esc(person.name) + '"><span class="c-ava' + (person.manual ? ' is-manual' : '') + '"' +
+        (color ? ' style="background:' + color + '"' : '') + '>' + esc(model().initials(person.name)) + '</span><span>' + esc(person.name) + '</span></button>';
     });
     return h + '</div>';
   }
@@ -414,9 +414,14 @@
     if (left + width > window.innerWidth - 8) left = window.innerWidth - width - 8;
     pop.style.left = left + 'px';
     pop.style.top = '0px';
+    pop.classList.remove('is-below');
     var height = pop.offsetHeight || 80;
     var top = r.top - height - 10;
-    if (top < 56) top = 56;
+    var floor = 56;
+    if (top < floor) {
+      top = r.bottom + 10;
+      pop.classList.add('is-below');
+    }
     pop.style.top = top + 'px';
     var caret = pop.querySelector('.circuit-plus-caret');
     if (caret) {
@@ -615,8 +620,16 @@
     raf = 0;
     if (mode === 'live' && running) raf = requestAnimationFrame(frame);
   }
+  function otherLiveSnap() {
+    var snap = readStore();
+    if (!snap || snap.mode !== 'live' || !snap.state) return null;
+    var currentId = doc && doc.id ? String(doc.id) : '';
+    if (currentId && String(snap.circuitId || '') === currentId) return null;
+    return snap;
+  }
   function persist() {
     if (!tracking || !doc || mode === 'summary') return;
+    if (mode !== 'live' && otherLiveSnap()) return;
     try {
       localStorage.setItem(KEY, JSON.stringify({
         circuitId: doc.id || '',
@@ -650,6 +663,7 @@
   }
   function clearStore() {
     if (!tracking) return;
+    if (mode !== 'live' && mode !== 'summary' && otherLiveSnap()) return;
     try { localStorage.removeItem(KEY); } catch (e) {}
   }
   function hashQuery(flag) {
@@ -739,7 +753,7 @@
     paint();
   }
   function onSkip() {
-    if (mode !== 'live' || !state || state.done) return;
+    if (mode !== 'live' || !state || state.done || !played) return;
     if (clockApi()) clockApi().ensureAudio();
     noBeep = true;
     var was = running;
@@ -1201,7 +1215,8 @@
       readProfile()
     ]).then(function (pair) {
       if (token !== loadToken || !ctx) return null;
-      return Promise.resolve().then(function () { return viewFn(pair[0], placement); }).then(function (rows) {
+      var clientId = queryValue('client') || pair[0];
+      return Promise.resolve().then(function () { return viewFn(clientId, placement); }).then(function (rows) {
         return { rows: rows, userId: pair[0], profile: pair[1] };
       });
     }).then(function (pack) {

@@ -1986,18 +1986,25 @@
     try {
       var day = state && state.sheet && state.sheet.date || '';
       if (/^\d{4}-\d{2}-\d{2}$/.test(day)) sessionStorage.setItem('wb.circuit.backDay', day);
+      if (state && state.clientId) sessionStorage.setItem('wb.circuit.backClient', state.clientId);
+      else sessionStorage.removeItem('wb.circuit.backClient');
     } catch (e) {}
   }
   function consumeCircuitDay() {
     if (!state || state.sheet || state.circuitDayUsed) return;
     var day = '';
+    var client = '';
     try { day = sessionStorage.getItem('wb.circuit.backDay') || ''; } catch (e) {}
+    try { client = sessionStorage.getItem('wb.circuit.backClient') || ''; } catch (e3) {}
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
     try { sessionStorage.removeItem('wb.circuit.backDay'); } catch (e2) {}
+    try { sessionStorage.removeItem('wb.circuit.backClient'); } catch (e4) {}
     state.circuitDayUsed = true;
     state.cursor = day;
     state.month = day.slice(0, 7);
+    if (client) state.clientId = client;
     state.sheet = { type: 'list', date: day };
+    if (client && P.isTrainer(state.role)) loadClientShare(loadToken);
   }
   function openGuestCircuit(row) {
     var placement = row && row.placementId || '';
@@ -2009,7 +2016,10 @@
       return;
     }
     rememberCircuitDay();
-    options.go('#/circuits/guest/view?placement=' + encodeURIComponent(placement) + '&from=calendar');
+    var client = row && row.ownerId || ownerId();
+    var hash = '#/circuits/guest/view?placement=' + encodeURIComponent(placement) + '&from=calendar';
+    if (client && client !== 'self') hash += '&client=' + encodeURIComponent(client);
+    options.go(hash);
   }
   function playFrom(node, mode) {
     state.focusClientPlay = null;
