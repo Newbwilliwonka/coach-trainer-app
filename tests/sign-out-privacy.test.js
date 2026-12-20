@@ -247,7 +247,7 @@ function exercise() {
         var body = { version: 4, workouts: [workout], sessions: [], programs: [] };
         localStorage.setItem(storageKey, JSON.stringify(body));
         localStorage.setItem('wb.device-note', 'keep');
-        if (mode === 'share' || mode === 'share-ready' || mode === 'share-401' || mode === 'share-skip' || mode === 'share-out' || mode === 'refresh' || mode === 'free' || mode === 'hung' || mode === 'error' || mode === 'enable') {
+        if (mode === 'share' || mode === 'share-ready' || mode === 'share-switch' || mode === 'share-401' || mode === 'share-skip' || mode === 'share-out' || mode === 'refresh' || mode === 'free' || mode === 'hung' || mode === 'error' || mode === 'enable') {
           localStorage.setItem('wb.ownSessions.v1', JSON.stringify([{
             id: 'se_alpha', workoutId: 'wo_alpha', workoutName: 'Alpha tracked', ownWork: true,
             startedAt: 1000, endedAt: 2000, results: [{ id: 'r1' }]
@@ -259,12 +259,18 @@ function exercise() {
         if (!api || api.__caseStub) return api;
         api.__caseStub = true;
         api.TURNSTILE_SITE_KEY = '';
+        function currentAccount() {
+          var who = 'A';
+          try { who = sessionStorage.getItem('wb.testWho') || 'A'; } catch (e) {}
+          if (mode === 'share-switch' && who === 'B') return { id: b, email: 'b@example.com' };
+          return { id: id, email: 'a@example.com' };
+        }
         api.session = function () {
           try { if (sessionStorage.getItem('wb.testSignedOut') === '1') return Promise.resolve(null); } catch (e) {}
           if ((mode === 'signout-hang' || mode === 'signout-fail') && !localStorage.getItem('sb-test-auth-token')) return Promise.resolve(null);
           if (mode === 'refresh' && window.__expire) return Promise.reject(new Error('JWT expired'));
           if (mode === 'share-out') return Promise.resolve(null);
-          return Promise.resolve({ user: { id: id, email: 'a@example.com' } });
+          return Promise.resolve({ user: currentAccount() });
         };
         api.freshSession = function () {
           window.__refreshed = (window.__refreshed || 0) + 1;
@@ -277,15 +283,16 @@ function exercise() {
           }
           if (mode === 'nosession' || mode === 'share-out') return Promise.resolve(null);
           if (mode === 'switch') return Promise.resolve({ user: { id: b, email: 'b@example.com' } });
-          return Promise.resolve({ user: { id: id, email: 'a@example.com' } });
+          return Promise.resolve({ user: currentAccount() });
         };
         api.profile = function () {
           var free = mode === 'free';
+          var who = currentAccount();
           return Promise.resolve({
-            id: id, email: 'a@example.com',
+            id: who.id, email: who.email,
             membership: free ? 'free_client' : 'enthusiast',
             intended_plan: free ? null : 'enthusiast',
-            access_approved: true, display_name: 'Ada'
+            access_approved: true, display_name: who.id === b ? 'Bea' : 'Ada'
           });
         };
         api.onAuth = function (fn) {
@@ -309,11 +316,11 @@ function exercise() {
         api.workoutCopies = function () { return Promise.resolve([]); };
         api.roster = function () { return Promise.resolve({ role: null, clients: [] }); };
         api.myConnection = function () {
-          if (mode === 'enable' || mode === 'share-ready') return Promise.resolve({ trainerId: '11111111-1111-4111-8111-111111111111', trainerName: 'Coach' });
+          if (mode === 'enable' || mode === 'share-ready' || mode === 'share-switch') return Promise.resolve({ trainerId: '11111111-1111-4111-8111-111111111111', trainerName: 'Coach' });
           return Promise.resolve(null);
         };
         api.setShare = function (on) {
-          if (mode === 'share-ready') return Promise.resolve({ on: on === true, enthusiast: true, linked: true });
+          if (mode === 'share-ready' || mode === 'share-switch') return Promise.resolve({ on: on === true, enthusiast: true, linked: true });
           if (mode !== 'enable') return Promise.resolve({ on: false, enthusiast: true });
           return new Promise(function (resolve) {
             window.__releaseSetShare = function () { resolve({ on: true, enthusiast: true }); };
@@ -334,7 +341,7 @@ function exercise() {
               };
             });
           }
-          if (mode === 'share-ready') return Promise.resolve({ on: true, enthusiast: true, linked: true });
+          if (mode === 'share-ready' || mode === 'share-switch') return Promise.resolve({ on: true, enthusiast: true, linked: true });
           if (mode === 'share-401' || mode === 'share-skip' || mode === 'share-out') {
             return Promise.resolve({ on: true, enthusiast: true });
           }
@@ -355,6 +362,20 @@ function exercise() {
           return Promise.resolve(true);
         };
         api.accountPull = function () {
+          if (mode === 'share-switch') {
+            var who = 'A';
+            try { who = sessionStorage.getItem('wb.testWho') || 'A'; } catch (e) {}
+            if (who === 'B') {
+              return Promise.resolve([{
+                localId: 'wo_beta',
+                name: 'Beta workout',
+                items: [{ id: 'ex_b', name: 'Row', sets: 1, weight: { unit: 'lb', value: 95 }, mode: 'reps', modeConfig: { repsType: 'number', count: 8, restSec: 0 }, notes: '', groupId: null, media: null }],
+                revisedAt: 9,
+                deleted: false,
+                createdAt: 8
+              }]);
+            }
+          }
           if (mode !== 'inflight' && mode !== 'sync-hang') return Promise.resolve([]);
           window.__pullWaiting = true;
           return new Promise(function (resolve) {
@@ -495,6 +516,34 @@ function exercise() {
     return calls[calls.length - 1].expectedUserId;
   }), A);
   await shareReady.close();
+
+  var shareSwitch = await openCase('share-switch');
+  await install(shareSwitch, 'share-switch');
+  await shareSwitch.goto(URL + '?case=share-switch#/workouts');
+  await shareSwitch.waitForFunction(function () { return document.body.innerText.indexOf('Alpha workout') !== -1; });
+  await shareSwitch.waitForFunction(function () { return (window.__sharePushCalls || []).length >= 1; });
+  assert.strictEqual(await shareSwitch.evaluate(function () { return window.__sharePushCalls[0].expectedUserId; }), A);
+  await shareSwitch.evaluate(function () {
+    sessionStorage.setItem('wb.testWho', 'B');
+    (window.__authWatchers || []).forEach(function (fn) { fn('SIGNED_IN'); });
+  });
+  await shareSwitch.waitForFunction(function () { return document.body.innerText.indexOf('Beta workout') !== -1; });
+  await shareSwitch.waitForSelector('[data-a="open"][data-id="wo_beta"]');
+  await shareSwitch.evaluate(function () {
+    document.querySelector('[data-a="open"][data-id="wo_beta"]').click();
+  });
+  await shareSwitch.waitForSelector('#wo-name');
+  await shareSwitch.evaluate(function () { document.getElementById('wo-name').click(); });
+  await shareSwitch.waitForSelector('#wo-name-input');
+  await shareSwitch.evaluate(function () {
+    var input = document.getElementById('wo-name-input');
+    input.value = 'Beta later';
+    input.blur();
+  });
+  await shareSwitch.waitForFunction(function (b) {
+    return (window.__sharePushCalls || []).some(function (row) { return row && row.expectedUserId === b; });
+  }, {}, B);
+  await shareSwitch.close();
 
   var share401 = await openCase('share-401');
   await install(share401, 'share-401');

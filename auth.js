@@ -1358,7 +1358,7 @@
           p_expected_user: expected
         }).then(null, function (err) {
           if (sharePushAuthError(err) || !sharePushFnMissing(err)) throw err;
-          return shareRpc('share_push', { p_workouts: workouts, p_sessions: sessions });
+          return { skipped: true, reason: 'fn_missing' };
         });
       });
     },

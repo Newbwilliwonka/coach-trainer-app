@@ -1,5 +1,5 @@
-// pushOwn skips share_push when signed out, sends p_expected_user, falls back
-// to the 2-arg RPC when the live function is still old, and keeps auth errors.
+// pushOwn skips share_push when signed out, sends p_expected_user, skips when
+// the 3-arg function is missing, and keeps auth errors.
 // No live database.
 const assert = require('assert');
 
@@ -66,11 +66,10 @@ global.__wbTestDb = {
     }
     return Promise.resolve({ data: { ok: true, workouts: 1, sessions: 0 }, error: null });
   };
-  const fellBack = await global.WBAuth.pushOwn([{ localId: 'wo_1' }], []);
-  assert.strictEqual(fellBack.ok, true);
-  assert.strictEqual(rpcCalls.length, 2);
+  const missing = await global.WBAuth.pushOwn([{ localId: 'wo_1' }], []);
+  assert.deepStrictEqual(missing, { skipped: true, reason: 'fn_missing' });
+  assert.strictEqual(rpcCalls.length, 1);
   assert.deepStrictEqual(rpcCalls[0].args.p_expected_user, USER);
-  assert.deepStrictEqual(rpcCalls[1].args, { p_workouts: [{ localId: 'wo_1' }], p_sessions: [] });
 
   rpcCalls.length = 0;
   rpcImpl = function () {

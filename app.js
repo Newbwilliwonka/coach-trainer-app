@@ -1364,6 +1364,8 @@
     }
     setLibraryOwner(userId);
     libraryUserId = userId;
+    shareUser = userId || '';
+    if (cachedProfile && cachedProfile.id !== userId) cachedProfile = null;
   }
   function blankOutcome() {
     return { offline: false, auth: false, notice: '', missing: false, permanent: false };
