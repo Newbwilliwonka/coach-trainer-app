@@ -1271,17 +1271,16 @@ async function main() {
     }
   };
   const refundFailDb = eventDb({
-    billingWrite: function (args) {
-      return {
-        applied: false,
-        duplicate: true,
-        kept_subscription_id: 'sub_payer001',
-        incoming_subscription_id: args.p_subscription_id
-      };
+    billingWrite: function () {
+      throw new Error('recorded unfinished duplicate must not grant');
     }
   });
   const refundFailRpc = refundFailDb.rpc;
-  const recordedRefunds = [];
+  const recordedRefunds = [{
+    p_subscription_id: 'sub_duplicate',
+    p_duplicate_cleanup: true,
+    p_refund_completed: false
+  }];
   refundFailDb.rpc = async function (name, args) {
     const result = await refundFailRpc(name, args);
     if (name === 'record_refunded_subscription') {
@@ -1491,6 +1490,11 @@ async function main() {
       return { id: 're_canceled_dup' };
     }
   };
+  const canceledIncomingRecorded = [{
+    p_subscription_id: 'sub_duplicate',
+    p_duplicate_cleanup: true,
+    p_refund_completed: false
+  }];
   const canceledIncomingDb = eventDb({
     profiles: {
       cus_Existing1: {
@@ -1504,9 +1508,27 @@ async function main() {
       }
     },
     billingWrite: function () {
-      throw new Error('canceled incoming subscription must not be granted');
+      throw new Error('recorded unfinished duplicate must not be granted');
     }
   });
+  const canceledIncomingRpc = canceledIncomingDb.rpc;
+  canceledIncomingDb.rpc = async function (name, args) {
+    if (name === 'subscription_refund_state') {
+      const found = canceledIncomingRecorded.filter(function (row) {
+        return row.p_subscription_id === (args && args.p_subscription_id);
+      })[0];
+      return {
+        recorded: !!found,
+        duplicate_cleanup: !!(found && found.p_duplicate_cleanup),
+        refund_completed: !!(found && found.p_refund_completed)
+      };
+    }
+    if (name === 'record_refunded_subscription') {
+      canceledIncomingRecorded[0].p_refund_completed = args.p_refund_completed !== false;
+      return true;
+    }
+    return canceledIncomingRpc(name, args);
+  };
   const canceledIncoming = await webhook.handleWebhook({
     stripe: canceledIncomingStripe,
     secretKey: TEST_KEY,
@@ -1539,16 +1561,197 @@ async function main() {
   assert.strictEqual(canceledIncoming.status, 200);
   assert.deepStrictEqual(canceledIncomingCancel, []);
   assert.strictEqual(canceledIncomingRefunds.length, 1);
-  assert.ok(canceledIncomingDb.calls.some(function (row) {
-    return row[0] === 'record_refunded_subscription'
-      && row[1].p_subscription_id === 'sub_duplicate'
-      && row[1].p_duplicate_cleanup === true
-      && row[1].p_refund_completed === true;
-  }));
+  assert.strictEqual(canceledIncomingRecorded[0].p_refund_completed, true);
+
+  const priorPaidStripe = stripeMock();
+  const priorPaidRefunds = [];
+  const priorPaidCancel = [];
+  priorPaidStripe.subscriptions.retrieve = async function (id) {
+    return { id: id, status: id === 'sub_oldplan1' ? 'canceled' : 'active', created: id === 'sub_rejoin001' ? 400 : 100 };
+  };
+  priorPaidStripe.subscriptions.cancel = async function (id) {
+    priorPaidCancel.push(id);
+    return { id: id, status: 'canceled' };
+  };
+  priorPaidStripe.refunds = {
+    create: async function (params, opts) {
+      priorPaidRefunds.push([params, opts]);
+      return { id: 're_prior_paid' };
+    }
+  };
+  const priorPaidDb = eventDb({
+    profiles: {
+      cus_Existing1: {
+        id: USER,
+        complimentary: false,
+        billing_status: 'active',
+        stripe_subscription_id: 'sub_rejoin001',
+        stripe_customer_id: 'cus_Existing1',
+        membership: 'trainer',
+        beta_locked: true
+      }
+    },
+    billingWrite: function () {
+      throw new Error('prior canceled subscription must not be granted');
+    }
+  });
+  const priorPaid = await webhook.handleWebhook({
+    stripe: priorPaidStripe,
+    secretKey: TEST_KEY,
+    testMode: 'true',
+    webhookSecret: 'whsec_' + 'example',
+    rawBody: '{}',
+    signature: 'good',
+    constructEvent: function () {
+      return {
+        id: 'evt_prior_paid_after_rejoin',
+        type: 'invoice.paid',
+        data: {
+          object: {
+            customer: 'cus_Existing1',
+            parent: { subscription_details: { subscription: 'sub_oldplan1', metadata: { supabase_user_id: USER } } },
+            lines: {
+              data: [{
+                type: 'subscription',
+                amount: 999,
+                proration: false,
+                pricing: { price_details: { price: { id: 'price_1', lookup_key: 'enthusiast_beta_monthly' } } }
+              }]
+            }
+          }
+        }
+      };
+    },
+    db: priorPaidDb
+  });
+  assert.strictEqual(priorPaid.status, 200);
+  assert.deepStrictEqual(priorPaidCancel, []);
+  assert.strictEqual(priorPaidRefunds.length, 0);
+  assert.ok(names(priorPaidDb.calls).indexOf('record_refunded_subscription') === -1);
+
+  const priorUpdatedStripe = stripeMock();
+  const priorUpdatedRefunds = [];
+  const priorUpdatedCancel = [];
+  priorUpdatedStripe.subscriptions.retrieve = async function (id) {
+    return { id: id, status: id === 'sub_oldplan1' ? 'canceled' : 'active' };
+  };
+  priorUpdatedStripe.subscriptions.cancel = async function (id) {
+    priorUpdatedCancel.push(id);
+    return { id: id, status: 'canceled' };
+  };
+  priorUpdatedStripe.refunds = {
+    create: async function (params, opts) {
+      priorUpdatedRefunds.push([params, opts]);
+      return { id: 're_prior_updated' };
+    }
+  };
+  const priorUpdatedDb = eventDb({
+    profiles: {
+      cus_Existing1: {
+        id: USER,
+        complimentary: false,
+        billing_status: 'active',
+        stripe_subscription_id: 'sub_rejoin001',
+        stripe_customer_id: 'cus_Existing1',
+        membership: 'trainer',
+        beta_locked: true
+      }
+    },
+    billingWrite: function () {
+      throw new Error('prior canceled update must not be granted');
+    }
+  });
+  const priorUpdated = await webhook.handleWebhook({
+    stripe: priorUpdatedStripe,
+    secretKey: TEST_KEY,
+    testMode: 'true',
+    webhookSecret: 'whsec_' + 'example',
+    rawBody: '{}',
+    signature: 'good',
+    constructEvent: function () {
+      return {
+        id: 'evt_prior_updated_after_rejoin',
+        type: 'customer.subscription.updated',
+        data: {
+          object: {
+            id: 'sub_oldplan1',
+            customer: 'cus_Existing1',
+            status: 'canceled',
+            metadata: { supabase_user_id: USER }
+          }
+        }
+      };
+    },
+    db: priorUpdatedDb
+  });
+  assert.strictEqual(priorUpdated.status, 200);
+  assert.deepStrictEqual(priorUpdatedCancel, []);
+  assert.strictEqual(priorUpdatedRefunds.length, 0);
+  assert.ok(names(priorUpdatedDb.calls).indexOf('record_refunded_subscription') === -1);
+
+  const abandonedStripe = stripeMock();
+  const abandonedCancel = [];
+  const abandonedRefunds = [];
+  abandonedStripe.subscriptions.retrieve = async function (id) {
+    return { id: id, status: 'incomplete_expired' };
+  };
+  abandonedStripe.subscriptions.cancel = async function (id) {
+    abandonedCancel.push(id);
+    throw new Error('should not cancel an expired checkout');
+  };
+  abandonedStripe.refunds = {
+    create: async function (params, opts) {
+      abandonedRefunds.push([params, opts]);
+      throw new Error('should not refund an unpaid expired checkout');
+    }
+  };
+  const abandonedDb = eventDb({
+    profiles: {
+      cus_Existing1: {
+        id: USER,
+        complimentary: false,
+        billing_status: 'active',
+        stripe_subscription_id: 'sub_rejoin001',
+        stripe_customer_id: 'cus_Existing1',
+        membership: 'trainer',
+        beta_locked: true
+      }
+    },
+    billingWrite: function () {
+      throw new Error('expired checkout must not be granted');
+    }
+  });
+  const expiredUpdated = await webhook.handleWebhook({
+    stripe: abandonedStripe,
+    secretKey: TEST_KEY,
+    testMode: 'true',
+    webhookSecret: 'whsec_' + 'example',
+    rawBody: '{}',
+    signature: 'good',
+    constructEvent: function () {
+      return {
+        id: 'evt_incomplete_expired',
+        type: 'customer.subscription.updated',
+        data: {
+          object: {
+            id: 'sub_abandoned1',
+            customer: 'cus_Existing1',
+            status: 'incomplete_expired',
+            metadata: { supabase_user_id: USER }
+          }
+        }
+      };
+    },
+    db: abandonedDb
+  });
+  assert.strictEqual(expiredUpdated.status, 200);
+  assert.deepStrictEqual(abandonedCancel, []);
+  assert.strictEqual(abandonedRefunds.length, 0);
+  assert.ok(names(abandonedDb.calls).indexOf('record_refunded_subscription') === -1);
 
   const unpaidInvoiceStripe = stripeMock();
   unpaidInvoiceStripe.subscriptions.retrieve = async function (id) {
-    return { id: id, status: 'canceled', created: id === 'sub_duplicate' ? 200 : 100 };
+    return { id: id, status: 'active', created: id === 'sub_duplicate' ? 200 : 100 };
   };
   unpaidInvoiceStripe.invoices = {
     list: async function () {

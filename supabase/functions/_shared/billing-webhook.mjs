@@ -490,6 +490,16 @@ async function cancelAndRefund(stripe, db, log, subId, customerId, eventType, pr
   if (!stripe || !stripe.subscriptions || !stripe.subscriptions.retrieve || !stripe.subscriptions.cancel) {
     throw new BillingError('Checkout could not be started.', 502)
   }
+  let profile = profileId || null
+  if (!profile && db && customerId) {
+    const row = await billingRow(db, customerId, null)
+    profile = row && row.id ? row.id : null
+  }
+  // Record the duplicate before canceling it. A crash or retry can then finish
+  // the refund without granting that subscription or settling a later rejoin.
+  if (db && profile) {
+    await recordRefundedSubscription(db, profile, subId, true, false)
+  }
   let status = await subscriptionStatus(stripe, subId)
   if (status !== 'canceled') {
     try {
@@ -503,16 +513,6 @@ async function cancelAndRefund(stripe, db, log, subId, customerId, eventType, pr
       }
       if (after !== 'canceled') throw err
     }
-  }
-  let profile = profileId || null
-  if (!profile && db && customerId) {
-    const row = await billingRow(db, customerId, null)
-    profile = row && row.id ? row.id : null
-  }
-  // Record the canceled duplicate before the refund. A retry can then finish
-  // the refund without granting that subscription or settling a later rejoin.
-  if (db && profile) {
-    await recordRefundedSubscription(db, profile, subId, true, false)
   }
   await refundFirstInvoice(stripe, subId)
   if (db && profile) {
@@ -687,16 +687,13 @@ async function handleRecordedSubscription(stripe, db, log, profileId, subId, cus
   return true
 }
 
-// A subscription Stripe already canceled must not be granted or settled.
-// If it is not the member's current stored subscription, refund it and
-// record it as duplicate cleanup so a later rejoin cannot be replaced.
+// A subscription Stripe already canceled or expired must not be granted or
+// settled. A duplicate this webhook canceled is already recorded, so
+// handleRecordedSubscription finishes that refund on retry.
 async function rejectCanceledIncoming(stripe, db, log, row, subId, customerId, eventType) {
   if (!subId || !stripe || !stripe.subscriptions || !stripe.subscriptions.retrieve) return false
   const status = await subscriptionStatus(stripe, subId)
   if (status !== 'canceled' && status !== 'incomplete_expired') return false
-  if (!row || row.stripe_subscription_id !== subId) {
-    await cancelAndRefund(stripe, db, log, subId, customerId, eventType, row && row.id)
-  }
   return true
 }
 
