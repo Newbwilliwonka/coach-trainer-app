@@ -7,6 +7,7 @@ const path = require('path');
 const root = path.join(__dirname, '..');
 const notes = require(path.join(root, 'delete-account.js'));
 const sql = fs.readFileSync(path.join(root, 'supabase/migrations/20261201160000_delete_account.sql'), 'utf8');
+const passwordSql = fs.readFileSync(path.join(root, 'supabase/migrations/20261220150000_delete_account_password_check.sql'), 'utf8');
 const fn = fs.readFileSync(path.join(root, 'supabase/functions/delete-account/index.ts'), 'utf8');
 const shared = fs.readFileSync(path.join(root, 'supabase/functions/_shared/delete-account.mjs'), 'utf8');
 const config = fs.readFileSync(path.join(root, 'supabase/config.toml'), 'utf8');
@@ -139,7 +140,7 @@ assert.ok(config.indexOf('[functions.delete-account]') !== -1);
   'hub_events',
   'avatars',
   'avatar.jpg',
-  'grant_type=password',
+  'verify_user_password',
   'Do not deploy until William says so.',
   'disconnectGoogle',
   'disconnectUser'
@@ -148,6 +149,32 @@ assert.ok(config.indexOf('[functions.delete-account]') !== -1);
 });
 assert.ok(fn.indexOf('stripe_events') === -1);
 assert.ok(fn.indexOf('customers.del') === -1 && fn.indexOf('customers.delete') === -1);
+assert.ok(fn.indexOf('grant_type=password') === -1);
+assert.ok(fn.indexOf("admin.rpc('verify_user_password'") !== -1);
+assert.ok(fn.indexOf("typeof data !== 'boolean'") !== -1);
+assert.ok(fn.indexOf("throw new DeleteAccountError('Could not delete the account.', 500)") !== -1);
+[
+  'verify_user_password',
+  'language plpgsql',
+  'security definer',
+  "set search_path = ''",
+  'private.billing_service_only()',
+  'p_user is null',
+  'p_password is null',
+  'char_length(p_password) = 0',
+  'auth.users',
+  'encrypted_password',
+  'extensions.crypt(p_password, v_hash) = v_hash',
+  'create extension pgcrypto with schema extensions',
+  'grant select on table public.admins to service_role',
+  'revoke all on function public.verify_user_password(uuid, text) from public, anon, authenticated',
+  "if exists (select 1 from pg_roles where rolname = 'service_role')",
+  'grant execute on function public.verify_user_password(uuid, text) to service_role'
+].forEach(function (bit) {
+  assert.ok(passwordSql.indexOf(bit) !== -1, bit);
+});
+assert.ok(passwordSql.indexOf('u.email') === -1);
+assert.ok(!/\b(sk|rk)_(live|test)_/i.test(passwordSql));
 assert.ok(shared.indexOf('customers.del') === -1);
 assert.ok(app.indexOf('id="settings-delete"') !== -1 || app.indexOf("'settings-delete'") !== -1);
 assert.ok(app.indexOf('settings-delete') !== -1);
@@ -470,9 +497,31 @@ async function main() {
     });
   }, function (err) {
     assert.strictEqual(err.status, 401);
+    assert.strictEqual(err.message, 'That password is incorrect.');
     return true;
   });
   assert.ok(!badPassword.calls.some(function (row) { return row[0] === 'markDeletionStarted'; }));
+
+  const rpcFail = dbMock({ profile: { stripe_subscription_id: 'sub_payer001' } });
+  await assert.rejects(function () {
+    return mod.deleteAccount({
+      userId: USER,
+      email: 'coach@example.com',
+      body: { password: 'secret', confirm: 'DELETE' },
+      db: rpcFail,
+      stripe: stripeMock('active'),
+      verifyPassword: function () {
+        throw new mod.DeleteAccountError('Could not delete the account.', 500);
+      }
+    });
+  }, function (err) {
+    assert.strictEqual(err.status, 500);
+    assert.strictEqual(err.message, 'Could not delete the account.');
+    assert.notStrictEqual(err.message, 'That password is incorrect.');
+    return true;
+  });
+  assert.ok(!rpcFail.calls.some(function (row) { return row[0] === 'markDeletionStarted'; }));
+  assert.ok(!rpcFail.calls.some(function (row) { return row[0] === 'deleteAuthUser'; }));
 
   const unmarked = dbMock({ profile: { stripe_subscription_id: 'sub_payer001' } });
   delete unmarked.markDeletionStarted;

@@ -7,6 +7,7 @@ const { spawnSync } = require('child_process');
 
 const root = path.join(__dirname, '..');
 const migrationName = '20261201160000_delete_account.sql';
+const passwordMigration = '20261220150000_delete_account_password_check.sql';
 const DB = 'wb_delete_account_test';
 const T = '11111111-1111-4111-8111-111111111111';
 const F = '22222222-2222-4222-8222-222222222222';
@@ -44,7 +45,7 @@ do $$ begin create role authenticated nologin; exception when duplicate_object t
 do $$ begin create role anon nologin; exception when duplicate_object then null; end $$;
 do $$ begin create role service_role nologin; exception when duplicate_object then null; end $$;
 create schema if not exists auth;
-create table auth.users (id uuid primary key, email text);
+create table auth.users (id uuid primary key, email text, encrypted_password text);
 create or replace function auth.uid() returns uuid language sql stable as $$
   select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid;
 $$;
@@ -232,4 +233,89 @@ $$;
 
 assert.ok(out.indexOf('ERROR') === -1, out);
 assert.ok(migrations.indexOf(migrationName) !== -1);
+assert.ok(migrations.indexOf(passwordMigration) !== -1);
+
+const passwordOut = psql(DB, `
+insert into auth.users (id, email, encrypted_password) values
+  ('66666666-6666-4666-8666-666666666666', 'pass@example.com', extensions.crypt('correct-horse', extensions.gen_salt('bf'))),
+  ('77777777-7777-4777-8777-777777777777', 'empty@example.com', ''),
+  ('88888888-8888-4888-8888-888888888888', 'nullhash@example.com', null);
+
+do $$
+declare
+  ok boolean;
+  rls boolean;
+begin
+  if not has_table_privilege('service_role', 'public.admins', 'select') then
+    raise exception 'service role cannot read admins';
+  end if;
+  if has_table_privilege('anon', 'public.admins', 'select')
+     or has_table_privilege('authenticated', 'public.admins', 'select') then
+    raise exception 'anon or authenticated can read admins';
+  end if;
+  select c.relrowsecurity into rls
+  from pg_class c
+  join pg_namespace n on n.oid = c.relnamespace
+  where n.nspname = 'public' and c.relname = 'admins';
+  if rls is not true then
+    raise exception 'admins row level security is off';
+  end if;
+
+  if has_function_privilege('authenticated', 'public.verify_user_password(uuid, text)', 'execute')
+     or has_function_privilege('anon', 'public.verify_user_password(uuid, text)', 'execute') then
+    raise exception 'clients can verify a password';
+  end if;
+  if not has_function_privilege('service_role', 'public.verify_user_password(uuid, text)', 'execute') then
+    raise exception 'service role cannot verify a password';
+  end if;
+
+  ok := public.verify_user_password('66666666-6666-4666-8666-666666666666', 'correct-horse');
+  if ok is not true then raise exception 'the correct password was rejected'; end if;
+  ok := public.verify_user_password('66666666-6666-4666-8666-666666666666', 'wrong-horse');
+  if ok is not false then raise exception 'a wrong password was accepted'; end if;
+  ok := public.verify_user_password(null, 'correct-horse');
+  if ok is not false then raise exception 'a null user was accepted'; end if;
+  ok := public.verify_user_password('66666666-6666-4666-8666-666666666666', null);
+  if ok is not false then raise exception 'a null password was accepted'; end if;
+  ok := public.verify_user_password('66666666-6666-4666-8666-666666666666', '');
+  if ok is not false then raise exception 'an empty password was accepted'; end if;
+  ok := public.verify_user_password('77777777-7777-4777-8777-777777777777', 'correct-horse');
+  if ok is not false then raise exception 'an empty hash was accepted'; end if;
+  ok := public.verify_user_password('88888888-8888-4888-8888-888888888888', 'correct-horse');
+  if ok is not false then raise exception 'a null hash was accepted'; end if;
+  ok := public.verify_user_password('99999999-9999-4999-8999-999999999999', 'correct-horse');
+  if ok is not false then raise exception 'a missing user was accepted'; end if;
+end
+$$;
+
+do $$
+begin
+  set local role anon;
+  begin
+    perform public.verify_user_password('66666666-6666-4666-8666-666666666666', 'correct-horse');
+    raise exception 'anon verified a password';
+  exception
+    when insufficient_privilege then null;
+  end;
+  reset role;
+
+  set local role authenticated;
+  begin
+    perform public.verify_user_password('66666666-6666-4666-8666-666666666666', 'correct-horse');
+    raise exception 'authenticated verified a password';
+  exception
+    when insufficient_privilege then null;
+  end;
+  reset role;
+
+  set local role service_role;
+  if public.verify_user_password('66666666-6666-4666-8666-666666666666', 'correct-horse') is not true then
+    raise exception 'service role could not verify the password';
+  end if;
+  reset role;
+end
+$$;
+`);
+
+assert.ok(passwordOut.indexOf('ERROR') === -1, passwordOut);
 console.log('DELETE ACCOUNT SQL OK');
