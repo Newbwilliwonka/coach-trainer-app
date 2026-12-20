@@ -666,6 +666,14 @@
     freshSession: function () {
       return api.session().then(function (session) {
         if (!session || !sessionExpired(session)) return session;
+        return api.forceRefreshSession();
+      });
+    },
+    // After the server rejects a token, refresh even when the client still
+    // thinks the cached access token is valid.
+    forceRefreshSession: function () {
+      return api.session().then(function (session) {
+        if (!session) return null;
         return db().then(function (c) {
           if (!c.auth.refreshSession) return session;
           return c.auth.refreshSession().then(function (again) {

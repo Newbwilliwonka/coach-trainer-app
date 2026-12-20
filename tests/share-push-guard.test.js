@@ -16,10 +16,14 @@ assert.ok(appSrc.indexOf('function authenticatedShareSession(session)') !== -1, 
 assert.ok(appSrc.indexOf('if (!authenticatedShareSession(session)) return { skipped: true };') !== -1, 'app.js skips share_push without a real session');
 assert.ok(appSrc.indexOf('function sharePushDenied(err)') !== -1, 'app.js recognizes denied share_push errors');
 assert.ok(appSrc.indexOf('function sharePushAuthExpired(err)') !== -1, 'app.js recognizes expired share_push auth');
-assert.ok(appSrc.indexOf('if (sharePushDenied(err))') !== -1, 'share_push error handler stops on denied errors');
+assert.ok(appSrc.indexOf('if (sharePushDenied(err) || sharePushRefreshFailed(err))') !== -1, 'share_push error handler stops on denied errors');
 assert.ok(appSrc.indexOf('if (sharePushAuthExpired(err))') !== -1, 'share_push error handler refreshes expired auth');
 assert.ok(appSrc.indexOf('WBAuth.freshSession || WBAuth.session') !== -1, 'share_push reads a refreshable session');
+assert.ok(appSrc.indexOf('WBAuth.forceRefreshSession') !== -1, 'share_push 401 recovery forces a real session refresh');
+assert.ok(appSrc.indexOf('sharePushRefreshFailed(err)') !== -1, 'failed session refresh stops share push');
 assert.ok(appSrc.indexOf("event === 'TOKEN_REFRESHED'") !== -1, 'TOKEN_REFRESHED retries a pending share push');
+assert.ok(appSrc.indexOf('if (pushAuthStopped || !pushAuthDeferred) return;') !== -1, 'TOKEN_REFRESHED does not restart stopped or idle share pushes');
+assert.ok(authSrc.indexOf('forceRefreshSession: function ()') !== -1, 'auth can force a session refresh after a rejected token');
 assert.ok(appSrc.indexOf("code === '42501'") !== -1, 'denied handler covers Postgres 42501');
 assert.ok(authSrc.indexOf('if (!authenticatedShareSession(session)) return { skipped: true };') !== -1, 'pushOwn skips share_push without a real session');
 assert.ok(authSrc.indexOf('var read = api.freshSession || api.session;') !== -1, 'pushOwn refreshes the session before share_push');
@@ -58,6 +62,7 @@ async function installShareStub(page, cfg) {
   await page.evaluateOnNewDocument(function (cfg) {
     window.__pushCalls = [];
     window.__refreshCalls = 0;
+    window.__forceRefreshCalls = 0;
     window.__shareReady = false;
     window.__authWatchers = [];
     var session = cfg.session;
@@ -69,10 +74,34 @@ async function installShareStub(page, cfg) {
       api.session = function () { return Promise.resolve(session); };
       api.freshSession = function () {
         window.__refreshCalls += 1;
-        if (cfg.refresh === 'fail' && window.__pushCalls.length >= 1) return Promise.reject(new Error('Sign in again'));
+        if (cfg.refresh === 'fail-before-push') {
+          var early = new Error('Sign in again');
+          early.auth = true;
+          return Promise.reject(early);
+        }
+        if (cfg.refresh === 'fail' && window.__pushCalls.length >= 1) {
+          var failed = new Error('Sign in again');
+          failed.auth = true;
+          return Promise.reject(failed);
+        }
         var shouldRefresh = cfg.refresh === 'ok' && session && session.access_token === 'expired-token';
-        if (cfg.refresh === 'after-fail' && window.__pushCalls.length >= 1) shouldRefresh = true;
         if (shouldRefresh) {
+          session = {
+            user: session.user,
+            access_token: 'fresh-token',
+            expires_at: Math.floor(Date.now() / 1000) + 3600
+          };
+        }
+        return Promise.resolve(session);
+      };
+      api.forceRefreshSession = function () {
+        window.__forceRefreshCalls = (window.__forceRefreshCalls || 0) + 1;
+        if (cfg.refresh === 'fail' || cfg.refresh === 'fail-before-push') {
+          var failed = new Error('Sign in again');
+          failed.auth = true;
+          return Promise.reject(failed);
+        }
+        if (cfg.refresh === 'after-fail' || cfg.refresh === 'ok' || cfg.refresh === 'force') {
           session = {
             user: session.user,
             access_token: 'fresh-token',
@@ -285,6 +314,68 @@ async function installShareStub(page, cfg) {
   await new Promise(function (resolve) { setTimeout(resolve, 1500); });
   assert.strictEqual(await retried.evaluate(function () { return window.__pushCalls.length; }), retriedCalls.length, 'retry after refresh does not loop');
   await retried.close();
+
+  const forced = await open({
+    session: {
+      user: { id: 'guard-user', email: 'guard@example.com', role: 'authenticated' },
+      access_token: 'stale-token',
+      expires_at: Math.floor(Date.now() / 1000) + 3600
+    },
+    refresh: 'force',
+    pushErrorUntilRefresh: { message: 'JWT expired', status: 401, code: 'PGRST301' }
+  });
+  await forced.waitForFunction(function () {
+    return window.__pushCalls.some(function (row) { return row.token === 'fresh-token'; });
+  }, { timeout: 8000 });
+  assert.ok(await forced.evaluate(function () { return window.__forceRefreshCalls >= 1; }), '401 recovery forces a real session refresh');
+  const forcedCalls = await forced.evaluate(function () { return window.__pushCalls; });
+  assert.strictEqual(forcedCalls[0].token, 'stale-token');
+  assert.strictEqual(forcedCalls[forcedCalls.length - 1].token, 'fresh-token');
+  await forced.close();
+
+  const refreshFail = await open({
+    session: {
+      user: { id: 'guard-user', email: 'guard@example.com', role: 'authenticated' },
+      access_token: 'expired-token',
+      expires_at: Math.floor(Date.now() / 1000) - 30
+    },
+    refresh: 'fail-before-push'
+  });
+  await refreshFail.waitForFunction(function () { return window.__shareReady === true; });
+  await new Promise(function (resolve) { setTimeout(resolve, 2500); });
+  assert.deepStrictEqual(await refreshFail.evaluate(function () { return window.__pushCalls; }), [], 'failed refresh never calls pushOwn');
+  await new Promise(function (resolve) { setTimeout(resolve, 2500); });
+  assert.deepStrictEqual(await refreshFail.evaluate(function () { return window.__pushCalls; }), [], 'failed refresh does not loop share_push');
+  await refreshFail.close();
+
+  const idleRefresh = await open({
+    session: {
+      user: { id: 'guard-user', email: 'guard@example.com', role: 'authenticated' },
+      access_token: 'real-looking-token'
+    }
+  });
+  await idleRefresh.waitForFunction(function () { return window.__pushCalls.length === 1; }, { timeout: 8000 });
+  await idleRefresh.evaluate(function () {
+    (window.__authWatchers || []).forEach(function (fn) { fn('TOKEN_REFRESHED'); });
+  });
+  await new Promise(function (resolve) { setTimeout(resolve, 800); });
+  assert.strictEqual(await idleRefresh.evaluate(function () { return window.__pushCalls.length; }), 1, 'routine TOKEN_REFRESHED does not upload shared workouts');
+  await idleRefresh.close();
+
+  const stoppedRefresh = await open({
+    session: {
+      user: { id: 'guard-user', email: 'guard@example.com', role: 'authenticated' },
+      access_token: 'real-looking-token'
+    },
+    pushError: { message: 'permission denied for function share_push', status: 401, code: '42501' }
+  });
+  await stoppedRefresh.waitForFunction(function () { return window.__pushCalls.length === 1; }, { timeout: 8000 });
+  await stoppedRefresh.evaluate(function () {
+    (window.__authWatchers || []).forEach(function (fn) { fn('TOKEN_REFRESHED'); });
+  });
+  await new Promise(function (resolve) { setTimeout(resolve, 800); });
+  assert.strictEqual(await stoppedRefresh.evaluate(function () { return window.__pushCalls.length; }), 1, 'TOKEN_REFRESHED does not restart a permanently stopped share push');
+  await stoppedRefresh.close();
 
   const unrefreshable = await open({
     session: {
