@@ -515,6 +515,9 @@ assert.ok(privacy.indexOf('private custom exercise image storage') !== -1);
         window.__signedOut = (window.__signedOut || 0) + 1;
         return Promise.resolve();
       };
+      api.myHistory = function () {
+        return Promise.resolve(window.__wbHistoryPayload || { sets: [], sessions: [], exercises: [] });
+      };
       return api;
     }
     Object.defineProperty(window, 'WBAuth', {
@@ -624,8 +627,209 @@ assert.ok(privacy.indexOf('private custom exercise image storage') !== -1);
   const brokenPlayer = await page4.$eval('.pl-media img', function (el) { return el.getAttribute('src'); });
   assert.ok(brokenPlayer && brokenPlayer.indexOf('blob:') === 0, brokenPlayer);
 
+  function releaseHeld(pg) {
+    return pg.evaluate(function () {
+      window.__uploadHold = false;
+      (window.__uploadHoldQueue || []).forEach(function (row) {
+        row.resolve('11111111-1111-4111-8111-111111111111/' + row.imageId + '.webp');
+      });
+      window.__uploadHoldQueue = [];
+    });
+  }
+  async function openNewCustom(pg, name) {
+    await pg.click('[data-a=add]');
+    await pg.waitForSelector('[data-b=name]');
+    await pg.click('[data-seg=source][data-v=custom]');
+    await pg.waitForSelector('#ex-photo');
+    await pg.type('[data-b=name]', name);
+  }
+  function itemByName(pg, name) {
+    return pg.evaluate(function (k, n) {
+      var items = JSON.parse(localStorage.getItem(k)).workouts[0].items;
+      return items.filter(function (it) { return it.name === n; })[0] || null;
+    }, M.STORAGE_KEY, name);
+  }
+
+  // History fallback replaces the failed signed image instead of stacking a second picture.
+  const historyItem = await page4.evaluate(function (k) { return JSON.parse(localStorage.getItem(k)).workouts[0].items[0]; }, M.STORAGE_KEY);
+  await page4.evaluate(function (item) {
+    window.__wbHistoryPayload = {
+      sets: [{
+        sessionId: 'img-hist', localDate: '2026-12-20', startedAt: Date.now(), workoutName: 'Bugbot workout',
+        exerciseName: item.name, personalExerciseId: item.id, stableKey: item.id, mode: 'reps',
+        setNumber: 1, status: 'completed', displayUnit: 'lb', plannedReps: 5, actualReps: 5,
+        plannedWeightKg: 40, actualWeightKg: 40, removed: false, plannedBodyweight: false, actualBodyweight: false,
+        actualLaps: [], actualEvents: []
+      }],
+      sessions: [{ id: 'img-hist', localDate: '2026-12-20', startedAt: Date.now(), workoutName: 'Bugbot workout' }],
+      exercises: []
+    };
+  }, historyItem);
+  await page4.goto(URL + '#/tracking');
+  await page4.waitForSelector('#history-by-exercise');
+  await page4.click('#history-by-exercise');
+  await page4.waitForSelector('.hx-thumb.is-upload img');
+  await page4.waitForFunction(function () {
+    var imgs = document.querySelectorAll('.hx-thumb.is-upload img');
+    return imgs.length === 1 && imgs[0].getAttribute('src') && imgs[0].getAttribute('src').indexOf('blob:') === 0;
+  });
+  await wait(300);
+  const historyFallback = await page4.evaluate(function () {
+    var thumbs = document.querySelectorAll('.hx-thumb.is-upload');
+    var imgs = document.querySelectorAll('.hx-thumb.is-upload img');
+    return { thumbs: thumbs.length, count: imgs.length, src: imgs[0] ? imgs[0].getAttribute('src') : '' };
+  });
+  assert.strictEqual(historyFallback.count, 1, JSON.stringify(historyFallback));
+  assert.ok(historyFallback.src.indexOf('blob:') === 0, historyFallback.src);
+
+  // Save while the upload is still running saves right away and keeps the image through later navigation.
+  await page4.evaluate(function (k) {
+    window.__brokenSigned = '';
+    window.__wbHistoryPayload = null;
+    window.__deleted = [];
+    window.__uploadHold = true;
+    window.__uploadHoldQueue = [];
+    location.hash = '#/w/' + JSON.parse(localStorage.getItem(k)).workouts[0].id;
+  }, M.STORAGE_KEY);
+  await page4.waitForSelector('[data-a=add]');
+  await openNewCustom(page4, 'Saved while leaving');
+  await (await page4.$('#ex-photo')).uploadFile(fileA);
+  await page4.waitForFunction(function () { return (window.__uploadHoldQueue || []).length >= 1; });
+  await page4.click('[data-a=save]');
+  await page4.waitForSelector('[data-a=add]', { timeout: 3000 });
+  const savedEarly = await itemByName(page4, 'Saved while leaving');
+  assert.ok(savedEarly && savedEarly.media && savedEarly.media.kind === 'custom' && savedEarly.media.imageKey, 'Save stores the exercise before the upload finishes: ' + JSON.stringify(savedEarly));
+  await page4.evaluate(function () { location.hash = '#/workouts'; });
+  await page4.waitForSelector('[data-a=new]');
+  await releaseHeld(page4);
+  await wait(400);
+  assert.strictEqual(await page4.evaluate(function () { return location.hash; }), '#/workouts', 'finishing the upload does not move the user');
+  assert.ok(!(await page4.$('[data-b=name]')), 'finishing the upload does not reopen the editor');
+  await page4.waitForFunction(function (k) {
+    var items = JSON.parse(localStorage.getItem(k)).workouts[0].items;
+    return items.some(function (it) { return it.name === 'Saved while leaving' && it.media && it.media.imagePath; });
+  }, {}, M.STORAGE_KEY);
+  const leftDuringSave = await itemByName(page4, 'Saved while leaving');
+  const deletedAfterLeft = await page4.evaluate(function () { return window.__deleted || []; });
+  assert.ok(leftDuringSave.media.imagePath, JSON.stringify(leftDuringSave));
+  assert.strictEqual(deletedAfterLeft.indexOf(leftDuringSave.media.imagePath), -1, JSON.stringify(deletedAfterLeft));
+  const keptLocal = await page4.evaluate(function (key) {
+    return new Promise(function (resolve) {
+      var req = indexedDB.open('wb.exercise-images');
+      req.onsuccess = function () {
+        var db = req.result;
+        var names = Array.prototype.slice.call(db.objectStoreNames);
+        if (!names.length) { resolve(false); return; }
+        var tx = db.transaction(names[0], 'readonly');
+        var get = tx.objectStore(names[0]).get(key);
+        get.onsuccess = function () { resolve(!!get.result); };
+        get.onerror = function () { resolve(false); };
+      };
+      req.onerror = function () { resolve(false); };
+    });
+  }, leftDuringSave.media.imageKey);
+  assert.ok(keptLocal, 'the local copy stays on this device after leaving');
+  await page4.evaluate(function (k) {
+    location.hash = '#/w/' + JSON.parse(localStorage.getItem(k)).workouts[0].id;
+  }, M.STORAGE_KEY);
+  await page4.waitForSelector('[data-a=add]');
+  await page4.click('[data-a=add]');
+  await page4.waitForSelector('[data-b=name]');
+  const nextEditorName = await page4.$eval('[data-b=name]', function (el) { return el.value; });
+  assert.strictEqual(nextEditorName, '', 'the next editor starts blank');
+  await page4.click('[data-a=cancel]');
+  await page4.waitForSelector('[data-a=add]');
+
+  // Two saves in a row while both uploads are running keep both images and fill in both paths.
+  await page4.evaluate(function () {
+    window.__deleted = [];
+    window.__uploadHold = true;
+    window.__uploadHoldQueue = [];
+  });
+  await openNewCustom(page4, 'Back to back A');
+  await (await page4.$('#ex-photo')).uploadFile(fileA);
+  await page4.waitForFunction(function () { return (window.__uploadHoldQueue || []).length >= 1; });
+  await page4.click('[data-a=save]');
+  await page4.waitForSelector('[data-a=add]', { timeout: 3000 });
+  await openNewCustom(page4, 'Back to back B');
+  await (await page4.$('#ex-photo')).uploadFile(fileA);
+  await page4.waitForFunction(function () { return (window.__uploadHoldQueue || []).length >= 2; });
+  await page4.click('[data-a=save]');
+  await page4.waitForSelector('[data-a=add]', { timeout: 3000 });
+  await releaseHeld(page4);
+  await page4.waitForFunction(function (k) {
+    var items = JSON.parse(localStorage.getItem(k)).workouts[0].items;
+    return ['Back to back A', 'Back to back B'].every(function (n) {
+      return items.some(function (it) { return it.name === n && it.media && it.media.imagePath; });
+    });
+  }, {}, M.STORAGE_KEY);
+  const btbA = await itemByName(page4, 'Back to back A');
+  const btbB = await itemByName(page4, 'Back to back B');
+  assert.notStrictEqual(btbA.media.imagePath, btbB.media.imagePath, 'each save keeps its own image');
+  const deletedBtb = await page4.evaluate(function () { return window.__deleted || []; });
+  assert.strictEqual(deletedBtb.indexOf(btbA.media.imagePath), -1, JSON.stringify(deletedBtb));
+  assert.strictEqual(deletedBtb.indexOf(btbB.media.imagePath), -1, JSON.stringify(deletedBtb));
+
+  // Save right after picking, before the image is shrunk, still keeps the image; sign-out right after waits for it.
+  await page4.evaluate(function () {
+    window.__deleted = [];
+    window.__signedOut = 0;
+    window.__uploadHold = true;
+    window.__uploadHoldQueue = [];
+  });
+  await openNewCustom(page4, 'Quick save');
+  await (await page4.$('#ex-photo')).uploadFile(fileA);
+  await page4.$eval('[data-a=save]', function (el) { el.click(); });
+  await page4.waitForSelector('[data-a=add]', { timeout: 3000 });
+  const quick = await itemByName(page4, 'Quick save');
+  assert.ok(quick && quick.media && quick.media.imageKey, 'quick Save keeps the picked image: ' + JSON.stringify(quick));
+  // Sign-out wipes this device afterwards, so keep a copy of the saved workouts as they are wiped.
+  await page4.evaluate(function (k) {
+    window.__snap = null;
+    sessionStorage.removeItem('wb.testSnap');
+    window.__deleted = [];
+    var origClear = Storage.prototype.clear;
+    var origRemove = Storage.prototype.removeItem;
+    Storage.prototype.clear = function () {
+      if (this === localStorage && !window.__snap) window.__snap = { data: localStorage.getItem(k), deleted: (window.__deleted || []).slice() };
+      try { sessionStorage.setItem('wb.testSnap', JSON.stringify(window.__snap)); } catch (e) {}
+      return origClear.apply(this, arguments);
+    };
+    Storage.prototype.removeItem = function (key) {
+      if (this === localStorage && key === k && !window.__snap) window.__snap = { data: localStorage.getItem(k), deleted: (window.__deleted || []).slice() };
+      try { sessionStorage.setItem('wb.testSnap', JSON.stringify(window.__snap)); } catch (e) {}
+      return origRemove.apply(this, arguments);
+    };
+  }, M.STORAGE_KEY);
+  await page4.click('#account-me');
+  await page4.waitForSelector('#account-menu:not([hidden])');
+  await page4.click('[data-menu=signout]');
+  await page4.waitForFunction(function () { return (window.__uploadHoldQueue || []).length >= 1 || !!document.getElementById('img-signout'); });
+  await wait(300);
+  assert.strictEqual(await page4.evaluate(function () { return window.__signedOut || 0; }), 0, 'sign-out waits for the held upload');
+  await releaseHeld(page4);
+  // The signed-out reload resets window state, so wait for the saved snapshot instead.
+  await page4.waitForFunction(function () { return !!sessionStorage.getItem('wb.testSnap'); }, { timeout: 15000 });
+  let quickSnap = null;
+  for (let i = 0; i < 40 && !quickSnap; i++) {
+    try { quickSnap = await page4.evaluate(function () { return JSON.parse(sessionStorage.getItem('wb.testSnap') || 'null'); }); } catch (e) {}
+    if (!quickSnap) await wait(250);
+  }
+  const quickAfter = JSON.parse(quickSnap.data || '{}').workouts[0].items.filter(function (it) { return it.name === 'Quick save'; })[0];
+  assert.ok(quickAfter && quickAfter.media && quickAfter.media.imagePath, 'sign-out finished the quick-save upload: ' + JSON.stringify(quickAfter));
+  assert.strictEqual((quickSnap.deleted || []).length, 0, JSON.stringify(quickSnap.deleted));
+
   // 3 and 7. Data URL migration writes the generated key, attaches the path, and records pending before upload.
   const tinyUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  // Put back the workouts that sign-out wiped, then continue signed in.
+  await page4.evaluate(function (k) {
+    var snap = JSON.parse(sessionStorage.getItem('wb.testSnap') || 'null');
+    if (snap && snap.data) localStorage.setItem(k, snap.data);
+    sessionStorage.removeItem('wb.testSnap');
+  }, M.STORAGE_KEY);
+  await page4.goto(URL + '#/workouts');
+  await page4.reload();
+  await page4.waitForSelector('[data-a=new]');
   await page4.evaluate(function (payload) {
     var data = JSON.parse(localStorage.getItem(payload.key));
     var w = data.workouts[0];

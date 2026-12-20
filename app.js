@@ -7631,8 +7631,13 @@
     });
     Array.prototype.forEach.call(app.querySelectorAll('[data-hx-img]'), function (el) {
       var key = el.getAttribute('data-hx-img');
+      var seq = (el._imgSeq = (el._imgSeq || 0) + 1);
       function paint(u) {
-        if (!u || !el.isConnected) {
+        if (!el.isConnected || el._imgSeq !== seq) return;
+        Array.prototype.forEach.call(el.querySelectorAll('img'), function (img) {
+          if (img.parentNode) img.parentNode.removeChild(img);
+        });
+        if (!u) {
           if (el.parentNode) el.parentNode.removeChild(el);
           return;
         }
@@ -7652,26 +7657,39 @@
           });
           return found;
         }
+        var sync = window.WBAuth && WBAuth.exerciseImageUrlSync ? WBAuth.exerciseImageUrlSync(key) : '';
+        function paintSigned(u) {
+          paint(u);
+          if (!el.isConnected || el._imgSeq !== seq) return;
+          var img = el.querySelector('img');
+          if (!img) return;
+          function failed() {
+            if (!el.isConnected || el._imgSeq !== seq) return;
+            // Drop the broken signed image first so the local copy replaces it.
+            if (img.parentNode) img.parentNode.removeChild(img);
+            paintLocal();
+          }
+          img.addEventListener('error', failed);
+          if (img.complete && img.naturalWidth === 0) failed();
+        }
         function paintLocal() {
           var local = localKey();
           if (!local || !window.WBMedia) { paint(''); return; }
-          WBMedia.url(local).then(paint).catch(function () { paint(''); });
+          WBMedia.url(local).then(function (u) {
+            if (el._imgSeq !== seq) return;
+            paint(u);
+          }).catch(function () { if (el._imgSeq === seq) paint(''); });
         }
-        var sync = window.WBAuth && WBAuth.exerciseImageUrlSync ? WBAuth.exerciseImageUrlSync(key) : '';
         if (sync) {
-          paint(sync);
-          var painted = el.querySelector('img');
-          if (painted) painted.addEventListener('error', paintLocal);
+          paintSigned(sync);
           return;
         }
         if (!window.WBAuth || !WBAuth.exerciseImageUrl) { paintLocal(); return; }
         WBAuth.exerciseImageUrl(key).then(function (u) {
-          if (u) {
-            paint(u);
-            var img = el.querySelector('img');
-            if (img) img.addEventListener('error', paintLocal);
-          } else paintLocal();
-        }, paintLocal);
+          if (el._imgSeq !== seq) return;
+          if (u) paintSigned(u);
+          else paintLocal();
+        }, function () { if (el._imgSeq === seq) paintLocal(); });
         return;
       }
       if (M.isDataImageUrl && M.isDataImageUrl(key)) { paint(key); return; }
@@ -9541,6 +9559,22 @@
     else cleanup(path);
   }
   var uploadFlights = {};
+  var imageStoreJobs = [];
+  function trackImageStore(job) {
+    imageStoreJobs.push(job);
+    function done() {
+      var i = imageStoreJobs.indexOf(job);
+      if (i >= 0) imageStoreJobs.splice(i, 1);
+    }
+    job.then(done, done);
+    return job;
+  }
+  function waitForImageStores() {
+    if (!imageStoreJobs.length) return Promise.resolve();
+    return Promise.all(imageStoreJobs.slice().map(function (job) {
+      return Promise.resolve(job).catch(function () {});
+    })).catch(function () {});
+  }
   function uploadLocalImage(imageId, imageKey, blob) {
     if (!blob) return Promise.resolve('');
     if (imageKey && uploadFlights[imageKey]) return uploadFlights[imageKey];
@@ -9571,6 +9605,27 @@
     return job;
   }
   function flushPendingUploads(timeoutMs) {
+    if (imageStoreJobs.length) {
+      // A picked image may still be shrinking or writing to IndexedDB. Wait for
+      // it before reading pending rows so a missing blob is never dropped.
+      var stored = waitForImageStores().then(function () { return flushPendingUploads(timeoutMs); });
+      if (!timeoutMs) return stored;
+      return new Promise(function (resolve) {
+        var finished = false;
+        var waitTimer = setTimeout(function () { if (!finished) { finished = true; resolve(false); } }, timeoutMs);
+        stored.then(function (ok) {
+          if (finished) return;
+          finished = true;
+          clearTimeout(waitTimer);
+          resolve(!!ok);
+        }, function () {
+          if (finished) return;
+          finished = true;
+          clearTimeout(waitTimer);
+          resolve(false);
+        });
+      });
+    }
     var rows = pendingImageRows();
     if (!rows.length) return Promise.resolve(true);
     if (!canUploadExerciseImages()) {
@@ -9967,7 +10022,7 @@
       return { media: picked, dropRef: oldRef };
     }
     if (d.clearImage) return { media: null, dropRef: oldRef };
-    if (d.pendingBlob) {
+    if (d.pendingBlob || (d.imageKey && (d.uploading || d.uploadFlight || d.imageKey !== oldRef.key))) {
       var key = d.imageKey || M.uid('img');
       d.imageKey = key;
       var next = { kind: 'custom', imageKey: key };
@@ -10281,31 +10336,35 @@
         d.dataUrl = '';
         d.imageKey = M.uid('img');
         var shrinkJob = window.WBMedia && WBMedia.shrink ? WBMedia.shrink(file) : Promise.resolve(file);
-        d.uploadFlight = shrinkJob.then(function (blob) {
-          if (!draft || draft !== d) return;
+        // Save writes the exercise right away, so this pipeline keeps going
+        // after Save as long as the saved exercise still uses this image.
+        d.uploadFlight = trackImageStore(shrinkJob.then(function (blob) {
+          if (draft !== d && !customRefInUse({ key: d.imageKey, path: '' })) return '';
           d.pendingBlob = blob;
-          d.pendingUrl = URL.createObjectURL(blob);
+          if (draft === d) d.pendingUrl = URL.createObjectURL(blob);
           return (window.WBMedia ? WBMedia.put(d.imageKey, blob) : Promise.resolve()).then(function () {
             rememberPendingImage({ imageId: d.imageKey, imageKey: d.imageKey });
-            renderEditor(w, exId);
+            if (draft === d) renderEditor(w, exId);
             return uploadLocalImage(d.imageKey, d.imageKey, blob);
           }).then(function (path) {
-            if (!draft || draft !== d) return;
+            if (path) d.imagePath = path;
+            if (draft !== d) return path || '';
             d.uploading = false;
             d.uploadFlight = null;
-            if (path) d.imagePath = path;
             if (prevRef.key || prevRef.path) {
               // Keep the previous image until save, then drop it if unused.
             }
             renderEditor(w, exId);
+            return path || '';
           });
         }).catch(function () {
-          if (!draft || draft !== d) return;
+          if (draft !== d) return '';
           d.uploading = false;
           d.uploadFlight = null;
           toast('Could not prepare that image');
           renderEditor(w, exId);
-        });
+          return '';
+        }));
         renderEditor(w, exId);
         return;
       }
@@ -10437,31 +10496,27 @@
           return;
         }
         d.saving = true;
-        var write = plan.blob && window.WBMedia ? WBMedia.put(plan.key, plan.blob) : Promise.resolve();
-        write.then(function () {
-          var flight = d.uploadFlight;
-          if (flight) {
-            return flight.then(function (path) {
-              if (path) return path;
-              if (d.imagePath) return d.imagePath;
-              if (plan.blob && plan.key) return uploadLocalImage(plan.key, plan.key, plan.blob);
-              return '';
-            });
+        // Save right away with the local image. The upload keeps running in the
+        // background and applyImagePath fills in imagePath when it finishes.
+        releasePendingImage();
+        M.upsertExercise(w, res.ex);
+        persist();
+        var savedMedia = res.ex && res.ex.media;
+        if (savedMedia && savedMedia.kind === 'custom' && savedMedia.imageKey && !savedMedia.imagePath) {
+          rememberPendingImage({ imageId: savedMedia.imageKey, imageKey: savedMedia.imageKey });
+          if (!d.uploadFlight && !uploadFlights[savedMedia.imageKey]) {
+            // An earlier upload failed or never started: retry without blocking Save.
+            var retryBlob = plan.blob ? Promise.resolve(plan.blob) : (window.WBMedia ? WBMedia.get(savedMedia.imageKey) : Promise.resolve(null));
+            retryBlob.then(function (blob) {
+              if (blob) return uploadLocalImage(savedMedia.imageKey, savedMedia.imageKey, blob);
+            }).catch(function () {});
           }
-          if (d.imagePath) return d.imagePath;
-          if (plan.blob && plan.key) return uploadLocalImage(plan.key, plan.key, plan.blob);
-        }).then(function (path) {
-          if (path && res.ex && res.ex.media && res.ex.media.kind === 'custom') res.ex.media.imagePath = path;
-        }).then(function () {
-          releasePendingImage();
-          M.upsertExercise(w, res.ex);
-          if (plan.dropRef && (plan.dropRef.key || plan.dropRef.path)) return dropUnusedImage(plan.dropRef);
-        }).then(function () {
-          persist(); toast('Saved'); go('#/w/' + w.id);
-        }).catch(function () {
-          d.saving = false;
-          toast('Could not keep that image on this device');
-        });
+        }
+        // Replaced image cleanup never blocks leaving the editor.
+        if (plan.dropRef && (plan.dropRef.key || plan.dropRef.path)) dropUnusedImage(plan.dropRef);
+        draft = null;
+        toast('Saved');
+        go('#/w/' + w.id);
       }
     };
     app.onmousedown = function (e) {
