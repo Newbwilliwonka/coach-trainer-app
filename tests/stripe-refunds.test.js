@@ -64,6 +64,15 @@ function dbMock(setup) {
       if (name === 'subscription_is_duplicate_cleanup') {
         return duplicateCleanup.has(args && args.p_subscription_id);
       }
+      if (name === 'subscription_refund_state') {
+        const id = args && args.p_subscription_id;
+        const recorded = refunded.has(id);
+        return {
+          recorded: recorded,
+          duplicate_cleanup: duplicateCleanup.has(id),
+          refund_completed: recorded
+        };
+      }
       if (name === 'billing_write') {
         if (args && refunded.has(args.p_subscription_id)) {
           return { applied: false, duplicate: false, refunded: true };

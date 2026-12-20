@@ -253,6 +253,7 @@ create table if not exists private.refunded_subscriptions (
   profile_id uuid not null,
   recorded_at timestamptz not null default now(),
   duplicate_cleanup boolean not null default false,
+  refund_completed boolean not null default true,
   constraint refunded_subscriptions_id_check check (
     char_length(subscription_id) between 5 and 255
     and subscription_id ~ '^sub_[A-Za-z0-9]+$'
@@ -262,8 +263,11 @@ create table if not exists private.refunded_subscriptions (
 alter table private.refunded_subscriptions
   add column if not exists duplicate_cleanup boolean not null default false;
 
+alter table private.refunded_subscriptions
+  add column if not exists refund_completed boolean not null default true;
+
 comment on table private.refunded_subscriptions is
-  'Stripe subscription ids ended by a full refund, dispute, or duplicate-cleanup refund. Rows stay so a delayed invoice or subscription event cannot restore that subscription. duplicate_cleanup marks a newer duplicate that was canceled and refunded while the kept plan stayed in place.';
+  'Stripe subscription ids ended by a full refund, dispute, or duplicate-cleanup refund. Rows stay so a delayed invoice or subscription event cannot restore that subscription. duplicate_cleanup marks a newer duplicate that was canceled while the kept plan stayed in place. refund_completed is false only while that duplicate refund is still unfinished.';
 
 alter table private.refunded_subscriptions enable row level security;
 
@@ -278,11 +282,13 @@ create policy refunded_subscriptions_no_client
   with check (false);
 
 drop function if exists public.record_refunded_subscription(uuid, text);
+drop function if exists public.record_refunded_subscription(uuid, text, boolean);
 
 create or replace function public.record_refunded_subscription(
   p_profile uuid,
   p_subscription_id text,
-  p_duplicate_cleanup boolean default false
+  p_duplicate_cleanup boolean default false,
+  p_refund_completed boolean default true
 )
 returns boolean
 language plpgsql
@@ -292,6 +298,7 @@ as $fn$
 declare
   v_subscription text := nullif(btrim(coalesce(p_subscription_id, '')), '');
   v_duplicate boolean := coalesce(p_duplicate_cleanup, false);
+  v_completed boolean := coalesce(p_refund_completed, true);
 begin
   perform private.billing_service_only();
   perform set_config('request.jwt.claim.sub', '', true);
@@ -307,17 +314,18 @@ begin
     raise exception 'That account was not found.';
   end if;
 
-  insert into private.refunded_subscriptions (subscription_id, profile_id, duplicate_cleanup)
-  values (v_subscription, p_profile, v_duplicate)
+  insert into private.refunded_subscriptions (subscription_id, profile_id, duplicate_cleanup, refund_completed)
+  values (v_subscription, p_profile, v_duplicate, v_completed)
   on conflict (subscription_id) do update
-    set duplicate_cleanup = private.refunded_subscriptions.duplicate_cleanup or excluded.duplicate_cleanup;
+    set duplicate_cleanup = private.refunded_subscriptions.duplicate_cleanup or excluded.duplicate_cleanup,
+        refund_completed = private.refunded_subscriptions.refund_completed or excluded.refund_completed;
 
   return true;
 end;
 $fn$;
 
-comment on function public.record_refunded_subscription(uuid, text, boolean) is
-  'Service role only. Records a subscription ended by a full refund, dispute, or duplicate-cleanup refund. A later duplicate-cleanup mark is kept.';
+comment on function public.record_refunded_subscription(uuid, text, boolean, boolean) is
+  'Service role only. Records a subscription ended by a full refund, dispute, or duplicate-cleanup cancel. refund_completed stays false until a duplicate refund finishes.';
 
 create or replace function public.subscription_is_refunded(p_subscription_id text)
 returns boolean
@@ -367,6 +375,45 @@ $fn$;
 
 comment on function public.subscription_is_duplicate_cleanup(text) is
   'Service role only. True when this subscription id was refunded as a duplicate-cleanup cancel.';
+
+create or replace function public.subscription_refund_state(p_subscription_id text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $fn$
+declare
+  v_subscription text := nullif(btrim(coalesce(p_subscription_id, '')), '');
+  v_row private.refunded_subscriptions;
+begin
+  perform private.billing_service_only();
+  if v_subscription is null then
+    return jsonb_build_object(
+      'recorded', false,
+      'duplicate_cleanup', false,
+      'refund_completed', false
+    );
+  end if;
+  select * into v_row
+  from private.refunded_subscriptions r
+  where r.subscription_id = v_subscription;
+  if not found then
+    return jsonb_build_object(
+      'recorded', false,
+      'duplicate_cleanup', false,
+      'refund_completed', false
+    );
+  end if;
+  return jsonb_build_object(
+    'recorded', true,
+    'duplicate_cleanup', v_row.duplicate_cleanup,
+    'refund_completed', v_row.refund_completed
+  );
+end;
+$fn$;
+
+comment on function public.subscription_refund_state(text) is
+  'Service role only. Whether this subscription is recorded, whether it is a duplicate cleanup, and whether its refund finished.';
 
 -- Same write as before. A refunded or disputed subscription id cannot
 -- grant, attach, or sync paid access again.
@@ -475,9 +522,10 @@ revoke all on function public.beta_pricing_status() from public;
 revoke all on function public.lock_beta_if_room(uuid) from public, anon, authenticated;
 revoke all on function public.mark_beta_paid(uuid) from public, anon, authenticated;
 revoke all on function public.clear_personal_beta_lock(uuid) from public, anon, authenticated;
-revoke all on function public.record_refunded_subscription(uuid, text, boolean) from public, anon, authenticated;
+revoke all on function public.record_refunded_subscription(uuid, text, boolean, boolean) from public, anon, authenticated;
 revoke all on function public.subscription_is_refunded(text) from public, anon, authenticated;
 revoke all on function public.subscription_is_duplicate_cleanup(text) from public, anon, authenticated;
+revoke all on function public.subscription_refund_state(text) from public, anon, authenticated;
 revoke all on function public.billing_write(uuid, text, text, text, text, text, timestamp with time zone, boolean) from public, anon, authenticated;
 
 grant execute on function public.beta_pricing_status() to anon, authenticated;
@@ -490,18 +538,20 @@ begin
     grant execute on function public.lock_beta_if_room(uuid) to service_role;
     grant execute on function public.mark_beta_paid(uuid) to service_role;
     grant execute on function public.clear_personal_beta_lock(uuid) to service_role;
-    grant execute on function public.record_refunded_subscription(uuid, text, boolean) to service_role;
+    grant execute on function public.record_refunded_subscription(uuid, text, boolean, boolean) to service_role;
     grant execute on function public.subscription_is_refunded(text) to service_role;
     grant execute on function public.subscription_is_duplicate_cleanup(text) to service_role;
+    grant execute on function public.subscription_refund_state(text) to service_role;
     grant execute on function public.billing_write(uuid, text, text, text, text, text, timestamp with time zone, boolean) to service_role;
   end if;
   if exists (select 1 from pg_roles where rolname = 'anon') then
     revoke all on function public.lock_beta_if_room(uuid) from anon;
     revoke all on function public.mark_beta_paid(uuid) from anon;
     revoke all on function public.clear_personal_beta_lock(uuid) from anon;
-    revoke all on function public.record_refunded_subscription(uuid, text, boolean) from anon;
+    revoke all on function public.record_refunded_subscription(uuid, text, boolean, boolean) from anon;
     revoke all on function public.subscription_is_refunded(text) from anon;
     revoke all on function public.subscription_is_duplicate_cleanup(text) from anon;
+    revoke all on function public.subscription_refund_state(text) from anon;
     revoke all on table private.beta_lock_claims from anon;
     revoke all on table private.refunded_subscriptions from anon;
   end if;
@@ -509,9 +559,10 @@ begin
     revoke all on function public.lock_beta_if_room(uuid) from authenticated;
     revoke all on function public.mark_beta_paid(uuid) from authenticated;
     revoke all on function public.clear_personal_beta_lock(uuid) from authenticated;
-    revoke all on function public.record_refunded_subscription(uuid, text, boolean) from authenticated;
+    revoke all on function public.record_refunded_subscription(uuid, text, boolean, boolean) from authenticated;
     revoke all on function public.subscription_is_refunded(text) from authenticated;
     revoke all on function public.subscription_is_duplicate_cleanup(text) from authenticated;
+    revoke all on function public.subscription_refund_state(text) from authenticated;
     revoke all on table private.beta_lock_claims from authenticated;
     revoke all on table private.refunded_subscriptions from authenticated;
   end if;

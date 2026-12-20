@@ -509,11 +509,14 @@ async function cancelAndRefund(stripe, db, log, subId, customerId, eventType, pr
     const row = await billingRow(db, customerId, null)
     profile = row && row.id ? row.id : null
   }
-  // Refund first. Recording the duplicate before the refund finishes would
-  // make a retry see subscription_is_refunded and skip the refund.
+  // Record the canceled duplicate before the refund. A retry can then finish
+  // the refund without granting that subscription or settling a later rejoin.
+  if (db && profile) {
+    await recordRefundedSubscription(db, profile, subId, true, false)
+  }
   await refundFirstInvoice(stripe, subId)
   if (db && profile) {
-    await recordRefundedSubscription(db, profile, subId, true)
+    await recordRefundedSubscription(db, profile, subId, true, true)
   }
   safeLog(log, {
     event_type: eventType,
@@ -647,13 +650,54 @@ async function subscriptionRefunded(db, subId) {
   return (await db.rpc('subscription_is_refunded', { p_subscription_id: subId })) === true
 }
 
-async function recordRefundedSubscription(db, profileId, subId, duplicateCleanup) {
+async function subscriptionRefundState(db, subId) {
+  if (!db || !subId) {
+    return { recorded: false, duplicate_cleanup: false, refund_completed: false }
+  }
+  const state = await db.rpc('subscription_refund_state', { p_subscription_id: subId })
+  if (state && typeof state === 'object') {
+    return {
+      recorded: state.recorded === true,
+      duplicate_cleanup: state.duplicate_cleanup === true,
+      refund_completed: state.refund_completed === true
+    }
+  }
+  const recorded = await subscriptionRefunded(db, subId)
+  return { recorded: recorded, duplicate_cleanup: false, refund_completed: recorded }
+}
+
+async function recordRefundedSubscription(db, profileId, subId, duplicateCleanup, refundCompleted) {
   if (!db || !profileId || !subId) return
   await db.rpc('record_refunded_subscription', {
     p_profile: profileId,
     p_subscription_id: subId,
-    p_duplicate_cleanup: duplicateCleanup === true
+    p_duplicate_cleanup: duplicateCleanup === true,
+    p_refund_completed: refundCompleted !== false
   })
+}
+
+// A recorded duplicate must never be granted or settled. If its refund is
+// still unfinished, finish cancelAndRefund and stop.
+async function handleRecordedSubscription(stripe, db, log, profileId, subId, customerId, eventType) {
+  const state = await subscriptionRefundState(db, subId)
+  if (!state.recorded) return false
+  if (state.duplicate_cleanup && !state.refund_completed) {
+    await cancelAndRefund(stripe, db, log, subId, customerId, eventType, profileId)
+  }
+  return true
+}
+
+// A subscription Stripe already canceled must not be granted or settled.
+// If it is not the member's current stored subscription, refund it and
+// record it as duplicate cleanup so a later rejoin cannot be replaced.
+async function rejectCanceledIncoming(stripe, db, log, row, subId, customerId, eventType) {
+  if (!subId || !stripe || !stripe.subscriptions || !stripe.subscriptions.retrieve) return false
+  const status = await subscriptionStatus(stripe, subId)
+  if (status !== 'canceled' && status !== 'incomplete_expired') return false
+  if (!row || row.stripe_subscription_id !== subId) {
+    await cancelAndRefund(stripe, db, log, subId, customerId, eventType, row && row.id)
+  }
+  return true
 }
 
 function refundMarkedDuplicate(list) {
@@ -820,7 +864,9 @@ async function dispatch(stripe, db, event, log, mail) {
     }
     const profile = row.id
     const paidSub = idOf(object.subscription)
-    if (paidSub && await subscriptionRefunded(db, paidSub)) return
+    const checkoutCustomer = row.stripe_customer_id || idOf(object.customer)
+    if (paidSub && await handleRecordedSubscription(stripe, db, log, profile, paidSub, checkoutCustomer, type)) return
+    if (paidSub && await rejectCanceledIncoming(stripe, db, log, row, paidSub, checkoutCustomer, type)) return
     try {
       const written = await billingWrite(db, {
         p_profile: profile,
@@ -829,7 +875,7 @@ async function dispatch(stripe, db, event, log, mail) {
         p_subscription_id: paidSub
       })
       if (written && written.duplicate === true) {
-        await settleDuplicate(stripe, db, log, profile, written, null, row.stripe_customer_id || idOf(object.customer), null, type)
+        await settleDuplicate(stripe, db, log, profile, written, null, checkoutCustomer, null, type)
       }
     } catch (err) {
       if (!alreadyApplied(err)) throw err
@@ -856,7 +902,8 @@ async function dispatch(stripe, db, event, log, mail) {
     // An incomplete subscription has not been paid. Do not store its id,
     // or a later delete would remove a complimentary plan.
     if (status === 'incomplete' || status === 'canceled') return
-    if (await subscriptionRefunded(db, object.id)) return
+    if (await handleRecordedSubscription(stripe, db, log, row.id, object.id, row.stripe_customer_id || idOf(object.customer), type)) return
+    if (await rejectCanceledIncoming(stripe, db, log, row, object.id, row.stripe_customer_id || idOf(object.customer), type)) return
     const written = await billingWrite(db, {
       p_profile: row.id,
       p_action: 'attach',
@@ -881,11 +928,16 @@ async function dispatch(stripe, db, event, log, mail) {
     const userId = metaUser(object.metadata)
     const row = await billingRow(db, idOf(object.customer), userId)
     if (!row) throw new BillingError('That account was not found.', 500)
-    if (await subscriptionRefunded(db, object.id)) {
+    if (await handleRecordedSubscription(stripe, db, log, row.id, object.id, row.stripe_customer_id || idOf(object.customer), type)) {
       if (sameStoredSubscription(row, object.id) && (object.status === 'canceled' || object.status === 'incomplete_expired')) {
         await endStoredPlan(db, log, row, object.id, idOf(object.customer), null)
         await clearStoredCancel(db, row, object.id)
       }
+      return
+    }
+    if ((object.status === 'canceled' || object.status === 'incomplete_expired')
+        && !sameStoredSubscription(row, object.id)
+        && await rejectCanceledIncoming(stripe, db, log, row, object.id, row.stripe_customer_id || idOf(object.customer), type)) {
       return
     }
     // past_due and unpaid are not an access state. Cancel so retries stop,
@@ -955,7 +1007,9 @@ async function dispatch(stripe, db, event, log, mail) {
       }
     }
     const paidSubId = typeof sub === 'string' ? sub : idOf(sub)
-    if (paidSubId && await subscriptionRefunded(db, paidSubId)) return
+    const paidCustomer = row.stripe_customer_id || idOf(object.customer)
+    if (paidSubId && await handleRecordedSubscription(stripe, db, log, profile, paidSubId, paidCustomer, type)) return
+    if (paidSubId && await rejectCanceledIncoming(stripe, db, log, row, paidSubId, paidCustomer, type)) return
     const parsed = await parsedPrice(stripe, choice.ref)
     if (!parsed || !parsed.plan) throw new BillingError('Checkout could not be started.', 500)
     const period = linePeriodEnd(choice.line)
@@ -1071,6 +1125,17 @@ export async function syncAppliedSubscription(stripe, db, log, row, subscription
     await rememberCancel(db, row.id, subscription)
   }
   if (written && written.duplicate === true) {
+    if (await rejectCanceledIncoming(
+      stripe,
+      db,
+      log,
+      row,
+      subscription.id,
+      row.stripe_customer_id || idOf(subscription.customer),
+      eventType || 'customer.subscription.updated'
+    )) {
+      return written
+    }
     await settleDuplicate(
       stripe,
       db,

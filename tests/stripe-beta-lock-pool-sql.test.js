@@ -19,9 +19,11 @@ const migration = fs.readFileSync(path.join(root, 'supabase/migrations', migrati
   'public.subscription_is_refunded',
   'on conflict (profile_id) do nothing',
   'grant execute on function public.clear_personal_beta_lock(uuid) to service_role',
-  'grant execute on function public.record_refunded_subscription(uuid, text, boolean) to service_role',
+  'grant execute on function public.record_refunded_subscription(uuid, text, boolean, boolean) to service_role',
   'public.subscription_is_duplicate_cleanup',
+  'public.subscription_refund_state',
   'duplicate_cleanup boolean not null default false',
+  'refund_completed boolean not null default true',
   "notify pgrst, 'reload schema'"
 ].forEach(function (bit) {
   assert.ok(migration.indexOf(bit) !== -1, bit);
@@ -280,7 +282,8 @@ begin
   select complimentary into flag from public.profiles where id = '${COMP}';
   if flag is not true then raise exception 'complimentary flag was cleared'; end if;
 
-  if has_function_privilege('authenticated', 'public.record_refunded_subscription(uuid, text, boolean)', 'execute')
+  if has_function_privilege('authenticated', 'public.record_refunded_subscription(uuid, text, boolean, boolean)', 'execute')
+     or has_function_privilege('anon', 'public.subscription_refund_state(text)', 'execute')
      or has_function_privilege('anon', 'public.subscription_is_duplicate_cleanup(text)', 'execute')
      or has_function_privilege('anon', 'public.subscription_is_refunded(text)', 'execute')
      or has_table_privilege('authenticated', 'private.refunded_subscriptions', 'select')
@@ -295,9 +298,14 @@ begin
   if public.subscription_is_refunded('sub_refundpool') is not true then
     raise exception 'refunded subscription was not recorded';
   end if;
-  perform public.record_refunded_subscription('${KEEP}'::uuid, 'sub_dupkeep01', true);
+  perform public.record_refunded_subscription('${KEEP}'::uuid, 'sub_dupkeep01', true, false);
+  if (public.subscription_refund_state('sub_dupkeep01') ->> 'refund_completed')::boolean then
+    raise exception 'unfinished duplicate refund was marked complete';
+  end if;
+  perform public.record_refunded_subscription('${KEEP}'::uuid, 'sub_dupkeep01', true, true);
   if public.subscription_is_refunded('sub_dupkeep01') is not true
-     or public.subscription_is_duplicate_cleanup('sub_dupkeep01') is not true then
+     or public.subscription_is_duplicate_cleanup('sub_dupkeep01') is not true
+     or (public.subscription_refund_state('sub_dupkeep01') ->> 'refund_completed')::boolean is not true then
     raise exception 'duplicate cleanup refund was not recorded';
   end if;
   perform public.billing_write(
