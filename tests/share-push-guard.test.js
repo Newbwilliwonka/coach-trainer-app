@@ -15,11 +15,14 @@ const allowSrc = fs.readFileSync(path.join(__dirname, 'allow.js'), 'utf8');
 assert.ok(appSrc.indexOf('function authenticatedShareSession(session)') !== -1, 'app.js checks for a real share session');
 assert.ok(appSrc.indexOf('if (!authenticatedShareSession(session)) return { skipped: true };') !== -1, 'app.js skips share_push without a real session');
 assert.ok(appSrc.indexOf('function sharePushDenied(err)') !== -1, 'app.js recognizes denied share_push errors');
+assert.ok(appSrc.indexOf('function sharePushAuthExpired(err)') !== -1, 'app.js recognizes expired share_push auth');
 assert.ok(appSrc.indexOf('if (sharePushDenied(err))') !== -1, 'share_push error handler stops on denied errors');
-assert.ok(appSrc.indexOf('if (sharePushDenied(lastSharePushError))') !== -1, 'retrySharePush stops on denied errors');
-assert.ok(/status === 401 \|\| status === 403/.test(appSrc), 'denied handler covers HTTP 401 and 403');
+assert.ok(appSrc.indexOf('if (sharePushAuthExpired(err))') !== -1, 'share_push error handler refreshes expired auth');
+assert.ok(appSrc.indexOf('WBAuth.freshSession || WBAuth.session') !== -1, 'share_push reads a refreshable session');
+assert.ok(appSrc.indexOf("event === 'TOKEN_REFRESHED'") !== -1, 'TOKEN_REFRESHED retries a pending share push');
 assert.ok(appSrc.indexOf("code === '42501'") !== -1, 'denied handler covers Postgres 42501');
 assert.ok(authSrc.indexOf('if (!authenticatedShareSession(session)) return { skipped: true };') !== -1, 'pushOwn skips share_push without a real session');
+assert.ok(authSrc.indexOf('var read = api.freshSession || api.session;') !== -1, 'pushOwn refreshes the session before share_push');
 assert.ok(allowSrc.indexOf('api.pushOwn') !== -1, 'stubAuth stubs pushOwn');
 assert.ok(allowSrc.indexOf('Network.setBlockedURLs') !== -1, 'UI helper blocks supabase.co at the network level');
 
@@ -54,7 +57,9 @@ function workoutData() {
 async function installShareStub(page, cfg) {
   await page.evaluateOnNewDocument(function (cfg) {
     window.__pushCalls = [];
+    window.__refreshCalls = 0;
     window.__shareReady = false;
+    window.__authWatchers = [];
     var session = cfg.session;
     var current;
     function patch(api) {
@@ -62,7 +67,23 @@ async function installShareStub(page, cfg) {
       api.__guardStub = true;
       api.TURNSTILE_SITE_KEY = '';
       api.session = function () { return Promise.resolve(session); };
-      api.freshSession = function () { return api.session(); };
+      api.freshSession = function () {
+        window.__refreshCalls += 1;
+        if (cfg.refresh === 'fail' && window.__pushCalls.length >= 1) return Promise.reject(new Error('Sign in again'));
+        var shouldRefresh = cfg.refresh === 'ok' && session && session.access_token === 'expired-token';
+        if (cfg.refresh === 'after-fail' && window.__pushCalls.length >= 1) shouldRefresh = true;
+        if (shouldRefresh) {
+          session = {
+            user: session.user,
+            access_token: 'fresh-token',
+            expires_at: Math.floor(Date.now() / 1000) + 3600
+          };
+        }
+        return Promise.resolve(session);
+      };
+      api.onAuth = function (fn) {
+        if (typeof fn === 'function') window.__authWatchers.push(fn);
+      };
       api.profile = function () {
         return Promise.resolve({
           id: (session && session.user && session.user.id) || 'guard-user',
@@ -78,7 +99,18 @@ async function installShareStub(page, cfg) {
         return Promise.resolve({ on: true, enthusiast: true, linked: false });
       };
       api.pushOwn = function (workouts, sessions) {
-        window.__pushCalls.push({ workouts: workouts, sessions: sessions, at: Date.now() });
+        window.__pushCalls.push({
+          workouts: workouts,
+          sessions: sessions,
+          token: session && session.access_token,
+          at: Date.now()
+        });
+        if (cfg.pushErrorUntilRefresh && (!session || session.access_token !== 'fresh-token')) {
+          var expired = new Error(cfg.pushErrorUntilRefresh.message);
+          if (cfg.pushErrorUntilRefresh.status) expired.status = cfg.pushErrorUntilRefresh.status;
+          if (cfg.pushErrorUntilRefresh.code) expired.code = cfg.pushErrorUntilRefresh.code;
+          return Promise.reject(expired);
+        }
         if (cfg.pushError) {
           var err = new Error(cfg.pushError.message);
           if (cfg.pushError.status) err.status = cfg.pushError.status;
@@ -213,6 +245,64 @@ async function installShareStub(page, cfg) {
   await ok.waitForFunction(function () { return window.__pushCalls.length === 1; }, { timeout: 8000 });
   assert.deepStrictEqual(ok.__finished, [], 'authenticated stub push stays off live Supabase');
   await ok.close();
+
+  const refreshed = await open({
+    session: {
+      user: { id: 'guard-user', email: 'guard@example.com', role: 'authenticated' },
+      access_token: 'expired-token',
+      expires_at: Math.floor(Date.now() / 1000) - 30
+    },
+    refresh: 'ok',
+    pushErrorUntilRefresh: { message: 'JWT expired', status: 401, code: 'PGRST301' }
+  });
+  await refreshed.waitForFunction(function () {
+    return window.__pushCalls.length >= 1 && window.__pushCalls[window.__pushCalls.length - 1].token === 'fresh-token';
+  }, { timeout: 8000 });
+  const refreshedCalls = await refreshed.evaluate(function () { return window.__pushCalls; });
+  assert.ok(refreshedCalls.length >= 1, 'expired token still reaches a share push after refresh');
+  assert.strictEqual(refreshedCalls[refreshedCalls.length - 1].token, 'fresh-token');
+  await new Promise(function (resolve) { setTimeout(resolve, 1500); });
+  assert.strictEqual(await refreshed.evaluate(function () { return window.__pushCalls.length; }), refreshedCalls.length, 'successful refresh does not keep retrying');
+  assert.deepStrictEqual(refreshed.__denied, [], 'refreshed share_push never reaches live Supabase');
+  await refreshed.close();
+
+  const retried = await open({
+    session: {
+      user: { id: 'guard-user', email: 'guard@example.com', role: 'authenticated' },
+      access_token: 'stale-token',
+      expires_at: Math.floor(Date.now() / 1000) + 3600
+    },
+    refresh: 'after-fail',
+    pushErrorUntilRefresh: { message: 'JWT expired', status: 401, code: 'PGRST301' }
+  });
+  await retried.waitForFunction(function () {
+    return window.__pushCalls.some(function (row) { return row.token === 'fresh-token'; });
+  }, { timeout: 8000 });
+  const retriedCalls = await retried.evaluate(function () { return window.__pushCalls; });
+  assert.ok(retriedCalls.length >= 2, 'expired share_push refreshes and retries');
+  assert.strictEqual(retriedCalls[0].token, 'stale-token');
+  assert.strictEqual(retriedCalls[retriedCalls.length - 1].token, 'fresh-token');
+  await new Promise(function (resolve) { setTimeout(resolve, 1500); });
+  assert.strictEqual(await retried.evaluate(function () { return window.__pushCalls.length; }), retriedCalls.length, 'retry after refresh does not loop');
+  await retried.close();
+
+  const unrefreshable = await open({
+    session: {
+      user: { id: 'guard-user', email: 'guard@example.com', role: 'authenticated' },
+      access_token: 'expired-token'
+    },
+    refresh: 'fail',
+    pushError: { message: 'JWT expired', status: 401, code: 'PGRST301' }
+  });
+  await unrefreshable.waitForFunction(function () { return window.__pushCalls.length >= 1; }, { timeout: 8000 });
+  await new Promise(function (resolve) { setTimeout(resolve, 2500); });
+  const stopped = await unrefreshable.evaluate(function () { return window.__pushCalls.length; });
+  assert.ok(stopped <= 2, 'unrefreshable expired auth tries at most the original push and one refresh retry');
+  await new Promise(function (resolve) { setTimeout(resolve, 2500); });
+  assert.strictEqual(await unrefreshable.evaluate(function () { return window.__pushCalls.length; }), stopped, 'unrefreshable 401 does not loop');
+  assert.deepStrictEqual(unrefreshable.__finished, [], 'unrefreshable 401 finishes zero supabase.co requests');
+  assert.deepStrictEqual(unrefreshable.__denied, [], 'unrefreshable 401 emits zero live share_push 401 calls');
+  await unrefreshable.close();
 
   const leak = await browser.newPage();
   await allow.stubAuth(leak, {

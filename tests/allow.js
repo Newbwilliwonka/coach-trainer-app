@@ -111,6 +111,7 @@ async function stubAuth(page, opts) {
       // These tests cover the app with captcha skipped. An empty site key is the skip path.
       api.TURNSTILE_SITE_KEY = '';
       api.session = function () { return Promise.resolve(session); };
+      api.freshSession = function () { return api.session(); };
       if (hasProfile) api.profile = function () { return Promise.resolve(profile); };
       api.trainerRequestCount = function () { return Promise.resolve(0); };
       api.navBadges = function () { return Promise.resolve({ messages: 0, hub: 0, tracking: 0 }); };

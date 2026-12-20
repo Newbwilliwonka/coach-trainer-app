@@ -790,6 +790,7 @@
   var shareUser = '', shareLoadGen = 0, shareSaveGen = 0, linkShareChoice = true;
   var shareLookup = null, shareSessionFlight = false, shareRetryTimer = null, shareRetryWait = 1000;
   var pushFlight = null, pushPending = false, pushTimer = null, pushWait = 1000, lastSharePushError = null;
+  var pushAuthRefreshTried = false, pushAuthRefreshFlight = false;
   var COPY_RETURN = 'wb.copyReturn';
   function setCopyReturn(hash) {
     try {
@@ -2760,18 +2761,37 @@
   function sharePushDenied(err) {
     if (!err) return false;
     var status = err.status || err.statusCode;
-    if (status === 401 || status === 403) return true;
+    if (status === 403) return true;
     var code = String(err.code || (err.cause && err.cause.code) || '');
-    if (code === '42501' || code === 'PGRST301') return true;
+    if (code === '42501') return true;
     var msg = String((err && (err.message || err.details || err.hint)) || '');
-    return /\b401\b|\b403\b|\b42501\b|permission denied|jwt expired|invalid jwt|invalid claim|not authenticated|pgrst301/i.test(msg);
+    return /\b403\b|\b42501\b|permission denied/i.test(msg);
+  }
+  function sharePushAuthExpired(err) {
+    if (!err || sharePushDenied(err)) return false;
+    var status = err.status || err.statusCode;
+    if (status === 401) return true;
+    var code = String(err.code || (err.cause && err.cause.code) || '');
+    if (code === 'PGRST301') return true;
+    var msg = String((err && (err.message || err.details || err.hint)) || '');
+    return /\b401\b|jwt expired|invalid jwt|invalid claim|not authenticated|pgrst301/i.test(msg);
+  }
+  function readShareSession() {
+    var read = WBAuth.freshSession || WBAuth.session;
+    if (!read) return Promise.resolve(null);
+    return Promise.resolve().then(function () { return read(); });
+  }
+  function stopSharePushAuth() {
+    pushPending = false;
+    pushAuthRefreshTried = false;
+    pushAuthRefreshFlight = false;
+    lastSharePushError = null;
+    stopPushRetry();
   }
   function retrySharePush() {
     if (pushTimer || pushFlight || !pushPending) return;
-    if (sharePushDenied(lastSharePushError)) {
-      pushPending = false;
-      lastSharePushError = null;
-      stopPushRetry();
+    if (sharePushDenied(lastSharePushError) || (sharePushAuthExpired(lastSharePushError) && pushAuthRefreshTried)) {
+      stopSharePushAuth();
       return;
     }
     var wait = pushWait;
@@ -2800,10 +2820,7 @@
     var body = WBSharing.payload(data, log);
     if (!body) { pushPending = true; return; }
     pushPending = false;
-    var run = Promise.resolve().then(function () {
-      if (!WBAuth.session) return null;
-      return WBAuth.session();
-    }).then(function (session) {
+    var run = readShareSession().then(function (session) {
       if (!authenticatedShareSession(session)) return { skipped: true };
       return WBAuth.pushOwn(body.workouts, body.sessions);
     });
@@ -2811,9 +2828,9 @@
       pushFlight = null;
       pushWait = 1000;
       lastSharePushError = null;
+      pushAuthRefreshTried = false;
       if (result && result.skipped) {
-        pushPending = false;
-        stopPushRetry();
+        stopSharePushAuth();
         return;
       }
       if (shareState && shareState.busy) return;
@@ -2822,8 +2839,32 @@
       pushFlight = null;
       lastSharePushError = err || lastSharePushError;
       if (sharePushDenied(err)) {
-        pushPending = false;
-        stopPushRetry();
+        stopSharePushAuth();
+        return;
+      }
+      if (sharePushAuthExpired(err)) {
+        if (pushAuthRefreshTried || pushAuthRefreshFlight) {
+          stopSharePushAuth();
+          return;
+        }
+        pushAuthRefreshTried = true;
+        pushAuthRefreshFlight = true;
+        readShareSession().then(function (session) {
+          pushAuthRefreshFlight = false;
+          if (!authenticatedShareSession(session)) {
+            stopSharePushAuth();
+            return;
+          }
+          if (!window.WBSharing || !WBSharing.shouldPush(shareState)) {
+            stopSharePushAuth();
+            return;
+          }
+          pushPending = true;
+          lastSharePushError = null;
+          scheduleSharePush();
+        }, function () {
+          stopSharePushAuth();
+        });
         return;
       }
       if (shareState && shareState.busy) { pushPending = true; return; }
@@ -10308,7 +10349,13 @@
     WBAuth.onAuth(function (event) {
       if (event !== 'SIGNED_IN' && event !== 'TOKEN_REFRESHED' && event !== 'INITIAL_SESSION') return;
       // This callback runs while the sign-in client holds its lock. Sync after it lets go.
-      setTimeout(function () { scheduleAccountSync(); }, 0);
+      setTimeout(function () {
+        scheduleAccountSync();
+        if (event === 'TOKEN_REFRESHED' || event === 'SIGNED_IN') {
+          pushAuthRefreshTried = false;
+          if (window.WBSharing && WBSharing.shouldPush(shareState)) scheduleSharePush();
+        }
+      }, 0);
     });
   }
   fillLandingPlans();

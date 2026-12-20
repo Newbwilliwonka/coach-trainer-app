@@ -1348,7 +1348,8 @@
       if (!Array.isArray(workouts) || !Array.isArray(sessions)) {
         return Promise.reject(new Error('Could not read workouts to share.'));
       }
-      return api.session().then(function (session) {
+      var read = api.freshSession || api.session;
+      return read().then(function (session) {
         if (!authenticatedShareSession(session)) return { skipped: true };
         return shareRpc('share_push', { p_workouts: workouts, p_sessions: sessions });
       });
