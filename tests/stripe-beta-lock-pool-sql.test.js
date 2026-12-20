@@ -19,7 +19,9 @@ const migration = fs.readFileSync(path.join(root, 'supabase/migrations', migrati
   'public.subscription_is_refunded',
   'on conflict (profile_id) do nothing',
   'grant execute on function public.clear_personal_beta_lock(uuid) to service_role',
-  'grant execute on function public.record_refunded_subscription(uuid, text) to service_role',
+  'grant execute on function public.record_refunded_subscription(uuid, text, boolean) to service_role',
+  'public.subscription_is_duplicate_cleanup',
+  'duplicate_cleanup boolean not null default false',
   "notify pgrst, 'reload schema'"
 ].forEach(function (bit) {
   assert.ok(migration.indexOf(bit) !== -1, bit);
@@ -278,7 +280,8 @@ begin
   select complimentary into flag from public.profiles where id = '${COMP}';
   if flag is not true then raise exception 'complimentary flag was cleared'; end if;
 
-  if has_function_privilege('authenticated', 'public.record_refunded_subscription(uuid, text)', 'execute')
+  if has_function_privilege('authenticated', 'public.record_refunded_subscription(uuid, text, boolean)', 'execute')
+     or has_function_privilege('anon', 'public.subscription_is_duplicate_cleanup(text)', 'execute')
      or has_function_privilege('anon', 'public.subscription_is_refunded(text)', 'execute')
      or has_table_privilege('authenticated', 'private.refunded_subscriptions', 'select')
      or has_table_privilege('anon', 'private.refunded_subscriptions', 'select') then
@@ -291,6 +294,23 @@ begin
   perform public.record_refunded_subscription('${REFUND}'::uuid, 'sub_refundpool');
   if public.subscription_is_refunded('sub_refundpool') is not true then
     raise exception 'refunded subscription was not recorded';
+  end if;
+  perform public.record_refunded_subscription('${KEEP}'::uuid, 'sub_dupkeep01', true);
+  if public.subscription_is_refunded('sub_dupkeep01') is not true
+     or public.subscription_is_duplicate_cleanup('sub_dupkeep01') is not true then
+    raise exception 'duplicate cleanup refund was not recorded';
+  end if;
+  perform public.billing_write(
+    '${KEEP}'::uuid, 'end', null, 'canceled',
+    'cus_keeppool01', 'sub_keeppool01', null, null
+  );
+  perform public.billing_write(
+    '${KEEP}'::uuid, 'grant', 'trainer', null,
+    'cus_keeppool01', 'sub_dupkeep01',
+    now() + interval '30 days', false
+  );
+  if (select membership from public.profiles where id = '${KEEP}') is distinct from 'none' then
+    raise exception 'a stale grant restored a refunded duplicate subscription';
   end if;
   perform public.billing_write(
     '${REFUND}'::uuid, 'grant', 'trainer', null,

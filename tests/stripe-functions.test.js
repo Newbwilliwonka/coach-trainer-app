@@ -1231,7 +1231,12 @@ async function main() {
   });
   assert.strictEqual(dupPaid.status, 200);
   assert.deepStrictEqual(canceled, ['sub_duplicate']);
-  assert.deepStrictEqual(refunds, [[{ payment_intent: 'pi_first' }, { idempotencyKey: 'refund-in_first' }]]);
+  assert.deepStrictEqual(refunds, [[{ payment_intent: 'pi_first', metadata: { duplicate_cleanup: 'true' } }, { idempotencyKey: 'refund-in_first' }]]);
+  assert.ok(dupDb.calls.some(function (row) {
+    return row[0] === 'record_refunded_subscription'
+      && row[1].p_subscription_id === 'sub_duplicate'
+      && row[1].p_duplicate_cleanup === true;
+  }));
   assert.ok(names(dupDb.calls).indexOf('apply_stripe_membership') === -1);
   assert.ok(names(dupDb.calls).indexOf('mark_beta_paid') === -1);
   assert.ok(JSON.stringify(dupLogs).indexOf('Refund the duplicate subscription') !== -1);
@@ -1667,7 +1672,7 @@ async function main() {
   });
   assert.deepStrictEqual(keptIds, ['sub_older']);
   assert.deepStrictEqual(staleCanceled, ['sub_newer']);
-  assert.deepStrictEqual(staleRefunds, [[{ payment_intent: 'pi_new' }, { idempotencyKey: 'refund-in_new' }]]);
+  assert.deepStrictEqual(staleRefunds, [[{ payment_intent: 'pi_new', metadata: { duplicate_cleanup: 'true' } }, { idempotencyKey: 'refund-in_new' }]]);
   assert.strictEqual(stored.id, 'sub_older');
 
   const missingPay = stripeMock();

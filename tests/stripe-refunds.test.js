@@ -33,9 +33,11 @@ function dbMock(setup) {
   setup = setup || {};
   const profile = setup.profile === undefined ? payer() : setup.profile;
   const refunded = setup.refunded instanceof Set ? setup.refunded : new Set(setup.refunded || []);
+  const duplicateCleanup = setup.duplicateCleanup instanceof Set ? setup.duplicateCleanup : new Set(setup.duplicateCleanup || []);
   return {
     calls: calls,
     refunded: refunded,
+    duplicateCleanup: duplicateCleanup,
     eventSeen: async function (id) {
       calls.push(['eventSeen', id]);
       return setup.seen === true;
@@ -50,11 +52,17 @@ function dbMock(setup) {
       if (setup.failRpc === name) throw new Error(setup.failMessage || 'failed');
       if (name === 'stripe_event_begin') return setup.begin === false ? false : true;
       if (name === 'record_refunded_subscription') {
-        if (args && args.p_subscription_id) refunded.add(args.p_subscription_id);
+        if (args && args.p_subscription_id) {
+          refunded.add(args.p_subscription_id);
+          if (args.p_duplicate_cleanup === true) duplicateCleanup.add(args.p_subscription_id);
+        }
         return true;
       }
       if (name === 'subscription_is_refunded') {
         return refunded.has(args && args.p_subscription_id);
+      }
+      if (name === 'subscription_is_duplicate_cleanup') {
+        return duplicateCleanup.has(args && args.p_subscription_id);
       }
       if (name === 'billing_write') {
         if (args && refunded.has(args.p_subscription_id)) {
@@ -131,6 +139,11 @@ function stripeMock(setup) {
     subscriptions: {
       retrieve: async function (id) {
         calls.push(['subscriptions.retrieve', id]);
+        if (setup.retrieveError && (!setup.retrieveErrorId || setup.retrieveErrorId === id)) {
+          const err = new Error('stripe retrieve failed');
+          err.statusCode = 500;
+          throw err;
+        }
         if (setup.missing) {
           const err = new Error('No such subscription');
           err.code = 'resource_missing';
@@ -259,13 +272,21 @@ async function main() {
   assert.ok(names(partialDb.calls).indexOf('clear_personal_beta_lock') === -1);
   assert.ok(names(partialDb.calls).indexOf('stripe_event_begin') !== -1);
 
+  const dupCharge = fullCharge({
+    refunds: { data: [{ id: 're_dup', metadata: { duplicate_cleanup: 'true' } }] }
+  });
   const dupDb = dbMock({ profile: payer({ stripe_subscription_id: 'sub_kept001' }) });
   const dupStripe = stripeMock({ subscriptionId: 'sub_duplicate' });
-  const dup = await post(webhook, dupStripe, dupDb, refundEvent('evt_dup_refund', fullCharge()));
+  const dup = await post(webhook, dupStripe, dupDb, refundEvent('evt_dup_refund', dupCharge));
   assert.strictEqual(dup.status, 200);
   assert.ok(names(dupStripe.calls).indexOf('subscriptions.cancel') === -1);
   assert.ok(names(dupDb.calls).indexOf('apply_stripe_membership') === -1);
   assert.ok(names(dupDb.calls).indexOf('clear_personal_beta_lock') === -1);
+  assert.ok(dupDb.calls.some(function (row) {
+    return row[0] === 'record_refunded_subscription'
+      && row[1].p_subscription_id === 'sub_duplicate'
+      && row[1].p_duplicate_cleanup === true;
+  }));
 
   const keptCancel = [];
   const keptStripe = stripeMock({ subscriptionId: 'sub_duplicate' });
@@ -274,7 +295,7 @@ async function main() {
     return { id: id, status: 'canceled' };
   };
   const keptDb = dbMock({ profile: payer({ stripe_subscription_id: 'sub_kept001' }) });
-  await post(webhook, keptStripe, keptDb, refundEvent('evt_dup_kept', fullCharge()));
+  await post(webhook, keptStripe, keptDb, refundEvent('evt_dup_kept', dupCharge));
   assert.deepStrictEqual(keptCancel, []);
 
   const compDb = dbMock({
@@ -537,6 +558,79 @@ async function main() {
   assert.ok(!deletedLogs.some(function (row) {
     return String(row.result || '').indexOf('email') !== -1;
   }));
+
+  const endedKeptDb = dbMock({
+    refunded: new Set(['sub_duplicate']),
+    duplicateCleanup: new Set(['sub_duplicate']),
+    profile: payer({
+      stripe_subscription_id: 'sub_kept001',
+      billing_status: 'canceled',
+      membership: 'none',
+      beta_locked: true
+    })
+  });
+  const endedKeptPaid = await post(webhook, stripeMock(), endedKeptDb, {
+    id: 'evt_dup_stale_paid',
+    type: 'invoice.paid',
+    data: {
+      object: {
+        id: 'in_dup_stale',
+        customer: 'cus_Existing1',
+        total: 1999,
+        parent: { subscription_details: { subscription: 'sub_duplicate', metadata: { supabase_user_id: USER } } },
+        lines: {
+          data: [{
+            type: 'subscription',
+            amount: 1999,
+            proration: false,
+            period: { end: Date.parse('2027-04-01T00:00:00.000Z') / 1000 },
+            pricing: { price_details: { price: { id: 'price_1', lookup_key: 'trainer_beta_monthly' } } }
+          }]
+        }
+      }
+    }
+  });
+  assert.strictEqual(endedKeptPaid.status, 200);
+  assert.ok(names(endedKeptDb.calls).indexOf('billing_write') === -1);
+
+  const delayedDb = dbMock({
+    duplicateCleanup: new Set(['sub_duplicate']),
+    refunded: new Set(['sub_duplicate']),
+    profile: payer({
+      stripe_subscription_id: 'sub_rejoin001',
+      billing_status: 'active',
+      membership: 'trainer',
+      beta_locked: true
+    })
+  });
+  const delayedStripe = stripeMock({
+    subscriptionId: 'sub_duplicate',
+    created: { sub_duplicate: 200, sub_rejoin001: 400 }
+  });
+  const delayed = await post(webhook, delayedStripe, delayedDb, refundEvent('evt_delayed_dup', fullCharge()));
+  assert.strictEqual(delayed.status, 200);
+  assert.ok(names(delayedDb.calls).indexOf('clear_personal_beta_lock') === -1);
+  assert.ok(names(delayedStripe.calls).indexOf('subscriptions.cancel') === -1);
+  assert.ok(names(delayedDb.calls).indexOf('apply_stripe_membership') === -1);
+
+  const retrieveDb = dbMock({
+    profile: payer({
+      stripe_subscription_id: 'sub_kept001',
+      billing_status: 'active',
+      membership: 'trainer',
+      beta_locked: true
+    })
+  });
+  const retrieveStripe = stripeMock({
+    subscriptionId: 'sub_duplicate',
+    retrieveError: true,
+    retrieveErrorId: 'sub_duplicate'
+  });
+  await assert.rejects(function () {
+    return post(webhook, retrieveStripe, retrieveDb, refundEvent('evt_retrieve_fail', fullCharge()));
+  });
+  assert.ok(names(retrieveDb.calls).indexOf('clear_personal_beta_lock') === -1);
+  assert.ok(names(retrieveDb.calls).indexOf('stripe_event_begin') === -1);
 
   console.log('stripe refunds ok');
 }

@@ -190,7 +190,10 @@ async function refundFirstInvoice(stripe, subscriptionId) {
   }
   if (!target) throw new BillingError('Checkout could not be started.', 502)
   try {
-    await stripe.refunds.create(target, { idempotencyKey: 'refund-' + first.id })
+    await stripe.refunds.create(
+      Object.assign({}, target, { metadata: { duplicate_cleanup: 'true' } }),
+      { idempotencyKey: 'refund-' + first.id }
+    )
   } catch (err) {
     if (err && err.code === 'charge_already_refunded') return
     throw err
@@ -482,7 +485,7 @@ function alreadyApplied(err) {
   return String((err && err.message) || '').toLowerCase().indexOf('already applied') !== -1
 }
 
-async function cancelAndRefund(stripe, log, subId, customerId, eventType) {
+async function cancelAndRefund(stripe, db, log, subId, customerId, eventType, profileId) {
   if (!subId) throw new BillingError('Checkout could not be started.', 502)
   if (!stripe || !stripe.subscriptions || !stripe.subscriptions.retrieve || !stripe.subscriptions.cancel) {
     throw new BillingError('Checkout could not be started.', 502)
@@ -500,6 +503,14 @@ async function cancelAndRefund(stripe, log, subId, customerId, eventType) {
       }
       if (after !== 'canceled') throw err
     }
+  }
+  let profile = profileId || null
+  if (!profile && db && customerId) {
+    const row = await billingRow(db, customerId, null)
+    profile = row && row.id ? row.id : null
+  }
+  if (db && profile) {
+    await recordRefundedSubscription(db, profile, subId, true)
   }
   await refundFirstInvoice(stripe, subId)
   safeLog(log, {
@@ -535,7 +546,7 @@ async function settleDuplicate(stripe, db, log, profileId, signal, plan, custome
       throw new BillingError('Checkout could not be started.', 502)
     }
   }
-  await cancelAndRefund(stripe, log, newerId, customerId, eventType)
+  await cancelAndRefund(stripe, db, log, newerId, customerId, eventType, profileId)
   return olderId
 }
 
@@ -634,31 +645,44 @@ async function subscriptionRefunded(db, subId) {
   return (await db.rpc('subscription_is_refunded', { p_subscription_id: subId })) === true
 }
 
-async function recordRefundedSubscription(db, profileId, subId) {
+async function recordRefundedSubscription(db, profileId, subId, duplicateCleanup) {
   if (!db || !profileId || !subId) return
   await db.rpc('record_refunded_subscription', {
     p_profile: profileId,
-    p_subscription_id: subId
+    p_subscription_id: subId,
+    p_duplicate_cleanup: duplicateCleanup === true
   })
 }
 
-// Duplicate cleanup cancels and refunds the newer subscription and keeps
-// the older one. A refund of an earlier subscription after a rejoin is
-// older than the stored subscription, so it is not treated as cleanup.
-async function duplicateCleanupRefund(stripe, keptId, refundedId) {
-  if (!keptId || !refundedId || keptId === refundedId) return false
-  if (!stripe || !stripe.subscriptions || !stripe.subscriptions.retrieve) return false
-  let kept
-  let refunded
-  try {
-    kept = await stripe.subscriptions.retrieve(keptId)
-    refunded = await stripe.subscriptions.retrieve(refundedId)
-  } catch (_err) {
-    return false
+function refundMarkedDuplicate(list) {
+  const rows = list && (list.data || list)
+  if (!Array.isArray(rows)) return false
+  for (let i = 0; i < rows.length; i++) {
+    const meta = rows[i] && rows[i].metadata
+    if (meta && (meta.duplicate_cleanup === true || meta.duplicate_cleanup === 'true')) return true
   }
-  const keptCreated = Number(kept && kept.created) || 0
-  const refundedCreated = Number(refunded && refunded.created) || 0
-  return refundedCreated >= keptCreated
+  return false
+}
+
+// Duplicate cleanup is identified by the recorded flag or the refund
+// metadata written when cancelAndRefund runs. Created timestamps are not
+// used, so a delayed refund after a rejoin cannot look like an earlier plan.
+// A Stripe read failure propagates so the webhook can retry.
+async function duplicateCleanupRefund(stripe, db, charge, refundedId) {
+  if (!refundedId) return false
+  if (db) {
+    const flagged = await db.rpc('subscription_is_duplicate_cleanup', { p_subscription_id: refundedId })
+    if (flagged === true) return true
+  }
+  if (refundMarkedDuplicate(charge && charge.refunds)) return true
+  if (stripe && stripe.refunds && stripe.refunds.list && charge && charge.id) {
+    const listed = await stripe.refunds.list({ charge: charge.id, limit: 20 })
+    if (refundMarkedDuplicate(listed)) return true
+  }
+  if (stripe && stripe.subscriptions && stripe.subscriptions.retrieve) {
+    await stripe.subscriptions.retrieve(refundedId)
+  }
+  return false
 }
 
 // Full refund or dispute: record that subscription, end app access, clear
@@ -709,7 +733,8 @@ async function endPlanForRefundedCharge(stripe, db, log, charge, eventType) {
   }
 
   if (row.stripe_subscription_id && row.stripe_subscription_id !== refundedSub) {
-    if (await duplicateCleanupRefund(stripe, row.stripe_subscription_id, refundedSub)) {
+    if (await duplicateCleanupRefund(stripe, db, charge, refundedSub)) {
+      await recordRefundedSubscription(db, row.id, refundedSub, true)
       safeLog(log, {
         event_type: eventType,
         customer_id: customerId,
@@ -719,7 +744,7 @@ async function endPlanForRefundedCharge(stripe, db, log, charge, eventType) {
       })
       return
     }
-    await recordRefundedSubscription(db, row.id, refundedSub)
+    await recordRefundedSubscription(db, row.id, refundedSub, false)
     await db.rpc('clear_personal_beta_lock', { p_profile: row.id })
     safeLog(log, {
       event_type: eventType,
@@ -731,7 +756,7 @@ async function endPlanForRefundedCharge(stripe, db, log, charge, eventType) {
     return
   }
 
-  await recordRefundedSubscription(db, row.id, refundedSub)
+  await recordRefundedSubscription(db, row.id, refundedSub, false)
   await clearStoredCancel(db, row, refundedSub)
   await endStoredPlan(db, log, row, refundedSub, customerId, null)
   await db.rpc('clear_personal_beta_lock', { p_profile: row.id })
@@ -746,7 +771,7 @@ async function endPlanForRefundedCharge(stripe, db, log, charge, eventType) {
 
 const LIVE_SUBSCRIPTION = { active: true, trialing: true, past_due: true }
 
-async function sweepNewerSubscriptions(stripe, log, keptId, customerId, eventType) {
+async function sweepNewerSubscriptions(stripe, db, log, keptId, customerId, eventType, profileId) {
   if (!keptId || !customerId || !stripe.subscriptions || !stripe.subscriptions.list) return
   const listed = await stripe.subscriptions.list({ customer: customerId, status: 'all', limit: 100 })
   const data = (listed && listed.data) || []
@@ -761,7 +786,7 @@ async function sweepNewerSubscriptions(stripe, log, keptId, customerId, eventTyp
     }
     const created = Number(row.created) || 0
     if (created >= keptCreated) {
-      await cancelAndRefund(stripe, log, row.id, customerId, eventType)
+      await cancelAndRefund(stripe, db, log, row.id, customerId, eventType, profileId)
     }
   }
 }
@@ -943,7 +968,7 @@ async function dispatch(stripe, db, event, log, mail) {
     if (written && written.duplicate === true) {
       keptId = await settleDuplicate(stripe, db, log, profile, written, parsed.plan, payer, period, type)
     }
-    await sweepNewerSubscriptions(stripe, log, keptId, payer, type)
+    await sweepNewerSubscriptions(stripe, db, log, keptId, payer, type, profile)
     return
   }
 
