@@ -1344,11 +1344,20 @@
         return { ok: true, id: res.data || null };
       }, function () { return { ok: false }; });
     },
-    pushOwn: function (workouts, sessions) {
+    pushOwn: function (workouts, sessions, expectedUserId) {
       if (!Array.isArray(workouts) || !Array.isArray(sessions)) {
         return Promise.reject(new Error('Could not read workouts to share.'));
       }
-      return shareRpc('share_push', { p_workouts: workouts, p_sessions: sessions });
+      return api.session().then(function (session) {
+        var user = userOf(session);
+        if (!user || !isUuid(user.id)) return { skipped: true, reason: 'signed_out' };
+        var expected = expectedUserId && isUuid(expectedUserId) ? expectedUserId : user.id;
+        return shareRpc('share_push', {
+          p_workouts: workouts,
+          p_sessions: sessions,
+          p_expected_user: expected
+        });
+      });
     },
     clientStatus: function (clientId) { return shareRpc('share_status', { p_client: clientId }); },
     clientWorkouts: function (clientId) {

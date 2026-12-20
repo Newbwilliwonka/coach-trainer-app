@@ -2764,6 +2764,11 @@
       scheduleSharePush();
     }, wait);
   }
+  function sharePushStopped(err) {
+    var status = err && (err.status || err.statusCode);
+    var msg = String((err && (err.message || err.details || err.hint)) || err || '');
+    return status === 401 || /(?:^|\b)401\b|unauthenticated|sign in first/i.test(msg);
+  }
   function scheduleSharePush(force) {
     if (!window.WBSharing || !WBAuth.pushOwn) return;
     if (shareState && shareState.busy) { pushPending = true; return; }
@@ -2782,14 +2787,31 @@
     var body = WBSharing.payload(data, log);
     if (!body) { pushPending = true; return; }
     pushPending = false;
-    var run = Promise.resolve().then(function () { return WBAuth.pushOwn(body.workouts, body.sessions); });
-    pushFlight = run.then(function () {
+    var run = Promise.resolve().then(function () {
+      if (!WBAuth.session) return { skipped: true, reason: 'signed_out' };
+      return Promise.resolve().then(function () { return WBAuth.session(); }).then(function (session) {
+        var uid = session && session.user && session.user.id;
+        if (!uid) return { skipped: true, reason: 'signed_out' };
+        return WBAuth.pushOwn(body.workouts, body.sessions, uid);
+      });
+    });
+    pushFlight = run.then(function (result) {
       pushFlight = null;
+      if (result && result.skipped) {
+        pushPending = false;
+        stopPushRetry();
+        return;
+      }
       pushWait = 1000;
       if (shareState && shareState.busy) return;
       if (pushPending && WBSharing.shouldPush(shareState)) scheduleSharePush();
-    }, function () {
+    }, function (err) {
       pushFlight = null;
+      if (sharePushStopped(err)) {
+        pushPending = false;
+        stopPushRetry();
+        return;
+      }
       if (shareState && shareState.busy) { pushPending = true; return; }
       if (!window.WBSharing || !WBSharing.shouldPush(shareState)) { pushPending = false; return; }
       pushPending = true;

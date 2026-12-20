@@ -1,7 +1,17 @@
 // Sharing choice, local payload, and read-only client view. No network.
 const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
 const S = require('../sharing.js');
 const Inv = require('../invites.js');
+const root = path.join(__dirname, '..');
+const authSrc = fs.readFileSync(path.join(root, 'auth.js'), 'utf8');
+const appSrc = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+assert.ok(authSrc.indexOf("p_expected_user: expected") !== -1, 'pushOwn sends p_expected_user');
+assert.ok(authSrc.indexOf("reason: 'signed_out'") !== -1, 'pushOwn skips when signed out');
+assert.ok(appSrc.indexOf('WBAuth.pushOwn(body.workouts, body.sessions, uid)') !== -1, 'scheduleSharePush passes the signed-in user');
+assert.ok(appSrc.indexOf('result && result.skipped') !== -1, 'skipped share_push stops cleanly');
+assert.ok(appSrc.indexOf('sign in first') !== -1, '401 / Sign in first stops the retry loop');
 
 assert.strictEqual(S.parseSetting(null).ok, false);
 assert.strictEqual(S.parseSetting({}).ok, false);

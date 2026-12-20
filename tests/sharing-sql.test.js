@@ -61,6 +61,20 @@ grant execute on function auth.uid() to authenticated, anon;
   'supabase/migrations/20261111160000_share_own.sql',
   'supabase/migrations/20261111160000_share_own.sql'
 ].forEach(function (file) { psql('wb_share_test', null, path.join(root, file)); });
+psql('wb_share_test', `
+create schema if not exists private;
+create or replace function private.is_approved(uid uuid)
+returns boolean
+language sql
+stable
+as $$
+  select uid is not null;
+$$;
+`);
+[
+  'supabase/migrations/20261220160000_share_push_expected_user.sql',
+  'supabase/migrations/20261220160000_share_push_expected_user.sql'
+].forEach(function (file) { psql('wb_share_test', null, path.join(root, file)); });
 
 const assertSql = `
 insert into auth.users (id, email) values
@@ -131,7 +145,61 @@ begin
   end;
   select count(*) into n from public.own_workouts where owner_id = '${E}';
   if n <> 2 then raise exception 'null push deleted rows %', n; end if;
+  pushed := public.share_push(
+    jsonb_build_array(
+      jsonb_build_object('localId', 'wo_sat', 'name', 'Saturday easy', 'items', '[{"name":"Squat","sets":3},{"name":"Plank","sets":2}]'::jsonb),
+      jsonb_build_object('localId', 'wo_extra', 'name', 'Extra day', 'items', '[]'::jsonb)
+    ),
+    jsonb_build_array(jsonb_build_object(
+      'localId', 'ses_1',
+      'workoutId', 'wo_sat',
+      'workoutName', 'Saturday easy',
+      'startedAt', '1760000000000',
+      'endedAt', '1760001000000',
+      'results', '[{"name":"Squat","set":1,"of":3,"reps":8,"weight":135,"unit":"lb","logged":true}]'::jsonb
+    )),
+    '${E}'::uuid
+  );
+  if (pushed->>'workouts')::int <> 2 or (pushed->>'sessions')::int <> 1 or pushed->>'ok' is distinct from 'true' then
+    raise exception 'matching expected user push %', pushed;
+  end if;
+  pushed := public.share_push('[]'::jsonb, '[]'::jsonb, '${T}'::uuid);
+  if pushed->>'skipped' is distinct from 'true' or pushed->>'reason' is distinct from 'user_mismatch' then
+    raise exception 'mismatch push %', pushed;
+  end if;
+  select count(*) into n from public.own_workouts where owner_id = '${E}';
+  if n <> 2 then raise exception 'mismatch deleted workouts %', n; end if;
+  select count(*) into n from public.own_sessions where owner_id = '${E}';
+  if n <> 1 then raise exception 'mismatch deleted sessions %', n; end if;
 end $$;
+
+reset role;
+do $$
+declare n int;
+begin
+  select count(*) into n
+  from pg_proc p
+  join pg_namespace ns on ns.oid = p.pronamespace
+  where ns.nspname = 'public' and p.proname = 'share_push';
+  if n <> 1 then raise exception 'share_push overloads %', n; end if;
+  if to_regprocedure('public.share_push(jsonb, jsonb)') is not null then
+    raise exception 'old share_push(jsonb, jsonb) still exists';
+  end if;
+  if to_regprocedure('public.share_push(jsonb, jsonb, uuid)') is null then
+    raise exception 'share_push(jsonb, jsonb, uuid) missing';
+  end if;
+end $$;
+
+set role authenticated;
+select set_config('request.jwt.claim.sub', '', false);
+do $$
+begin
+  perform public.share_push('[]'::jsonb, '[]'::jsonb);
+  raise exception 'signed-out push should fail';
+exception when others then
+  if sqlerrm not like '%Sign in first.%' then raise; end if;
+end $$;
+select set_config('request.jwt.claim.sub', '${E}', false);
 
 -- Off: the trainer's select is empty. Status does not include the workouts.
 select set_config('request.jwt.claim.sub', '${T}', false);
@@ -397,5 +465,5 @@ end $$;
 `;
 
 psql('wb_share_test', assertSql);
-psql('wb_share_test', null, path.join(root, 'supabase/migrations/20261111160000_share_own.sql'));
+psql('wb_share_test', null, path.join(root, 'supabase/migrations/20261220160000_share_push_expected_user.sql'));
 console.log('SHARING SQL OK');
