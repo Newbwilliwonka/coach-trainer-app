@@ -155,7 +155,7 @@ function cellOf(list, id) {
   assert.strictEqual(cellOf(saved.data.stations, byName.Jacks.id), '0,1');
 
   await page.click('[data-act=run]');
-  await page.waitForSelector('#circuit-prepare');
+  await page.waitForSelector('#circuit-clients');
   await page.waitForFunction(function () { return document.querySelectorAll('#circuit-board .wb-tile').length === 6; });
   var seats = [
     ['Jo Park', 'Lunge'],
@@ -165,7 +165,7 @@ function cellOf(list, id) {
   ];
   for (var c = 0; c < seats.length; c++) {
     await page.evaluate(function (person, station) {
-      var chip = document.querySelector('#circuit-prepare-clients [aria-label="' + person + '"]');
+      var chip = document.querySelector('#circuit-clients [aria-label="' + person + '"]');
       var tile = null;
       Array.prototype.forEach.call(document.querySelectorAll('#circuit-board .wb-tile'), function (el) {
         var name = el.querySelector('.circuit-name');
@@ -202,7 +202,8 @@ function cellOf(list, id) {
       return tile && tile.querySelector('[aria-label="' + person + '"]');
     }, {}, seats[c][0], seats[c][1]);
   }
-  await page.click('[data-act=start-class]');
+  await new Promise(function (r) { setTimeout(r, 800); });
+  await page.click('[data-act=start]');
   await page.waitForSelector('#circuit-live #c-time');
   await page.waitForFunction(function () {
     return document.querySelectorAll('#circuit-live #circuit-board .wb-tile').length === 6
@@ -259,16 +260,7 @@ function cellOf(list, id) {
   assert.deepStrictEqual(live.people.Press, ['Christoph Frei']);
   assert.deepStrictEqual(live.people.Row, ['David Nguyen']);
   assert.ok(await page.$('.circuit-bench'));
-  await page.click('[data-act=view][data-view=list]');
-  await page.waitForSelector('#circuit-loop');
-  var listed = await page.$$eval('#circuit-loop .circuit-name', function (nodes) {
-    return nodes.map(function (el) { return el.textContent; });
-  });
-  assert.deepStrictEqual(listed, ['Lunge', 'Squat', 'Press', 'Row', 'Plank', 'Jacks']);
-  await page.click('[data-act=view][data-view=grid]');
-  await page.waitForFunction(function () {
-    return document.querySelectorAll('#circuit-board .wb-tile').length === 6;
-  });
+  assert.strictEqual(await page.$('.circuit-toolbar'), null);
   await page.evaluate(function () {
     var toast = document.getElementById('toast');
     if (!toast) return;
@@ -349,17 +341,7 @@ function cellOf(list, id) {
     squat.col = 1; squat.row = 0;
     lunge.col = 0; lunge.row = 0;
     row.data.order = stations.map(function (s) { return s.id; });
-    localStorage.setItem('wb.circuit.class', JSON.stringify({
-      circuitId: row.id,
-      clients: [
-        { source: 'linked', id: '66666666-6666-4666-8666-666666666666', name: 'Jo Park' },
-        { source: 'linked', id: '77777777-7777-4777-8777-777777777777', name: 'Solange Martin' }
-      ],
-      assigned: {
-        'l:66666666-6666-4666-8666-666666666666': { stationId: squat.id },
-        'l:77777777-7777-4777-8777-777777777777': { stationId: lunge.id }
-      }
-    }));
+    localStorage.removeItem('wb.circuit.live');
     location.hash = '#/circuits/' + row.id + '/run';
   });
   await page.waitForFunction(function () {

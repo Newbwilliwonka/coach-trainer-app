@@ -1811,6 +1811,17 @@
         return Array.isArray(res.data) ? res.data : [];
       }, function () { return []; });
     },
+    circuitGuestView: function (clientId, placementId) {
+      if (!isUuid(clientId)) return Promise.resolve([]);
+      var placement = String(placementId || '').replace(/^\s+|\s+$/g, '');
+      if (!placement) return Promise.resolve([]);
+      return db().then(function (c) {
+        return c.rpc('circuit_guest_view', { p_client: clientId, p_placement: placement });
+      }).then(function (res) {
+        if (!res || res.error) return [];
+        return Array.isArray(res.data) ? res.data : [];
+      }, function () { return []; });
+    },
     programEntries: function (ownerId) {
       // id is the page key. A single select stops at PostgREST's 1000-row cap,
       // and a short page would look like those calendar rows were deleted.

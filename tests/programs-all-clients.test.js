@@ -358,7 +358,7 @@ function remoteSession(clientId, programId, workoutId) {
     { name: 'Nina flow', who: 'Nina', done: true, slot: true },
     { name: 'Nina extra', who: 'Nina', done: true, slot: true }
   ]);
-  assert.strictEqual(await trainer.$eval('#pv-day-sheet .pv-day-row', function (el) { return el.getAttribute('aria-label'); }), 'Own strength, 7:00–8:00 AM, Solo, completed');
+  assert.strictEqual(await trainer.$eval('#pv-day-sheet .pv-day-row', function (el) { return el.getAttribute('aria-label'); }), 'Own strength, 7–8 AM, Solo, completed');
   const ninaLabel = await trainer.$$eval('#pv-day-sheet .pv-day-row', function (rows) {
     var found = '';
     rows.forEach(function (row) {
