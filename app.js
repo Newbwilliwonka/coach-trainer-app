@@ -10379,6 +10379,13 @@
       // This callback runs while the sign-in client holds its lock. Sync after it lets go.
       setTimeout(function () {
         scheduleAccountSync();
+        if (event === 'SIGNED_IN') {
+          if (!window.WBSharing || !WBSharing.shouldPush(shareState)) return;
+          pushAuthStopped = false;
+          pushAuthDeferred = false;
+          if (!pushFlight && !pushAuthRefreshFlight) scheduleSharePush();
+          return;
+        }
         if (event === 'TOKEN_REFRESHED') {
           if (pushAuthStopped || !pushAuthDeferred) return;
           if (pushFlight || pushAuthRefreshFlight) return;

@@ -22,6 +22,7 @@ assert.ok(appSrc.indexOf('WBAuth.freshSession || WBAuth.session') !== -1, 'share
 assert.ok(appSrc.indexOf('WBAuth.forceRefreshSession') !== -1, 'share_push 401 recovery forces a real session refresh');
 assert.ok(appSrc.indexOf('sharePushRefreshFailed(err)') !== -1, 'failed session refresh stops share push');
 assert.ok(appSrc.indexOf("event === 'TOKEN_REFRESHED'") !== -1, 'TOKEN_REFRESHED retries a pending share push');
+assert.ok(appSrc.indexOf("event === 'SIGNED_IN'") !== -1, 'SIGNED_IN resumes sharing after a same-tab sign-in');
 assert.ok(appSrc.indexOf('if (pushAuthStopped || !pushAuthDeferred) return;') !== -1, 'TOKEN_REFRESHED does not restart stopped or idle share pushes');
 assert.ok(authSrc.indexOf('forceRefreshSession: function ()') !== -1, 'auth can force a session refresh after a rejected token');
 assert.ok(appSrc.indexOf("code === '42501'") !== -1, 'denied handler covers Postgres 42501');
@@ -361,6 +362,31 @@ async function installShareStub(page, cfg) {
   await new Promise(function (resolve) { setTimeout(resolve, 800); });
   assert.strictEqual(await idleRefresh.evaluate(function () { return window.__pushCalls.length; }), 1, 'routine TOKEN_REFRESHED does not upload shared workouts');
   await idleRefresh.close();
+
+  const signedIn = await open({
+    session: {
+      user: { id: 'guard-user', email: 'guard@example.com', role: 'authenticated' },
+      access_token: 'real-looking-token'
+    }
+  });
+  await signedIn.waitForFunction(function () { return window.__pushCalls.length === 1; }, { timeout: 8000 });
+  await signedIn.evaluate(function () {
+    (window.__authWatchers || []).forEach(function (fn) { fn('SIGNED_IN'); });
+  });
+  await signedIn.waitForFunction(function () { return window.__pushCalls.length === 2; }, { timeout: 8000 });
+  assert.strictEqual(await signedIn.evaluate(function () { return window.__pushCalls.length; }), 2, 'SIGNED_IN resumes a share push when sharing is already on');
+  await signedIn.close();
+
+  const signedInAnon = await open({
+    session: { user: { id: 'anon-user', role: 'anon', email: '' }, access_token: 'anon-token' }
+  });
+  await signedInAnon.waitForFunction(function () { return window.__shareReady === true; });
+  await signedInAnon.evaluate(function () {
+    (window.__authWatchers || []).forEach(function (fn) { fn('SIGNED_IN'); });
+  });
+  await new Promise(function (resolve) { setTimeout(resolve, 800); });
+  assert.deepStrictEqual(await signedInAnon.evaluate(function () { return window.__pushCalls; }), [], 'SIGNED_IN does not push for an anonymous session');
+  await signedInAnon.close();
 
   const stoppedRefresh = await open({
     session: {
