@@ -865,6 +865,7 @@ body.pv-dragging button.pv-cell[data-date]:not(.pv-over){outline:2px dashed #374
 .pv-views .seg{flex:0 0 148px;width:148px}
 .pv-legend{display:flex;flex-wrap:nowrap;justify-content:space-between;gap:0;margin:20px 0 10px}
 .pv-legend>span{display:inline-flex;align-items:center;gap:6px;color:#374151;font-size:12px;font-weight:400;white-space:nowrap}
+@media (max-width:374px){.pv-legend{flex-wrap:wrap;justify-content:flex-start;gap:6px 12px}}
 #pv-cal .pv-h{display:none}
 #pv-workouts .pv-h{font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin:12px 2px 6px}
 .pv-session{display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:8px}
