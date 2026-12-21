@@ -546,6 +546,8 @@
     // Never write undefined over it. With no loaded flag, the account is not approved.
     if (prior && Object.prototype.hasOwnProperty.call(prior, 'access_approved')) next.access_approved = prior.access_approved;
     else next.access_approved = false;
+    // Keep a loaded ban flag if the redeem result does not carry one.
+    if (prior && Object.prototype.hasOwnProperty.call(prior, 'banned_at') && !Object.prototype.hasOwnProperty.call(next, 'banned_at')) next.banned_at = prior.banned_at;
     // Approval removed: a valid invite makes a Free Client with full access.
     // The next profile read confirms it from the server.
     if (prior && prior.approval_removed === true && res.membership === 'free_client') next.full_access = true;
@@ -1764,7 +1766,7 @@
           clearPlanPick();
           return go('#/subscriptions');
         }
-        if (profile && profile.approval_removed !== true && profile.access_approved !== true) return go('#/account');
+        if (profile && (profile.banned_at || (profile.approval_removed !== true && profile.access_approved !== true))) return go('#/account');
         startPickedCheckout(pick);
       }, function () {
         if (onAuthPage()) startPickedCheckout(pick);
@@ -2308,6 +2310,8 @@
     if (window.WBProfile && WBProfile.isAdminEmail(email)) return true;
     // No profile yet: the gate still sends them to Subscriptions.
     if (!profile) return true;
+    // A banned account is held out even when approved or approval is removed.
+    if (profile.banned_at) return false;
     // Approval removed: nobody waits for approval. designated() decides.
     if (profile.approval_removed === true) return true;
     if (profile.access_approved === false) return false;

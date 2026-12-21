@@ -165,7 +165,7 @@
   }
   var PROFILE_FULL = 'id,email,membership,intended_plan,display_name,city,state,online_only,bio,avatar_path';
   var PROFILE_BASE = 'id,email,membership,intended_plan';
-  var PROFILE_EXTRA = 'verified_until,access_approved,listed,service_type,billing_status,stripe_customer_id,complimentary,beta_locked,plan_ended_at,cancel_at,trainer_left_grace_until';
+  var PROFILE_EXTRA = 'verified_until,access_approved,banned_at,listed,service_type,billing_status,stripe_customer_id,complimentary,beta_locked,plan_ended_at,cancel_at,trainer_left_grace_until';
   var PROFILE_WIDE = PROFILE_FULL + ',' + PROFILE_EXTRA;
   function userOf(session) { return session && session.user ? session.user : null; }
   function profileColumnMissing(err) {
@@ -191,16 +191,32 @@
   }
   function withAccess(c, userId, row) {
     if (!row || !userId) return Promise.resolve(row);
-    return c.from('profiles').select('access_approved').eq('id', userId).maybeSingle().then(function (v) {
-      if (!v || v.error || !v.data || !Object.prototype.hasOwnProperty.call(v.data, 'access_approved')) {
+    function readAccessOnly() {
+      return c.from('profiles').select('access_approved').eq('id', userId).maybeSingle().then(function (v) {
+        if (!v || v.error || !v.data || !Object.prototype.hasOwnProperty.call(v.data, 'access_approved')) {
+          row.access_approved = null;
+          return row;
+        }
+        row.access_approved = v.data.access_approved;
+        return row;
+      }, function () {
         row.access_approved = null;
         return row;
-      }
-      row.access_approved = v.data.access_approved;
+      });
+    }
+    // Fallback read (wide select failed): still learn banned_at so a banned
+    // account is held out. If that column is missing, read access_approved only.
+    return c.from('profiles').select('access_approved,banned_at').eq('id', userId).maybeSingle().then(function (v) {
+      if (!v || v.error || !v.data) return readAccessOnly();
+      if (!Object.prototype.hasOwnProperty.call(v.data, 'access_approved')) row.access_approved = null;
+      else row.access_approved = v.data.access_approved;
+      row.banned_at = v.data.banned_at || null;
       return row;
     }, function () {
-      row.access_approved = null;
-      return row;
+      return readAccessOnly();
+    }).then(function (out) {
+      if (out && !Object.prototype.hasOwnProperty.call(out, 'banned_at')) out.banned_at = null;
+      return out;
     });
   }
   function applyBilling(row, data) {
@@ -405,6 +421,7 @@
     applyBilling(row, data);
     row.trainer_left_grace_until = data.trainer_left_grace_until || null;
     row.verified_until = data.verified_until || null;
+    row.banned_at = data.banned_at || null;
     return row;
   }
   // The approval switch. While it is off nothing is added to the row, so the
