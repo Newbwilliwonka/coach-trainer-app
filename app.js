@@ -7029,7 +7029,8 @@
     error: '',
     emailNote: '',
     searchTimer: 0,
-    loadSeq: 0
+    loadSeq: 0,
+    searchSeq: 0
   };
   function ruleByNumber(n) {
     n = Number(n) || 1;
@@ -7294,6 +7295,7 @@
     return h;
   }
   function onModerationSearch(value) {
+    modState.searchSeq += 1;
     modState.loadSeq += 1;
     modState.search = String(value || '');
     modState.selectedId = '';
@@ -7316,9 +7318,9 @@
       return;
     }
     var q = String(modState.search || '').trim();
-    var seq = ++modState.loadSeq;
+    var seq = ++modState.searchSeq;
     WBAuth.adminModerationMembers(q, 'all', 50, 0).then(function (data) {
-      if (hashPage() !== 'admin' || seq !== modState.loadSeq) return;
+      if (hashPage() !== 'admin' || seq !== modState.searchSeq) return;
       var members = (data && data.members) || [];
       var paths = [];
       members.forEach(function (row) {
@@ -7326,7 +7328,7 @@
         if (path) paths.push(path);
       });
       return warmAdminFaces(paths).then(function () {
-        if (hashPage() !== 'admin' || seq !== modState.loadSeq) return;
+        if (hashPage() !== 'admin' || seq !== modState.searchSeq) return;
         modState.results = members;
         modState.error = '';
         paintModeration();
@@ -7335,7 +7337,7 @@
         if (box) { try { box.focus(); box.setSelectionRange(box.value.length, box.value.length); } catch (e) {} }
       });
     }, function (err) {
-      if (hashPage() !== 'admin' || seq !== modState.loadSeq) return;
+      if (hashPage() !== 'admin' || seq !== modState.searchSeq) return;
       modState.error = (err && err.message) || 'Could not search members.';
       paintModeration();
     });
@@ -7352,6 +7354,11 @@
           if (!path && row && row.id === id) path = memberAvatarPath(row);
         });
       }
+      if (!path && modState.selectedId === id && modState.detail && modState.detail.user) {
+        path = memberAvatarPath(modState.detail.user);
+      }
+      // admin_moderation_history does not return avatarPath, so keep the one from the member list.
+      if (path && data && data.user && !memberAvatarPath(data.user)) data.user.avatarPath = path;
       return warmAdminFaces(path ? [path] : []).then(function () {
         if (seq !== modState.loadSeq || hashPage() !== 'admin') return;
         modState.selectedId = id;
@@ -7838,7 +7845,9 @@
     badge.textContent = String(count);
     badge.setAttribute('aria-label', count === 1 ? '1 unreviewed report' : (count + ' unreviewed reports'));
   }
+  var hubReportsSeq = 0;
   function paintHubReports(reports) {
+    var seq = ++hubReportsSeq;
     var body = document.getElementById('hub-reports-body');
     if (!body) return;
     if (reports == null) {
@@ -7867,7 +7876,7 @@
       });
     }
     warmAdminFaces(paths).then(function () {
-      if (hashPage() !== 'admin') return;
+      if (seq !== hubReportsSeq || hashPage() !== 'admin') return;
       var again = document.getElementById('hub-reports-body');
       if (!again) return;
       again.innerHTML = window.WBHub ? WBHub.reportCardsHtml(rows) : '<div class="empty" id="hub-reports-empty">No reports waiting.</div>';

@@ -15,6 +15,23 @@ assert.ok(authSrc.indexOf("author_avatar_path,reporter_name,reporter_avatar_path
 assert.ok(authSrc.indexOf('avatarPath: row.author_avatar_path') !== -1);
 assert.ok(authSrc.indexOf('reporterAvatarPath: row.reporter_avatar_path') !== -1);
 
+// Bugbot round 1: the checked-in SQL must define the avatar fields the Hub and Admin queries read.
+const migDir = path.join(root, 'supabase/migrations');
+const migSql = fs.readdirSync(migDir).filter(function (f) { return f.endsWith('.sql'); }).sort()
+  .map(function (f) { return fs.readFileSync(path.join(migDir, f), 'utf8'); }).join('\n');
+function lastDefinition(sql, marker) {
+  const at = sql.lastIndexOf(marker);
+  assert.ok(at !== -1, 'missing definition: ' + marker);
+  return sql.slice(at, at + 12000);
+}
+assert.ok(migSql.indexOf('author_avatar_path') !== -1, 'repo SQL defines hub author_avatar_path');
+assert.ok(lastDefinition(migSql, 'create or replace view public.hub_feed').indexOf('a.author_avatar_path') !== -1);
+assert.ok(lastDefinition(migSql, 'create or replace view public.hub_reply_feed').indexOf('a.author_avatar_path') !== -1);
+const queueSql = lastDefinition(migSql, 'create or replace view public.hub_report_queue');
+assert.ok(queueSql.indexOf('a.author_avatar_path') !== -1 && queueSql.indexOf('w.reporter_avatar_path') !== -1);
+assert.ok(lastDefinition(migSql, 'create or replace function public.admin_moderation_members(').indexOf("'avatarPath', b.avatar_path") !== -1);
+assert.ok(lastDefinition(migSql, 'create or replace function public.trainer_request_inbox(').indexOf("'avatarPath', person.avatar_path") !== -1);
+
 let batch = 0;
 let single = 0;
 let mode = 'batch';
