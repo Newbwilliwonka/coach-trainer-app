@@ -64,7 +64,7 @@ const authed = withSupabase({ auth: 'user', cors: 'disabled' }, async (req, ctx)
           loadProfile: async function (id: string) {
             const { data, error } = await admin
               .from('profiles')
-              .select('id, access_approved, beta_locked, plan_ended_at, stripe_customer_id, complimentary, stripe_subscription_id, billing_status')
+              .select('id, access_approved, banned_at, beta_locked, plan_ended_at, stripe_customer_id, complimentary, stripe_subscription_id, billing_status')
               .eq('id', id)
               .maybeSingle()
             if (error) throw new BillingError('Checkout could not be started.', 500)

@@ -165,13 +165,13 @@
   }
   var PROFILE_FULL = 'id,email,membership,intended_plan,display_name,city,state,online_only,bio,avatar_path';
   var PROFILE_BASE = 'id,email,membership,intended_plan';
-  var PROFILE_EXTRA = 'verified_until,access_approved,listed,service_type,billing_status,stripe_customer_id,complimentary,beta_locked,plan_ended_at,cancel_at,trainer_left_grace_until';
+  var PROFILE_EXTRA = 'verified_until,access_approved,banned_at,listed,service_type,billing_status,stripe_customer_id,complimentary,beta_locked,plan_ended_at,cancel_at,trainer_left_grace_until';
   var PROFILE_WIDE = PROFILE_FULL + ',' + PROFILE_EXTRA;
   function userOf(session) { return session && session.user ? session.user : null; }
   function profileColumnMissing(err) {
     var msg = String((err && (err.message || err.details || err.hint || err.code)) || '');
     if (/\b42703\b|PGRST204|schema cache/i.test(msg)) return true;
-    if (/display_name|online_only|avatar_path|cancel_at|plan_ended_at/i.test(msg)) return true;
+    if (/display_name|online_only|avatar_path|cancel_at|plan_ended_at|banned_at/i.test(msg)) return true;
     return /['"]listed['"]|['"]service_type['"]|column\s+(?:profiles\.)?(?:listed|service_type)\b/i.test(msg);
   }
   function withReady(row, ready) {
@@ -189,18 +189,50 @@
     if (!Object.prototype.hasOwnProperty.call(out, 'verified_until')) out.verified_until = null;
     return out;
   }
+  // True only when the error says the banned_at column itself does not exist.
+  // A generic schema-cache error or another missing column is not proof.
+  function bannedAtColumnMissing(err) {
+    if (!err) return false;
+    var code = String(err.code || '');
+    var msg = String((err.message || '') + ' ' + (err.details || '') + ' ' + (err.hint || ''));
+    if (!/banned_at/i.test(msg)) return false;
+    return code === '42703' || code === 'PGRST204' || /does not exist|could not find/i.test(msg);
+  }
   function withAccess(c, userId, row) {
     if (!row || !userId) return Promise.resolve(row);
-    return c.from('profiles').select('access_approved').eq('id', userId).maybeSingle().then(function (v) {
-      if (!v || v.error || !v.data || !Object.prototype.hasOwnProperty.call(v.data, 'access_approved')) {
+    var hadBanStatus = Object.prototype.hasOwnProperty.call(row, 'banned_at');
+    function readAccessOnly() {
+      return c.from('profiles').select('access_approved').eq('id', userId).maybeSingle().then(function (v) {
+        if (!v || v.error || !v.data || !Object.prototype.hasOwnProperty.call(v.data, 'access_approved')) {
+          row.access_approved = null;
+          return row;
+        }
+        row.access_approved = v.data.access_approved;
+        return row;
+      }, function () {
         row.access_approved = null;
         return row;
-      }
-      row.access_approved = v.data.access_approved;
+      });
+    }
+    // The ban status could not be confirmed. Never clear banned_at here.
+    // If the row had no confirmed ban status, mark the check failed so the
+    // client holds the account out until a clean read confirms it.
+    function banUnconfirmed() {
+      return readAccessOnly().then(function (out) {
+        if (out && !hadBanStatus) out.ban_check_failed = true;
+        return out;
+      });
+    }
+    return c.from('profiles').select('access_approved,banned_at').eq('id', userId).maybeSingle().then(function (v) {
+      if (!v || v.error || !v.data) return banUnconfirmed();
+      if (!Object.prototype.hasOwnProperty.call(v.data, 'banned_at')) return banUnconfirmed();
+      if (!Object.prototype.hasOwnProperty.call(v.data, 'access_approved')) row.access_approved = null;
+      else row.access_approved = v.data.access_approved;
+      row.banned_at = v.data.banned_at || null;
+      row.ban_check_failed = false;
       return row;
     }, function () {
-      row.access_approved = null;
-      return row;
+      return banUnconfirmed();
     });
   }
   function applyBilling(row, data) {
@@ -405,6 +437,12 @@
     applyBilling(row, data);
     row.trainer_left_grace_until = data.trainer_left_grace_until || null;
     row.verified_until = data.verified_until || null;
+    if (Object.prototype.hasOwnProperty.call(data, 'banned_at')) {
+      row.banned_at = data.banned_at || null;
+      row.ban_check_failed = false;
+    } else if (!Object.prototype.hasOwnProperty.call(row, 'banned_at')) {
+      row.ban_check_failed = true;
+    }
     return row;
   }
   // The approval switch. While it is off nothing is added to the row, so the
@@ -906,7 +944,16 @@
               payload.listed = extra.listed;
               payload.service_type = extra.service_type;
             }
-            return c.from('profiles').update(payload).eq('id', user.id).select(PROFILE_FULL).single().then(function (saved) {
+            function save(columns) {
+              return c.from('profiles').update(payload).eq('id', user.id).select(columns).single();
+            }
+            // Return banned_at with the saved row so the ban flag comes straight
+            // from the database. Older databases without banned_at: save again
+            // returning PROFILE_FULL only.
+            return save(PROFILE_FULL + ',banned_at').then(function (saved) {
+              if (saved.error && bannedAtColumnMissing(saved.error)) return save(PROFILE_FULL);
+              return saved;
+            }).then(function (saved) {
               if (saved.error) throw saved.error;
               return withVerified(c, user.id, withReady(saved.data, true)).then(function (ready) {
                 return withAccess(c, user.id, ready);
@@ -1745,6 +1792,57 @@
       return feedbackRpc('feedback_reply', { p_id: feedbackId, p_body: body });
     },
     markRead: function (personId) { return messageRpc('message_read', { p_person: personId }); },
+    moderationNotices: function () { return moderationRpc('moderation_notices_list'); },
+    adminModerationMembers: function (search, filter, limit, offset) {
+      return moderationRpc('admin_moderation_members', {
+        p_search: search || null,
+        p_filter: filter || 'all',
+        p_limit: limit == null ? 50 : limit,
+        p_offset: offset == null ? 0 : offset
+      });
+    },
+    adminModerationHistory: function (userId) {
+      return moderationRpc('admin_moderation_history', { p_user: userId });
+    },
+    adminWarnUser: function (row) {
+      row = row || {};
+      return moderationRpc('admin_warn_user', {
+        p_user: row.userId,
+        p_rule_number: row.ruleNumber,
+        p_rule_name: row.ruleName,
+        p_reason: row.reason,
+        p_message_body: row.messageBody
+      });
+    },
+    adminMuteUser: function (row) {
+      row = row || {};
+      return moderationRpc('admin_mute_user', {
+        p_user: row.userId,
+        p_hours: row.hours,
+        p_rule_number: row.ruleNumber,
+        p_rule_name: row.ruleName,
+        p_reason: row.reason || null,
+        p_message_body: row.messageBody
+      });
+    },
+    adminUnmuteUser: function (userId, reason) {
+      return moderationRpc('admin_unmute_user', { p_user: userId, p_reason: reason || null });
+    },
+    adminDeleteHubItem: function (kind, id, reason) {
+      return moderationRpc('admin_delete_hub_item', { p_kind: kind, p_id: id, p_reason: reason || null });
+    },
+    adminBanUser: function (body) {
+      var fallback = 'Could not update that ban.';
+      return db().then(function (c) {
+        if (!c.functions || !c.functions.invoke) throw new Error(fallback);
+        return c.functions.invoke('admin-ban-user', { body: body || {} });
+      }).then(function (res) {
+        if (res && !res.error && res.data && res.data.ok === true) return res.data;
+        return invokeError(res, fallback);
+      }, function () {
+        throw new Error(fallback);
+      });
+    },
     trainerSearch: function (mode, lat, lng) {
       var args = { p_mode: mode || 'online', p_lat: null, p_lng: null };
       if (mode === 'near' && lat != null && lng != null && isFinite(Number(lat)) && isFinite(Number(lng))) {
@@ -2559,6 +2657,15 @@
       return res.data;
     });
   }
+  function moderationRpc(name, args) {
+    return db().then(function (c) { return c.rpc(name, args || {}); }).then(function (res) {
+      if (res.error) {
+        var msg = String((res.error && (res.error.message || res.error.details || res.error.hint)) || 'Could not update moderation.');
+        throw new Error(msg.split('\n')[0]);
+      }
+      return res.data;
+    });
+  }
   function workoutRpc(name, args) {
     return db().then(function (c) { return c.rpc(name, args || {}); }).then(function (res) {
       if (res.error) throw workoutError(res.error);
@@ -2802,6 +2909,8 @@
     else if (/only the admin/i.test(msg)) friendly = 'Only the admin can review a report.';
     else if (/only edit your own|only delete your own|only post as yourself|only reply as yourself|only report as yourself/i.test(msg)) {
       friendly = 'You can only change your own posts.';
+    } else if (/muted until/i.test(msg)) {
+      friendly = msg;
     } else if (!friendly) friendly = 'Could not use Trainer Hub.';
     var out = new Error(friendly.split('\n')[0]);
     out.hub = true;

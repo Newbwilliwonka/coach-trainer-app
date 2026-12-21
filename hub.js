@@ -7,6 +7,8 @@
   var REPLY_MAX = 2000;
   var NOTE_MAX = 300;
   var ROLES = { 'Free Client': 1, Enthusiast: 1, Trainer: 1, 'Master Trainer': 1, Member: 1 };
+  var hubIsAdmin = false;
+  var hubMutedUntil = null;
 
   function clean(s) {
     return String(s == null ? '' : s).replace(/^\s+|\s+$/g, '');
@@ -84,6 +86,43 @@
       finder: !!(P && P.canFindTrainers && P.canFindTrainers(profile)),
       inbox: !!(P && P.canListInSearch && P.canListInSearch(profile))
     };
+  }
+  function isMutedNow() {
+    if (!hubMutedUntil) return false;
+    var t = new Date(hubMutedUntil).getTime();
+    return !isNaN(t) && t > Date.now();
+  }
+  function formatMuteUntil(value) {
+    var d = new Date(value);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  }
+  function muteBannerHtml() {
+    if (!isMutedNow()) return '';
+    return '<div class="mute-banner" id="hub-mute-banner"><b>Posting and messaging are muted</b> until ' +
+      esc(formatMuteUntil(hubMutedUntil)) +
+      '. Workouts, Calendar, and Tracking keep working.</div>';
+  }
+  function applyViewerFlags(profile, notices) {
+    var email = profile && profile.email;
+    hubIsAdmin = !!(root.WBProfile && root.WBProfile.isAdminEmail && root.WBProfile.isAdminEmail(email));
+    hubMutedUntil = notices && notices.mutedUntil ? notices.mutedUntil : null;
+  }
+  function loadViewerFlags() {
+    var auth = root.WBAuth;
+    var profileP = auth && auth.profile
+      ? Promise.resolve().then(function () { return auth.profile(); }).catch(function () { return null; })
+      : Promise.resolve(null);
+    var noticeP = auth && auth.moderationNotices
+      ? Promise.resolve().then(function () { return auth.moderationNotices(); }).catch(function () { return null; })
+      : Promise.resolve(null);
+    return Promise.all([profileP, noticeP]).then(function (pair) {
+      applyViewerFlags(pair[0], pair[1]);
+      return pair[0];
+    });
+  }
+  function deleteBtnClass() {
+    return hubIsAdmin ? 'sm hub-del' : 'sm danger';
   }
   function previewText(body) {
     var text = clean(body).replace(/\s+/g, ' ');
@@ -193,11 +232,13 @@
   function listHtml(rows, opts) {
     var posts = sortPosts(rows);
     var tools = listTools(opts);
+    var muted = isMutedNow();
+    var newBtn = '<button type="button" class="pri" id="hub-new" style="width:100%;margin-bottom:12px"' + (muted ? ' disabled' : '') + '>New post</button>';
     if (!posts.length) {
-      return tools + '<button type="button" class="pri" id="hub-new" style="width:100%;margin-bottom:12px">New post</button>' +
+      return muteBannerHtml() + tools + newBtn +
         '<div class="empty" id="hub-empty">No posts yet.</div>';
     }
-    var h = tools + '<button type="button" class="pri" id="hub-new" style="width:100%;margin-bottom:12px">New post</button><div id="hub-list">';
+    var h = muteBannerHtml() + tools + newBtn + '<div id="hub-list">';
     posts.forEach(function (row) {
       var author = authorOf(row);
       h += '<button type="button" class="hub-card" data-post="' + esc(row.id) + '">';
@@ -244,12 +285,17 @@
     } else {
       h += '<p class="hub-body">' + esc(reply.body || '') + '</p><div class="actions">';
       if (reply.mine) {
-        h += '<button type="button" class="sm" data-reply-edit="' + esc(reply.id) + '">Edit</button>';
-        h += '<button type="button" class="sm danger" data-reply-delete="' + esc(reply.id) + '">Delete</button>';
-      } else if (reply.reported) {
-        h += '<button type="button" class="sm" disabled>Reported</button>';
+        h += '<button type="button" class="sm" data-reply-edit="' + esc(reply.id) + '"' + (isMutedNow() ? ' disabled' : '') + '>Edit</button>';
+        h += '<button type="button" class="' + deleteBtnClass() + '" data-reply-delete="' + esc(reply.id) + '">Delete</button>';
       } else {
-        h += '<button type="button" class="sm" data-reply-report="' + esc(reply.id) + '">Report</button>';
+        if (reply.reported) {
+          h += '<button type="button" class="sm" disabled>Reported</button>';
+        } else {
+          h += '<button type="button" class="sm" data-reply-report="' + esc(reply.id) + '">Report</button>';
+        }
+        if (hubIsAdmin) {
+          h += '<button type="button" class="sm hub-del" data-reply-delete="' + esc(reply.id) + '">Delete</button>';
+        }
       }
       h += '</div>';
     }
@@ -264,12 +310,15 @@
     h += '<h2 class="hub-title">' + esc(post.title || '') + '</h2>';
     h += '<p class="hub-body">' + esc(post.body || '') + '</p><div class="actions">';
     if (post.mine) {
-      h += '<button type="button" class="sm" id="hub-edit">Edit</button>';
-      h += '<button type="button" class="sm danger" id="hub-delete">Delete</button>';
-    } else if (post.reported) {
-      h += '<button type="button" class="sm" disabled>Reported</button>';
+      h += '<button type="button" class="sm" id="hub-edit"' + (isMutedNow() ? ' disabled' : '') + '>Edit</button>';
+      h += '<button type="button" class="' + deleteBtnClass() + '" id="hub-delete">Delete</button>';
     } else {
-      h += '<button type="button" class="sm" id="hub-report">Report</button>';
+      if (post.reported) {
+        h += '<button type="button" class="sm" disabled>Reported</button>';
+      } else {
+        h += '<button type="button" class="sm" id="hub-report">Report</button>';
+      }
+      if (hubIsAdmin) h += '<button type="button" class="sm hub-del" id="hub-delete">Delete</button>';
     }
     h += '</div></article>';
     h += '<h3 class="hub-replies-h">Replies</h3><div id="hub-replies">';
@@ -278,10 +327,10 @@
     list.forEach(function (reply) { h += replyCardHtml(reply, editingId); });
     h += '</div>';
     h += '<div class="dock"><div class="inner composer">';
-    h += '<textarea id="hub-reply" rows="2" maxlength="' + REPLY_MAX + '" placeholder="Write a reply"></textarea>';
-    h += '<button type="button" class="pri" id="hub-reply-send">Reply</button>';
+    h += '<textarea id="hub-reply" rows="2" maxlength="' + REPLY_MAX + '" placeholder="Write a reply"' + (isMutedNow() ? ' disabled' : '') + '></textarea>';
+    h += '<button type="button" class="pri" id="hub-reply-send"' + (isMutedNow() ? ' disabled' : '') + '>Reply</button>';
     h += '</div></div>';
-    return h;
+    return muteBannerHtml() + h;
   }
   function personBits(row) {
     row = row || {};
@@ -567,9 +616,13 @@
   }
   function showComposer(post) {
     if (!ctx) return;
+    if (isMutedNow()) {
+      ctx.go('#/hub');
+      return;
+    }
     ctx.titleEl.textContent = post && post.id ? 'Edit post' : 'New post';
     ctx.backBtn.hidden = false;
-    ctx.app.innerHTML = formHtml(post);
+    ctx.app.innerHTML = muteBannerHtml() + formHtml(post);
     ctx.app.onclick = onClick;
     var form = document.getElementById('hub-form');
     if (form) form.onsubmit = function (e) { e.preventDefault(); savePost(); };
@@ -677,7 +730,10 @@
     ctx.app.innerHTML = '<p class="mute">Loading…</p>';
     loadListData().then(function (data) {
       if (!ctx || myGen !== gen || seq !== listSeq || parts()[1]) return;
-      showList(data.posts, viewerOf(data.viewer), data.requests);
+      return loadViewerFlags().then(function () {
+        if (!ctx || myGen !== gen || seq !== listSeq || parts()[1]) return;
+        showList(data.posts, viewerOf(data.viewer), data.requests);
+      });
     }, function (err) {
       if (!ctx || myGen !== gen || seq !== listSeq) return;
       showFailure(err);
@@ -694,7 +750,10 @@
     var seq = ++listSeq;
     loadListData().then(function (data) {
       if (!ctx || myGen !== gen || seq !== listSeq || parts()[1]) return;
-      showList(data.posts, viewerOf(data.viewer), data.requests);
+      return loadViewerFlags().then(function () {
+        if (!ctx || myGen !== gen || seq !== listSeq || parts()[1]) return;
+        showList(data.posts, viewerOf(data.viewer), data.requests);
+      });
     }, function () {
       if (!ctx || myGen !== gen || seq !== listSeq || parts()[1] || hubListShown()) return;
       loadList(myGen);
@@ -1003,14 +1062,21 @@
       var post = data && data.post;
       if (!post) return showFailure(new Error('That post is not available.'));
       markPostSeen(post.id);
-      if (edit) {
-        if (!post.mine) {
-          ctx.go('#/hub/' + id);
-          return;
+      return loadViewerFlags().then(function () {
+        if (!ctx || myGen !== gen || parts()[1] !== id) return;
+        if (edit) {
+          if (!post.mine) {
+            ctx.go('#/hub/' + id);
+            return;
+          }
+          if (isMutedNow()) {
+            ctx.go('#/hub/' + id);
+            return;
+          }
+          return showComposer(post);
         }
-        return showComposer(post);
-      }
-      showThread(post, (data && data.replies) || []);
+        showThread(post, (data && data.replies) || []);
+      });
     }, function (err) {
       if (!ctx || myGen !== gen) return;
       showFailure(err);
@@ -1026,7 +1092,12 @@
       return showFind();
     }
     if (id === 'requests') return showRequests(myGen);
-    if (id === 'new') return showComposer(null);
+    if (id === 'new') {
+      return loadViewerFlags().then(function () {
+        if (!ctx || myGen !== gen) return;
+        showComposer(null);
+      });
+    }
     if (bits[2] === 'edit') return loadPost(id, myGen, true);
     return loadPost(id, myGen, false);
   }
@@ -1040,6 +1111,7 @@
     var button = document.getElementById('hub-save');
     if (!form || !title || !body || !ctx) return;
     var existing = form.getAttribute('data-id') || '';
+    if (isMutedNow()) return showError('hub-error', 'Your posting and messaging permissions are muted until ' + formatMuteUntil(hubMutedUntil) + '.');
     var check = validatePost({ title: title.value, body: body.value });
     if (!check.ok) return showError('hub-error', check.message);
     var auth = root.WBAuth;
@@ -1071,6 +1143,10 @@
     var source = replyId ? document.getElementById('hub-reply-edit') : document.getElementById('hub-reply');
     var button = replyId ? document.querySelector('[data-reply-save]') : document.getElementById('hub-reply-send');
     if (!source || !ctx) return;
+    if (isMutedNow()) {
+      if (ctx.toast) ctx.toast('Your posting and messaging permissions are muted until ' + formatMuteUntil(hubMutedUntil) + '.');
+      return;
+    }
     var check = validateReply(source.value);
     if (!check.ok) {
       if (replyId) return showError('hub-reply-error', check.message);
@@ -1113,8 +1189,16 @@
   function removePost(id) {
     if (!ask('Delete this post? This cannot be undone.')) return;
     var auth = root.WBAuth;
-    if (!auth || !auth.hubDeletePost) return showUnavailable();
-    Promise.resolve().then(function () { return auth.hubDeletePost(id); }).then(function () {
+    var mine = !!(openCache && openCache.post && openCache.post.mine);
+    var run;
+    if (hubIsAdmin && !mine && auth && auth.adminDeleteHubItem) {
+      run = function () { return auth.adminDeleteHubItem('post', id); };
+    } else if (auth && auth.hubDeletePost) {
+      run = function () { return auth.hubDeletePost(id); };
+    } else {
+      return showUnavailable();
+    }
+    Promise.resolve().then(run).then(function () {
       if (ctx) ctx.go('#/hub');
     }, function (err) {
       if (ctx && ctx.toast) ctx.toast(failMessage(err, 'Could not delete that post.'));
@@ -1123,9 +1207,18 @@
   function removeReply(postId, replyId) {
     if (!ask('Delete this reply? This cannot be undone.')) return;
     var auth = root.WBAuth;
-    if (!auth || !auth.hubDeleteReply) return showUnavailable();
+    var reply = ((openCache && openCache.replies) || []).filter(function (row) { return row && row.id === replyId; })[0];
+    var mine = !!(reply && reply.mine);
+    var run;
+    if (hubIsAdmin && !mine && auth && auth.adminDeleteHubItem) {
+      run = function () { return auth.adminDeleteHubItem('reply', replyId); };
+    } else if (auth && auth.hubDeleteReply) {
+      run = function () { return auth.hubDeleteReply(replyId); };
+    } else {
+      return showUnavailable();
+    }
     var myGen = gen;
-    Promise.resolve().then(function () { return auth.hubDeleteReply(replyId); }).then(function () {
+    Promise.resolve().then(run).then(function () {
       if (ctx && myGen === gen) loadPost(postId, myGen, false);
     }, function (err) {
       if (ctx && ctx.toast) ctx.toast(failMessage(err, 'Could not delete that reply.'));

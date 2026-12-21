@@ -79,8 +79,32 @@
     if (n === 1) return '1 day left';
     return n + ' days left';
   }
+  var SYSTEM_THREAD = '00000000-0000-0000-0000-000000000001';
+  var mutedUntil = null;
+  function isSystemThread(id) {
+    return String(id || '') === SYSTEM_THREAD;
+  }
+  function isMutedNow() {
+    if (!mutedUntil) return false;
+    var t = new Date(mutedUntil).getTime();
+    return !isNaN(t) && t > Date.now();
+  }
+  function formatMuteUntil(value) {
+    var d = new Date(value);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  }
+  function muteBannerHtml() {
+    if (!isMutedNow()) return '';
+    return '<div class="mute-banner" id="msg-mute-banner"><b>Posting and messaging are muted</b> until ' +
+      esc(formatMuteUntil(mutedUntil)) +
+      '. Workouts, Calendar, and Tracking keep working.</div>';
+  }
   function threadHeading(person) {
     person = person || {};
+    if (person.system || isSystemThread(person.id)) {
+      return { sub: '', life: '' };
+    }
     var plan = person.plan || '';
     if (person.temporary) {
       return {
@@ -95,6 +119,7 @@
   }
   function personTitle(p) {
     p = p || {};
+    if (p.system || isSystemThread(p.id)) return 'Coach Trainer App';
     var raw = String(p.display_name || p.name || '').replace(/^\s+|\s+$/g, '');
     var plan = String(p.plan || p.membership || '');
     // Check Master Trainer before the generic trainer fallback. "Master Trainer"
@@ -161,6 +186,8 @@
   }
   function stop() {
     saveDraftFromDom();
+    mutedUntil = null;
+    if (ctx && ctx.titleEl) ctx.titleEl.classList.remove('title-system');
     openId = '';
     gen += 1;
     if (timer) clearInterval(timer);
@@ -224,7 +251,7 @@
     var html = list.map(function (m) {
       return '<div class="bubble' + (m.mine ? ' me' : '') + '" data-id="' + esc(m.id) + '"><span>' + esc(m.body) + '</span><span class="when">' + esc(whenLabel(m.at)) + '</span></div>';
     }).join('');
-    if (!list.length) html = '<p class="mute" id="thread-empty">No messages yet.</p>';
+    if (!list.length) html = '<p class="mute" id="thread-empty">' + (isSystemThread(id) ? 'No notices yet.' : 'No messages yet.') + '</p>';
     var prev = thread.getAttribute('data-sig');
     thread.innerHTML = html;
     thread.setAttribute('data-sig', sig);
@@ -250,7 +277,9 @@
     var unread = Number(p.unread) || 0;
     var title = personTitle(p);
     var heading = threadHeading(p);
-    var planLine = heading.life ? (heading.sub ? heading.sub + ' · ' + heading.life : heading.life) : (p.plan || '');
+    var planLine = (p.system || isSystemThread(p.id))
+      ? 'Official notices'
+      : (heading.life ? (heading.sub ? heading.sub + ' · ' + heading.life : heading.life) : (p.plan || ''));
     return '<button type="button" class="person" data-thread="' + esc(p.id) + '">' +
       personFace(title, p.avatarPath || '') +
       '<span class="grow"><span class="row" style="width:100%;margin:0"><span class="name">' + (root.WBProfile ? WBProfile.nameHtml(title, !!p.verified) : esc(title)) + '</span>' +
@@ -339,7 +368,14 @@
     var seq = listSeq;
     var myGen = gen;
     data = data || {};
-    var threads = data.threads || [];
+    // Always take the fresh server value so an unmute (null) clears the banner.
+    mutedUntil = data.mutedUntil || null;
+    var threads = (data.threads || []).slice();
+    threads.sort(function (a, b) {
+      var as = a && (a.system || isSystemThread(a.id)) ? 0 : 1;
+      var bs = b && (b.system || isSystemThread(b.id)) ? 0 : 1;
+      return as - bs;
+    });
     var requests = data.requests || [];
     var paths = facePaths(threads).concat(facePaths(requests));
     var warm = root.WBProfile && WBProfile.warmAvatars ? WBProfile.warmAvatars(paths) : Promise.resolve();
@@ -348,7 +384,7 @@
       openId = '';
       ctx.titleEl.textContent = 'Messages';
       ctx.backBtn.hidden = true;
-      var h = '';
+      var h = muteBannerHtml();
       if (requests.length && root.WBHub && root.WBHub.requestCardsHtml) {
         h += '<h2 class="hub-replies-h" id="request-heading">Requests</h2><div id="request-list">' + root.WBHub.requestCardsHtml(requests) + '</div>';
       }
@@ -367,8 +403,10 @@
   function showThread(id, data) {
     if (!ctx) return;
     var person = (data && data.person) || {};
+    if (data && data.mutedUntil) mutedUntil = data.mutedUntil;
     var heading = threadHeading(person);
-    var canSend = person.temporary ? person.canSend !== false : true;
+    var system = !!(person.system || isSystemThread(id) || isSystemThread(person.id));
+    var canSend = !system && !isMutedNow() && person.canSend !== false && (person.temporary ? person.canSend !== false : true);
     var shell = document.getElementById('talk');
     var existing = document.getElementById('msg-text');
     if (shell && shell.getAttribute('data-person') === id && shell.getAttribute('data-send') === (canSend ? '1' : '0') && (existing || !canSend)) {
@@ -384,6 +422,7 @@
     var path = person.avatarPath || person.avatar_path || '';
     function paintTitle() {
       if (!ctx || !ctx.titleEl || openId !== id || currentThread() !== id) return;
+      ctx.titleEl.classList.toggle('title-system', isSystemThread(id) || !!person.system);
       var face = '';
       if (path && root.WBProfile && WBProfile.avatarMarkup) {
         var markup = personFace(title, path);
@@ -397,7 +436,7 @@
     if (!known && root.WBProfile && WBProfile.warmAvatars) WBProfile.warmAvatars([path]).then(paintTitle);
     paintTitle();
     ctx.backBtn.hidden = false;
-    var h = '<div id="talk" data-person="' + esc(id) + '" data-send="' + (canSend ? '1' : '0') + '">';
+    var h = muteBannerHtml() + '<div id="talk" data-person="' + esc(id) + '" data-send="' + (canSend ? '1' : '0') + '">';
     if (heading.sub) h += '<p class="mute" id="with">' + esc(heading.sub) + '</p>';
     if (heading.life) h += '<p id="days-left">' + esc(heading.life) + '</p>';
     if (person.temporary) {
@@ -410,6 +449,10 @@
     if (canSend) {
       h += '<div class="dock"><div class="inner composer"><input id="msg-text" placeholder="Message" autocomplete="off" maxlength="2000">' +
         '<button type="button" class="pri" id="msg-send"' + (inflight[id] ? ' disabled' : '') + '>Send</button></div></div>';
+    } else if (system) {
+      h += '<p class="mute" id="thread-readonly">Official notices from Coach Trainer App. Replies are disabled.</p>';
+    } else if (isMutedNow()) {
+      h += '<p class="mute" id="thread-readonly">Messaging is muted until ' + esc(formatMuteUntil(mutedUntil)) + '.</p>';
     } else {
       h += '<p class="mute" id="thread-readonly">This conversation is read-only.</p>';
     }
@@ -476,7 +519,17 @@
       ctx.titleEl.textContent = 'Messages';
       ctx.app.innerHTML = '<p class="mute">Loading…</p>';
     }
-    return Promise.resolve().then(function () { return auth.messages(id); }).then(function (data) {
+    var muteP = auth.moderationNotices
+      ? Promise.resolve().then(function () { return auth.moderationNotices(); }).catch(function () { return null; })
+      : (auth.threads ? Promise.resolve().then(function () { return auth.threads(); }).catch(function () { return null; }) : Promise.resolve(null));
+    return Promise.all([
+      Promise.resolve().then(function () { return auth.messages(id); }),
+      muteP
+    ]).then(function (pair) {
+      var data = pair[0] || {};
+      var extra = pair[1] || {};
+      if (extra.mutedUntil) mutedUntil = extra.mutedUntil;
+      else if (extra.mutedUntil === null) mutedUntil = null;
       if (myGen !== gen || threadSeq[id] !== seq || currentThread() !== id) return;
       applyServer(id, (data && data.messages) || []);
       noteRead(id, data && data.messages);
@@ -519,7 +572,7 @@
   }
   function sendCurrent() {
     var id = currentThread();
-    if (!id || inflight[id]) return;
+    if (!id || inflight[id] || isSystemThread(id) || isMutedNow()) return;
     var box = typeof document !== 'undefined' ? document.getElementById('msg-text') : null;
     if (!box) return;
     var text = cleanBody(box.value);
@@ -565,6 +618,7 @@
     daysLabel: daysLabel,
     threadHeading: threadHeading,
     personTitle: personTitle,
+    SYSTEM_THREAD: SYSTEM_THREAD,
     mount: mount,
     stop: stop,
     refresh: refresh

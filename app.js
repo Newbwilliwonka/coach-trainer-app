@@ -546,6 +546,8 @@
     // Never write undefined over it. With no loaded flag, the account is not approved.
     if (prior && Object.prototype.hasOwnProperty.call(prior, 'access_approved')) next.access_approved = prior.access_approved;
     else next.access_approved = false;
+    // Keep a loaded ban flag if the redeem result does not carry one.
+    if (prior && Object.prototype.hasOwnProperty.call(prior, 'banned_at') && !Object.prototype.hasOwnProperty.call(next, 'banned_at')) next.banned_at = prior.banned_at;
     // Approval removed: a valid invite makes a Free Client with full access.
     // The next profile read confirms it from the server.
     if (prior && prior.approval_removed === true && res.membership === 'free_client') next.full_access = true;
@@ -1764,7 +1766,7 @@
           clearPlanPick();
           return go('#/subscriptions');
         }
-        if (profile && profile.approval_removed !== true && profile.access_approved !== true) return go('#/account');
+        if (profile && (profile.banned_at || profile.ban_check_failed === true || (profile.approval_removed !== true && profile.access_approved !== true))) return go('#/account');
         startPickedCheckout(pick);
       }, function () {
         if (onAuthPage()) startPickedCheckout(pick);
@@ -1959,6 +1961,9 @@
   function authErrorText(err) {
     var msg = (err && err.message) || 'Could not reach sign-in';
     if (/captcha/i.test(msg)) return CAPTCHA_FAILED;
+    if (/banned/i.test(msg)) {
+      return 'This account has been permanently banned. Please check your email from noreply@mail.coachtrainerapp.com for details and appeal instructions (support@coachtrainerapp.com).';
+    }
     return msg;
   }
   // A local typo has not used the captcha token. Show the error and leave the
@@ -2305,6 +2310,10 @@
     if (window.WBProfile && WBProfile.isAdminEmail(email)) return true;
     // No profile yet: the gate still sends them to Subscriptions.
     if (!profile) return true;
+    // A banned account is held out even when approved or approval is removed.
+    if (profile.banned_at) return false;
+    // Ban status could not be confirmed: hold out until a clean read.
+    if (profile.ban_check_failed === true) return false;
     // Approval removed: nobody waits for approval. designated() decides.
     if (profile.approval_removed === true) return true;
     if (profile.access_approved === false) return false;
@@ -2315,12 +2324,20 @@
     if (profile.access_approved == null && !profile.id && !profile.email && !Object.prototype.hasOwnProperty.call(profile, 'intended_plan')) return false;
     return true;
   }
-  function renderAccessWait() {
+  function renderAccessWait(profile) {
     accessWaitOn = true;
-    titleEl.textContent = 'Waiting for access';
+    var banned = !!(profile && profile.banned_at);
+    var unverified = !banned && !!(profile && profile.ban_check_failed === true);
+    titleEl.textContent = banned ? 'Account banned' : (unverified ? 'Could not verify account status' : 'Waiting for access');
     backBtn.hidden = true;
     showHeaderSignIn(false);
-    app.innerHTML = '<div class="gate" id="access-wait"><h2>Waiting for access</h2><p class="lede">Your account is waiting for approval.</p><button type="button" class="pri" id="access-signout" style="width:100%">Sign out</button></div>';
+    if (banned) {
+      app.innerHTML = '<div class="gate" id="access-wait"><h2>Account banned</h2><p class="lede">This account has been permanently banned from Coach Trainer App. If you believe this was a mistake, email <a href="mailto:support@coachtrainerapp.com">support@coachtrainerapp.com</a>.</p><button type="button" class="pri" id="access-signout" style="width:100%">Sign out</button></div>';
+    } else if (unverified) {
+      app.innerHTML = '<div class="gate" id="access-wait"><h2>Could not verify account status</h2><p class="lede">Please refresh the page or sign out and sign back in.</p><button type="button" class="pri" id="access-signout" style="width:100%">Sign out</button></div>';
+    } else {
+      app.innerHTML = '<div class="gate" id="access-wait"><h2>Waiting for access</h2><p class="lede">Your account is waiting for approval.</p><button type="button" class="pri" id="access-signout" style="width:100%">Sign out</button></div>';
+    }
     syncChrome();
     app.onclick = function (e) {
       if (e.target && e.target.closest && e.target.closest('#access-signout')) signOutFromAccount();
@@ -2383,7 +2400,7 @@
         }
         profileGateOn = false;
         closeProfileSheet(true);
-        if (!accessApproved(gate.profile, session)) return renderAccessWait();
+        if (!accessApproved(gate.profile, session)) return renderAccessWait(gate.profile);
         accessWaitOn = false;
         // The admin skips the plan lock, found by the same admin check renderAdmin uses.
         // Everyone else meets the no-plan lock first, then renderAdmin's own denial.
@@ -4186,7 +4203,7 @@
         }
         var shown = profile || cachedProfile;
         if (window.WBProfile && WBProfile.needsName(shown)) { stopLoadTimer(); return go(nameGateHash()); }
-        if (!accessApproved(profile, session)) { stopLoadTimer(); return renderAccessWait(); }
+        if (!accessApproved(profile, session)) { stopLoadTimer(); return renderAccessWait(profile); }
         var locked = !designated(shown);
         backBtn.hidden = locked;
         var connP = WBAuth.myConnection ? WBAuth.myConnection() : Promise.resolve(null);
@@ -5756,6 +5773,7 @@
     if (kind === 'money') return '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M12 4.2v15.6M16.2 8c0-1.5-1.9-2.6-4.2-2.6S7.8 6.5 7.8 8s1.9 2.3 4.2 2.7 4.2 1.2 4.2 2.7-1.9 2.6-4.2 2.6-4.2-1.1-4.2-2.6"/></svg>';
     if (kind === 'down') return '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M12 4.2v10.2M8 10.6l4 4 4-4M5 19.2h14"/></svg>';
     if (kind === 'trash') return '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M5 7.4h14M9.4 7.4V5.4h5.2v2M7.8 7.4l.7 11.4h7l.7-11.4"/></svg>';
+    if (kind === 'shield') return '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M12 3.2 5.4 6v5.3c0 4.2 2.7 7.3 6.6 8.5 3.9-1.2 6.6-4.3 6.6-8.5V6L12 3.2z"/><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="m8.7 12.1 2.2 2.2 4.5-4.6"/></svg>';
     return '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M14 5h5v5M19 5l-8 8M10 6H6.6A1.6 1.6 0 0 0 5 7.6v9.8A1.6 1.6 0 0 0 6.6 19h9.8a1.6 1.6 0 0 0 1.6-1.6V14"/></svg>';
   }
   function settingsRow(id, icon, title, subtitle, extra, tag) {
@@ -5777,6 +5795,10 @@
       h += settingsRow('account-billing', 'money', 'Manage billing', 'Payment method, invoices, and plan billing',
         '<span class="settings-ext" aria-hidden="true">' + settingsIcon('ext') + '</span>', 'button');
     }
+    h += '<a class="settings-row" id="settings-rules" href="guidelines.html">' +
+      '<span class="settings-ico" aria-hidden="true">' + settingsIcon('shield') + '</span>' +
+      '<span class="grow"><span class="name">Community Rules</span><span class="mute" id="settings-rules-line">Rules for Trainer Hub and Messages</span></span>' +
+      '<span class="settings-chev" aria-hidden="true">›</span></a>';
     h += settingsRow('settings-download', 'down', 'Download my data', 'Export a copy of your account and training data',
       '<span class="settings-chev" aria-hidden="true">›</span>', 'button');
     h += settingsRow('settings-delete', 'trash', 'Delete account', 'Permanently wipe your data and close your account',
@@ -6510,6 +6532,533 @@
       return String((b && b.created_at) || '').localeCompare(String((a && a.created_at) || ''));
     });
   }
+  var COMMUNITY_RULES = [
+    { n: 1, name: 'Be respectful' },
+    { n: 2, name: 'Stay on topic' },
+    { n: 3, name: 'No spam or unsolicited pitching' },
+    { n: 4, name: 'Protect privacy' },
+    { n: 5, name: 'Keep content safe for work (SFW)' },
+    { n: 6, name: 'No scams or misleading claims' },
+    { n: 7, name: 'Follow moderator guidance' }
+  ];
+  var MUTE_HOURS = [
+    { hours: 24, label: '24 hours' },
+    { hours: 72, label: '3 days' },
+    { hours: 168, label: '7 days' }
+  ];
+  var modState = {
+    search: '',
+    results: [],
+    selectedId: '',
+    detail: null,
+    form: '',
+    rule: 1,
+    reason: '',
+    message: '',
+    template: '',
+    messageEdited: false,
+    hours: 72,
+    busy: false,
+    error: '',
+    emailNote: '',
+    searchTimer: 0,
+    loadSeq: 0
+  };
+  function ruleByNumber(n) {
+    n = Number(n) || 1;
+    for (var i = 0; i < COMMUNITY_RULES.length; i++) {
+      if (COMMUNITY_RULES[i].n === n) return COMMUNITY_RULES[i];
+    }
+    return COMMUNITY_RULES[0];
+  }
+  function firstNameOf(name) {
+    var t = String(name || '').replace(/\s+/g, ' ').trim();
+    if (!t) return 'there';
+    return t.split(' ')[0] || 'there';
+  }
+  function membershipLabel(value) {
+    var id = String(value || '');
+    if (window.WBMembership && WBMembership.tier) {
+      var tier = WBMembership.tier(id);
+      if (tier && tier.name) return tier.name;
+    }
+    if (id === 'free_client') return 'Free Client';
+    if (id === 'enthusiast') return 'Enthusiast';
+    if (id === 'master_trainer') return 'Master Trainer';
+    if (id === 'trainer') return 'Trainer';
+    return id ? id : 'Member';
+  }
+  function formatModDay(value) {
+    var d = new Date(value);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
+  }
+  function formatModWhen(value) {
+    var d = new Date(value);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleString([], { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  }
+  function isMutedUntil(value) {
+    if (!value) return false;
+    var t = new Date(value).getTime();
+    return !isNaN(t) && t > Date.now();
+  }
+  function muteDurationLabel(hours) {
+    for (var i = 0; i < MUTE_HOURS.length; i++) {
+      if (MUTE_HOURS[i].hours === hours) return MUTE_HOURS[i].label;
+    }
+    return hours + ' hours';
+  }
+  function moderationTemplate() {
+    var user = (modState.detail && modState.detail.user) || {};
+    var name = firstNameOf(user.displayName || user.email);
+    var rule = ruleByNumber(modState.rule);
+    var reason = String(modState.reason || '').trim() || '[brief, objective reason]';
+    if (modState.form === 'warn') {
+      return 'Hi ' + name + ', this is a warning regarding your recent post/message on ' + formatModDay(new Date()) +
+        '. It violated Rule #' + rule.n + ' (' + rule.name + ') because ' + reason +
+        '. Please keep this in mind going forward so we can keep Coach Trainer App welcoming. Continued violations may result in a temporary mute or permanent ban.';
+    }
+    if (modState.form === 'mute') {
+      return 'Hi ' + name + ', your posting and messaging permissions in Coach Trainer App have been muted for ' +
+        muteDurationLabel(modState.hours) + ' due to repeated violations of Rule #' + rule.n + ' (' + rule.name +
+        '). You can still use your workouts and tracking during this time, and posting will automatically return once the mute ends. Please review our Community Rules before jumping back in.';
+    }
+    if (modState.form === 'ban') {
+      var banReason = String(modState.reason || '').trim() || '[brief reason]';
+      return 'Hi ' + name + ', your Coach Trainer App account has been permanently banned for violating Rule #' +
+        rule.n + ' (' + rule.name + '): ' + banReason +
+        '. This decision was made to protect the safety and integrity of the community. If you believe this was a mistake, you may submit an appeal at support@coachtrainerapp.com.';
+    }
+    return '';
+  }
+  function refillModerationTemplate(force) {
+    var next = moderationTemplate();
+    if (force || !modState.messageEdited) {
+      modState.template = next;
+      modState.message = next;
+      modState.messageEdited = false;
+      var box = document.getElementById('mod-message');
+      if (box) box.value = next;
+    } else {
+      modState.template = next;
+    }
+  }
+  function ruleOptionsHtml(selected) {
+    return COMMUNITY_RULES.map(function (rule) {
+      return '<option value="' + rule.n + '"' + (Number(selected) === rule.n ? ' selected' : '') + '>Rule #' +
+        rule.n + ' · ' + esc(rule.name) + '</option>';
+    }).join('');
+  }
+  function memberTone(name) {
+    var s = String(name || '');
+    var n = 0;
+    for (var i = 0; i < s.length; i++) n += s.charCodeAt(i);
+    return 'c' + ((n % 7) + 1);
+  }
+  function memberFaceHtml(name) {
+    var title = name || 'Member';
+    if (window.WBProfile && WBProfile.avatarMarkup) {
+      return WBProfile.avatarMarkup({
+        name: title,
+        path: '',
+        initials: (window.WBMessages && WBMessages.initials) ? WBMessages.initials(title) : title.slice(0, 2).toUpperCase(),
+        className: 'av ' + memberTone(title),
+        attrs: ' aria-hidden="true"'
+      });
+    }
+    var letters = String(title).trim().split(/\s+/).filter(Boolean);
+    var ini = letters.length >= 2 ? (letters[0].charAt(0) + letters[1].charAt(0)).toUpperCase() : String(title).slice(0, 2).toUpperCase();
+    return '<span class="av ' + memberTone(title) + '" aria-hidden="true">' + esc(ini || '?') + '</span>';
+  }
+  function historyTitle(row) {
+    row = row || {};
+    var rule = row.ruleNumber ? ('Rule #' + row.ruleNumber + (row.ruleName ? ' ' + row.ruleName : '')) : '';
+    if (row.action === 'warning') return 'Formal warning' + (rule ? ' · ' + rule : '');
+    if (row.action === 'mute') return 'Mute / timeout' + (rule ? ' · ' + rule : '');
+    if (row.action === 'unmute') return 'Unmute';
+    if (row.action === 'ban') return 'Permanent ban' + (rule ? ' · ' + rule : '');
+    if (row.action === 'unban') return 'Unban';
+    if (row.action === 'hub_delete') return 'Hub post or reply deleted' + (rule ? ' · ' + rule : '');
+    return row.action || 'Moderation';
+  }
+  function historyDetail(row) {
+    row = row || {};
+    var bits = [];
+    if (row.createdAt) bits.push(formatModDay(row.createdAt));
+    if (row.action === 'warning' || row.action === 'mute') bits.push('Sent to Messages');
+    if (row.action === 'ban') bits.push('Sent by email');
+    if (row.reason) bits.push(row.reason);
+    else if (row.messageBody) bits.push(row.messageBody);
+    return bits.join(' · ');
+  }
+  function paintModeration() {
+    var body = document.getElementById('moderation-body');
+    if (!body) return;
+    var h = '<label for="moderation-search">Find a member</label>';
+    h += '<input id="moderation-search" type="search" autocomplete="off" placeholder="Name, email, or handle" value="' + esc(modState.search) + '">';
+    if (modState.error) h += '<div class="errs" id="moderation-error">' + esc(modState.error) + '</div>';
+    if (modState.emailNote) h += '<div class="mod-email-fail" id="moderation-email-fail">' + esc(modState.emailNote) + '</div>';
+    if (modState.search) {
+      h += '<div id="moderation-results">';
+      if (!modState.results.length) h += '<p class="mute" id="moderation-empty" style="padding:12px 14px;margin:0">No members match that search.</p>';
+      modState.results.forEach(function (row) {
+        var name = row.displayName || row.email || 'Member';
+        h += '<button type="button" class="mod-hit" data-mod-pick="' + esc(row.id) + '">';
+        h += memberFaceHtml(name);
+        h += '<span class="grow"><span class="name">' + esc(name) + '</span><span class="mod-tier">' + esc(membershipLabel(row.membership)) + '</span></span>';
+        if (modState.selectedId && row.id === modState.selectedId) h += '<span class="mod-selected">Selected</span>';
+        h += '</button>';
+      });
+      h += '</div>';
+    }
+    if (modState.detail && modState.detail.user) h += moderationCardHtml(modState.detail);
+    body.innerHTML = h;
+  }
+  function moderationCardHtml(detail) {
+    var user = detail.user || {};
+    var name = user.displayName || user.email || 'Member';
+    var muted = isMutedUntil(user.mutedUntil);
+    var banned = !!user.bannedAt;
+    var h = '<article class="mod-card' + (modState.form === 'ban' ? ' mod-ban' : '') + '" id="moderation-card">';
+    h += '<div class="mod-head">' + memberFaceHtml(name);
+    h += '<span class="grow"><span class="name">' + esc(name) + '</span>';
+    h += '<span class="mute">' + esc(membershipLabel(user.membership)) + (user.email ? ' · ' + esc(user.email) : '') + '</span></span>';
+    h += '<button type="button" class="mod-change" data-mod="change">Change</button></div>';
+    h += '<div class="mod-status">';
+    h += '<div><span class="k">Warnings</span><span class="v">' + esc(String(user.warningCount || 0)) + '</span></div>';
+    h += '<div><span class="k">Mute</span><span class="v">' + (muted ? '<span class="mod-pill">Until ' + esc(formatModDay(user.mutedUntil)) + '</span>' : '<span class="mod-pill">Not muted</span>') + '</span></div>';
+    h += '<div><span class="k">Ban</span><span class="v">' + (banned ? '<span class="mod-pill">Banned</span>' : '<span class="mod-pill">Not banned</span>') + '</span></div>';
+    h += '</div>';
+    h += '<div class="mod-hist"><div class="sec">Recent moderation history</div>';
+    var actions = detail.actions || [];
+    if (!actions.length) h += '<p class="mute">No moderation history yet.</p>';
+    actions.slice(0, 8).forEach(function (row) {
+      h += '<div class="mod-hist-row"><div class="name">' + esc(historyTitle(row)) + '</div>';
+      h += '<p class="mute">' + esc(historyDetail(row)) + '</p></div>';
+    });
+    h += '</div>';
+    if (user.isAdmin) {
+      h += '<p class="mod-note">Admin accounts cannot be moderated.</p>';
+    } else if (modState.form === 'warn') {
+      h += moderationWarnHtml(user);
+    } else if (modState.form === 'mute') {
+      h += moderationMuteHtml(user);
+    } else if (modState.form === 'ban') {
+      h += moderationBanHtml(user);
+    } else {
+      h += '<div class="mod-actions">';
+      h += '<button type="button" class="mod-warn" data-mod="warn"' + (modState.busy ? ' disabled' : '') + '>Formal warning</button>';
+      if (muted) h += '<button type="button" class="mod-mute" data-mod="unmute"' + (modState.busy ? ' disabled' : '') + '>Unmute</button>';
+      else h += '<button type="button" class="mod-mute" data-mod="mute"' + (modState.busy ? ' disabled' : '') + '>Mute / timeout</button>';
+      if (banned) h += '<button type="button" class="mod-ban-btn" data-mod="unban"' + (modState.busy ? ' disabled' : '') + '>Unban</button>';
+      else h += '<button type="button" class="mod-ban-btn" data-mod="ban"' + (modState.busy ? ' disabled' : '') + '>Permanent ban</button>';
+      h += '</div>';
+      h += '<p class="mod-note">To delete a Hub post or reply, open it in Trainer Hub and tap the gray Delete button. Only the admin sees it on other members\' posts and replies.</p>';
+    }
+    h += '</article>';
+    return h;
+  }
+  function moderationWarnHtml(user) {
+    var name = user.displayName || 'this member';
+    var h = '<div class="mod-form" id="mod-warn-form">';
+    h += '<h3>Formal warning</h3><p class="mute">For ' + esc(name) + '</p>';
+    h += '<label for="mod-rule">Rule broken</label><select id="mod-rule">' + ruleOptionsHtml(modState.rule) + '</select>';
+    h += '<label for="mod-reason">Reason</label><textarea id="mod-reason" rows="3">' + esc(modState.reason) + '</textarea>';
+    h += '<label for="mod-message">Message to member</label><textarea id="mod-message" class="mod-msg" rows="6">' + esc(modState.message) + '</textarea>';
+    h += '<p class="mod-hint">Pre-filled from Template #2. Tap the message to edit it before sending.</p>';
+    h += '<p class="mod-send-note">Sends to ' + esc(name) + '\'s Messages and adds 1 warning to this member\'s history.</p>';
+    h += '<div class="mod-form-actions"><button type="button" class="mod-cancel" data-mod="cancel">Cancel</button>';
+    h += '<button type="button" class="pri" data-mod="send-warn"' + (modState.busy ? ' disabled' : '') + '>' + (modState.busy ? 'Sending…' : 'Send warning') + '</button></div></div>';
+    return h;
+  }
+  function moderationMuteHtml(user) {
+    var name = user.displayName || 'this member';
+    var until = new Date(Date.now() + (Number(modState.hours) || 72) * 3600000);
+    var h = '<div class="mod-form" id="mod-mute-form">';
+    h += '<h3>Mute / timeout</h3><p class="mute">For ' + esc(name) + ' · Trainer Hub and Messages</p>';
+    h += '<label>Duration</label><div class="mod-durs" id="mod-durs">';
+    MUTE_HOURS.forEach(function (opt) {
+      h += '<button type="button" data-mod-hours="' + opt.hours + '"' + (modState.hours === opt.hours ? ' class="on"' : '') + '>' + esc(opt.label) + '</button>';
+    });
+    h += '</div>';
+    h += '<label for="mod-rule">Rule broken</label><select id="mod-rule">' + ruleOptionsHtml(modState.rule) + '</select>';
+    h += '<label for="mod-message">Message to member</label><textarea id="mod-message" class="mod-msg" rows="6">' + esc(modState.message) + '</textarea>';
+    h += '<p class="mod-hint">Pre-filled from Template #3. Tap the message to edit it before sending.</p>';
+    h += '<p class="mod-send-note">Mutes posting and replying in Trainer Hub and sending Messages until ' + esc(formatModWhen(until)) +
+      '. Workouts, Calendar, and Tracking keep working. Sends to ' + esc(name) + '\'s Messages.</p>';
+    h += '<div class="mod-form-actions"><button type="button" class="mod-cancel" data-mod="cancel">Cancel</button>';
+    h += '<button type="button" class="pri" data-mod="send-mute"' + (modState.busy ? ' disabled' : '') + '>' + (modState.busy ? 'Muting…' : 'Mute member') + '</button></div></div>';
+    return h;
+  }
+  function moderationBanHtml(user) {
+    var name = user.displayName || 'this member';
+    var h = '<div class="mod-form" id="mod-ban-form">';
+    h += '<h3>Permanently ban ' + esc(name) + '?</h3>';
+    h += '<p class="mute">This locks the account from signing in or using Coach Trainer App.</p>';
+    h += '<label for="mod-rule">Rule broken</label><select id="mod-rule">' + ruleOptionsHtml(modState.rule) + '</select>';
+    h += '<label for="mod-reason">Reason</label><textarea id="mod-reason" rows="3">' + esc(modState.reason) + '</textarea>';
+    h += '<label for="mod-message">Ban notice (sent by email)</label><textarea id="mod-message" class="mod-msg" rows="6">' + esc(modState.message) + '</textarea>';
+    h += '<p class="mod-hint">Pre-filled from Template #4. Tap the notice to edit it before banning.</p>';
+    h += '<div class="mod-stripe"><b>Subscription:</b> If this member has an active Stripe subscription, it cancels immediately with <b>no refund</b>.</div>';
+    h += '<div class="mod-form-actions"><button type="button" class="mod-cancel" data-mod="cancel">Cancel</button>';
+    h += '<button type="button" class="mod-ban-btn" data-mod="send-ban"' + (modState.busy ? ' disabled' : '') + '>' + (modState.busy ? 'Banning…' : 'Permanently ban') + '</button></div></div>';
+    return h;
+  }
+  function onModerationSearch(value) {
+    modState.loadSeq += 1;
+    modState.search = String(value || '');
+    modState.selectedId = '';
+    modState.detail = null;
+    modState.form = '';
+    if (modState.searchTimer) clearTimeout(modState.searchTimer);
+    if (!String(modState.search).trim()) {
+      modState.results = [];
+      paintModeration();
+      var box = document.getElementById('moderation-search');
+      if (box) { try { box.focus(); box.setSelectionRange(box.value.length, box.value.length); } catch (e) {} }
+      return;
+    }
+    modState.searchTimer = setTimeout(function () { runModerationSearch(); }, 200);
+  }
+  function runModerationSearch() {
+    if (!WBAuth.adminModerationMembers) {
+      modState.error = 'Moderation is not available yet.';
+      paintModeration();
+      return;
+    }
+    var q = String(modState.search || '').trim();
+    WBAuth.adminModerationMembers(q, 'all', 50, 0).then(function (data) {
+      if (hashPage() !== 'admin') return;
+      modState.results = (data && data.members) || [];
+      modState.error = '';
+      paintModeration();
+      var box = document.getElementById('moderation-search');
+      if (box) { try { box.focus(); box.setSelectionRange(box.value.length, box.value.length); } catch (e) {} }
+    }, function (err) {
+      if (hashPage() !== 'admin') return;
+      modState.error = (err && err.message) || 'Could not search members.';
+      paintModeration();
+    });
+  }
+  function loadModerationMember(id) {
+    if (!id || !WBAuth.adminModerationHistory) return;
+    var seq = ++modState.loadSeq;
+    WBAuth.adminModerationHistory(id).then(function (data) {
+      if (seq !== modState.loadSeq || hashPage() !== 'admin') return;
+      modState.selectedId = id;
+      modState.detail = data || null;
+      modState.form = '';
+      modState.error = '';
+      paintModeration();
+    }, function (err) {
+      if (seq !== modState.loadSeq || hashPage() !== 'admin') return;
+      modState.error = (err && err.message) || 'Could not load that member.';
+      paintModeration();
+    });
+  }
+  function openModerationForm(kind) {
+    modState.form = kind;
+    modState.rule = 1;
+    modState.reason = '';
+    modState.hours = 72;
+    modState.messageEdited = false;
+    modState.emailNote = '';
+    refillModerationTemplate(true);
+    paintModeration();
+  }
+  function currentModUser() {
+    return (modState.detail && modState.detail.user) || null;
+  }
+  function guardModerationTarget() {
+    var user = currentModUser();
+    if (!user) return 'Choose a member.';
+    if (user.isAdmin) return 'Admin accounts cannot be moderated.';
+    return '';
+  }
+  function finishModerationAction() {
+    modState.busy = false;
+    modState.form = '';
+    if (modState.selectedId) loadModerationMember(modState.selectedId);
+    else paintModeration();
+  }
+  function failModerationAction(err, fallback) {
+    modState.busy = false;
+    modState.error = (err && err.message) || fallback;
+    paintModeration();
+  }
+  function onModerationClick(e) {
+    var pick = e.target.closest && e.target.closest('[data-mod-pick]');
+    if (pick) {
+      loadModerationMember(pick.getAttribute('data-mod-pick'));
+      return true;
+    }
+    var hoursBtn = e.target.closest && e.target.closest('[data-mod-hours]');
+    if (hoursBtn) {
+      modState.hours = Number(hoursBtn.getAttribute('data-mod-hours')) || 72;
+      refillModerationTemplate(false);
+      paintModeration();
+      return true;
+    }
+    var btn = e.target.closest && e.target.closest('[data-mod]');
+    if (!btn || btn.disabled) return false;
+    var action = btn.getAttribute('data-mod');
+    if (action === 'change') {
+      modState.loadSeq += 1;
+      modState.selectedId = '';
+      modState.detail = null;
+      modState.form = '';
+      paintModeration();
+      var searchBox = document.getElementById('moderation-search');
+      if (searchBox) { try { searchBox.focus(); searchBox.setSelectionRange(searchBox.value.length, searchBox.value.length); } catch (e) {} }
+      return true;
+    }
+    if (action === 'cancel') {
+      modState.form = '';
+      paintModeration();
+      return true;
+    }
+    if (action === 'warn' || action === 'mute' || action === 'ban') {
+      var blocked = guardModerationTarget();
+      if (blocked) { modState.error = blocked; paintModeration(); return true; }
+      openModerationForm(action);
+      return true;
+    }
+    if (action === 'unmute') return submitUnmute();
+    if (action === 'unban') return submitUnban();
+    if (action === 'send-warn') return submitWarn();
+    if (action === 'send-mute') return submitMute();
+    if (action === 'send-ban') return submitBan();
+    return false;
+  }
+  function readModerationForm() {
+    var ruleEl = document.getElementById('mod-rule');
+    var reasonEl = document.getElementById('mod-reason');
+    var msgEl = document.getElementById('mod-message');
+    if (ruleEl) modState.rule = Number(ruleEl.value) || 1;
+    if (reasonEl) modState.reason = reasonEl.value;
+    if (msgEl) modState.message = msgEl.value;
+  }
+  function submitWarn() {
+    if (modState.busy) return true;
+    var blocked = guardModerationTarget();
+    if (blocked) { modState.error = blocked; paintModeration(); return true; }
+    readModerationForm();
+    var rule = ruleByNumber(modState.rule);
+    if (!String(modState.message || '').trim()) {
+      modState.error = 'Enter a warning message.';
+      paintModeration();
+      return true;
+    }
+    modState.busy = true;
+    modState.error = '';
+    paintModeration();
+    WBAuth.adminWarnUser({
+      userId: modState.selectedId,
+      ruleNumber: rule.n,
+      ruleName: rule.name,
+      reason: String(modState.reason || '').trim(),
+      messageBody: String(modState.message || '').trim()
+    }).then(function () {
+      finishModerationAction();
+    }, function (err) {
+      failModerationAction(err, 'Could not send that warning.');
+    });
+    return true;
+  }
+  function submitMute() {
+    if (modState.busy) return true;
+    var blocked = guardModerationTarget();
+    if (blocked) { modState.error = blocked; paintModeration(); return true; }
+    readModerationForm();
+    var rule = ruleByNumber(modState.rule);
+    if (!String(modState.message || '').trim()) {
+      modState.error = 'Enter a mute notice message.';
+      paintModeration();
+      return true;
+    }
+    modState.busy = true;
+    modState.error = '';
+    paintModeration();
+    WBAuth.adminMuteUser({
+      userId: modState.selectedId,
+      hours: modState.hours,
+      ruleNumber: rule.n,
+      ruleName: rule.name,
+      reason: String(modState.reason || '').trim() || null,
+      messageBody: String(modState.message || '').trim()
+    }).then(function () {
+      finishModerationAction();
+    }, function (err) {
+      failModerationAction(err, 'Could not mute that member.');
+    });
+    return true;
+  }
+  function submitUnmute() {
+    if (modState.busy) return true;
+    var blocked = guardModerationTarget();
+    if (blocked) { modState.error = blocked; paintModeration(); return true; }
+    modState.busy = true;
+    modState.error = '';
+    paintModeration();
+    WBAuth.adminUnmuteUser(modState.selectedId, null).then(function () {
+      finishModerationAction();
+    }, function (err) {
+      failModerationAction(err, 'Could not unmute that member.');
+    });
+    return true;
+  }
+  function submitBan() {
+    if (modState.busy) return true;
+    var blocked = guardModerationTarget();
+    if (blocked) { modState.error = blocked; paintModeration(); return true; }
+    readModerationForm();
+    var rule = ruleByNumber(modState.rule);
+    var reason = String(modState.reason || '').trim();
+    if (!reason) {
+      modState.error = 'Enter a ban reason.';
+      paintModeration();
+      return true;
+    }
+    modState.busy = true;
+    modState.error = '';
+    paintModeration();
+    WBAuth.adminBanUser({
+      action: 'ban',
+      userId: modState.selectedId,
+      ruleNumber: rule.n,
+      ruleName: rule.name,
+      reason: reason,
+      messageBody: String(modState.message || '').trim()
+    }).then(function (data) {
+      if (data && data.emailSent === false) {
+        modState.emailNote = 'The ban succeeded, but the email failed' + (data.emailError ? ': ' + data.emailError : '.');
+      } else {
+        modState.emailNote = '';
+      }
+      finishModerationAction();
+    }, function (err) {
+      failModerationAction(err, 'Could not ban that member.');
+    });
+    return true;
+  }
+  function submitUnban() {
+    if (modState.busy) return true;
+    var blocked = guardModerationTarget();
+    if (blocked) { modState.error = blocked; paintModeration(); return true; }
+    modState.busy = true;
+    modState.error = '';
+    paintModeration();
+    WBAuth.adminBanUser({
+      action: 'unban',
+      userId: modState.selectedId
+    }).then(function () {
+      finishModerationAction();
+    }, function (err) {
+      failModerationAction(err, 'Could not unban that member.');
+    });
+    return true;
+  }
   function renderAdmin() {
     titleEl.textContent = 'Admin';
     backBtn.hidden = false;
@@ -6626,13 +7175,16 @@
     h += '<section id="hub-reports-section"><div class="admin-h"><div class="sec">Hub reports</div><span class="admin-count" id="hub-report-count" hidden></span></div>';
     h += '<div id="hub-reports-body"><p class="mute" id="hub-reports-loading">Loading…</p></div></section>';
     if (window.WBFeedback) h += WBFeedback.sectionShell();
+    h += '<section id="moderation-section"><div class="sec">Moderation</div><div id="moderation-body"></div></section>';
     h += '</div>';
     app.innerHTML = h;
     loadBetaCard();
+    paintModeration();
     app.onclick = function (e) {
       var betaBtn = e.target.closest && e.target.closest('[data-beta]');
       if (betaBtn && !betaBtn.disabled) return onBetaClick(betaBtn);
       if (window.WBFeedback && WBFeedback.onAdminClick(e)) return;
+      if (onModerationClick(e)) return;
       var accessBtn = e.target.closest('[data-access]');
       if (accessBtn && !accessBtn.disabled) {
         var accessId = accessBtn.getAttribute('data-id');
@@ -6668,8 +7220,23 @@
       var reportBtn = e.target.closest('[data-hub-report]');
       if (reportBtn && !reportBtn.disabled) return reviewHubReport(reportBtn);
     };
+    app.oninput = function (e) {
+      if (e.target && e.target.id === 'moderation-search') return onModerationSearch(e.target.value);
+      if (e.target && e.target.id === 'mod-reason') {
+        modState.reason = e.target.value;
+        refillModerationTemplate(false);
+      }
+      if (e.target && e.target.id === 'mod-message') {
+        modState.message = e.target.value;
+        modState.messageEdited = modState.message !== modState.template;
+      }
+    };
     app.onchange = function (e) {
       if (window.WBFeedback && WBFeedback.onAdminChange(e)) return;
+      if (e.target && e.target.id === 'mod-rule') {
+        modState.rule = Number(e.target.value) || 1;
+        refillModerationTemplate(false);
+      }
     };
   }
   function paintBetaUnavailable() {

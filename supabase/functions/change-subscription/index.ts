@@ -60,7 +60,7 @@ const authed = withSupabase({ auth: 'user', cors: 'disabled' }, async (req, ctx)
           loadProfile: async function (id: string) {
             const { data, error } = await admin
               .from('profiles')
-              .select('id, access_approved, beta_locked, plan_ended_at, stripe_customer_id, complimentary')
+              .select('id, access_approved, banned_at, beta_locked, plan_ended_at, stripe_customer_id, complimentary')
               .eq('id', id)
               .maybeSingle()
             if (error) throw new BillingError('That plan could not be changed.', 500)
