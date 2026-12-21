@@ -286,6 +286,51 @@ export async function priceOffer(db, profile, nowMs, discounted) {
   }
 }
 
+// Scheduled cancellation shapes, same as change-subscription.
+function savedCancelOf(subscription) {
+  if (subscription && subscription.cancel_at_period_end === true) return { cancel_at_period_end: true }
+  const at = subscription && Number(subscription.cancel_at)
+  if (at && isFinite(at)) return { cancel_at: at }
+  return null
+}
+
+function clearedCancelOf(saved) {
+  if (saved.cancel_at_period_end === true) return { cancel_at_period_end: false }
+  return { cancel_at: '' }
+}
+
+function restoredCancelOf(saved) {
+  if (saved.cancel_at_period_end === true) return { cancel_at_period_end: true }
+  return { cancel_at: saved.cancel_at }
+}
+
+// Put an Enthusiast subscription back the way it was before a trial start that
+// could not be claimed, so the account keeps its paid Enthusiast plan.
+async function undoEnthusiastTrial(stripe, sub, item, quantity, savedCancel, userId) {
+  const price = item && item.price
+  const priceId = typeof price === 'string' ? price : (price && price.id)
+  if (!priceId) return
+  const meta = (sub && sub.metadata) || {}
+  const params = {
+    items: [{ id: item.id, price: priceId, quantity: quantity }],
+    trial_end: 'now',
+    proration_behavior: 'none',
+    metadata: {
+      plan: meta.plan || 'enthusiast',
+      tier: meta.tier || '',
+      trial_flow: ''
+    }
+  }
+  if (savedCancel) Object.assign(params, restoredCancelOf(savedCancel))
+  try {
+    await stripe.subscriptions.update(sub.id, params, {
+      idempotencyKey: 'undo-enthusiast-trial-' + userId + '-' + sub.id
+    })
+  } catch (_undoErr) {
+    // Best effort. The caller still reports the trial as not started.
+  }
+}
+
 async function startTrialFlow(input, profile, plan, now) {
   const stripe = input.stripe
   const db = input.db
@@ -371,20 +416,8 @@ async function startTrialFlow(input, profile, plan, now) {
       const trialEndUnix = Math.floor(now / 1000) + TRIAL_DAYS * 86400
       const trialEndIso = new Date(trialEndUnix * 1000).toISOString()
 
-      const recorded = await db.rpc('trial_claim_record', {
-        p_profile: userId,
-        p_email_normalized: emailNormalized,
-        p_card_fingerprint: fingerprint,
-        p_customer_id: customerId,
-        p_subscription_id: activeEnthusiastSub.id,
-        p_plan: plan
-      })
-      if (!recorded || recorded.claimed !== true) {
-        return trialAlreadyUsedResponse()
-      }
-
       const quantity = Number(item.quantity) > 0 ? Number(item.quantity) : 1
-      const updated = await stripe.subscriptions.update(activeEnthusiastSub.id, {
+      const updateParams = {
         items: [{ id: item.id, price: priceId, quantity: quantity }],
         trial_end: trialEndUnix,
         proration_behavior: 'none',
@@ -395,10 +428,36 @@ async function startTrialFlow(input, profile, plan, now) {
           tier: tier,
           trial_flow: '1'
         }
-      }, {
+      }
+      // A scheduled cancellation must not cut the trial short or stop it converting.
+      const savedCancel = savedCancelOf(activeEnthusiastSub)
+      if (savedCancel) Object.assign(updateParams, clearedCancelOf(savedCancel))
+      const updated = await stripe.subscriptions.update(activeEnthusiastSub.id, updateParams, {
         idempotencyKey: 'enthusiast-trial-' + userId + '-' + activeEnthusiastSub.id + '-' + plan
       })
       if (!updated || !updated.id) throw new BillingError('Checkout could not be started.', 502)
+
+      // Record the one-per-person/card claim only after Stripe accepted the trial,
+      // so a failed update does not use up the trial. The record is atomic, so if
+      // another trial took this email or card in the meantime, undo this trial.
+      let recorded
+      try {
+        recorded = await db.rpc('trial_claim_record', {
+          p_profile: userId,
+          p_email_normalized: emailNormalized,
+          p_card_fingerprint: fingerprint,
+          p_customer_id: customerId,
+          p_subscription_id: activeEnthusiastSub.id,
+          p_plan: plan
+        })
+      } catch (recordErr) {
+        await undoEnthusiastTrial(stripe, activeEnthusiastSub, item, quantity, savedCancel, userId)
+        throw recordErr
+      }
+      if (!recorded || recorded.claimed !== true) {
+        await undoEnthusiastTrial(stripe, activeEnthusiastSub, item, quantity, savedCancel, userId)
+        return trialAlreadyUsedResponse()
+      }
 
       await db.rpc('apply_stripe_membership', {
         p_profile: userId,

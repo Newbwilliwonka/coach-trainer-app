@@ -882,3 +882,113 @@ test('changeSubscription mid-trial blocks Enthusiast and switches Trainer <-> Ma
   assert.equal(write.p_billing_status, 'trialing')
   assert.equal(write.p_trial_ends_at, TRIAL_END_ISO)
 })
+
+// ---- Bugbot Round 1 fixes ----
+function enthusiastFixture(extra) {
+  return Object.assign({
+    id: 'sub_enth_r1',
+    status: 'active',
+    customer: 'cus_enth_r1',
+    default_payment_method: 'pm_card_r1',
+    items: { data: [{ id: 'si_enth_r1', price: PRICES.enthusiast_beta_monthly, quantity: 1 }] }
+  }, extra || {})
+}
+function enthusiastDb(extra) {
+  return makeDb(Object.assign({
+    profile: { membership: 'enthusiast', billing_status: 'active', stripe_customer_id: 'cus_enth_r1', stripe_subscription_id: 'sub_enth_r1' }
+  }, extra || {}))
+}
+function enthusiastTrial(stripe, db) {
+  return createCheckoutSession({ stripe, db, secretKey: 'sk_test_1', testMode: true, userId: USER_ID, plan: 'trainer', trial: true, now: () => NOW_MS })
+}
+
+test('R1-1 failed Enthusiast trial update does not record a trial claim, so a retry works', async () => {
+  const stripe = makeStripe({
+    subscriptions: [enthusiastFixture()],
+    paymentMethods: { pm_card_r1: { id: 'pm_card_r1', card: { fingerprint: 'fp_r1' } } },
+    onSubUpdate: async () => { throw new Error('stripe down') }
+  })
+  const db = enthusiastDb()
+  await assert.rejects(() => enthusiastTrial(stripe, db))
+  assert.equal(db.calls.some((c) => c[0] === 'trial_claim_record'), false)
+  assert.equal(db.calls.some((c) => c[0] === 'apply_stripe_membership'), false)
+})
+
+test('R1-1 claim lost to another trial after the update undoes the Enthusiast trial', async () => {
+  const stripe = makeStripe({
+    subscriptions: [enthusiastFixture()],
+    paymentMethods: { pm_card_r1: { id: 'pm_card_r1', card: { fingerprint: 'fp_r1' } } }
+  })
+  const db = enthusiastDb({ rpcHandlers: { trial_claim_record: () => ({ claimed: false, reason: 'card' }) } })
+  const res = await enthusiastTrial(stripe, db)
+  assert.equal(res.status, 409)
+  assert.equal(res.body.code, 'trial_already_used')
+  const updates = stripe.calls.filter((c) => c[0] === 'subscriptions.update')
+  assert.equal(updates.length, 2)
+  assert.equal(updates[1][2].items[0].price, PRICES.enthusiast_beta_monthly.id)
+  assert.equal(updates[1][2].trial_end, 'now')
+  assert.equal(updates[1][2].metadata.trial_flow, '')
+  assert.equal(db.calls.some((c) => c[0] === 'apply_stripe_membership'), false)
+})
+
+test('R1-1 successful Enthusiast trial records the claim after the Stripe update', async () => {
+  const order = []
+  const stripe = makeStripe({
+    subscriptions: [enthusiastFixture()],
+    paymentMethods: { pm_card_r1: { id: 'pm_card_r1', card: { fingerprint: 'fp_r1' } } },
+    onSubUpdate: async (id) => { order.push('update'); return { id, status: 'trialing' } }
+  })
+  const db = enthusiastDb({ rpcHandlers: { trial_claim_record: () => { order.push('record'); return { claimed: true } } } })
+  const res = await enthusiastTrial(stripe, db)
+  assert.equal(res.status, 200)
+  assert.deepEqual(order, ['update', 'record'])
+})
+
+test('R1-3 Enthusiast trial clears a scheduled cancellation', async () => {
+  for (const extra of [{ cancel_at_period_end: true }, { cancel_at: 1799999999 }]) {
+    const stripe = makeStripe({
+      subscriptions: [enthusiastFixture(extra)],
+      paymentMethods: { pm_card_r1: { id: 'pm_card_r1', card: { fingerprint: 'fp_r1' } } }
+    })
+    const res = await enthusiastTrial(stripe, enthusiastDb())
+    assert.equal(res.status, 200)
+    const upd = stripe.calls.find((c) => c[0] === 'subscriptions.update')[2]
+    if (extra.cancel_at_period_end) assert.equal(upd.cancel_at_period_end, false)
+    else assert.equal(upd.cancel_at, '')
+  }
+  const plain = makeStripe({
+    subscriptions: [enthusiastFixture()],
+    paymentMethods: { pm_card_r1: { id: 'pm_card_r1', card: { fingerprint: 'fp_r1' } } }
+  })
+  await enthusiastTrial(plain, enthusiastDb())
+  const upd = plain.calls.find((c) => c[0] === 'subscriptions.update')[2]
+  assert.equal('cancel_at' in upd, false)
+  assert.equal('cancel_at_period_end' in upd, false)
+})
+
+test('R1-2 end_trial_now reports trial_ended when the invoice payment fails', async () => {
+  const trialSub = {
+    id: 'sub_t_fail', customer: 'cus_001', status: 'trialing', trial_end: TRIAL_END_UNIX,
+    items: { data: [{ id: 'si_1', price: PRICES.trainer_beta_monthly, quantity: 1 }] }
+  }
+  const stripe = makeStripe({
+    subscriptions: [trialSub],
+    updatedSub: { status: 'past_due', latest_invoice: 'in_fail' },
+    invoices: { in_fail: { id: 'in_fail', status: 'open', payment_intent: { status: 'requires_payment_method' } } }
+  })
+  const res = await changeSubscription({
+    stripe, db: makeDb({ profile: { stripe_customer_id: 'cus_001', billing_status: 'trialing' } }),
+    secretKey: 'sk_test_1', testMode: true, userId: USER_ID, endTrialNow: true
+  })
+  assert.deepEqual(res.body, { status: 'payment_failed', trial_ended: true })
+
+  const decline = makeStripe({
+    subscriptions: [trialSub],
+    onSubUpdate: async () => { const err = new Error('declined'); err.type = 'StripeCardError'; throw err }
+  })
+  const r2 = await changeSubscription({
+    stripe: decline, db: makeDb({ profile: { stripe_customer_id: 'cus_001', billing_status: 'trialing' } }),
+    secretKey: 'sk_test_1', testMode: true, userId: USER_ID, endTrialNow: true
+  })
+  assert.deepEqual(r2.body, { status: 'payment_failed' })
+})

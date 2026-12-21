@@ -299,12 +299,22 @@
   function trialReturnWanted() {
     return hashParam('trial') === '1' || pendingTrialSuccess;
   }
-  function checkoutNotice(page) {
+  function trialReturnSettled(profile) {
+    if (!profile) return false;
+    if (profile.trial_rejected_at) return true;
+    var status = profile.billing_status;
+    return status === 'trialing' || status === 'active' || status === 'past_due' || status === 'unpaid' || status === 'canceled';
+  }
+  function checkoutNotice(page, profile) {
     var value = hashParam('checkout');
     if ((page === 'account' || page === 'subscriptions') && value === 'success') {
       clearPlanPick();
       pendingCheckoutSuccess = false;
       if (page === 'account' && trialReturnWanted()) {
+        if (trialReturnSettled(profile)) {
+          pendingTrialSuccess = false;
+          return '';
+        }
         pendingTrialSuccess = true;
         return 'Your 2-week free trial is activating.';
       }
@@ -1829,6 +1839,7 @@
     }).catch(function () { if (onAuthPage()) go('#/subscriptions'); });
   }
   var pendingCheckoutNotice = '';
+  var trialPickerNotice = '';
   function checkoutStillHere() {
     var page = hashPage();
     return page === 'signin' || page === 'join' || page === 'reset' || page === 'subscriptions' || trialPickerWanted();
@@ -1845,7 +1856,8 @@
     });
   }
   function failPickedCheckout() {
-    if (!checkoutStillHere()) return;
+    if (!checkoutStillHere()) { planBusy = false; return; }
+    planBusy = false;
     pendingCheckoutNotice = 'Checkout could not be started. Please try again.';
     if (trialFlowOn()) {
       if (trialPickerWanted()) return renderTrialPicker();
@@ -1884,6 +1896,7 @@
       location.assign(safe);
     }, function (err) {
       if (err && err.code === 'trial_already_used') {
+        planBusy = false;
         showRepeatTrialNotice();
         return;
       }
@@ -4387,6 +4400,11 @@
         noteProfile(profile);
       }
       var h = '<div class="sales" id="trial-picker">';
+      if (pendingCheckoutNotice) {
+        trialPickerNotice = pendingCheckoutNotice;
+        pendingCheckoutNotice = '';
+      }
+      if (trialPickerNotice) h += '<div class="errs" id="plan-note">' + esc(trialPickerNotice) + '</div>';
       h += '<h2>Choose how you want to train</h2>';
       h += '<p class="lede">Free 2-week trial. A card is required. Cancel anytime before the trial ends, otherwise your card will be charged automatically.</p>';
       h += '<p class="beta-note">' + esc(betaNoteText()) + '</p>';
@@ -4430,6 +4448,7 @@
         if (!b) return;
         var plan = b.getAttribute('data-trial-plan') || '';
         if (plan !== 'trainer' && plan !== 'master_trainer') return;
+        trialPickerNotice = '';
         rememberTrialPick(plan);
         if (!signedIn) return go('#/join');
         if (planBusy) return;
@@ -6267,7 +6286,11 @@
     Promise.resolve(run).then(function (out) {
       if (!accountSettingsPage()) { trialEndBusy = false; return; }
       if (!out || out.status === 'payment_failed') {
-        showTrialPayError("Your payment didn't go through. Your trial is still active.");
+        var trialEnded = !!(out && out.trial_ended === true);
+        showTrialPayError(trialEnded
+          ? "Your payment didn't go through. Your trial has ended."
+          : "Your payment didn't go through. Your trial is still active.");
+        if (trialEnded) refreshEndedTrialSettings();
         return;
       }
       if (out.status === 'requires_action') {
@@ -6296,6 +6319,21 @@
       if (!accountSettingsPage()) { trialEndBusy = false; return; }
       showTrialPayError((err && err.message) || 'That plan could not be changed.');
     });
+  }
+  // After a failed "End trial & pay now" charge the trial is already over, so
+  // reload Account settings to show the plan as it is now.
+  function refreshEndedTrialSettings() {
+    var read = WBAuth.profile ? WBAuth.profile() : Promise.resolve(null);
+    Promise.resolve(read).then(function (fresh) {
+      if (!fresh || !accountSettingsPage()) return;
+      noteProfile(fresh);
+      if (fresh.billing_status === 'trialing') return;
+      var note = document.getElementById('plan-note');
+      var html = note ? note.outerHTML : '';
+      drawAccountSettings(fresh);
+      var host = document.getElementById('trial-prompt') || document.getElementById('account-settings');
+      if (html && host && !document.getElementById('plan-note')) host.insertAdjacentHTML('afterbegin', html);
+    }, function () {});
   }
   var downloadBusy = false;
   var downloadToken = 0;
@@ -6623,7 +6661,7 @@
       clientInfoLoadGen++;
     }
     var note = takeInviteNotice();
-    var returned = checkoutNotice('account');
+    var returned = checkoutNotice('account', profile);
     var ent = WBMembership.entitlements(profile);
     var plan = ent.active ? ent.tier : WBMembership.tier(profile && profile.intended_plan);
     var h = '<div class="account-page">';
@@ -6639,7 +6677,7 @@
     if (returned) {
       var trialNote = returned === 'Your 2-week free trial is activating.';
       h += '<div class="' + (trialNote ? 'trial-activating' : 'card') + '" id="checkout-note">' + esc(returned) + '</div>';
-    } else if (trialReturnWanted() && pendingTrialSuccess) {
+    } else if (trialReturnWanted() && pendingTrialSuccess && !trialReturnSettled(profile)) {
       h += '<div class="trial-activating" id="checkout-note">Your 2-week free trial is activating.</div>';
     }
     if (pinMiss) h += '<div class="errs" id="pin-save-note">' + esc(pinMiss) + '</div>';
@@ -8504,7 +8542,9 @@
     // Recovery links are claimed above. A failed session check still opens sign-in.
     if (hashParam('checkout') === 'success') pendingCheckoutSuccess = true;
     if (hashParam('trial') === '1' && hashParam('checkout') === 'success') pendingTrialSuccess = true;
-    if (!repeatTrialOn && page !== 'account') repeatTrialOn = false;
+    // Any route change leaves the repeat-trial notice, so drop its flag.
+    repeatTrialOn = false;
+    if (!trialPickerWanted()) trialPickerNotice = '';
     if (profileSheetRequired && signedInNow && !ownAccountPage()) return go(nameGateHash());
     if (page === 'signin' || page === 'join' || page === 'forgot' || page === 'reset') {
       if (!(profileSheetRequired && signedInNow)) {

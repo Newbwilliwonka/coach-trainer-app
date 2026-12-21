@@ -256,7 +256,8 @@ async function endTrialNowFlow(input, profile, customerId, requestedPlan, discou
 
     if (body.status === 'payment_failed') {
       if (cleared) await restoreSavedCancel(input.stripe, subscription.id, saved, updated, restoreKey)
-      return { status: 200, body: body }
+      // The trial was already ended in Stripe, so it is not still active.
+      return { status: 200, body: Object.assign({}, body, { trial_ended: true }) }
     }
     if (body.status !== 'ok') {
       return { status: 200, body: body }

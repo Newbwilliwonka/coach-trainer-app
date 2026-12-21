@@ -43,7 +43,11 @@
     if (payload && typeof payload.error === 'string' && payload.error) message = payload.error;
     if (message) return { error: message };
     if (!payload || typeof payload !== 'object') return { error: fallback };
-    if (payload.status === 'ok' || payload.status === 'payment_failed') return { status: payload.status };
+    if (payload.status === 'payment_failed') {
+      // End trial & pay now: trial_ended means the trial was already ended in Stripe.
+      return payload.trial_ended === true ? { status: 'payment_failed', trial_ended: true } : { status: 'payment_failed' };
+    }
+    if (payload.status === 'ok') return { status: 'ok' };
     if (payload.status === 'requires_action') {
       var url = httpsUrl(payload.url);
       if (!url) return { error: fallback };

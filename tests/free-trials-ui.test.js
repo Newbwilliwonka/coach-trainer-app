@@ -502,6 +502,98 @@ function baseProfile(extra) {
   assert.strictEqual(await paidReturn.$eval('#checkout-note', function (el) { return el.textContent; }), 'Payment received, your plan is activating.');
   await paidReturn.close();
 
+
+  // ---- Bugbot Round 1 fixes ----
+  const Bill = require('../billing.js');
+  assert.deepStrictEqual(Bill.switchOutcome({ status: 'payment_failed', trial_ended: true }, 'x'), { status: 'payment_failed', trial_ended: true });
+  assert.deepStrictEqual(Bill.switchOutcome({ status: 'payment_failed' }, 'x'), { status: 'payment_failed' });
+
+  // R1-4 + R1-7: failed signed-in trial start clears busy and shows the error on the picker.
+  const busy = await open({
+    profile: baseProfile({ membership: 'enthusiast', intended_plan: 'enthusiast', billing_status: 'active', stripe_customer_id: 'cus_e' }),
+    url: URL + '?trial=1'
+  });
+  await busy.waitForSelector('[data-trial-plan=trainer]');
+  await busy.evaluate(function () {
+    window.__trialCalls = 0;
+    window.WBAuth.startTrialCheckout = function () { window.__trialCalls += 1; return Promise.reject(new Error('nope')); };
+  });
+  await busy.click('[data-trial-plan=trainer]');
+  await busy.waitForSelector('#trial-picker #plan-note');
+  assert.strictEqual(await busy.$eval('#trial-picker #plan-note', function (el) { return el.textContent; }), 'Checkout could not be started. Please try again.');
+  await busy.waitForFunction(function () {
+    var b = document.querySelector('[data-trial-plan=trainer]');
+    return b && !b.disabled && b.textContent === 'Start 2-week free trial';
+  });
+  await busy.click('[data-trial-plan=master_trainer]');
+  await busy.waitForFunction(function () { return window.__trialCalls === 2; });
+  await busy.close();
+
+  // R1-5: once the profile is trialing, the activating notice is gone even with checkout=success&trial=1.
+  const settled = await open({
+    profile: baseProfile({ membership: 'trainer', billing_status: 'trialing', trial_ends_at: '2027-01-04T12:00:00.000Z', stripe_customer_id: 'cus_t' }),
+    url: URL + '#/account?checkout=success&trial=1'
+  });
+  await settled.waitForSelector('#account-card');
+  await new Promise(function (resolve) { setTimeout(resolve, 1500); });
+  assert.strictEqual(await settled.$('#checkout-note'), null);
+  await settled.reload({ waitUntil: 'domcontentloaded' });
+  await settled.waitForSelector('#account-card');
+  await new Promise(function (resolve) { setTimeout(resolve, 800); });
+  assert.strictEqual(await settled.$('#checkout-note'), null);
+  await settled.close();
+
+  const pendingStill = await open({
+    profile: baseProfile({ membership: 'none', billing_status: null }),
+    url: URL + '#/account?checkout=success&trial=1'
+  });
+  await pendingStill.waitForSelector('#checkout-note');
+  assert.strictEqual(await pendingStill.$eval('#checkout-note', function (el) { return el.textContent; }), 'Your 2-week free trial is activating.');
+  await pendingStill.close();
+
+  // R1-6: leaving the repeat-trial notice clears its flag, so later pages lose trial styling and bare chrome.
+  const leave = await open({
+    profile: baseProfile({ membership: 'none', billing_status: null, trial_rejected_at: '2026-12-21T14:00:00.000Z' }),
+    url: URL + '#/account?checkout=success&trial=1'
+  });
+  await leave.waitForSelector('#trial-repeat');
+  assert.strictEqual(await leave.evaluate(function () { return document.body.classList.contains('trial-page'); }), true);
+  await leave.evaluate(function () { location.hash = '#/subscriptions'; });
+  await leave.waitForFunction(function () { return !document.getElementById('trial-repeat') && location.hash.indexOf('subscriptions') !== -1; });
+  await new Promise(function (resolve) { setTimeout(resolve, 800); });
+  const leaveView = await leave.evaluate(function () {
+    return { trial: document.body.classList.contains('trial-page'), bare: document.documentElement.classList.contains('wb-bare'), bg: !!document.getElementById('trial-bg') };
+  });
+  assert.deepStrictEqual(leaveView, { trial: false, bare: false, bg: false });
+  await leave.close();
+
+  // R1-2: failed charge that already ended the trial says so; a declined card keeps "still active".
+  const ended = await open({
+    profile: baseProfile({ membership: 'trainer', billing_status: 'trialing', stripe_customer_id: 'cus_trial', trial_ends_at: '2027-01-04T12:00:00.000Z' }),
+    url: URL + '#/account/settings'
+  });
+  await ended.waitForSelector('#trial-end-now');
+  await ended.evaluate(function () {
+    window.WBAuth.endTrialNow = function () { return Promise.resolve({ status: 'payment_failed', trial_ended: true }); };
+  });
+  await ended.click('#trial-end-now');
+  await ended.waitForSelector('#plan-note');
+  assert.ok((await ended.$eval('#plan-note', function (el) { return el.textContent; })).indexOf('Your trial has ended') !== -1);
+  await ended.close();
+
+  const stillActive = await open({
+    profile: baseProfile({ membership: 'trainer', billing_status: 'trialing', stripe_customer_id: 'cus_trial', trial_ends_at: '2027-01-04T12:00:00.000Z' }),
+    url: URL + '#/account/settings'
+  });
+  await stillActive.waitForSelector('#trial-end-now');
+  await stillActive.evaluate(function () {
+    window.WBAuth.endTrialNow = function () { return Promise.resolve({ status: 'payment_failed' }); };
+  });
+  await stillActive.click('#trial-end-now');
+  await stillActive.waitForSelector('#plan-note');
+  assert.strictEqual(await stillActive.$eval('#plan-note', function (el) { return el.textContent; }), "Your payment didn't go through. Your trial is still active.");
+  await stillActive.close();
+
   assert.deepStrictEqual(errs, []);
   console.log('FREE TRIALS UI OK');
   await browser.close();
