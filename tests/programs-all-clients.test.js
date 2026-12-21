@@ -494,8 +494,8 @@ function remoteSession(clientId, programId, workoutId) {
   const addPeople = await trainer.$$eval('#pv-add-who option', function (els) {
     return els.map(function (el) { return el.textContent; });
   });
-  assert.deepStrictEqual(addPeople, ['Me', 'Mia Chen', 'Leo Brooks', 'Nina Shah', 'Client']);
-  assert.strictEqual(await trainer.$eval('#pv-add-who', function (el) { return el.options[el.selectedIndex].textContent; }), 'Me');
+  assert.deepStrictEqual(addPeople, ['Self', 'Mia Chen', 'Leo Brooks', 'Nina Shah', 'Client']);
+  assert.strictEqual(await trainer.$eval('#pv-add-who', function (el) { return el.options[el.selectedIndex].textContent; }), 'Self');
   await trainer.select('#pv-add-who', LEO);
   await trainer.evaluate(function () {
     var picks = document.querySelectorAll('#pv-sheet .pv-pick');

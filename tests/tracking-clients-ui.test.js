@@ -172,7 +172,7 @@ async function shot(page, name) {
   assert.strictEqual(menu.multiple, false);
   assert.strictEqual(menu.selected, '');
   assert.deepStrictEqual(menu.names, [
-    'Me · Alex Rivera',
+    'My Tracking',
     'Mia Chen',
     'Owen Blake · Not shared',
     'Nina Shah'

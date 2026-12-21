@@ -402,7 +402,7 @@ async function openPage(browser, membership, payload) {
       };
     });
     assert.deepStrictEqual(seen, {
-      me: 'Me · Test Person',
+      me: 'My Tracking',
       sheet: true,
       strength: true,
       share: false,

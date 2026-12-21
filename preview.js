@@ -980,7 +980,7 @@
   }
   function addTargets() {
     var self = state.userId || 'self';
-    var list = [{ id: self, label: 'Me' }];
+    var list = [{ id: self, label: 'Self' }];
     if (!viewingAll()) return list;
     (state.clients || []).forEach(function (client) {
       if (!clientShown(client) || !canEditOwner(client.id)) return;

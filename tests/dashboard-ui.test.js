@@ -488,7 +488,7 @@ async function openPage(browser, membership, payload) {
   await self.waitForSelector('#dash-reset');
   await self.waitForSelector('#client-pick option:checked');
   assert.strictEqual(await self.$eval('#client-pick', function (el) { return el.tagName; }), 'SELECT');
-  assert.strictEqual(await self.$eval('#client-pick option:checked', function (el) { return el.textContent; }), 'Me · Test Person');
+  assert.strictEqual(await self.$eval('#client-pick option:checked', function (el) { return el.textContent; }), 'My Tracking');
   assert.strictEqual(await self.$('#dash-share'), null);
   assert.strictEqual(await self.$('#dash-add'), null);
   assert.strictEqual(await self.$('[data-card-remove]'), null);
@@ -541,7 +541,7 @@ async function openPage(browser, membership, payload) {
       tools: !!document.querySelector('[data-card-remove]')
     };
   });
-  assert.deepStrictEqual(custom.me, 'Me · Test Person');
+  assert.deepStrictEqual(custom.me, 'My Tracking');
   assert.strictEqual(custom.share, false);
   assert.strictEqual(custom.reset, 'Reset');
   assert.strictEqual(custom.edit, 'Edit');
