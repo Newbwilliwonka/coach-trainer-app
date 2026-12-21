@@ -273,7 +273,7 @@ const authed = withSupabase({ auth: 'user', cors: 'disabled' }, async (req, ctx)
 
   const { data: profile, error: profErr } = await admin
     .from('profiles')
-    .select('id, email, display_name, membership, stripe_subscription_id, stripe_customer_id, billing_status, banned_at, ban_reason, plan_end_email_kind')
+    .select('id, email, display_name, membership, stripe_subscription_id, stripe_customer_id, billing_status, access_approved, pre_ban_access_approved, banned_at, ban_reason, plan_end_email_kind')
     .eq('id', targetId)
     .maybeSingle()
 
@@ -289,11 +289,16 @@ const authed = withSupabase({ auth: 'user', cors: 'disabled' }, async (req, ctx)
     if (authErr) return json(500, { error: 'Could not unban that account in Auth.' })
 
     const nextEmailKind = profile.plan_end_email_kind === 'banned' ? null : profile.plan_end_email_kind
+    const restoredApproved = typeof profile.pre_ban_access_approved === 'boolean'
+      ? profile.pre_ban_access_approved
+      : false
     const { error: updErr } = await admin
       .from('profiles')
       .update({
         banned_at: null,
         ban_reason: null,
+        access_approved: restoredApproved,
+        pre_ban_access_approved: null,
         plan_end_email_kind: nextEmailKind,
       })
       .eq('id', targetId)
@@ -338,14 +343,19 @@ const authed = withSupabase({ auth: 'user', cors: 'disabled' }, async (req, ctx)
   })
 
   const bannedAt = new Date().toISOString()
+  const priorApproved = profile.banned_at != null && typeof profile.pre_ban_access_approved === 'boolean'
+    ? profile.pre_ban_access_approved
+    : Boolean(profile.access_approved)
 
-  // 1. Mark banned_at + plan_end_email_kind='banned' BEFORE Stripe cancel so any
-  //    racing customer.subscription.deleted webhook skips plan-ended email.
+  // 1. Mark banned_at + access_approved=false + plan_end_email_kind='banned' BEFORE Stripe cancel so any
+  //    racing customer.subscription.deleted webhook skips plan-ended email and live sessions are locked.
   const { error: preMarkErr } = await admin
     .from('profiles')
     .update({
       banned_at: bannedAt,
       ban_reason: reason,
+      access_approved: false,
+      pre_ban_access_approved: priorApproved,
       plan_end_email_kind: 'banned',
     })
     .eq('id', targetId)
@@ -367,6 +377,8 @@ const authed = withSupabase({ auth: 'user', cors: 'disabled' }, async (req, ctx)
         .update({
           banned_at: profile.banned_at,
           ban_reason: profile.ban_reason,
+          access_approved: profile.access_approved,
+          pre_ban_access_approved: profile.pre_ban_access_approved,
           plan_end_email_kind: profile.plan_end_email_kind,
         })
         .eq('id', targetId)
@@ -387,6 +399,8 @@ const authed = withSupabase({ auth: 'user', cors: 'disabled' }, async (req, ctx)
   const profilePatch: Record<string, unknown> = {
     banned_at: bannedAt,
     ban_reason: reason,
+    access_approved: false,
+    pre_ban_access_approved: priorApproved,
     listed: false,
     beta_locked: false,
     muted_until: null,
