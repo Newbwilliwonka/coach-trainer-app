@@ -1170,10 +1170,10 @@ async function main() {
   const rollback = fs.readFileSync(path.join(root, 'supabase/migrations/rollback/20261215160000_account_deletion_started.sql'), 'utf8');
   const kindMigration = fs.readFileSync(path.join(root, 'supabase/migrations/20261215180000_plan_end_email_kind.sql'), 'utf8');
   const kindRollback = fs.readFileSync(path.join(root, 'supabase/migrations/rollback/20261215180000_plan_end_email_kind.sql'), 'utf8');
-  assert.ok(emailSrc.indexOf('trial ends soon') === -1);
+  assert.ok(emailSrc.indexOf('trial ends soon') !== -1);
   assert.ok(emailSrc.indexOf('rememberPlanEndedChoice') === -1);
   assert.ok(emailSrc.indexOf('planEndedChoiceRemembered') === -1);
-  assert.ok(webhookSrc.indexOf('trial_will_end') === -1);
+  assert.ok(webhookSrc.indexOf('trial_will_end') !== -1);
   assert.ok(webhookSrc.indexOf('notePlanEnded') === -1);
   assert.ok(webhookSrc.indexOf('rememberPlanEndedChoice') === -1);
   assert.ok(webhookSrc.indexOf('planEndedChoiceRemembered') === -1);

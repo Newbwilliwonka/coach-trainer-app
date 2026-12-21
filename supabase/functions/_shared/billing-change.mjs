@@ -1,9 +1,10 @@
 import { BillingError, assertStripeKeyAllowed } from './billing-guard.mjs'
-import { isPlan, lookupKey } from './billing-plans.mjs'
+import { betaLockValid, isPlan, lookupKey } from './billing-plans.mjs'
 import { priceOffer } from './billing-checkout.mjs'
 import { resolvePricePlan } from './billing-price.mjs'
 import { syncAppliedSubscription } from './billing-webhook.mjs'
 import { approvalRemoved, testCoupon, waitingForApproval } from './billing-access.mjs'
+import { isTrialPlan } from './trial-utils.mjs'
 
 // Stripe allows four properties in an expand path. Prefixing the payment
 // intent with latest_invoice makes five, so the update only expands the
@@ -14,12 +15,26 @@ const INVOICE_EXPAND = [
 
 const LIVE = { active: true, trialing: true }
 const NO_SUB = 'Subscribe to a plan before switching.'
+const NO_TRIAL = 'No active trial to end.'
 const SAME = 'You are already on that plan.'
 const BUSY = 'That plan change is already in progress.'
 const FAIL = 'That plan could not be changed.'
 
 function rowsOf(listed) {
   return (listed && listed.data) || []
+}
+
+function isoFromUnix(seconds) {
+  const n = Number(seconds)
+  if (!n || !isFinite(n)) return null
+  return new Date(n * 1000).toISOString()
+}
+
+function periodEndOf(subscription) {
+  const items = subscription && subscription.items && subscription.items.data
+  const item = items && items[0]
+  const unix = (item && item.current_period_end) || (subscription && subscription.current_period_end) || (subscription && subscription.ended_at)
+  return isoFromUnix(unix)
 }
 
 async function priceFor(stripe, plan, tier) {
@@ -78,6 +93,13 @@ function invoiceIsPaid(invoice) {
   return paymentStatus(invoice) === 'succeeded'
 }
 
+function invoiceHasPaidAmount(invoice) {
+  if (!invoice || typeof invoice !== 'object') return false
+  if (typeof invoice.amount_paid === 'number') return invoice.amount_paid > 0
+  if (typeof invoice.total === 'number') return invoice.total > 0
+  return false
+}
+
 async function invoiceOf(stripe, subscription) {
   const latest = subscription && subscription.latest_invoice
   if (!latest) return null
@@ -132,7 +154,17 @@ function resultOf(subscription, invoice) {
   const status = paymentStatus(invoice)
   const intent = paymentIntent(invoice)
   if (invoiceIsPaid(invoice) || status === 'succeeded') return { status: 'ok' }
-  if (!(subscription && subscription.pending_update)) return { status: 'ok' }
+  if (!(subscription && subscription.pending_update)) {
+    if (status === 'requires_action' || status === 'requires_confirmation') {
+      const url = httpsUrl(invoice && invoice.hosted_invoice_url)
+      if (!url) throw new BillingError(FAIL, 502)
+      return { status: 'requires_action', url: url }
+    }
+    if (status === 'requires_payment_method' || status === 'canceled' || (intent && intent.last_payment_error)) {
+      return { status: 'payment_failed' }
+    }
+    return { status: 'ok' }
+  }
   if (status === 'requires_action' || status === 'requires_confirmation') {
     const url = httpsUrl(invoice && invoice.hosted_invoice_url)
     if (!url) throw new BillingError(FAIL, 502)
@@ -150,12 +182,137 @@ function cardFailure(err) {
   return err.code === 'card_declined'
 }
 
+async function trialTier(db, profile, nowMs, discounted) {
+  if (discounted === true) return 'standard'
+  if (betaLockValid(profile, nowMs)) return 'beta'
+  const enabled = await db.rpc('beta_mode_enabled')
+  return enabled === true ? 'beta' : 'standard'
+}
+
+async function endTrialNowFlow(input, profile, customerId, requestedPlan, discounted) {
+  const userId = input.userId
+  let ownClaim = false
+  let claimToken = null
+  try {
+    const subs = await liveSubscriptions(input.stripe, customerId)
+    if (!subs.length) throw new BillingError(NO_TRIAL, 409)
+    if (subs.length !== 1) throw new BillingError(FAIL, 409)
+    const subscription = subs[0]
+    if (subscription.status !== 'trialing') throw new BillingError(NO_TRIAL, 409)
+
+    const item = firstItem(subscription)
+    if (!item || !item.id) throw new BillingError(FAIL, 502)
+    const current = await resolvePricePlan(input.stripe, item.price)
+    const currentPlan = (current && current.plan)
+      || (subscription.metadata && isPlan(subscription.metadata.plan) ? subscription.metadata.plan : null)
+      || (isPlan(profile.membership) ? profile.membership : null)
+    if (!currentPlan) throw new BillingError(FAIL, 502)
+    if (requestedPlan && requestedPlan !== currentPlan) {
+      throw new BillingError('Your current trial plan does not match.', 400)
+    }
+
+    const claim = await input.db.rpc('checkout_claim', { p_profile: userId, p_plan: currentPlan })
+    if (!claim || claim.granted !== true) throw new BillingError(BUSY, 409)
+    ownClaim = true
+    claimToken = claim.token || null
+
+    const saved = savedCancel(subscription)
+    const restoreKey = 'restore-end-trial-' + userId + '-' + (claimToken || subscription.id)
+    let cleared = false
+    let updated
+    try {
+      if (saved) {
+        await input.stripe.subscriptions.update(subscription.id, clearedCancel(saved), {
+          idempotencyKey: 'uncancel-end-trial-' + userId + '-' + (claimToken || subscription.id)
+        })
+        cleared = true
+      }
+      updated = await input.stripe.subscriptions.update(subscription.id, {
+        trial_end: 'now',
+        proration_behavior: 'none',
+        expand: INVOICE_EXPAND
+      }, {
+        idempotencyKey: 'end-trial-' + userId + '-' + (claimToken || subscription.id)
+      })
+    } catch (err) {
+      if (cleared) await restoreSavedCancel(input.stripe, subscription.id, saved, null, restoreKey)
+      if (cardFailure(err)) return { status: 200, body: { status: 'payment_failed' } }
+      throw new BillingError(FAIL, 502)
+    }
+    if (!updated || !updated.id) {
+      if (cleared) await restoreSavedCancel(input.stripe, subscription.id, saved, null, restoreKey)
+      throw new BillingError(FAIL, 502)
+    }
+
+    let invoice
+    let body
+    try {
+      invoice = await invoiceOf(input.stripe, updated)
+      body = resultOf(updated, invoice)
+    } catch (err) {
+      if (cleared) await restoreSavedCancel(input.stripe, subscription.id, saved, updated, restoreKey)
+      throw err
+    }
+
+    if (body.status === 'payment_failed') {
+      if (cleared) await restoreSavedCancel(input.stripe, subscription.id, saved, updated, restoreKey)
+      return { status: 200, body: body }
+    }
+    if (body.status !== 'ok') {
+      return { status: 200, body: body }
+    }
+
+    const paidAmount = invoiceHasPaidAmount(invoice)
+    const currentTier = (current && current.tier)
+      || (subscription.metadata && subscription.metadata.tier)
+      || null
+    const betaEligible = paidAmount && currentTier === 'beta' && !discounted
+    const written = await input.db.rpc('billing_write', {
+      p_profile: userId,
+      p_action: 'grant',
+      p_plan: currentPlan,
+      p_billing_status: 'active',
+      p_customer_id: customerId,
+      p_subscription_id: updated.id,
+      p_period_end: periodEndOf(updated),
+      p_beta: betaEligible,
+      p_trial_ends_at: null
+    })
+    return {
+      status: 200,
+      body: {
+        status: 'ok',
+        membership: currentPlan,
+        billing_status: 'active',
+        beta_locked: Boolean(written && written.beta_locked)
+      }
+    }
+  } catch (err) {
+    if (err instanceof BillingError) throw err
+    throw new BillingError(FAIL, 502)
+  } finally {
+    if (ownClaim) {
+      try {
+        await input.db.rpc('checkout_claim_release', { p_profile: userId, p_token: claimToken })
+      } catch (_releaseErr) {
+        // The claim expires on its own if this release does not land.
+      }
+    }
+  }
+}
+
 export async function changeSubscription(input) {
   assertStripeKeyAllowed(input.secretKey, input.testMode)
   const userId = input.userId
+  const endTrialNow = input.endTrialNow === true
   const plan = String(input.plan || '').trim()
   if (!userId) throw new BillingError('That account was not found.', 401)
-  if (!isPlan(plan)) throw new BillingError('Choose Enthusiast, Trainer, or Master Trainer.', 400)
+  if (!endTrialNow && !isPlan(plan)) {
+    throw new BillingError('Choose Enthusiast, Trainer, or Master Trainer.', 400)
+  }
+  if (endTrialNow && plan && !isPlan(plan)) {
+    throw new BillingError('Choose Enthusiast, Trainer, or Master Trainer.', 400)
+  }
 
   const profile = await input.db.loadProfile(userId)
   if (!profile) throw new BillingError('That account was not found.', 404)
@@ -168,15 +325,17 @@ export async function changeSubscription(input) {
   // The customer id is the one stored for this person. A customer id in the
   // request body is never read.
   const customerId = profile.stripe_customer_id
-  if (!customerId) throw new BillingError(NO_SUB, 409)
+  if (!customerId) throw new BillingError(endTrialNow ? NO_TRIAL : NO_SUB, 409)
 
   const now = typeof input.now === 'function' ? input.now() : Date.now()
   // The allowlisted test account gets no Beta offer and never counts toward
   // the first-100 Beta lock.
   const discounted = !!(await testCoupon(input.db, userId))
-  const offer = await priceOffer(input.db, profile, now, discounted)
-  const tier = offer.tier
-  const lockEligible = offer.lockEligible
+
+  if (endTrialNow) {
+    return endTrialNowFlow(input, profile, customerId, plan, discounted)
+  }
+
   let ownClaim = false
   let claimToken = null
   try {
@@ -186,6 +345,61 @@ export async function changeSubscription(input) {
     const subscription = subs[0]
     const item = firstItem(subscription)
     if (!item || !item.id) throw new BillingError(FAIL, 502)
+
+    // Mid-trial plan switch: allow Trainer <-> Master Trainer ($0, same 14-day clock),
+    // block switching down to Enthusiast while trialing.
+    if (subscription.status === 'trialing') {
+      if (!isTrialPlan(plan)) {
+        throw new BillingError('Cancel your trial first to switch to Enthusiast.', 400)
+      }
+      const current = await resolvePricePlan(input.stripe, item.price)
+      if (current && current.plan === plan) throw new BillingError(SAME, 409)
+      const tier = await trialTier(input.db, profile, now, discounted)
+      const priceId = await priceFor(input.stripe, plan, tier)
+      const currentPrice = item.price && typeof item.price === 'object' ? item.price.id : item.price
+      if (currentPrice === priceId) throw new BillingError(SAME, 409)
+
+      const claim = await input.db.rpc('checkout_claim', { p_profile: userId, p_plan: plan })
+      if (!claim || claim.granted !== true) throw new BillingError(BUSY, 409)
+      ownClaim = true
+      claimToken = claim.token || null
+
+      const quantity = Number(item.quantity) > 0 ? Number(item.quantity) : 1
+      const updated = await input.stripe.subscriptions.update(subscription.id, {
+        items: [{ id: item.id, price: priceId, quantity: quantity }],
+        trial_end: subscription.trial_end,
+        proration_behavior: 'none',
+        metadata: {
+          plan: plan,
+          tier: tier,
+          trial_flow: '1'
+        }
+      }, {
+        idempotencyKey: 'change-' + userId + '-' + (claimToken || priceId)
+      })
+      if (!updated || !updated.id) throw new BillingError(FAIL, 502)
+
+      const effectiveTrialEnd = updated.trial_end || subscription.trial_end
+      const trialEndIso = isoFromUnix(effectiveTrialEnd) || periodEndOf(updated)
+      await syncAppliedSubscription(input.stripe, input.db, input.log, {
+        id: userId,
+        stripe_customer_id: customerId
+      }, Object.assign({}, updated, { status: 'trialing', trial_end: effectiveTrialEnd }), 'change-subscription')
+
+      return {
+        status: 200,
+        body: {
+          status: 'ok',
+          membership: plan,
+          billing_status: 'trialing',
+          trial_ends_at: trialEndIso
+        }
+      }
+    }
+
+    const offer = await priceOffer(input.db, profile, now, discounted)
+    const tier = offer.tier
+    const lockEligible = offer.lockEligible
     const current = await resolvePricePlan(input.stripe, item.price)
     if (current && current.plan === plan) throw new BillingError(SAME, 409)
     const priceId = await priceFor(input.stripe, plan, tier)
