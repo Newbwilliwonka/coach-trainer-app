@@ -1002,3 +1002,100 @@ test('R1-2 end_trial_now reports trial_ended when the invoice payment fails', as
   })
   assert.deepEqual(r2.body, { status: 'payment_failed' })
 })
+
+// ---- Bugbot Round 3 fixes ----
+function stripeErr(statusCode) {
+  const err = new Error('stripe error ' + statusCode)
+  err.statusCode = statusCode
+  return err
+}
+
+test('R3-1 definite 4xx rejection of the Enthusiast trial update releases the fresh claim', async () => {
+  for (const code of [400, 402, 404]) {
+    const stripe = makeStripe({
+      subscriptions: [enthusiastFixture()],
+      paymentMethods: { pm_card_r1: { id: 'pm_card_r1', card: { fingerprint: 'fp_r1' } } },
+      onSubUpdate: async () => { throw stripeErr(code) }
+    })
+    const db = enthusiastDb()
+    await assert.rejects(() => enthusiastTrial(stripe, db), (e) => e.status === 502)
+    assert.equal(db.calls.some((c) => c[0] === 'trial_claim_release'), true, 'released on ' + code)
+    assert.equal(stripe.calls.some((c) => c[0] === 'subscriptions.retrieve'), false, 'no retrieve needed on ' + code)
+  }
+})
+
+test('R3-1 ambiguous failure where retrieve shows the unchanged Enthusiast plan releases the fresh claim', async () => {
+  for (const code of [500, 408, 429, undefined]) {
+    const stripe = makeStripe({
+      subscriptions: [enthusiastFixture()],
+      paymentMethods: { pm_card_r1: { id: 'pm_card_r1', card: { fingerprint: 'fp_r1' } } },
+      onSubUpdate: async () => { throw code ? stripeErr(code) : new Error('network timeout') }
+    })
+    const db = enthusiastDb()
+    await assert.rejects(() => enthusiastTrial(stripe, db), (e) => e.status === 502)
+    assert.equal(stripe.calls.some((c) => c[0] === 'subscriptions.retrieve'), true)
+    assert.equal(db.calls.some((c) => c[0] === 'trial_claim_release'), true, 'released when unchanged ' + code)
+    assert.equal(db.calls.some((c) => c[0] === 'apply_stripe_membership'), false)
+  }
+})
+
+test('R3-1 ambiguous failure where retrieve shows the trial applied keeps the claim and succeeds', async () => {
+  const liveEnd = TRIAL_END_UNIX
+  const stripe = makeStripe({
+    subscriptions: [enthusiastFixture()],
+    paymentMethods: { pm_card_r1: { id: 'pm_card_r1', card: { fingerprint: 'fp_r1' } } },
+    onSubUpdate: async () => { throw stripeErr(503) },
+    subscriptionById: {
+      sub_enth_r1: {
+        id: 'sub_enth_r1', customer: 'cus_enth_r1', status: 'trialing', trial_end: liveEnd,
+        items: { data: [{ id: 'si_enth_r1', price: PRICES.trainer_beta_monthly, quantity: 1 }] },
+        metadata: { trial_flow: '1', plan: 'trainer' }
+      }
+    }
+  })
+  const db = enthusiastDb()
+  const res = await enthusiastTrial(stripe, db)
+  assert.equal(res.status, 200)
+  assert.equal(res.body.started, true)
+  assert.equal(res.body.trial, true)
+  assert.equal(res.body.membership, 'trainer')
+  assert.equal(res.body.trial_ends_at, new Date(liveEnd * 1000).toISOString())
+  assert.equal(db.calls.some((c) => c[0] === 'trial_claim_release'), false)
+  const apply = db.calls.find((c) => c[0] === 'apply_stripe_membership')
+  assert.ok(apply)
+  assert.equal(apply[1].p_billing_status, 'trialing')
+  assert.equal(apply[1].p_trial_ends_at, new Date(liveEnd * 1000).toISOString())
+})
+
+test('R3-1 ambiguous failure where retrieve fails keeps the claim and throws 502', async () => {
+  const stripe = makeStripe({
+    subscriptions: [],
+    paymentMethods: { pm_card_r1: { id: 'pm_card_r1', card: { fingerprint: 'fp_r1' } } },
+    onSubUpdate: async () => { throw new Error('network timeout') }
+  })
+  stripe.subscriptions.list = async () => ({ data: [enthusiastFixture()] })
+  stripe.subscriptions.retrieve = async () => { throw new Error('retrieve down') }
+  const db = enthusiastDb()
+  await assert.rejects(() => enthusiastTrial(stripe, db), (e) => e.status === 502)
+  assert.equal(db.calls.some((c) => c[0] === 'trial_claim_record'), true)
+  assert.equal(db.calls.some((c) => c[0] === 'trial_claim_release'), false)
+  assert.equal(db.calls.some((c) => c[0] === 'apply_stripe_membership'), false)
+})
+
+test('R3-1 ambiguous failure where retrieve shows an unclear changed state keeps the claim', async () => {
+  const stripe = makeStripe({
+    subscriptions: [enthusiastFixture()],
+    paymentMethods: { pm_card_r1: { id: 'pm_card_r1', card: { fingerprint: 'fp_r1' } } },
+    onSubUpdate: async () => { throw stripeErr(500) },
+    subscriptionById: {
+      sub_enth_r1: {
+        id: 'sub_enth_r1', customer: 'cus_enth_r1', status: 'active',
+        items: { data: [{ id: 'si_enth_r1', price: PRICES.trainer_beta_monthly, quantity: 1 }] },
+        metadata: {}
+      }
+    }
+  })
+  const db = enthusiastDb()
+  await assert.rejects(() => enthusiastTrial(stripe, db), (e) => e.status === 502)
+  assert.equal(db.calls.some((c) => c[0] === 'trial_claim_release'), false)
+})

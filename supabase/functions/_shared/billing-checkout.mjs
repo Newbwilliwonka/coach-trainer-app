@@ -417,22 +417,63 @@ async function startTrialFlow(input, profile, plan, now) {
       // A scheduled cancellation must not cut the trial short or stop it converting.
       const savedCancel = savedCancelOf(activeEnthusiastSub)
       if (savedCancel) Object.assign(updateParams, clearedCancelOf(savedCancel))
+      const releaseFreshClaim = async () => {
+        if (!freshClaim) return
+        try {
+          await db.rpc('trial_claim_release', { p_profile: userId, p_subscription_id: activeEnthusiastSub.id })
+        } catch (_releaseErr) {}
+      }
+      const oldPrice = item.price
+      const oldPriceId = typeof oldPrice === 'string' ? oldPrice : (oldPrice && oldPrice.id) || null
       let updated
+      let appliedTrialEndIso = trialEndIso
       try {
         updated = await stripe.subscriptions.update(activeEnthusiastSub.id, updateParams, {
           idempotencyKey: 'enthusiast-trial-' + userId + '-' + activeEnthusiastSub.id + '-' + plan
         })
         if (!updated || !updated.id) throw new BillingError('Checkout could not be started.', 502)
       } catch (updateErr) {
-        // Stripe refused the change, so the paid Enthusiast plan is untouched.
-        // Release only a claim this attempt created, so a retry is not blocked.
-        if (freshClaim) {
-          try {
-            await db.rpc('trial_claim_release', { p_profile: userId, p_subscription_id: activeEnthusiastSub.id })
-          } catch (_releaseErr) {}
+        const code = Number(updateErr && updateErr.statusCode)
+        const definiteRejection = !(updateErr instanceof BillingError)
+          && code >= 400 && code < 500 && code !== 408 && code !== 409 && code !== 429
+        if (definiteRejection) {
+          // Stripe rejected the request, so the paid Enthusiast plan is untouched.
+          await releaseFreshClaim()
+          throw new BillingError('Checkout could not be started.', 502)
         }
-        if (updateErr instanceof BillingError) throw updateErr
-        throw new BillingError('Checkout could not be started.', 502)
+        // Ambiguous failure (timeout, network, 5xx, 408/409/429, empty reply):
+        // ask Stripe what actually happened before touching the claim.
+        let live = null
+        try {
+          live = stripe.subscriptions && stripe.subscriptions.retrieve
+            ? await stripe.subscriptions.retrieve(activeEnthusiastSub.id)
+            : null
+        } catch (_retrieveErr) {
+          live = null
+        }
+        if (!live || !live.id) {
+          // Still unknown. Keep the claim so a webhook can never cancel the paid plan.
+          throw new BillingError('Checkout could not be started.', 502)
+        }
+        const liveItem = firstItem(live)
+        const livePrice = liveItem && liveItem.price
+        const livePriceId = typeof livePrice === 'string' ? livePrice : (livePrice && livePrice.id) || null
+        const liveTrialFlow = !!(live.metadata && live.metadata.trial_flow === '1')
+        const trialApplied = live.status === 'trialing'
+          || (liveTrialFlow && !!livePriceId && livePriceId === priceId)
+        const unchanged = live.status !== 'trialing' && !liveTrialFlow
+          && !!oldPriceId && livePriceId === oldPriceId
+        if (trialApplied) {
+          updated = live
+          const liveEnd = Number(live.trial_end)
+          if (liveEnd && isFinite(liveEnd)) appliedTrialEndIso = new Date(liveEnd * 1000).toISOString()
+        } else if (unchanged) {
+          await releaseFreshClaim()
+          throw new BillingError('Checkout could not be started.', 502)
+        } else {
+          // Changed, but not clearly into this trial. Keep the claim and report failure.
+          throw new BillingError('Checkout could not be started.', 502)
+        }
       }
 
       await db.rpc('apply_stripe_membership', {
@@ -442,9 +483,9 @@ async function startTrialFlow(input, profile, plan, now) {
         p_billing_status: 'trialing',
         p_customer_id: customerId,
         p_subscription_id: updated.id,
-        p_period_end: trialEndIso,
+        p_period_end: appliedTrialEndIso,
         p_checkout_session_id: null,
-        p_trial_ends_at: trialEndIso
+        p_trial_ends_at: appliedTrialEndIso
       })
 
       return {
@@ -453,7 +494,7 @@ async function startTrialFlow(input, profile, plan, now) {
           started: true,
           trial: true,
           membership: plan,
-          trial_ends_at: trialEndIso
+          trial_ends_at: appliedTrialEndIso
         }
       }
     } catch (err) {

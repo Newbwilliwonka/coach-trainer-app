@@ -637,6 +637,25 @@ function baseProfile(extra) {
   assert.strictEqual((await stale.$eval('#settings-plan-line', function (el) { return el.textContent; })).indexOf('2-week free trial'), -1);
   await stale.close();
 
+
+  // R3-2: ended trial locally while profile still says trialing shows "Trial ended", not a monthly price.
+  const endedLine = await open({
+    profile: baseProfile({ membership: 'trainer', billing_status: 'trialing', stripe_customer_id: 'cus_trial', trial_ends_at: '2027-01-04T12:00:00.000Z' }),
+    url: URL + '#/account/settings'
+  });
+  await endedLine.waitForSelector('#trial-end-now');
+  await endedLine.evaluate(function () {
+    window.WBAuth.endTrialNow = function () { return Promise.resolve({ status: 'payment_failed', trial_ended: true }); };
+  });
+  await endedLine.click('#trial-end-now');
+  await endedLine.waitForSelector('#plan-note');
+  await endedLine.waitForFunction(function () { return !document.getElementById('trial-end-now') && !document.getElementById('trial-prompt'); }, { timeout: 5000 });
+  const endedLineText = await endedLine.$eval('#settings-plan-line', function (el) { return el.textContent; });
+  assert.strictEqual(endedLineText, 'Trainer · Trial ended');
+  assert.strictEqual(endedLineText.indexOf('/ month'), -1);
+  assert.ok(await endedLine.$('#account-billing'), 'Manage billing stays available');
+  await endedLine.close();
+
   assert.deepStrictEqual(errs, []);
   console.log('FREE TRIALS UI OK');
   await browser.close();

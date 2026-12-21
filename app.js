@@ -6120,6 +6120,10 @@
       if (trialLine) return trialLine;
       name = tier ? tier.name : 'Trainer';
       detail = '2-week free trial';
+    } else if (profile && profile.billing_status === 'trialing' && trialEndedLocally) {
+      // The trial was ended but the charge failed; never show a monthly price as if it succeeded.
+      name = tier ? tier.name : 'Trainer';
+      detail = 'Trial ended';
     } else if (tier && tier.paysInApp && (paid || activePaid)) {
       name = tier.name;
       var price = window.WBMembership && WBMembership.payable ? WBMembership.payable(tier, chargedBeta(profile)) : null;
