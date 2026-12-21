@@ -40,7 +40,7 @@ const authed = withSupabase({ auth: 'user', cors: 'disabled' }, async (req, ctx)
           loadProfile: async function (id: string) {
             const { data, error } = await ctx.supabaseAdmin
               .from('profiles')
-              .select('stripe_customer_id, access_approved')
+              .select('stripe_customer_id, access_approved, banned_at')
               .eq('id', id)
               .maybeSingle()
             if (error) throw new BillingError('The billing page could not be opened.', 500)

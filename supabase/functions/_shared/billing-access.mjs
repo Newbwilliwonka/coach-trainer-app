@@ -13,6 +13,7 @@ export async function approvalRemoved(db) {
 // While approval is required, an account that is not approved is blocked.
 // Once approval is removed, anyone signed in may check out or manage billing.
 export function waitingForApproval(profile, removed) {
+  if (profile && profile.banned_at != null) return true
   if (removed === true) return false
   return !profile || profile.access_approved !== true
 }
