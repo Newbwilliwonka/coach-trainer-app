@@ -148,9 +148,11 @@
   function previewTag() {
     return '<span class="tag" id="pv-not-tracked">Preview, not tracked</span>';
   }
+  var failedFacePaths = {};
   function facePath(person) {
     if (!person || person.manual || person.source === 'manual') return '';
-    return String(person.avatarPath || person.avatar_path || '');
+    var path = String(person.avatarPath || person.avatar_path || '');
+    return path && failedFacePaths[path] ? '' : path;
   }
   function faceHtml(person) {
     var C = model();
@@ -195,6 +197,9 @@
     var node = img && img.parentNode;
     if (!node || !node.classList || !node.classList.contains('c-ava')) return;
     var letters = node.getAttribute('data-avatar-fallback') || '';
+    var path = node.getAttribute('data-avatar-path') || '';
+    if (path) failedFacePaths[path] = 1;
+    node.removeAttribute('data-avatar-path');
     if (node.classList) node.classList.remove('has-photo');
     node.textContent = letters;
   }
@@ -215,8 +220,28 @@
   }
   function paintFaces(scope) {
     if (!scope) return;
+    dropFailedFaces(scope);
     if (root.WBProfile && WBProfile.fillAvatars) WBProfile.fillAvatars(scope);
     bindFaceErrors(scope);
+  }
+  function dropFailedFaces(scope) {
+    if (!scope.querySelectorAll) return;
+    Array.prototype.forEach.call(scope.querySelectorAll('.c-ava[data-avatar-path]'), function (node) {
+      var path = node.getAttribute('data-avatar-path') || '';
+      if (!path || !failedFacePaths[path]) return;
+      var letters = node.getAttribute('data-avatar-fallback') || '';
+      node.removeAttribute('data-avatar-path');
+      node.classList.remove('has-photo');
+      node.textContent = letters;
+    });
+  }
+  // Avatar URLs finished signing: fill the circles in place so an active drag is never interrupted.
+  function refreshFaces(expectedMode) {
+    if (!ctx || !ctx.app) return;
+    if (expectedMode && mode !== expectedMode) return;
+    paintFaces(ctx.app);
+    var ghost = document.querySelector('.wb-ghost.wb-face-ghost');
+    if (ghost) paintFaces(ghost);
   }
   function warmFaces() {
     if (!root.WBProfile || !WBProfile.warmAvatars) return Promise.resolve();
@@ -1161,6 +1186,7 @@
     if (running) catchUp(true);
   }
   function restore(snap) {
+    failedFacePaths = {};
     doc = snap.doc;
     if (doc && doc.format !== 'list' && snap.view === 'list') doc.format = 'list';
     assigned = snap.assigned || {};
@@ -1181,7 +1207,7 @@
       if (state.done) return showSummary();
       if (played && clockApi()) clockApi().lockScreen();
       paint();
-      warmFaces().then(function () { if (ctx && mode === 'live') paint(); });
+      warmFaces().then(function () { refreshFaces('live'); });
       if (running) kick();
       return;
     }
@@ -1191,7 +1217,7 @@
     played = false;
     ownerId = '';
     paint();
-    warmFaces().then(function () { if (ctx && mode === 'place') paint(); });
+    warmFaces().then(function () { refreshFaces('place'); });
   }
   function ensureRunner() {
     if (sessionReady) return sessionReady;
@@ -1265,6 +1291,7 @@
     });
   }
   function beginPlace(opened, clients, viewer) {
+    failedFacePaths = {};
     doc = opened.value;
     doc.clients = clients || [];
     viewerKey = viewer ? model().personKey(viewer) : '';
@@ -1279,7 +1306,7 @@
     formError = '';
     placeSeq = 1;
     paint();
-    warmFaces().then(function () { if (ctx && mode === 'place') paint(); });
+    warmFaces().then(function () { refreshFaces('place'); });
   }
   function guestData(row) {
     var data = row && (row.circuit_data || row.circuitData);
@@ -1442,6 +1469,7 @@
     ownerId = '';
     sessionReady = null;
     tracking = true;
+    failedFacePaths = {};
   }
   function back() {
     if (!ctx) return false;

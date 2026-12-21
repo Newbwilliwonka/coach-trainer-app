@@ -102,6 +102,75 @@ async function stubTrainer(page) {
   }, { trainer: TRAINER, ada: ADA, ben: BEN, cy: CY }, PIXEL, BROKEN, circuitRow(GRID, 'grid'), circuitRow(LIST, 'list'));
 }
 
+// Avatar signing is held until the test releases it, so a drag can start before photos arrive.
+async function stubSlowTrainer(page) {
+  await page.evaluateOnNewDocument(function (ids, pixel, grid) {
+    var current;
+    var known = {};
+    var urls = {};
+    var waiting = [];
+    window.__releaseAvatars = function () {
+      var list = waiting;
+      waiting = [];
+      list.forEach(function (fn) { fn(); });
+    };
+    function patch(api) {
+      if (!api || api.__slowFaceStub) return api;
+      api.__slowFaceStub = true;
+      api.TURNSTILE_SITE_KEY = '';
+      api.session = function () {
+        return Promise.resolve({ user: { id: ids.trainer, email: 'coach@example.com' } });
+      };
+      api.profile = function () {
+        return Promise.resolve({
+          id: ids.trainer,
+          email: 'coach@example.com',
+          membership: 'master_trainer',
+          intended_plan: 'master_trainer',
+          display_name: 'Coach Lee'
+        });
+      };
+      api.navBadges = function () { return Promise.resolve({ messages: 0, hub: 0, tracking: 0 }); };
+      api.trainerRequestCount = function () { return Promise.resolve(0); };
+      api.roster = function () {
+        return Promise.resolve({
+          role: 'trainer',
+          clients: [
+            { id: ids.ada, name: 'Ada Client', avatarPath: 'ada/avatar.jpg' },
+            { id: ids.ben, name: 'Ben Ortiz', avatarPath: '' }
+          ]
+        });
+      };
+      api.circuits = function () { return Promise.resolve([grid]); };
+      api.shareSetting = function () { return Promise.resolve({ on: true, enthusiast: true, linked: false }); };
+      api.myConnection = function () { return Promise.resolve(null); };
+      api.programEntries = function () { return Promise.resolve([]); };
+      api.programEntriesFor = function () { return Promise.resolve([]); };
+      api.circuitGuestPlacements = function () { return Promise.resolve([]); };
+      api.circuitSaveRun = function () { return Promise.resolve({ ok: true }); };
+      api.avatarUrl = function (path) {
+        path = String(path || '');
+        return new Promise(function (resolve) {
+          waiting.push(function () {
+            known[path] = 1;
+            urls[path] = path === 'ada/avatar.jpg' ? pixel : '';
+            resolve(urls[path]);
+          });
+        });
+      };
+      api.avatarUrlSync = function (path) { return urls[String(path || '')] || ''; };
+      api.avatarKnown = function (path) { return !!known[String(path || '')]; };
+      return api;
+    }
+    Object.defineProperty(window, 'WBAuth', {
+      configurable: true,
+      enumerable: true,
+      get: function () { return current; },
+      set: function (value) { current = patch(value); }
+    });
+  }, { trainer: TRAINER, ada: ADA, ben: BEN }, PIXEL, circuitRow(GRID, 'grid'));
+}
+
 async function stubGuest(page, photo) {
   await page.evaluateOnNewDocument(function (ids, pixel, withPhoto, grid) {
     var current;
@@ -348,6 +417,85 @@ async function dragTo(page, fromSel, toSel) {
   assert.ok(benSum && benSum.text === 'BO' && !benSum.photo);
   assert.ok(cySum && cySum.text === 'CB' && !cySum.photo && !cySum.broken);
   assert.ok(walkSum && walkSum.manual && !walkSum.photo);
+
+  // A broken photo that fell back to initials stays as initials after later repaints.
+  const cyChip = '#circuit-clients [aria-label="Cy Broken"]';
+  const fresh = await browser.newPage();
+  fresh.on('pageerror', function (err) { errors.push('fresh ' + err); });
+  fresh.on('dialog', function (dialog) { if (dialog.type() === 'prompt') dialog.accept('Walk-in'); else dialog.accept(); });
+  await fresh.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+  await stubTrainer(fresh);
+  await fresh.goto(URL + '#/circuits/' + GRID + '/run', { waitUntil: 'domcontentloaded' });
+  await fresh.waitForSelector(cyChip + ' .c-ava');
+  await fresh.waitForFunction(function (sel) {
+    var ava = document.querySelector(sel + ' .c-ava');
+    return ava && !ava.querySelector('img') && (ava.textContent || '').replace(/\s+/g, '') === 'CB';
+  }, {}, cyChip);
+  const cyFailed = await fresh.$eval(cyChip + ' .c-ava', function (ava) {
+    return { path: ava.getAttribute('data-avatar-path'), html: ava.innerHTML };
+  });
+  assert.strictEqual(cyFailed.path, null, 'failed bubble drops data-avatar-path');
+  // Repaint in place, then force a full board redraw by adding a walk-in.
+  await fresh.evaluate(function () {
+    if (window.WBProfile && WBProfile.fillAvatars) WBProfile.fillAvatars(document.getElementById('app'));
+  });
+  await new Promise(function (r) { setTimeout(r, 300); });
+  await fresh.click('[data-act=manual-open]');
+  await fresh.waitForSelector('#circuit-clients [aria-label="Walk-in"]');
+  await new Promise(function (r) { setTimeout(r, 500); });
+  const cyAfter = await faceState(fresh, cyChip);
+  assert.strictEqual(cyAfter.html.indexOf('<img'), -1, 'failed photo is not put back after a repaint');
+  assert.strictEqual(cyAfter.text, 'CB', 'failed photo keeps initials after a repaint');
+  const cyPathAfter = await fresh.$eval(cyChip + ' .c-ava', function (ava) { return ava.getAttribute('data-avatar-path'); });
+  assert.strictEqual(cyPathAfter, null);
+
+  // Photos finishing while a client is being dragged must not rebuild the board or drop the drag.
+  const slow = await browser.newPage();
+  slow.on('pageerror', function (err) { errors.push('slow ' + err); });
+  slow.on('dialog', function (dialog) { dialog.accept(); });
+  await slow.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+  await stubSlowTrainer(slow);
+  await slow.goto(URL + '#/circuits/' + GRID + '/run', { waitUntil: 'domcontentloaded' });
+  await slow.waitForSelector('#circuit-clients [aria-label="Ada Client"]');
+  await slow.waitForSelector('#circuit-board [data-station="st_face01ab"]');
+  await new Promise(function (r) { setTimeout(r, 300); });
+  const adaBefore = await faceState(slow, '#circuit-clients [aria-label="Ada Client"]');
+  assert.strictEqual(adaBefore.photo, false, 'Ada photo is still pending before release');
+  await slow.evaluate(function () {
+    window.__adaChip = document.querySelector('#circuit-clients [aria-label="Ada Client"]');
+    window.__board = document.getElementById('circuit-board');
+    window.__live = document.getElementById('circuit-live');
+  });
+  await dragTo(slow, '#circuit-clients [aria-label="Ada Client"]', '#circuit-board [data-station="st_face01ab"]');
+  await slow.waitForSelector('.wb-ghost.wb-face-ghost');
+  assert.strictEqual(await slow.evaluate(function () { return document.body.classList.contains('is-face-drag'); }), true);
+  await slow.evaluate(function () { window.__releaseAvatars(); });
+  await new Promise(function (r) { setTimeout(r, 800); });
+  const during = await slow.evaluate(function () {
+    var chip = document.querySelector('#circuit-clients [aria-label="Ada Client"]');
+    var img = chip && chip.querySelector('.c-ava img');
+    var ghostImg = document.querySelector('.wb-ghost.wb-face-ghost .c-ava img');
+    return {
+      sameChip: chip === window.__adaChip && chip.isConnected,
+      sameBoard: document.getElementById('circuit-board') === window.__board,
+      sameLive: document.getElementById('circuit-live') === window.__live,
+      dragging: document.body.classList.contains('is-face-drag'),
+      dim: !!(chip && chip.classList.contains('is-dim')),
+      ghost: !!document.querySelector('.wb-ghost.wb-face-ghost'),
+      chipPhoto: !!(img && img.complete && img.naturalWidth > 0),
+      ghostPhoto: !!(ghostImg && ghostImg.complete && ghostImg.naturalWidth > 0)
+    };
+  });
+  assert.strictEqual(during.sameChip, true, 'board is not rebuilt when photos arrive mid-drag');
+  assert.strictEqual(during.sameBoard, true, 'board node survives photos arriving mid-drag');
+  assert.strictEqual(during.sameLive, true, 'circuit view survives photos arriving mid-drag');
+  assert.strictEqual(during.dragging, true, 'is-face-drag stays while photos arrive');
+  assert.strictEqual(during.dim, true, 'dragged chip stays dimmed while photos arrive');
+  assert.strictEqual(during.ghost, true, 'drag ghost stays while photos arrive');
+  assert.strictEqual(during.chipPhoto, true, 'Ada photo fills in place while dragging');
+  await slow.mouse.up();
+  await slow.waitForSelector('#circuit-board [data-station="st_face01ab"] [aria-label="Ada Client"]');
+  await waitPhoto(slow, '#circuit-board [aria-label="Ada Client"]');
 
   const list = await browser.newPage();
   list.on('pageerror', function (err) { errors.push('list ' + err); });
