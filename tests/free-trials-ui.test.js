@@ -656,6 +656,24 @@ function baseProfile(extra) {
   assert.ok(await endedLine.$('#account-billing'), 'Manage billing stays available');
   await endedLine.close();
 
+
+  // R4: ended trial locally with a scheduled cancel_at still reads exactly "Trainer · Trial ended" (no Ends date).
+  const endedCancel = await open({
+    profile: baseProfile({ membership: 'trainer', billing_status: 'trialing', stripe_customer_id: 'cus_trial', trial_ends_at: '2027-01-04T12:00:00.000Z', cancel_at: '2027-02-01T12:00:00.000Z' }),
+    url: URL + '#/account/settings'
+  });
+  await endedCancel.waitForSelector('#trial-end-now');
+  await endedCancel.evaluate(function () {
+    window.WBAuth.endTrialNow = function () { return Promise.resolve({ status: 'payment_failed', trial_ended: true }); };
+  });
+  await endedCancel.click('#trial-end-now');
+  await endedCancel.waitForSelector('#plan-note');
+  await endedCancel.waitForFunction(function () { return !document.getElementById('trial-end-now') && !document.getElementById('trial-prompt'); }, { timeout: 5000 });
+  const endedCancelText = await endedCancel.$eval('#settings-plan-line', function (el) { return el.textContent; });
+  assert.strictEqual(endedCancelText, 'Trainer · Trial ended');
+  assert.strictEqual(endedCancelText.indexOf('Ends'), -1);
+  await endedCancel.close();
+
   assert.deepStrictEqual(errs, []);
   console.log('FREE TRIALS UI OK');
   await browser.close();
