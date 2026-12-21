@@ -6547,7 +6547,8 @@
     busy: false,
     error: '',
     emailNote: '',
-    searchTimer: 0
+    searchTimer: 0,
+    loadSeq: 0
   };
   function ruleByNumber(n) {
     n = Number(n) || 1;
@@ -6791,6 +6792,7 @@
     return h;
   }
   function onModerationSearch(value) {
+    modState.loadSeq += 1;
     modState.search = String(value || '');
     modState.selectedId = '';
     modState.detail = null;
@@ -6827,15 +6829,16 @@
   }
   function loadModerationMember(id) {
     if (!id || !WBAuth.adminModerationHistory) return;
+    var seq = ++modState.loadSeq;
     WBAuth.adminModerationHistory(id).then(function (data) {
-      if (hashPage() !== 'admin') return;
+      if (seq !== modState.loadSeq || hashPage() !== 'admin') return;
       modState.selectedId = id;
       modState.detail = data || null;
       modState.form = '';
       modState.error = '';
       paintModeration();
     }, function (err) {
-      if (hashPage() !== 'admin') return;
+      if (seq !== modState.loadSeq || hashPage() !== 'admin') return;
       modState.error = (err && err.message) || 'Could not load that member.';
       paintModeration();
     });
@@ -6887,6 +6890,7 @@
     if (!btn || btn.disabled) return false;
     var action = btn.getAttribute('data-mod');
     if (action === 'change') {
+      modState.loadSeq += 1;
       modState.selectedId = '';
       modState.detail = null;
       modState.form = '';

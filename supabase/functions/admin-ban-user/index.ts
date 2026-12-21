@@ -145,7 +145,7 @@ async function cancelSubscriptionNow(stripe: Stripe, subId: string): Promise<boo
     await stripe.subscriptions.cancel(
       subId,
       { prorate: false, invoice_now: false },
-      { idempotencyKey: 'admin-ban-' + subId },
+      { idempotencyKey: 'admin-ban-' + subId + '-' + crypto.randomUUID() },
     )
     return true
   } catch (err: unknown) {
@@ -294,7 +294,6 @@ const authed = withSupabase({ auth: 'user', cors: 'disabled' }, async (req, ctx)
       .update({
         banned_at: null,
         ban_reason: null,
-        access_approved: true,
         plan_end_email_kind: nextEmailKind,
       })
       .eq('id', targetId)
@@ -388,7 +387,6 @@ const authed = withSupabase({ auth: 'user', cors: 'disabled' }, async (req, ctx)
   const profilePatch: Record<string, unknown> = {
     banned_at: bannedAt,
     ban_reason: reason,
-    access_approved: false,
     listed: false,
     beta_locked: false,
     muted_until: null,

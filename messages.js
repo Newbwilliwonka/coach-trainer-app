@@ -186,6 +186,7 @@
   }
   function stop() {
     saveDraftFromDom();
+    mutedUntil = null;
     if (ctx && ctx.titleEl) ctx.titleEl.classList.remove('title-system');
     openId = '';
     gen += 1;
@@ -367,7 +368,8 @@
     var seq = listSeq;
     var myGen = gen;
     data = data || {};
-    mutedUntil = data.mutedUntil || mutedUntil;
+    // Always take the fresh server value so an unmute (null) clears the banner.
+    mutedUntil = data.mutedUntil || null;
     var threads = (data.threads || []).slice();
     threads.sort(function (a, b) {
       var as = a && (a.system || isSystemThread(a.id)) ? 0 : 1;
