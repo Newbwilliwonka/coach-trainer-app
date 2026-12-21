@@ -57,9 +57,9 @@ function pageOk(html, title, otherHref, otherLabel) {
   assert.ok(html.indexOf('Effective November 30, 2026') !== -1);
   assert.ok(html.indexOf('See also our <a href="' + otherHref + '">' + otherLabel + '</a>') !== -1);
   assert.ok(html.indexOf('Kinisi Athletics LLC') !== -1);
-  assert.ok(html.indexOf('30 N Gould St Ste N') !== -1);
-  assert.ok(html.indexOf('Sheridan, WY 82801') !== -1);
   assert.ok(html.indexOf('href="mailto:support@coachtrainerapp.com"') !== -1);
+  assert.strictEqual(html.indexOf('30 N Gould'), -1);
+  assert.strictEqual(html.indexOf('Sheridan, WY 82801'), -1);
   assert.strictEqual(html.indexOf('legal-who'), -1);
   assert.ok(html.indexOf('class="legal-toc"') !== -1);
   var h1At = html.indexOf('<h1>');
@@ -73,7 +73,7 @@ function pageOk(html, title, otherHref, otherLabel) {
   assert.ok(contactAt > firstH2);
   var contact = html.slice(contactAt, contactAt + 700);
   assert.ok(contact.indexOf('class="legal-contact"') !== -1);
-  assert.ok(contact.indexOf('Kinisi Athletics LLC<br>30 N Gould St Ste N, Sheridan, WY 82801') !== -1);
+  assert.ok(contact.indexOf('Kinisi Athletics LLC<br><a href="mailto:support@coachtrainerapp.com">support@coachtrainerapp.com</a>') !== -1);
   assert.ok(contact.indexOf('mailto:support@coachtrainerapp.com') !== -1);
   assert.strictEqual(html.indexOf('Draft for review'), -1);
   assert.strictEqual(html.toLowerCase().indexOf('checklist'), -1);
@@ -103,11 +103,14 @@ assert.ok(guidelines.indexOf('Welcome! To keep Coach Trainer App helpful, welcom
   '7. Follow moderator guidance.',
   'Admins and moderators help keep Coach Trainer App running smoothly. If they ask you to edit or remove a post or step back from an argument, please respect their request. If you disagree with a decision, reach out privately through the Feedback button rather than arguing in Trainer Hub.',
   'Minor issues usually start with a friendly reminder or warning. Repeated or severe violations (such as harassment, scams, or sharing private information) may result in a temporary mute or a permanent ban.',
-  'Kinisi Athletics LLC<br>30 N Gould St Ste N, Sheridan, WY 82801',
-  'mailto:support@coachtrainerapp.com'
+  'Kinisi Athletics LLC<br><a href="mailto:support@coachtrainerapp.com">support@coachtrainerapp.com</a>',
 ].forEach(function (line) {
   assert.ok(guidelines.indexOf(line) !== -1, line);
 });
+assert.ok(guidelines.indexOf('mailto:support@coachtrainerapp.com') !== -1);
+assert.ok(guidelines.indexOf('Kinisi Athletics LLC') !== -1);
+assert.strictEqual(guidelines.indexOf('30 N Gould'), -1);
+assert.strictEqual(guidelines.indexOf('Sheridan, WY 82801'), -1);
 assert.strictEqual(guidelines.toLowerCase().indexOf('hate' + ' speech'), -1);
 assert.strictEqual(guidelines.indexOf('supabase.js'), -1);
 assert.strictEqual(guidelines.indexOf('app.js'), -1);
