@@ -1,11 +1,12 @@
 // Hosted Checkout for a signed-in person (approved, while approval is still on).
-// The browser sends a plan id only. Price ids are resolved here by lookup key.
+// The browser sends a plan id (and optional trial: true). Price ids are resolved here by lookup key.
 // Do not deploy until William says so. No Stripe key belongs in this file.
 import { withSupabase } from 'npm:@supabase/server@1'
 import { bridgeServiceRole } from '../_shared/stripe-env.ts'
 import { readStripeEnv, stripeClient } from '../_shared/stripe-client.ts'
 import { BillingError, publicMessage, safeLog } from '../_shared/billing-guard.mjs'
 import { createCheckoutSession, planFromBody } from '../_shared/billing-checkout.mjs'
+import { trialFromBody } from '../_shared/trial-utils.mjs'
 import { applyCors, preflightResponse } from '../_shared/billing-cors.mjs'
 
 bridgeServiceRole()
@@ -45,6 +46,7 @@ const authed = withSupabase({ auth: 'user', cors: 'disabled' }, async (req, ctx)
         userId: userId,
         email: ctx.userClaims && ctx.userClaims.email,
         plan: planFromBody(body),
+        trial: trialFromBody(body),
         log: function (fields: Record<string, string>) {
           safeLog(function (safe: Record<string, string>) { console.log(JSON.stringify(safe)) }, fields)
         },
@@ -64,7 +66,7 @@ const authed = withSupabase({ auth: 'user', cors: 'disabled' }, async (req, ctx)
           loadProfile: async function (id: string) {
             const { data, error } = await admin
               .from('profiles')
-              .select('id, access_approved, banned_at, beta_locked, plan_ended_at, stripe_customer_id, complimentary, stripe_subscription_id, billing_status')
+              .select('id, email, membership, access_approved, banned_at, beta_locked, plan_ended_at, stripe_customer_id, complimentary, stripe_subscription_id, billing_status, had_trainer_tier, trial_ends_at, trial_rejected_at')
               .eq('id', id)
               .maybeSingle()
             if (error) throw new BillingError('Checkout could not be started.', 500)

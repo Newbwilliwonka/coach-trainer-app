@@ -1,5 +1,5 @@
-// In-app plan change for the signed-in person's own Stripe subscription.
-// The browser sends a plan id only. Do not deploy until William says so.
+// In-app plan change (and "End trial & pay now") for the signed-in person's own Stripe subscription.
+// The browser sends a plan id and/or end_trial_now: true. Do not deploy until William says so.
 // No Stripe key belongs in this file.
 import { withSupabase } from 'npm:@supabase/server@1'
 import { bridgeServiceRole } from '../_shared/stripe-env.ts'
@@ -7,6 +7,7 @@ import { readStripeEnv, stripeClient } from '../_shared/stripe-client.ts'
 import { BillingError, publicMessage } from '../_shared/billing-guard.mjs'
 import { changeSubscription } from '../_shared/billing-change.mjs'
 import { planFromBody } from '../_shared/billing-checkout.mjs'
+import { endTrialNowFromBody } from '../_shared/trial-utils.mjs'
 import { applyCors, preflightResponse } from '../_shared/billing-cors.mjs'
 
 bridgeServiceRole()
@@ -45,6 +46,7 @@ const authed = withSupabase({ auth: 'user', cors: 'disabled' }, async (req, ctx)
         testMode: env.testMode,
         userId: userId,
         plan: planFromBody(body),
+        endTrialNow: endTrialNowFromBody(body),
         db: {
           approvalRemoved: async function () {
             // public.approval_removed() is false until the approval switch is turned on.
@@ -60,7 +62,7 @@ const authed = withSupabase({ auth: 'user', cors: 'disabled' }, async (req, ctx)
           loadProfile: async function (id: string) {
             const { data, error } = await admin
               .from('profiles')
-              .select('id, access_approved, banned_at, beta_locked, plan_ended_at, stripe_customer_id, complimentary')
+              .select('id, access_approved, banned_at, beta_locked, plan_ended_at, stripe_customer_id, complimentary, billing_status, trial_ends_at, membership')
               .eq('id', id)
               .maybeSingle()
             if (error) throw new BillingError('That plan could not be changed.', 500)

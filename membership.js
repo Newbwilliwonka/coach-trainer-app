@@ -218,6 +218,16 @@
     var d = new Date(ms);
     return 'Ends ' + months[d.getUTCMonth()] + ' ' + d.getUTCDate();
   }
+  function isTrialPlan(id) {
+    return id === 'trainer' || id === 'master_trainer';
+  }
+  function trialStatusLine(profile, now) {
+    if (!profile || profile.billing_status !== 'trialing') return '';
+    var t = tier(profile.membership);
+    if (!t || !isTrialPlan(t.id)) return '';
+    var ends = planEndsLabel(profile.trial_ends_at, now);
+    return t.name + ' · 2-week free trial' + (ends ? ' · ' + ends : '');
+  }
 
   var api = {
     NONE: NONE,
@@ -233,6 +243,8 @@
     activePaidPlan: activePaidPlan,
     dataHoldLine: dataHoldLine,
     planEndsLabel: planEndsLabel,
+    isTrialPlan: isTrialPlan,
+    trialStatusLine: trialStatusLine,
     HOLD_LINE: HOLD_LINE
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

@@ -102,7 +102,7 @@ begin
   if locked then raise exception 'the other account was locked'; end if;
 
   if has_function_privilege('authenticated', 'public.checkout_claim(uuid, text)', 'execute')
-     or has_function_privilege('anon', 'public.billing_write(uuid, text, text, text, text, text, timestamp with time zone, boolean)', 'execute')
+     or has_function_privilege('anon', 'public.billing_write(uuid, text, text, text, text, text, timestamp with time zone, boolean, timestamp with time zone)', 'execute')
      or has_function_privilege('authenticated', 'public.keep_paid_subscription(uuid, text, text, text, text, timestamp with time zone)', 'execute') then
     raise exception 'a signed-in person can claim Checkout or write billing';
   end if;
@@ -111,7 +111,7 @@ begin
     raise exception 'Checkout claim release has the wrong grants';
   end if;
   if not has_function_privilege('service_role', 'public.checkout_claim(uuid, text)', 'execute')
-     or not has_function_privilege('service_role', 'public.billing_write(uuid, text, text, text, text, text, timestamp with time zone, boolean)', 'execute')
+     or not has_function_privilege('service_role', 'public.billing_write(uuid, text, text, text, text, text, timestamp with time zone, boolean, timestamp with time zone)', 'execute')
      or not has_function_privilege('service_role', 'public.keep_paid_subscription(uuid, text, text, text, text, timestamp with time zone)', 'execute') then
     raise exception 'service role cannot claim Checkout or write billing';
   end if;

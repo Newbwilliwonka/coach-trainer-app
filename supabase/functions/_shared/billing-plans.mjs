@@ -22,6 +22,8 @@ export const PLANS = ['enthusiast', 'trainer', 'master_trainer']
 
 export const SUCCESS_URL = 'https://coachtrainerapp.com/#/account?checkout=success'
 export const CANCEL_URL = 'https://coachtrainerapp.com/#/subscriptions?checkout=cancel'
+export const TRIAL_SUCCESS_URL = 'https://coachtrainerapp.com/#/account?checkout=success&trial=1'
+export const TRIAL_CANCEL_URL = 'https://coachtrainerapp.com/?trial=1&checkout=cancel'
 export const PORTAL_RETURN_URL = 'https://coachtrainerapp.com/#/account'
 
 // Stable label so test and live Checkout can be compared. The last 8 letters

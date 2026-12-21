@@ -5,10 +5,21 @@ import {
   CANCEL_URL,
   INTEGRATION_ID,
   SUCCESS_URL,
+  TRIAL_CANCEL_URL,
+  TRIAL_SUCCESS_URL,
   betaLockValid,
   isPlan,
   lookupKey
 } from './billing-plans.mjs'
+import { resolvePricePlan } from './billing-price.mjs'
+import {
+  TRIAL_ALREADY_USED_CODE,
+  TRIAL_ALREADY_USED_MESSAGE,
+  TRIAL_DAYS,
+  isTrialPlan,
+  normalizeTrialEmail,
+  subscriptionCardFingerprint
+} from './trial-utils.mjs'
 
 const OPEN_SUBSCRIPTION = { active: true, trialing: true }
 const RECENT_SECONDS = 30 * 60
@@ -91,15 +102,18 @@ async function listOpen(stripe, customerId) {
   return rows
 }
 
-function sameOffer(session, plan, tier, lockEligible, discounted) {
+function sameOffer(session, plan, tier, lockEligible, discounted, isTrial) {
   const meta = (session && session.metadata) || {}
   // A session with no plan metadata cannot be proven to match this offer.
   if (!meta.plan) return false
   if (meta.plan !== plan) return false
+  if ((meta.trial_flow === '1') !== (isTrial === true)) return false
   if ((meta.test_discount === 'true') !== (discounted === true)) return false
   if (meta.tier && meta.tier !== tier) return false
-  const flag = lockEligible ? 'true' : 'false'
-  if (meta.lock_eligible && meta.lock_eligible !== flag) return false
+  if (!isTrial) {
+    const flag = lockEligible ? 'true' : 'false'
+    if (meta.lock_eligible && meta.lock_eligible !== flag) return false
+  }
   return true
 }
 
@@ -178,12 +192,12 @@ function sleep(ms) {
   return new Promise(function (resolve) { setTimeout(resolve, ms) })
 }
 
-async function waitForOffer(stripe, customerId, plan, tier, lockEligible, step, limit, discounted) {
+async function waitForOffer(stripe, customerId, plan, tier, lockEligible, step, limit, discounted, isTrial) {
   const started = Date.now()
   do {
     const open = byCreated(await listOpen(stripe, customerId))
     for (let i = 0; i < open.length; i++) {
-      if (sameOffer(open[i], plan, tier, lockEligible, discounted) && open[i].url) return open[i].url
+      if (sameOffer(open[i], plan, tier, lockEligible, discounted, isTrial) && open[i].url) return open[i].url
     }
     if (Date.now() - started >= limit) return null
     await sleep(step)
@@ -214,6 +228,38 @@ async function keepEarliest(stripe, rows) {
   return keep
 }
 
+function firstItem(subscription) {
+  const items = subscription && subscription.items && subscription.items.data
+  return (items && items[0]) || null
+}
+
+function trialAlreadyUsedResponse() {
+  return {
+    status: 409,
+    body: {
+      error: TRIAL_ALREADY_USED_MESSAGE,
+      code: TRIAL_ALREADY_USED_CODE
+    }
+  }
+}
+
+async function trialTier(db, profile, nowMs, discounted) {
+  if (discounted === true) return 'standard'
+  if (betaLockValid(profile, nowMs)) return 'beta'
+  const enabled = await db.rpc('beta_mode_enabled')
+  return enabled === true ? 'beta' : 'standard'
+}
+
+async function subscriptionPlan(stripe, sub) {
+  const item = firstItem(sub)
+  if (item && item.price) {
+    const parsed = await resolvePricePlan(stripe, item.price)
+    if (parsed && parsed.plan) return parsed.plan
+  }
+  const metaPlan = sub && sub.metadata && String(sub.metadata.plan || '').trim().toLowerCase()
+  return isPlan(metaPlan) ? metaPlan : null
+}
+
 export function planFromBody(body) {
   if (!body || typeof body !== 'object') return ''
   const plan = body.plan
@@ -240,14 +286,355 @@ export async function priceOffer(db, profile, nowMs, discounted) {
   }
 }
 
+// Scheduled cancellation shapes, same as change-subscription.
+function savedCancelOf(subscription) {
+  if (subscription && subscription.cancel_at_period_end === true) return { cancel_at_period_end: true }
+  const at = subscription && Number(subscription.cancel_at)
+  if (at && isFinite(at)) return { cancel_at: at }
+  return null
+}
+
+function clearedCancelOf(saved) {
+  if (saved.cancel_at_period_end === true) return { cancel_at_period_end: false }
+  return { cancel_at: '' }
+}
+
+async function startTrialFlow(input, profile, plan, now) {
+  const stripe = input.stripe
+  const db = input.db
+  const userId = input.userId
+
+  if (!isTrialPlan(plan)) {
+    throw new BillingError('Free trials are available for Trainer and Master Trainer plans.', 400)
+  }
+  if (profile.had_trainer_tier === true
+      || profile.membership === 'trainer'
+      || profile.membership === 'master_trainer') {
+    return trialAlreadyUsedResponse()
+  }
+
+  const emailNormalized = normalizeTrialEmail(profile.email || input.email || '')
+  if (!emailNormalized) {
+    throw new BillingError('Checkout could not be started.', 400)
+  }
+
+  const emailCheck = await db.rpc('trial_claim_check', {
+    p_email_normalized: emailNormalized,
+    p_card_fingerprint: null
+  })
+  if (emailCheck && emailCheck.used === true) {
+    return trialAlreadyUsedResponse()
+  }
+
+  // Inspect existing Stripe subscription history when customer exists.
+  let activeEnthusiastSub = null
+  if (profile.stripe_customer_id && stripe.subscriptions && stripe.subscriptions.list) {
+    const listed = await stripe.subscriptions.list({
+      customer: profile.stripe_customer_id,
+      status: 'all',
+      limit: 100
+    })
+    const subs = rowsOf(listed)
+    for (let i = 0; i < subs.length; i++) {
+      const sub = subs[i]
+      if (!sub) continue
+      const subPlan = await subscriptionPlan(stripe, sub)
+      if (subPlan === 'trainer' || subPlan === 'master_trainer') {
+        return trialAlreadyUsedResponse()
+      }
+      if (sub.trial_end || (sub.metadata && sub.metadata.trial_flow === '1')) {
+        return trialAlreadyUsedResponse()
+      }
+      if (sub.status === 'active' && subPlan === 'enthusiast' && !activeEnthusiastSub) {
+        activeEnthusiastSub = sub
+      }
+    }
+  }
+
+  const coupon = await testCoupon(db, userId)
+  const discounted = !!coupon
+  const tier = await trialTier(db, profile, now, discounted)
+  const timing = waitTiming(input)
+
+  // Path A: Existing paid Enthusiast upgrades directly into the 14-day trial
+  // on their existing subscription (no double-billing).
+  if (activeEnthusiastSub) {
+    const customerId = profile.stripe_customer_id
+    const item = firstItem(activeEnthusiastSub)
+    if (!item || !item.id) throw new BillingError('Checkout could not be started.', 502)
+
+    const fingerprint = await subscriptionCardFingerprint(stripe, activeEnthusiastSub, customerId)
+    const cardCheck = await db.rpc('trial_claim_check', {
+      p_email_normalized: emailNormalized,
+      p_card_fingerprint: fingerprint
+    })
+    if (cardCheck && cardCheck.used === true) {
+      return trialAlreadyUsedResponse()
+    }
+
+    let ownClaim = false
+    let claimToken = null
+    try {
+      const claim = await db.rpc('checkout_claim', { p_profile: userId, p_plan: plan })
+      if (!claim || claim.granted !== true) throw new BillingError(STARTING, 409)
+      ownClaim = true
+      claimToken = claim.token || null
+
+      const priceId = await priceFor(stripe, plan, tier)
+      const trialEndUnix = Math.floor(now / 1000) + TRIAL_DAYS * 86400
+      const trialEndIso = new Date(trialEndUnix * 1000).toISOString()
+
+      const quantity = Number(item.quantity) > 0 ? Number(item.quantity) : 1
+
+      // Reserve the one-per-person/card claim BEFORE changing the paid subscription,
+      // so no webhook can see this subscription trialing without its claim and
+      // cancel it as a repeat trial.
+      const recorded = await db.rpc('trial_claim_record', {
+        p_profile: userId,
+        p_email_normalized: emailNormalized,
+        p_card_fingerprint: fingerprint,
+        p_customer_id: customerId,
+        p_subscription_id: activeEnthusiastSub.id,
+        p_plan: plan
+      })
+      if (!recorded || recorded.claimed !== true) {
+        return trialAlreadyUsedResponse()
+      }
+      const freshClaim = recorded.idempotent !== true
+
+      const updateParams = {
+        items: [{ id: item.id, price: priceId, quantity: quantity }],
+        trial_end: trialEndUnix,
+        proration_behavior: 'none',
+        metadata: {
+          user_id: userId,
+          supabase_user_id: userId,
+          plan: plan,
+          tier: tier,
+          trial_flow: '1'
+        }
+      }
+      // A scheduled cancellation must not cut the trial short or stop it converting.
+      const savedCancel = savedCancelOf(activeEnthusiastSub)
+      if (savedCancel) Object.assign(updateParams, clearedCancelOf(savedCancel))
+      const releaseFreshClaim = async () => {
+        if (!freshClaim) return
+        try {
+          await db.rpc('trial_claim_release', { p_profile: userId, p_subscription_id: activeEnthusiastSub.id })
+        } catch (_releaseErr) {}
+      }
+      const oldPrice = item.price
+      const oldPriceId = typeof oldPrice === 'string' ? oldPrice : (oldPrice && oldPrice.id) || null
+      let updated
+      let appliedTrialEndIso = trialEndIso
+      try {
+        updated = await stripe.subscriptions.update(activeEnthusiastSub.id, updateParams, {
+          idempotencyKey: 'enthusiast-trial-' + userId + '-' + activeEnthusiastSub.id + '-' + plan
+        })
+        if (!updated || !updated.id) throw new BillingError('Checkout could not be started.', 502)
+      } catch (updateErr) {
+        const code = Number(updateErr && updateErr.statusCode)
+        const definiteRejection = !(updateErr instanceof BillingError)
+          && code >= 400 && code < 500 && code !== 408 && code !== 409 && code !== 429
+        if (definiteRejection) {
+          // Stripe rejected the request, so the paid Enthusiast plan is untouched.
+          await releaseFreshClaim()
+          throw new BillingError('Checkout could not be started.', 502)
+        }
+        // Ambiguous failure (timeout, network, 5xx, 408/409/429, empty reply):
+        // ask Stripe what actually happened before touching the claim.
+        let live = null
+        try {
+          live = stripe.subscriptions && stripe.subscriptions.retrieve
+            ? await stripe.subscriptions.retrieve(activeEnthusiastSub.id)
+            : null
+        } catch (_retrieveErr) {
+          live = null
+        }
+        if (!live || !live.id) {
+          // Still unknown. Keep the claim so a webhook can never cancel the paid plan.
+          throw new BillingError('Checkout could not be started.', 502)
+        }
+        const liveItem = firstItem(live)
+        const livePrice = liveItem && liveItem.price
+        const livePriceId = typeof livePrice === 'string' ? livePrice : (livePrice && livePrice.id) || null
+        const liveTrialFlow = !!(live.metadata && live.metadata.trial_flow === '1')
+        const trialApplied = live.status === 'trialing'
+          || (liveTrialFlow && !!livePriceId && livePriceId === priceId)
+        const unchanged = live.status !== 'trialing' && !liveTrialFlow
+          && !!oldPriceId && livePriceId === oldPriceId
+        if (trialApplied) {
+          updated = live
+          const liveEnd = Number(live.trial_end)
+          if (liveEnd && isFinite(liveEnd)) appliedTrialEndIso = new Date(liveEnd * 1000).toISOString()
+        } else if (unchanged) {
+          await releaseFreshClaim()
+          throw new BillingError('Checkout could not be started.', 502)
+        } else {
+          // Changed, but not clearly into this trial. Keep the claim and report failure.
+          throw new BillingError('Checkout could not be started.', 502)
+        }
+      }
+
+      await db.rpc('apply_stripe_membership', {
+        p_profile: userId,
+        p_action: 'grant',
+        p_plan: plan,
+        p_billing_status: 'trialing',
+        p_customer_id: customerId,
+        p_subscription_id: updated.id,
+        p_period_end: appliedTrialEndIso,
+        p_checkout_session_id: null,
+        p_trial_ends_at: appliedTrialEndIso
+      })
+
+      return {
+        status: 200,
+        body: {
+          started: true,
+          trial: true,
+          membership: plan,
+          trial_ends_at: appliedTrialEndIso
+        }
+      }
+    } catch (err) {
+      if (err instanceof BillingError) throw err
+      throw new BillingError('Checkout could not be started.', 502)
+    } finally {
+      if (ownClaim) {
+        try {
+          await db.rpc('checkout_claim_release', { p_profile: userId, p_token: claimToken })
+        } catch (_releaseErr) {
+          // The claim expires on its own if this release does not land.
+        }
+      }
+    }
+  }
+
+  // Path B: New / Free Client / no active subscription -> Hosted Stripe Checkout
+  // with card-only payment_method_types and 14-day trial_period_days.
+  if (OPEN_SUBSCRIPTION[profile.billing_status]) {
+    throw new BillingError(ALREADY, 409)
+  }
+
+  let ownClaim = false
+  let claimToken = null
+  try {
+    const price = await priceFor(stripe, plan, tier)
+    const customer = await customerFor(stripe, db, profile, userId, profile.email || input.email)
+    if (await payingAlready(stripe, customer, now)) {
+      throw new BillingError(ALREADY, 409)
+    }
+
+    let claim = await db.rpc('checkout_claim', { p_profile: userId, p_plan: plan })
+    if (!claim || claim.granted !== true) {
+      const heldPlan = claim && claim.plan
+      if (heldPlan && heldPlan !== plan) {
+        claim = await pollClaim(db, userId, plan, timing.step, timing.limit)
+        if (!claim || claim.granted !== true) throw new BillingError(STARTING, 409)
+        ownClaim = true
+        claimToken = claim.token || null
+      } else {
+        const waiting = await waitForOffer(stripe, customer, plan, tier, false, timing.step, timing.limit, discounted, true)
+        if (waiting) return { status: 200, body: { url: waiting } }
+        throw new BillingError(STARTING, 409)
+      }
+    } else {
+      ownClaim = true
+      claimToken = claim.token || null
+    }
+
+    let open = await listOpen(stripe, customer)
+    const same = []
+    const other = []
+    for (let i = 0; i < open.length; i++) {
+      if (sameOffer(open[i], plan, tier, false, discounted, true)) same.push(open[i])
+      else other.push(open[i])
+    }
+    if (same.length) {
+      for (let i = 0; i < other.length; i++) await expireIfOpen(stripe, other[i])
+      const kept = await keepEarliest(stripe, same)
+      if (!kept || !kept.url) throw new BillingError('Checkout could not be started.', 502)
+      return { status: 200, body: { url: kept.url } }
+    }
+    for (let i = 0; i < other.length; i++) await expireIfOpen(stripe, other[i])
+
+    const metadata = {
+      user_id: userId,
+      plan: plan,
+      tier: tier,
+      trial_flow: '1'
+    }
+    if (discounted) metadata.test_discount = 'true'
+    const subscriptionMetadata = {
+      user_id: userId,
+      supabase_user_id: userId,
+      plan: plan,
+      tier: tier,
+      trial_flow: '1'
+    }
+    if (discounted) subscriptionMetadata.test_discount = 'true'
+
+    const params = {
+      mode: 'subscription',
+      customer: customer,
+      client_reference_id: userId,
+      payment_method_types: ['card'],
+      payment_method_collection: 'always',
+      line_items: [{ price: price, quantity: 1 }],
+      success_url: TRIAL_SUCCESS_URL,
+      cancel_url: TRIAL_CANCEL_URL,
+      integration_identifier: INTEGRATION_ID,
+      managed_payments: { enabled: false },
+      metadata: metadata,
+      subscription_data: {
+        trial_period_days: TRIAL_DAYS,
+        metadata: subscriptionMetadata
+      }
+    }
+    if (discounted) params.discounts = [{ coupon: coupon }]
+
+    const session = await stripe.checkout.sessions.create(params)
+    if (!session || !session.id || !session.url) throw new BillingError('Checkout could not be started.', 502)
+    open = await listOpen(stripe, customer)
+    if (session.status !== 'complete') {
+      let seen = false
+      for (let i = 0; i < open.length; i++) if (open[i].id === session.id) seen = true
+      if (!seen) open.push(session)
+    }
+    const kept = await keepEarliest(stripe, open)
+    const url = kept && kept.url ? kept.url : session.url
+    if (!url) throw new BillingError('Checkout could not be started.', 502)
+    return { status: 200, body: { url: url } }
+  } catch (err) {
+    if (err instanceof BillingError) throw err
+    throw new BillingError('Checkout could not be started.', 502)
+  } finally {
+    if (ownClaim) {
+      try {
+        await db.rpc('checkout_claim_release', { p_profile: userId, p_token: claimToken })
+      } catch (_releaseErr) {
+        // The claim expires on its own if this release does not land.
+      }
+    }
+  }
+}
+
 export async function createCheckoutSession(input) {
   const stripe = input.stripe
   const db = input.db
   const userId = input.userId
   const plan = String(input.plan || '').trim()
+  const isTrial = input.trial === true
   assertStripeKeyAllowed(input.secretKey, input.testMode)
   if (!userId) throw new BillingError('That account was not found.', 401)
-  if (!isPlan(plan)) throw new BillingError('Choose Enthusiast, Trainer, or Master Trainer.', 400)
+  if (isTrial) {
+    if (!isTrialPlan(plan)) {
+      throw new BillingError('Free trials are available for Trainer and Master Trainer plans.', 400)
+    }
+  } else {
+    if (!isPlan(plan)) throw new BillingError('Choose Enthusiast, Trainer, or Master Trainer.', 400)
+  }
 
   const profile = await db.loadProfile(userId)
   if (!profile) throw new BillingError('That account was not found.', 404)
@@ -257,11 +644,16 @@ export async function createCheckoutSession(input) {
   if (profile.complimentary === true) {
     throw new BillingError('This account keeps its current plan. Checkout is not used.', 403)
   }
+
+  const now = typeof input.now === 'function' ? input.now() : Date.now()
+  if (isTrial) {
+    return startTrialFlow(input, profile, plan, now)
+  }
+
   if (OPEN_SUBSCRIPTION[profile.billing_status]) {
     throw new BillingError('You already have a subscription. Use Manage billing to change it.', 409)
   }
 
-  const now = typeof input.now === 'function' ? input.now() : Date.now()
   // The private test discount is only for an allowlisted test account. A
   // discounted checkout gets no Beta offer and never counts toward the
   // first-100 Beta lock, so it is decided before the offer is priced.
@@ -290,7 +682,7 @@ export async function createCheckoutSession(input) {
         ownClaim = true
         claimToken = claim.token || null
       } else {
-        const waiting = await waitForOffer(stripe, customer, plan, tier, lockEligible, timing.step, timing.limit, discounted)
+        const waiting = await waitForOffer(stripe, customer, plan, tier, lockEligible, timing.step, timing.limit, discounted, false)
         if (waiting) return { status: 200, body: { url: waiting } }
         throw new BillingError(STARTING, 409)
       }
@@ -303,7 +695,7 @@ export async function createCheckoutSession(input) {
     const same = []
     const other = []
     for (let i = 0; i < open.length; i++) {
-      if (sameOffer(open[i], plan, tier, lockEligible, discounted)) same.push(open[i])
+      if (sameOffer(open[i], plan, tier, lockEligible, discounted, false)) same.push(open[i])
       else other.push(open[i])
     }
     if (same.length) {

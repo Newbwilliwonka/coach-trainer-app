@@ -1,6 +1,12 @@
 import { BillingError, assertStripeKeyAllowed, safeLog } from './billing-guard.mjs'
 import { priceRef, resolvePricePlan } from './billing-price.mjs'
-import { planLabel, sendPlanEmail } from './plan-end-email.mjs'
+import { planLabel, sendPlanEmail, sendTrialEndingEmail } from './plan-end-email.mjs'
+import {
+  cardFingerprintFromPaymentMethod,
+  isTrialPlan,
+  normalizeTrialEmail,
+  subscriptionCardFingerprint
+} from './trial-utils.mjs'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
@@ -34,11 +40,16 @@ function pendingCancelIso(subscription) {
 }
 
 function billingStatus(status) {
-  if (status === 'active' || status === 'past_due' || status === 'unpaid' || status === 'canceled' || status === 'incomplete') {
+  if (status === 'active' || status === 'trialing' || status === 'past_due' || status === 'unpaid' || status === 'canceled' || status === 'incomplete') {
     return status
   }
   if (status === 'incomplete_expired') return 'canceled'
   return null
+}
+
+function trialEndIsoOf(subscription) {
+  if (!subscription || subscription.status !== 'trialing') return null
+  return isoFromUnix(subscription.trial_end) || periodEndOf(subscription)
 }
 
 function metaUser(meta) {
@@ -65,11 +76,125 @@ function lockEligibleOf(invoice, subscription) {
   return false
 }
 
-// A $0 invoice (the private 100%-off test discount) never takes a first-100
-// Beta seat. A missing total is not treated as $0.
+// A $0 invoice (the private 100%-off test discount or $0 trial start) never
+// takes a first-100 Beta seat. A missing total is not treated as $0.
 function freeInvoice(invoice) {
   const total = invoice && invoice.total
   return typeof total === 'number' && total <= 0
+}
+
+function zeroPaidInvoice(invoice) {
+  if (invoice && typeof invoice.amount_paid === 'number' && invoice.amount_paid <= 0) return true
+  return freeInvoice(invoice)
+}
+
+function isTrialFlow(invoice, subscription) {
+  const parent = invoice && invoice.parent && invoice.parent.subscription_details
+  const sources = [
+    parent && parent.metadata,
+    subscription && typeof subscription === 'object' ? subscription.metadata : null
+  ]
+  for (let i = 0; i < sources.length; i++) {
+    if (sources[i] && (sources[i].trial_flow === '1' || flagOn(sources[i].trial_flow))) return true
+  }
+  return false
+}
+
+function testDiscountOf(invoice, subscription) {
+  const parent = invoice && invoice.parent && invoice.parent.subscription_details
+  const sources = [
+    parent && parent.metadata,
+    subscription && typeof subscription === 'object' ? subscription.metadata : null
+  ]
+  for (let i = 0; i < sources.length; i++) {
+    if (sources[i] && flagOn(sources[i].test_discount)) return true
+  }
+  return false
+}
+
+async function extractTrialCardFingerprint(stripe, subscription, checkoutSession, fallbackCustomerId) {
+  const fromSub = await subscriptionCardFingerprint(stripe, subscription, null)
+  if (fromSub) return fromSub
+  if (checkoutSession && checkoutSession.setup_intent) {
+    let si = checkoutSession.setup_intent
+    if (typeof si === 'string' && stripe && stripe.setupIntents && stripe.setupIntents.retrieve) {
+      try {
+        si = await stripe.setupIntents.retrieve(si)
+      } catch (_err) {
+        si = null
+      }
+    }
+    if (si && typeof si === 'object' && si.payment_method) {
+      const fromSi = await cardFingerprintFromPaymentMethod(stripe, si.payment_method)
+      if (fromSi) return fromSi
+    }
+  }
+  const customerId = fallbackCustomerId || idOf(subscription && subscription.customer)
+  if (customerId) {
+    return subscriptionCardFingerprint(stripe, null, customerId)
+  }
+  return null
+}
+
+async function cancelRepeatTrial(stripe, subId) {
+  if (!subId || !stripe || !stripe.subscriptions || !stripe.subscriptions.cancel) return
+  try {
+    await stripe.subscriptions.cancel(subId, {}, { idempotencyKey: 'trial-repeat-cancel/' + subId })
+  } catch (err) {
+    const text = String(err && err.message || '')
+    if (/already canceled|no such subscription/i.test(text) || (err && err.code === 'resource_missing')) return
+    throw err
+  }
+}
+
+async function handleTrialStart(stripe, db, log, row, subscription, eventType, checkoutSession) {
+  if (!row || !subscription || subscription.status !== 'trialing') return { handled: false }
+  const parsed = await parsedPrice(stripe, subscriptionPrice(subscription))
+  const metaPlan = subscription.metadata && String(subscription.metadata.plan || '').trim().toLowerCase()
+  const plan = (parsed && parsed.plan) || (isTrialPlan(metaPlan) ? metaPlan : null)
+  if (!plan || !isTrialPlan(plan)) return { handled: false }
+
+  const customerId = idOf(subscription.customer) || row.stripe_customer_id
+  const fingerprint = await extractTrialCardFingerprint(stripe, subscription, checkoutSession, customerId)
+  const emailNormalized = normalizeTrialEmail(row.email)
+  const claim = await db.rpc('trial_claim_record', {
+    p_profile: row.id,
+    p_email_normalized: emailNormalized,
+    p_card_fingerprint: fingerprint,
+    p_customer_id: customerId,
+    p_subscription_id: subscription.id,
+    p_plan: plan
+  })
+
+  if (claim && claim.claimed === false) {
+    await cancelRepeatTrial(stripe, subscription.id)
+    await db.rpc('trial_mark_rejected', { p_profile: row.id })
+    safeLog(log, {
+      event_type: eventType,
+      customer_id: customerId,
+      subscription_id: subscription.id,
+      result: 'trial_rejected',
+      note: String(claim.reason || 'repeat')
+    })
+    return { handled: true, rejected: true }
+  }
+
+  const trialEndsAt = trialEndIsoOf(subscription)
+  const written = await billingWrite(db, {
+    p_profile: row.id,
+    p_action: 'grant',
+    p_plan: plan,
+    p_billing_status: 'trialing',
+    p_customer_id: customerId,
+    p_subscription_id: subscription.id,
+    p_period_end: periodEndOf(subscription),
+    p_beta: false,
+    p_trial_ends_at: trialEndsAt
+  })
+  if (written && written.duplicate === true) {
+    await settleDuplicate(stripe, db, log, row.id, written, plan, row.stripe_customer_id || customerId, periodEndOf(subscription), eventType)
+  }
+  return { handled: true, rejected: false, written: written }
 }
 
 function subscriptionPrice(subscription) {
@@ -864,6 +989,13 @@ async function dispatch(stripe, db, event, log, mail) {
     const checkoutCustomer = row.stripe_customer_id || idOf(object.customer)
     if (paidSub && await handleRecordedSubscription(stripe, db, log, profile, paidSub, checkoutCustomer, type)) return
     if (paidSub && await rejectCanceledIncoming(stripe, db, log, row, paidSub, checkoutCustomer, type)) return
+    if (paidSub && object.metadata && object.metadata.trial_flow === '1' && stripe && stripe.subscriptions && stripe.subscriptions.retrieve) {
+      const loadedSub = await stripe.subscriptions.retrieve(paidSub)
+      if (loadedSub && loadedSub.status === 'trialing') {
+        const trialRes = await handleTrialStart(stripe, db, log, row, loadedSub, type, object)
+        if (trialRes.handled) return
+      }
+    }
     try {
       const written = await billingWrite(db, {
         p_profile: profile,
@@ -901,6 +1033,10 @@ async function dispatch(stripe, db, event, log, mail) {
     if (status === 'incomplete' || status === 'canceled') return
     if (await handleRecordedSubscription(stripe, db, log, row.id, object.id, row.stripe_customer_id || idOf(object.customer), type)) return
     if (await rejectCanceledIncoming(stripe, db, log, row, object.id, row.stripe_customer_id || idOf(object.customer), type)) return
+    if (object.status === 'trialing') {
+      const trialRes = await handleTrialStart(stripe, db, log, row, object, type, null)
+      if (trialRes.handled) return
+    }
     const written = await billingWrite(db, {
       p_profile: row.id,
       p_action: 'attach',
@@ -949,6 +1085,15 @@ async function dispatch(stripe, db, event, log, mail) {
       }
       return
     }
+    if (object.status === 'trialing') {
+      const trialRes = await handleTrialStart(stripe, db, log, row, object, type, null)
+      if (trialRes.handled) {
+        if (!trialRes.rejected && !(trialRes.written && trialRes.written.duplicate === true)) {
+          await rememberCancel(db, row.id, object)
+        }
+        return
+      }
+    }
     const scheduled = hadScheduledCancel(row, object)
     const deferClear = object.status === 'canceled' && sameStoredSubscription(row, object.id)
     const written = await syncAppliedSubscription(stripe, db, log, row, object, type, deferClear ? { skipRememberCancel: true } : null)
@@ -972,6 +1117,8 @@ async function dispatch(stripe, db, event, log, mail) {
     const row = await billingRow(db, idOf(object.customer), userId)
     if (!row) throw new BillingError('That account was not found.', 500)
     if (!row.stripe_subscription_id || row.stripe_subscription_id !== object.id) return
+    // Repeat-card rejected trials never start the 14-day purge timer or send a plan-ended email.
+    if (row.trial_rejected_at != null && row.billing_status !== 'active') return
     const endedAt = object.ended_at ? isoFromUnix(object.ended_at) : null
     const refunded = await subscriptionRefunded(db, object.id)
     const scheduled = refunded ? false : hadScheduledCancel(row, object)
@@ -981,6 +1128,68 @@ async function dispatch(stripe, db, event, log, mail) {
       return
     }
     await clearThenNotify(db, mail, row, object.id, await planEndedDecision(db, row, written, scheduled))
+    return
+  }
+
+  if (type === 'customer.subscription.trial_will_end') {
+    const userId = metaUser(object.metadata)
+    const row = await billingRow(db, idOf(object.customer), userId)
+    if (!row) return
+    let live = object
+    if (object.id && stripe && stripe.subscriptions && stripe.subscriptions.retrieve) {
+      try {
+        const fetched = await stripe.subscriptions.retrieve(object.id)
+        if (fetched) live = fetched
+      } catch (_err) {
+        live = object
+      }
+    }
+    if (live.status !== 'trialing'
+        || live.cancel_at_period_end === true
+        || live.cancel_at != null
+        || row.complimentary === true
+        || row.banned_at != null
+        || deletingAccount(row)) {
+      safeLog(log, {
+        event_type: type,
+        customer_id: idOf(live.customer) || row.stripe_customer_id,
+        subscription_id: live.id,
+        result: 'trial_ending_email_skipped'
+      })
+      return
+    }
+    const items = live.items && live.items.data
+    const item = items && items[0]
+    let priceObj = item && item.price
+    if (typeof priceObj === 'string' && stripe && stripe.prices && stripe.prices.retrieve) {
+      try {
+        priceObj = await stripe.prices.retrieve(priceObj)
+      } catch (_err) {
+        priceObj = item && item.price
+      }
+    }
+    const parsed = await parsedPrice(stripe, priceRef(priceObj))
+    const planName = (parsed && parsed.plan) || (live.metadata && live.metadata.plan) || row.membership
+    const unitAmount = priceObj && typeof priceObj === 'object' ? priceObj.unit_amount : null
+    const currency = priceObj && typeof priceObj === 'object' ? priceObj.currency : 'usd'
+    const trialEndIso = isoFromUnix(live.trial_end) || periodEndOf(live)
+    const sent = await sendTrialEndingEmail({
+      profile: row,
+      planName: planName,
+      unitAmount: unitAmount,
+      currency: currency,
+      trialEndIso: trialEndIso,
+      apiKey: mail && mail.apiKey,
+      fetch: mail && mail.fetch,
+      sent: mail && mail.sent
+    })
+    safeLog(log, {
+      event_type: type,
+      customer_id: idOf(live.customer) || row.stripe_customer_id,
+      subscription_id: live.id,
+      result: sent.result,
+      note: sent.note
+    })
     return
   }
 
@@ -1007,12 +1216,28 @@ async function dispatch(stripe, db, event, log, mail) {
     const paidCustomer = row.stripe_customer_id || idOf(object.customer)
     if (paidSubId && await handleRecordedSubscription(stripe, db, log, profile, paidSubId, paidCustomer, type)) return
     if (paidSubId && await rejectCanceledIncoming(stripe, db, log, row, paidSubId, paidCustomer, type)) return
+    if (!periodSource && paidSubId && stripe && stripe.subscriptions && stripe.subscriptions.retrieve
+        && (zeroPaidInvoice(object) || row.billing_status === 'trialing')) {
+      try {
+        periodSource = await stripe.subscriptions.retrieve(paidSubId)
+      } catch (_err) {
+        // Proceed with invoice data if retrieval fails.
+      }
+    }
+    // A $0 trial-start invoice (or any invoice while the subscription is still
+    // trialing) must never promote the profile to active or take a first-100 seat.
+    if (periodSource && periodSource.status === 'trialing') {
+      return
+    }
     const parsed = await parsedPrice(stripe, choice.ref)
     if (!parsed || !parsed.plan) throw new BillingError('Checkout could not be started.', 500)
     const period = linePeriodEnd(choice.line)
       || subscriptionPeriodEnd(periodSource)
       || isoFromUnix(object.period_end)
     const customerId = idOf(object.customer)
+    const isZero = zeroPaidInvoice(object)
+    const trialPaymentEligible = (isTrialFlow(object, periodSource) || row.billing_status === 'trialing')
+      && !testDiscountOf(object, periodSource)
     const written = await billingWrite(db, {
       p_profile: profile,
       p_action: 'grant',
@@ -1020,7 +1245,7 @@ async function dispatch(stripe, db, event, log, mail) {
       p_customer_id: customerId,
       p_subscription_id: paidSubId,
       p_period_end: period,
-      p_beta: parsed.tier === 'beta' && lockEligibleOf(object, periodSource) && !freeInvoice(object)
+      p_beta: parsed.tier === 'beta' && (lockEligibleOf(object, periodSource) || trialPaymentEligible) && !isZero
     })
     if (written && written.refunded === true) return
     const payer = row.stripe_customer_id || customerId
@@ -1103,12 +1328,12 @@ async function dispatch(stripe, db, event, log, mail) {
 export async function syncAppliedSubscription(stripe, db, log, row, subscription, eventType, options) {
   if (!row || !subscription) return null
   const status = billingStatus(subscription.status)
-  const parsed = !subscription.pending_update && status === 'active'
+  const parsed = !subscription.pending_update && (status === 'active' || status === 'trialing')
     ? await parsedPrice(stripe, subscriptionPrice(subscription))
     : null
   const plan = parsed ? parsed.plan : null
   const periodEnd = periodEndOf(subscription)
-  const written = await billingWrite(db, {
+  const args = {
     p_profile: row.id,
     p_action: 'sync',
     p_plan: plan,
@@ -1116,7 +1341,11 @@ export async function syncAppliedSubscription(stripe, db, log, row, subscription
     p_customer_id: idOf(subscription.customer),
     p_subscription_id: subscription.id,
     p_period_end: periodEnd
-  })
+  }
+  if (status === 'trialing') {
+    args.p_trial_ends_at = trialEndIsoOf(subscription)
+  }
+  const written = await billingWrite(db, args)
   if (written && written.refunded === true) return written
   if (!(written && written.duplicate === true) && !(options && options.skipRememberCancel === true)) {
     await rememberCancel(db, row.id, subscription)
