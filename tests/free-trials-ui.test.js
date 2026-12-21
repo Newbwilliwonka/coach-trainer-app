@@ -594,6 +594,49 @@ function baseProfile(extra) {
   assert.strictEqual(await stillActive.$eval('#plan-note', function (el) { return el.textContent; }), "Your payment didn't go through. Your trial is still active.");
   await stillActive.close();
 
+
+  // R2-3: an Enthusiast still active (trial grant not landed) keeps the activating notice.
+  const enthPending = await open({
+    profile: baseProfile({ membership: 'enthusiast', intended_plan: 'enthusiast', billing_status: 'active', stripe_customer_id: 'cus_e' }),
+    url: URL + '#/account?checkout=success&trial=1'
+  });
+  await enthPending.waitForSelector('#checkout-note');
+  assert.strictEqual(await enthPending.$eval('#checkout-note', function (el) { return el.textContent; }), 'Your 2-week free trial is activating.');
+  await enthPending.close();
+
+  const canceledPending = await open({
+    profile: baseProfile({ membership: 'none', billing_status: 'canceled', stripe_customer_id: 'cus_c' }),
+    url: URL + '#/account?checkout=success&trial=1'
+  });
+  await canceledPending.waitForSelector('#checkout-note');
+  assert.strictEqual(await canceledPending.$eval('#checkout-note', function (el) { return el.textContent; }), 'Your 2-week free trial is activating.');
+  await canceledPending.close();
+
+  const converted = await open({
+    profile: baseProfile({ membership: 'trainer', billing_status: 'active', stripe_customer_id: 'cus_t' }),
+    url: URL + '#/account?checkout=success&trial=1'
+  });
+  await converted.waitForSelector('#account-card');
+  await new Promise(function (resolve) { setTimeout(resolve, 1000); });
+  assert.strictEqual(await converted.$('#checkout-note'), null);
+  await converted.close();
+
+  // R2-4: ended-trial refresh removes the trial prompt even while the profile still says trialing.
+  const stale = await open({
+    profile: baseProfile({ membership: 'trainer', billing_status: 'trialing', stripe_customer_id: 'cus_trial', trial_ends_at: '2027-01-04T12:00:00.000Z' }),
+    url: URL + '#/account/settings'
+  });
+  await stale.waitForSelector('#trial-end-now');
+  await stale.evaluate(function () {
+    window.WBAuth.endTrialNow = function () { return Promise.resolve({ status: 'payment_failed', trial_ended: true }); };
+  });
+  await stale.click('#trial-end-now');
+  await stale.waitForSelector('#plan-note');
+  await stale.waitForFunction(function () { return !document.getElementById('trial-end-now') && !document.getElementById('trial-prompt'); }, { timeout: 5000 });
+  assert.ok((await stale.$eval('#plan-note', function (el) { return el.textContent; })).indexOf('Your trial has ended') !== -1);
+  assert.strictEqual((await stale.$eval('#settings-plan-line', function (el) { return el.textContent; })).indexOf('2-week free trial'), -1);
+  await stale.close();
+
   assert.deepStrictEqual(errs, []);
   console.log('FREE TRIALS UI OK');
   await browser.close();

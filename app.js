@@ -302,8 +302,12 @@
   function trialReturnSettled(profile) {
     if (!profile) return false;
     if (profile.trial_rejected_at) return true;
-    var status = profile.billing_status;
-    return status === 'trialing' || status === 'active' || status === 'past_due' || status === 'unpaid' || status === 'canceled';
+    if (profile.billing_status === 'trialing') return true;
+    // A converted trial is a paid Trainer / Master Trainer plan. Other statuses
+    // (Enthusiast still active, a returning customer's canceled plan) can be the
+    // state before the trial grant lands, so activation is still pending.
+    var m = profile.membership;
+    return profile.billing_status === 'active' && (m === 'trainer' || m === 'master_trainer');
   }
   function checkoutNotice(page, profile) {
     var value = hashParam('checkout');
@@ -6111,7 +6115,7 @@
     } else if (tier && tier.id === 'free_client') {
       name = tier.name;
       detail = 'Free';
-    } else if (profile && profile.billing_status === 'trialing' && window.WBMembership && WBMembership.trialStatusLine) {
+    } else if (profile && profile.billing_status === 'trialing' && !trialEndedLocally && window.WBMembership && WBMembership.trialStatusLine) {
       var trialLine = WBMembership.trialStatusLine(profile);
       if (trialLine) return trialLine;
       name = tier ? tier.name : 'Trainer';
@@ -6161,7 +6165,7 @@
     var h = '<div class="settings-page" id="account-settings">';
     h += settingsRow('settings-plan', 'book', 'Plan', planStatusLine(profile),
       '<a href="#/subscriptions" id="settings-upgrade" class="settings-upgrade">Change subscription</a>', 'div');
-    if (profile && profile.billing_status === 'trialing') h += trialPromptHtml();
+    if (profile && profile.billing_status === 'trialing' && !trialEndedLocally) h += trialPromptHtml();
     h += settingsRow('settings-appearance', 'sun', 'Appearance', 'Switch between light and dark mode', soonPill(), 'div');
     if (stripePaid(profile)) {
       h += settingsRow('account-billing', 'money', 'Manage billing', 'Payment method, invoices, and plan billing',
@@ -6241,6 +6245,7 @@
   }
   function drawAccountSettings(profile) {
     if (!accountSettingsPage()) return;
+    if (profile && profile.billing_status !== 'trialing') trialEndedLocally = false;
     titleEl.textContent = 'Account settings';
     backBtn.hidden = false;
     if (profile) cachedProfile = profile;
@@ -6290,7 +6295,7 @@
         showTrialPayError(trialEnded
           ? "Your payment didn't go through. Your trial has ended."
           : "Your payment didn't go through. Your trial is still active.");
-        if (trialEnded) refreshEndedTrialSettings();
+        if (trialEnded) { trialEndedLocally = true; refreshEndedTrialSettings(); }
         return;
       }
       if (out.status === 'requires_action') {
@@ -6322,12 +6327,12 @@
   }
   // After a failed "End trial & pay now" charge the trial is already over, so
   // reload Account settings to show the plan as it is now.
+  var trialEndedLocally = false;
   function refreshEndedTrialSettings() {
     var read = WBAuth.profile ? WBAuth.profile() : Promise.resolve(null);
     Promise.resolve(read).then(function (fresh) {
       if (!fresh || !accountSettingsPage()) return;
       noteProfile(fresh);
-      if (fresh.billing_status === 'trialing') return;
       var note = document.getElementById('plan-note');
       var html = note ? note.outerHTML : '';
       drawAccountSettings(fresh);

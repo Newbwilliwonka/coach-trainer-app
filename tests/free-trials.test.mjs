@@ -902,7 +902,7 @@ function enthusiastTrial(stripe, db) {
   return createCheckoutSession({ stripe, db, secretKey: 'sk_test_1', testMode: true, userId: USER_ID, plan: 'trainer', trial: true, now: () => NOW_MS })
 }
 
-test('R1-1 failed Enthusiast trial update does not record a trial claim, so a retry works', async () => {
+test('R2-1 failed Enthusiast trial update releases the claim it reserved, and never changes the plan back', async () => {
   const stripe = makeStripe({
     subscriptions: [enthusiastFixture()],
     paymentMethods: { pm_card_r1: { id: 'pm_card_r1', card: { fingerprint: 'fp_r1' } } },
@@ -910,28 +910,27 @@ test('R1-1 failed Enthusiast trial update does not record a trial claim, so a re
   })
   const db = enthusiastDb()
   await assert.rejects(() => enthusiastTrial(stripe, db))
-  assert.equal(db.calls.some((c) => c[0] === 'trial_claim_record'), false)
+  const release = db.calls.find((c) => c[0] === 'trial_claim_release')
+  assert.ok(release, 'claim released after failed update')
+  assert.equal(release[1].p_subscription_id, 'sub_enth_r1')
+  const updates = stripe.calls.filter((c) => c[0] === 'subscriptions.update')
+  assert.equal(updates.length, 1)
+  assert.equal(updates.some((c) => c[2].trial_end === 'now'), false)
   assert.equal(db.calls.some((c) => c[0] === 'apply_stripe_membership'), false)
 })
 
-test('R1-1 claim lost to another trial after the update undoes the Enthusiast trial', async () => {
+test('R2-1 failed update does not release a claim that already existed for this subscription', async () => {
   const stripe = makeStripe({
     subscriptions: [enthusiastFixture()],
-    paymentMethods: { pm_card_r1: { id: 'pm_card_r1', card: { fingerprint: 'fp_r1' } } }
+    paymentMethods: { pm_card_r1: { id: 'pm_card_r1', card: { fingerprint: 'fp_r1' } } },
+    onSubUpdate: async () => { throw new Error('stripe down') }
   })
-  const db = enthusiastDb({ rpcHandlers: { trial_claim_record: () => ({ claimed: false, reason: 'card' }) } })
-  const res = await enthusiastTrial(stripe, db)
-  assert.equal(res.status, 409)
-  assert.equal(res.body.code, 'trial_already_used')
-  const updates = stripe.calls.filter((c) => c[0] === 'subscriptions.update')
-  assert.equal(updates.length, 2)
-  assert.equal(updates[1][2].items[0].price, PRICES.enthusiast_beta_monthly.id)
-  assert.equal(updates[1][2].trial_end, 'now')
-  assert.equal(updates[1][2].metadata.trial_flow, '')
-  assert.equal(db.calls.some((c) => c[0] === 'apply_stripe_membership'), false)
+  const db = enthusiastDb({ rpcHandlers: { trial_claim_record: () => ({ claimed: true, idempotent: true }) } })
+  await assert.rejects(() => enthusiastTrial(stripe, db))
+  assert.equal(db.calls.some((c) => c[0] === 'trial_claim_release'), false)
 })
 
-test('R1-1 successful Enthusiast trial records the claim after the Stripe update', async () => {
+test('R2-2 Enthusiast trial reserves the claim before the Stripe update, and a lost claim never touches Stripe', async () => {
   const order = []
   const stripe = makeStripe({
     subscriptions: [enthusiastFixture()],
@@ -941,7 +940,18 @@ test('R1-1 successful Enthusiast trial records the claim after the Stripe update
   const db = enthusiastDb({ rpcHandlers: { trial_claim_record: () => { order.push('record'); return { claimed: true } } } })
   const res = await enthusiastTrial(stripe, db)
   assert.equal(res.status, 200)
-  assert.deepEqual(order, ['update', 'record'])
+  assert.deepEqual(order, ['record', 'update'])
+
+  const stripe2 = makeStripe({
+    subscriptions: [enthusiastFixture()],
+    paymentMethods: { pm_card_r1: { id: 'pm_card_r1', card: { fingerprint: 'fp_r1' } } }
+  })
+  const db2 = enthusiastDb({ rpcHandlers: { trial_claim_record: () => ({ claimed: false, reason: 'card' }) } })
+  const res2 = await enthusiastTrial(stripe2, db2)
+  assert.equal(res2.status, 409)
+  assert.equal(res2.body.code, 'trial_already_used')
+  assert.equal(stripe2.calls.some((c) => c[0] === 'subscriptions.update'), false)
+  assert.equal(db2.calls.some((c) => c[0] === 'apply_stripe_membership'), false)
 })
 
 test('R1-3 Enthusiast trial clears a scheduled cancellation', async () => {
