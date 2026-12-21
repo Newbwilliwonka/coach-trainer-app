@@ -1187,6 +1187,8 @@ body.circuit-on .circuit-prepare .circuit-people{display:grid;grid-template-colu
 body.circuit-on .circuit-prepare .circuit-people .c-person{flex-direction:column;width:100%;min-width:0;min-height:0;gap:3px}
 body.circuit-on .circuit-prepare .circuit-people .c-name{display:block;max-width:100%;font-size:11px;font-weight:700;line-height:1.15;text-align:center;white-space:normal;overflow:hidden}
 body.circuit-on .c-ava{width:36px;height:36px;min-width:36px;min-height:36px;border-radius:50%;color:#fff;font-size:12px;font-weight:800;letter-spacing:-.02em;display:flex;align-items:center;justify-content:center;flex:none;overflow:hidden;border:2px solid #fff;box-shadow:0 0 0 1px rgba(17,24,39,.12)}
+body.circuit-on .c-ava.has-photo{padding:0}
+body.circuit-on .c-ava img,.wb-ghost.wb-face-ghost .c-ava img{width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;pointer-events:none;-webkit-user-drag:none}
 body.circuit-on .c-ava.is-manual{background:#fff;color:var(--ink);border:2px dashed #9ca3af;box-shadow:none}
 body.circuit-on .circuit-clock{display:flex;align-items:stretch;background:#fff;border:1px solid #e2e8f0;border-radius:14px;box-shadow:0 1px 2px rgba(0,0,0,.06);padding:10px 8px 8px;margin:0}
 body.circuit-on .circuit-phase{flex:1;min-width:0;text-align:center;padding:2px 4px;background:transparent;box-shadow:none;border-radius:0}

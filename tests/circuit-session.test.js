@@ -66,6 +66,14 @@ function secMap(person) {
   return out;
 }
 
+const pictured = C.beginRun({
+  order: ids,
+  clock: doc.clock,
+  clients: [{ source: 'linked', id: '22222222-2222-4222-8222-222222222222', name: 'Ada Client', avatarPath: 'ada/avatar.jpg' }]
+}, {});
+assert.strictEqual(pictured.people[0].avatarPath, 'ada/avatar.jpg');
+assert.strictEqual(C.sessionSummary(pictured, doc.stations).people[0].avatarPath, 'ada/avatar.jpg');
+
 const both = run(placed);
 assert.strictEqual(both.phase, 'standoff');
 const full = C.advanceSession(both, 30000);
