@@ -171,7 +171,7 @@
   function profileColumnMissing(err) {
     var msg = String((err && (err.message || err.details || err.hint || err.code)) || '');
     if (/\b42703\b|PGRST204|schema cache/i.test(msg)) return true;
-    if (/display_name|online_only|avatar_path|cancel_at|plan_ended_at/i.test(msg)) return true;
+    if (/display_name|online_only|avatar_path|cancel_at|plan_ended_at|banned_at/i.test(msg)) return true;
     return /['"]listed['"]|['"]service_type['"]|column\s+(?:profiles\.)?(?:listed|service_type)\b/i.test(msg);
   }
   function withReady(row, ready) {
@@ -205,18 +205,34 @@
       });
     }
     // Fallback read (wide select failed): still learn banned_at so a banned
-    // account is held out. If that column is missing, read access_approved only.
+    // account is held out. Only when banned_at itself is missing from the
+    // database, read access_approved only and treat the account as not banned.
+    // Any other error (network, 5xx) must not clear a ban flag already on row.
+    function missingBanColumn(err) {
+      return !!err && profileColumnMissing(err);
+    }
+    function banColumnMissing() {
+      return readAccessOnly().then(function (out) {
+        if (out && !Object.prototype.hasOwnProperty.call(out, 'banned_at')) out.banned_at = null;
+        return out;
+      });
+    }
+    function banUnknown() {
+      return readAccessOnly().then(function (out) {
+        if (out && out.banned_at == null && row.banned_at) out.banned_at = row.banned_at;
+        return out;
+      });
+    }
     return c.from('profiles').select('access_approved,banned_at').eq('id', userId).maybeSingle().then(function (v) {
-      if (!v || v.error || !v.data) return readAccessOnly();
+      if (v && v.error) return missingBanColumn(v.error) ? banColumnMissing() : banUnknown();
+      if (!v || !v.data) return banUnknown();
       if (!Object.prototype.hasOwnProperty.call(v.data, 'access_approved')) row.access_approved = null;
       else row.access_approved = v.data.access_approved;
-      row.banned_at = v.data.banned_at || null;
+      if (Object.prototype.hasOwnProperty.call(v.data, 'banned_at')) row.banned_at = v.data.banned_at || null;
+      else if (!Object.prototype.hasOwnProperty.call(row, 'banned_at')) row.banned_at = null;
       return row;
-    }, function () {
-      return readAccessOnly();
-    }).then(function (out) {
-      if (out && !Object.prototype.hasOwnProperty.call(out, 'banned_at')) out.banned_at = null;
-      return out;
+    }, function (err) {
+      return missingBanColumn(err) ? banColumnMissing() : banUnknown();
     });
   }
   function applyBilling(row, data) {
@@ -923,7 +939,16 @@
               payload.listed = extra.listed;
               payload.service_type = extra.service_type;
             }
-            return c.from('profiles').update(payload).eq('id', user.id).select(PROFILE_FULL).single().then(function (saved) {
+            function save(columns) {
+              return c.from('profiles').update(payload).eq('id', user.id).select(columns).single();
+            }
+            // Return banned_at with the saved row so the ban flag comes straight
+            // from the database. Older databases without banned_at: save again
+            // returning PROFILE_FULL only.
+            return save(PROFILE_FULL + ',banned_at').then(function (saved) {
+              if (saved.error && profileColumnMissing(saved.error)) return save(PROFILE_FULL);
+              return saved;
+            }).then(function (saved) {
               if (saved.error) throw saved.error;
               return withVerified(c, user.id, withReady(saved.data, true)).then(function (ready) {
                 return withAccess(c, user.id, ready);

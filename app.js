@@ -2322,12 +2322,17 @@
     if (profile.access_approved == null && !profile.id && !profile.email && !Object.prototype.hasOwnProperty.call(profile, 'intended_plan')) return false;
     return true;
   }
-  function renderAccessWait() {
+  function renderAccessWait(profile) {
     accessWaitOn = true;
-    titleEl.textContent = 'Waiting for access';
+    var banned = !!(profile && profile.banned_at);
+    titleEl.textContent = banned ? 'Account banned' : 'Waiting for access';
     backBtn.hidden = true;
     showHeaderSignIn(false);
-    app.innerHTML = '<div class="gate" id="access-wait"><h2>Waiting for access</h2><p class="lede">Your account is waiting for approval.</p><button type="button" class="pri" id="access-signout" style="width:100%">Sign out</button></div>';
+    if (banned) {
+      app.innerHTML = '<div class="gate" id="access-wait"><h2>Account banned</h2><p class="lede">This account has been permanently banned from Coach Trainer App. If you believe this was a mistake, email <a href="mailto:support@coachtrainerapp.com">support@coachtrainerapp.com</a>.</p><button type="button" class="pri" id="access-signout" style="width:100%">Sign out</button></div>';
+    } else {
+      app.innerHTML = '<div class="gate" id="access-wait"><h2>Waiting for access</h2><p class="lede">Your account is waiting for approval.</p><button type="button" class="pri" id="access-signout" style="width:100%">Sign out</button></div>';
+    }
     syncChrome();
     app.onclick = function (e) {
       if (e.target && e.target.closest && e.target.closest('#access-signout')) signOutFromAccount();
@@ -2390,7 +2395,7 @@
         }
         profileGateOn = false;
         closeProfileSheet(true);
-        if (!accessApproved(gate.profile, session)) return renderAccessWait();
+        if (!accessApproved(gate.profile, session)) return renderAccessWait(gate.profile);
         accessWaitOn = false;
         // The admin skips the plan lock, found by the same admin check renderAdmin uses.
         // Everyone else meets the no-plan lock first, then renderAdmin's own denial.
@@ -4193,7 +4198,7 @@
         }
         var shown = profile || cachedProfile;
         if (window.WBProfile && WBProfile.needsName(shown)) { stopLoadTimer(); return go(nameGateHash()); }
-        if (!accessApproved(profile, session)) { stopLoadTimer(); return renderAccessWait(); }
+        if (!accessApproved(profile, session)) { stopLoadTimer(); return renderAccessWait(profile); }
         var locked = !designated(shown);
         backBtn.hidden = locked;
         var connP = WBAuth.myConnection ? WBAuth.myConnection() : Promise.resolve(null);
