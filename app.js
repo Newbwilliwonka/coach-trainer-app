@@ -1766,7 +1766,7 @@
           clearPlanPick();
           return go('#/subscriptions');
         }
-        if (profile && (profile.banned_at || (profile.approval_removed !== true && profile.access_approved !== true))) return go('#/account');
+        if (profile && (profile.banned_at || profile.ban_check_failed === true || (profile.approval_removed !== true && profile.access_approved !== true))) return go('#/account');
         startPickedCheckout(pick);
       }, function () {
         if (onAuthPage()) startPickedCheckout(pick);
@@ -2312,6 +2312,8 @@
     if (!profile) return true;
     // A banned account is held out even when approved or approval is removed.
     if (profile.banned_at) return false;
+    // Ban status could not be confirmed: hold out until a clean read.
+    if (profile.ban_check_failed === true) return false;
     // Approval removed: nobody waits for approval. designated() decides.
     if (profile.approval_removed === true) return true;
     if (profile.access_approved === false) return false;
@@ -2325,11 +2327,14 @@
   function renderAccessWait(profile) {
     accessWaitOn = true;
     var banned = !!(profile && profile.banned_at);
-    titleEl.textContent = banned ? 'Account banned' : 'Waiting for access';
+    var unverified = !banned && !!(profile && profile.ban_check_failed === true);
+    titleEl.textContent = banned ? 'Account banned' : (unverified ? 'Could not verify account status' : 'Waiting for access');
     backBtn.hidden = true;
     showHeaderSignIn(false);
     if (banned) {
       app.innerHTML = '<div class="gate" id="access-wait"><h2>Account banned</h2><p class="lede">This account has been permanently banned from Coach Trainer App. If you believe this was a mistake, email <a href="mailto:support@coachtrainerapp.com">support@coachtrainerapp.com</a>.</p><button type="button" class="pri" id="access-signout" style="width:100%">Sign out</button></div>';
+    } else if (unverified) {
+      app.innerHTML = '<div class="gate" id="access-wait"><h2>Could not verify account status</h2><p class="lede">Please refresh the page or sign out and sign back in.</p><button type="button" class="pri" id="access-signout" style="width:100%">Sign out</button></div>';
     } else {
       app.innerHTML = '<div class="gate" id="access-wait"><h2>Waiting for access</h2><p class="lede">Your account is waiting for approval.</p><button type="button" class="pri" id="access-signout" style="width:100%">Sign out</button></div>';
     }

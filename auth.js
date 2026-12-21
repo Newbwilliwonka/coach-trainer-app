@@ -189,8 +189,18 @@
     if (!Object.prototype.hasOwnProperty.call(out, 'verified_until')) out.verified_until = null;
     return out;
   }
+  // True only when the error says the banned_at column itself does not exist.
+  // A generic schema-cache error or another missing column is not proof.
+  function bannedAtColumnMissing(err) {
+    if (!err) return false;
+    var code = String(err.code || '');
+    var msg = String((err.message || '') + ' ' + (err.details || '') + ' ' + (err.hint || ''));
+    if (!/banned_at/i.test(msg)) return false;
+    return code === '42703' || code === 'PGRST204' || /does not exist|could not find/i.test(msg);
+  }
   function withAccess(c, userId, row) {
     if (!row || !userId) return Promise.resolve(row);
+    var hadBanStatus = Object.prototype.hasOwnProperty.call(row, 'banned_at');
     function readAccessOnly() {
       return c.from('profiles').select('access_approved').eq('id', userId).maybeSingle().then(function (v) {
         if (!v || v.error || !v.data || !Object.prototype.hasOwnProperty.call(v.data, 'access_approved')) {
@@ -204,35 +214,25 @@
         return row;
       });
     }
-    // Fallback read (wide select failed): still learn banned_at so a banned
-    // account is held out. Only when banned_at itself is missing from the
-    // database, read access_approved only and treat the account as not banned.
-    // Any other error (network, 5xx) must not clear a ban flag already on row.
-    function missingBanColumn(err) {
-      return !!err && profileColumnMissing(err);
-    }
-    function banColumnMissing() {
+    // The ban status could not be confirmed. Never clear banned_at here.
+    // If the row had no confirmed ban status, mark the check failed so the
+    // client holds the account out until a clean read confirms it.
+    function banUnconfirmed() {
       return readAccessOnly().then(function (out) {
-        if (out && !Object.prototype.hasOwnProperty.call(out, 'banned_at')) out.banned_at = null;
-        return out;
-      });
-    }
-    function banUnknown() {
-      return readAccessOnly().then(function (out) {
-        if (out && out.banned_at == null && row.banned_at) out.banned_at = row.banned_at;
+        if (out && !hadBanStatus) out.ban_check_failed = true;
         return out;
       });
     }
     return c.from('profiles').select('access_approved,banned_at').eq('id', userId).maybeSingle().then(function (v) {
-      if (v && v.error) return missingBanColumn(v.error) ? banColumnMissing() : banUnknown();
-      if (!v || !v.data) return banUnknown();
+      if (!v || v.error || !v.data) return banUnconfirmed();
+      if (!Object.prototype.hasOwnProperty.call(v.data, 'banned_at')) return banUnconfirmed();
       if (!Object.prototype.hasOwnProperty.call(v.data, 'access_approved')) row.access_approved = null;
       else row.access_approved = v.data.access_approved;
-      if (Object.prototype.hasOwnProperty.call(v.data, 'banned_at')) row.banned_at = v.data.banned_at || null;
-      else if (!Object.prototype.hasOwnProperty.call(row, 'banned_at')) row.banned_at = null;
+      row.banned_at = v.data.banned_at || null;
+      row.ban_check_failed = false;
       return row;
-    }, function (err) {
-      return missingBanColumn(err) ? banColumnMissing() : banUnknown();
+    }, function () {
+      return banUnconfirmed();
     });
   }
   function applyBilling(row, data) {
@@ -437,7 +437,12 @@
     applyBilling(row, data);
     row.trainer_left_grace_until = data.trainer_left_grace_until || null;
     row.verified_until = data.verified_until || null;
-    row.banned_at = data.banned_at || null;
+    if (Object.prototype.hasOwnProperty.call(data, 'banned_at')) {
+      row.banned_at = data.banned_at || null;
+      row.ban_check_failed = false;
+    } else if (!Object.prototype.hasOwnProperty.call(row, 'banned_at')) {
+      row.ban_check_failed = true;
+    }
     return row;
   }
   // The approval switch. While it is off nothing is added to the row, so the
@@ -946,7 +951,7 @@
             // from the database. Older databases without banned_at: save again
             // returning PROFILE_FULL only.
             return save(PROFILE_FULL + ',banned_at').then(function (saved) {
-              if (saved.error && profileColumnMissing(saved.error)) return save(PROFILE_FULL);
+              if (saved.error && bannedAtColumnMissing(saved.error)) return save(PROFILE_FULL);
               return saved;
             }).then(function (saved) {
               if (saved.error) throw saved.error;
