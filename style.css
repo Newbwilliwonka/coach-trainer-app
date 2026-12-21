@@ -809,7 +809,7 @@ body.pv-on main{max-width:1240px;padding-bottom:32px}
 .pv-rail{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;padding-bottom:8px;touch-action:pan-x}
 .pv-rail .card{flex:0 0 168px;width:168px;min-height:124px;margin:0;scroll-snap-align:start;border-radius:4px}
 .pv-rail .pv-pick-card{touch-action:pan-x}
-.pv-day-h{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:0;width:100%;max-width:100%;overflow:hidden;background:#fff;border-radius:12px;padding:6px 6px;margin-bottom:8px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.pv-day-h{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:0;width:100%;max-width:100%;overflow:hidden;background:#fff;border-radius:4px;padding:6px 6px;margin-bottom:8px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
 .pv-date-line{display:flex;align-items:center;flex-wrap:wrap;gap:2px;max-width:100%;min-width:0}
 .pv-date-checks{display:inline-flex;align-items:center;gap:1px;flex:none;line-height:1}
 .pv-day-h .pv-check{font-size:13px}
@@ -2119,15 +2119,18 @@ html.wb-app body.pv-on:not(.playing)::after{
   background-size:100% 1120px,135% auto;
   background-position:center top,center top
 }
+/* Phone: approved r5 mirror. Photo height 2.4 x width (936px at 390), flipped copy
+   starts 160px before the photo ends, blended with a 160px crossfade. */
 html.wb-app body.pv-on:not(.playing)::before{
   top:0;bottom:0;height:auto;
-  -webkit-mask-image:linear-gradient(to bottom,#000 0%,#000 800px,transparent 1120px);
-  mask-image:linear-gradient(to bottom,#000 0%,#000 800px,transparent 1120px)
+  -webkit-mask-image:linear-gradient(to bottom,#000 0%,#000 calc(240vw - 160px),transparent 240vw);
+  mask-image:linear-gradient(to bottom,#000 0%,#000 calc(240vw - 160px),transparent 240vw)
 }
 html.wb-app body.pv-on:not(.playing)::after{
-  top:auto;bottom:0;height:560px;transform:scaleY(-1);
-  -webkit-mask-image:linear-gradient(to bottom,#000 0%,#000 35%,transparent 100%);
-  mask-image:linear-gradient(to bottom,#000 0%,#000 35%,transparent 100%)
+  top:calc(240vw - 160px);bottom:0;height:auto;transform:scaleY(-1);
+  background-position:center calc(100% - 240vw),center calc(100% - 240vw);
+  -webkit-mask-image:linear-gradient(to bottom,#000 0%,#000 calc(100% - 160px),transparent 100%);
+  mask-image:linear-gradient(to bottom,#000 0%,#000 calc(100% - 160px),transparent 100%)
 }
 @media (min-width:900px){
   html.wb-app body.pv-on:not(.playing)::before,
@@ -2160,5 +2163,9 @@ body.pv-on #pv-range-switch button.on{
   box-shadow:0 1px 0 rgba(255,255,255,.35) inset,0 -3px 0 rgba(0,0,0,.28) inset,0 2px 4px rgba(17,24,39,.35)
 }
 body.pv-on #pv-role-note{border-radius:4px}
-body.pv-on #pv-schedule-hint{margin:16px 0 0;font-size:13px;line-height:1.4;color:#374151;background:none;border:0;padding:0}
+body.pv-on #pv-schedule-hint{margin:20px 0 0;font-size:13px;line-height:1.4;color:#374151;background:none;border:0;padding:0}
 body.pv-on .pv-rail .mute,body.pv-on #pv-workouts .mute{color:#374151}
+/* Instruction line evenly spaced between the calendar days and the WORKOUTS heading. */
+@media (max-width:859px){
+  body.pv-on #pv-workouts .pv-h{margin-top:4px}
+}

@@ -3,7 +3,7 @@
    WB_SHELL_VERSION is a content hash of the static app files.
    node scripts/sw-version.js --write updates it. CI rejects a mismatch. */
 'use strict';
-var WB_SHELL_VERSION = '58c8a4dcbd2a';
+var WB_SHELL_VERSION = '3459ac31fcd3';
 var CACHE_PREFIX = 'wb-shell-';
 var CACHE = CACHE_PREFIX + WB_SHELL_VERSION;
 var PRECACHE = [
