@@ -679,18 +679,31 @@
     var h = (pill ? '<div class="client-pill">' : '') + '<label class="mute" for="' + esc(id) + '">' + esc(spec.label || 'Client') + '</label><select id="' + esc(id) + '">';
     (spec.options || []).forEach(function (opt) {
       var value = opt && opt.value != null ? String(opt.value) : '';
-      h += '<option value="' + esc(value) + '"' + (value === selected ? ' selected' : '') + '>' + esc(opt && opt.label || '') + '</option>';
+      h += '<option value="' + esc(value) + '"' + (value === selected ? ' selected' : '') + (opt && opt.disabled ? ' disabled' : '') + '>' + esc(opt && opt.label || '') + '</option>';
     });
     return h + '</select>' + (pill ? '</div>' : '');
   }
   function clientPicker() {
     if (!P.isTrainer(state.role)) return '';
-    if (!state.clients.length) return '<div class="card"><div class="name">No clients yet</div><p class="mute">Invite a client from Account, then their calendar shows up here.</p></div>';
-    var options = [{ value: 'all', label: 'All clients' }, { value: '', label: 'My calendar' }];
-    state.clients.forEach(function (client) {
-      options.push({ value: client.id, label: clientVisible(client) + ' · ' + (client.plan || 'Free Client') });
-    });
-    return clientSelectHtml({ id: 'pv-client', label: 'Client', selected: state.clientId, options: options });
+    var options;
+    if (!state.clients.length) {
+      options = [
+        { value: '', label: 'My calendar' },
+        { value: '__no_clients__', label: 'You have not linked clients yet.', disabled: true }
+      ];
+    } else {
+      options = [{ value: 'all', label: 'All clients' }, { value: '', label: 'My calendar' }];
+      state.clients.forEach(function (client) {
+        options.push({ value: client.id, label: clientVisible(client) + ' · ' + (client.plan || 'Free Client') });
+      });
+    }
+    return clientSelectHtml({ id: 'pv-client', label: 'Client', selected: state.clientId || '', options: options });
+  }
+  function scheduleHintHtml() {
+    var text = canEditHere()
+      ? 'Drag a workout to the calendar or tap a day to schedule.'
+      : 'Tap a day to view scheduled workouts.';
+    return '<p id="pv-schedule-hint">' + text + '</p>';
   }
   function homeHtml() {
     var hidden = state.ready && !canSee();
@@ -702,16 +715,18 @@
       return h + '<div class="card" id="pv-private"><div class="name">Not shared</div><p class="mute">This Enthusiast has turned off sharing. You cannot see or edit their program.</p></div></div>';
     }
     var list = railChoices();
-    h += '<div class="pv-layout" id="pv-layout"><section class="pv-workouts" id="pv-workouts" aria-label="Workouts"><h2 class="pv-h">Workouts</h2><div class="pv-rail" id="pv-rail">';
-    if (!list.length) h += '<p class="mute">No workouts yet. Build one from the workout list, then drag it onto a day.</p>';
-    list.forEach(function (row) { h += workoutCard(row); });
-    h += '</div></section><section class="pv-cal" id="pv-cal" aria-label="Calendar"><h2 class="pv-h">Calendar</h2>' +
-      '<p class="mute" id="pv-schedule-hint">Workouts scheduled on a calendar. A check is a day you actually tracked.' +
-      (canEditHere() ? ' Drag a workout onto a day, or tap a day to choose one.' : '') + '</p>' +
+    h += '<div class="pv-layout" id="pv-layout">';
+    if (canEditHere()) {
+      h += '<section class="pv-workouts" id="pv-workouts" aria-label="Workouts"><h2 class="pv-h">Workouts</h2><div class="pv-rail" id="pv-rail">';
+      if (!list.length) h += '<p class="mute">No workouts yet. Build one from the workout list, then drag it onto a day.</p>';
+      list.forEach(function (row) { h += workoutCard(row); });
+      h += '</div></section>';
+    }
+    h += '<section class="pv-cal" id="pv-cal" aria-label="Calendar"><h2 class="pv-h">Calendar</h2>' +
       '<div class="pv-views"><div class="seg" id="pv-range-switch" role="group" aria-label="Week or month"><button type="button" data-cal="week" class="' + (state.view === 'week' ? 'on' : '') + '">Week</button>' +
       '<button type="button" data-cal="month" class="' + (state.view === 'month' ? 'on' : '') + '">Month</button></div>' +
       '<button type="button" id="pv-gcal">Google Calendar</button></div>' +
-      legendHtml() + (state.view === 'month' ? monthHtml() : weekHtml()) + '</section></div>' + sheetHtml() + '</div>';
+      legendHtml() + (state.view === 'month' ? monthHtml() : weekHtml()) + scheduleHintHtml() + '</section></div>' + sheetHtml() + '</div>';
     return h;
   }
   function prettyDate(value) {
@@ -1836,6 +1851,10 @@
       return;
     }
     if (e.target.id !== 'pv-client') return;
+    if (e.target.value === '__no_clients__') {
+      e.target.value = state.clientId || '';
+      return;
+    }
     clientViewToken++;
     state.clientId = e.target.value;
     state.clientShare = null;
