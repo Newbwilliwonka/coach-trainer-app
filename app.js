@@ -6635,6 +6635,12 @@
         rule.n + ' · ' + esc(rule.name) + '</option>';
     }).join('');
   }
+  function memberTone(name) {
+    var s = String(name || '');
+    var n = 0;
+    for (var i = 0; i < s.length; i++) n += s.charCodeAt(i);
+    return 'c' + ((n % 7) + 1);
+  }
   function memberFaceHtml(name) {
     var title = name || 'Member';
     if (window.WBProfile && WBProfile.avatarMarkup) {
@@ -6642,13 +6648,13 @@
         name: title,
         path: '',
         initials: (window.WBMessages && WBMessages.initials) ? WBMessages.initials(title) : title.slice(0, 2).toUpperCase(),
-        className: 'av',
+        className: 'av ' + memberTone(title),
         attrs: ' aria-hidden="true"'
       });
     }
     var letters = String(title).trim().split(/\s+/).filter(Boolean);
     var ini = letters.length >= 2 ? (letters[0].charAt(0) + letters[1].charAt(0)).toUpperCase() : String(title).slice(0, 2).toUpperCase();
-    return '<span class="av" aria-hidden="true">' + esc(ini || '?') + '</span>';
+    return '<span class="av ' + memberTone(title) + '" aria-hidden="true">' + esc(ini || '?') + '</span>';
   }
   function historyTitle(row) {
     row = row || {};
@@ -6678,7 +6684,7 @@
     h += '<input id="moderation-search" type="search" autocomplete="off" placeholder="Name, email, or handle" value="' + esc(modState.search) + '">';
     if (modState.error) h += '<div class="errs" id="moderation-error">' + esc(modState.error) + '</div>';
     if (modState.emailNote) h += '<div class="mod-email-fail" id="moderation-email-fail">' + esc(modState.emailNote) + '</div>';
-    if (modState.search && !modState.selectedId) {
+    if (modState.search) {
       h += '<div id="moderation-results">';
       if (!modState.results.length) h += '<p class="mute" id="moderation-empty" style="padding:12px 14px;margin:0">No members match that search.</p>';
       modState.results.forEach(function (row) {
@@ -6686,6 +6692,7 @@
         h += '<button type="button" class="mod-hit" data-mod-pick="' + esc(row.id) + '">';
         h += memberFaceHtml(name);
         h += '<span class="grow"><span class="name">' + esc(name) + '</span><span class="mod-tier">' + esc(membershipLabel(row.membership)) + '</span></span>';
+        if (modState.selectedId && row.id === modState.selectedId) h += '<span class="mod-selected">Selected</span>';
         h += '</button>';
       });
       h += '</div>';
@@ -6884,6 +6891,8 @@
       modState.detail = null;
       modState.form = '';
       paintModeration();
+      var searchBox = document.getElementById('moderation-search');
+      if (searchBox) { try { searchBox.focus(); searchBox.setSelectionRange(searchBox.value.length, searchBox.value.length); } catch (e) {} }
       return true;
     }
     if (action === 'cancel') {
@@ -6971,12 +6980,10 @@
     if (modState.busy) return true;
     var blocked = guardModerationTarget();
     if (blocked) { modState.error = blocked; paintModeration(); return true; }
-    if (!confirm('Unmute this member?')) return true;
-    var reason = '';
-    try { reason = prompt('Optional reason', '') || ''; } catch (e) { reason = ''; }
     modState.busy = true;
+    modState.error = '';
     paintModeration();
-    WBAuth.adminUnmuteUser(modState.selectedId, String(reason || '').trim() || null).then(function () {
+    WBAuth.adminUnmuteUser(modState.selectedId, null).then(function () {
       finishModerationAction();
     }, function (err) {
       failModerationAction(err, 'Could not unmute that member.');
@@ -7021,15 +7028,12 @@
     if (modState.busy) return true;
     var blocked = guardModerationTarget();
     if (blocked) { modState.error = blocked; paintModeration(); return true; }
-    if (!confirm('Unban this member?')) return true;
-    var reason = '';
-    try { reason = prompt('Optional reason', '') || ''; } catch (e) { reason = ''; }
     modState.busy = true;
+    modState.error = '';
     paintModeration();
     WBAuth.adminBanUser({
       action: 'unban',
-      userId: modState.selectedId,
-      reason: String(reason || '').trim() || null
+      userId: modState.selectedId
     }).then(function () {
       finishModerationAction();
     }, function (err) {

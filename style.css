@@ -2019,3 +2019,4 @@ article.card#hub-post>.actions>button.hub-del,article.card.hub-reply>.actions>bu
 .mod-form-actions button{flex:1;height:40px;min-height:40px;font-size:14px;font-weight:700}
 .mod-cancel{background:#e5e7eb;color:#111827}
 .mod-email-fail{margin-top:10px;background:#fef2f2;color:#991b1b;border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.45}
+.bar h1.title-system{font-size:17px;letter-spacing:-.2px}

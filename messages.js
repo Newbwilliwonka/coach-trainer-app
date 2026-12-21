@@ -186,6 +186,7 @@
   }
   function stop() {
     saveDraftFromDom();
+    if (ctx && ctx.titleEl) ctx.titleEl.classList.remove('title-system');
     openId = '';
     gen += 1;
     if (timer) clearInterval(timer);
@@ -419,6 +420,7 @@
     var path = person.avatarPath || person.avatar_path || '';
     function paintTitle() {
       if (!ctx || !ctx.titleEl || openId !== id || currentThread() !== id) return;
+      ctx.titleEl.classList.toggle('title-system', isSystemThread(id) || !!person.system);
       var face = '';
       if (path && root.WBProfile && WBProfile.avatarMarkup) {
         var markup = personFace(title, path);
