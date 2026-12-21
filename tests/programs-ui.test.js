@@ -562,6 +562,7 @@ async function stub(page, extra) {
     return note && note.innerText.indexOf('Your trainer schedules your program') !== -1;
   });
   await assertCalendarBack(client, 'free_client');
+  assert.strictEqual(await client.$('#pv-workouts'), null);
   assert.strictEqual(await client.$('#pv-workouts .actions'), null);
   assert.strictEqual(await client.$('#pv-workouts button'), null);
   assert.strictEqual(await client.$('.pv-handle'), null);
@@ -571,34 +572,35 @@ async function stub(page, extra) {
   assert.strictEqual(await client.$('[data-open-wo]'), null);
   const mobile = await client.evaluate(function () {
     var cal = document.getElementById('pv-cal').getBoundingClientRect();
-    var workouts = document.getElementById('pv-workouts').getBoundingClientRect();
+    var hint = document.getElementById('pv-schedule-hint');
     var strip = document.querySelector('.pv-week-scroll');
     var port = strip.getBoundingClientRect();
     var days = Array.prototype.map.call(document.querySelectorAll('.pv-day'), function (day) {
       return day.getBoundingClientRect();
     });
     var name = document.querySelector('.pv-day.today .name');
-    var card = document.querySelector('#pv-rail .card');
     var style = name ? getComputedStyle(name) : null;
     return {
-      calFirst: cal.top < workouts.top,
+      calFirst: !!cal,
+      hintAfterDays: !!(hint && strip && hint.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_PRECEDING),
+      hintText: hint ? hint.textContent : '',
       scrolls: strip.scrollWidth > strip.clientWidth + 8,
       monFits: days[0].left >= port.left - 2 && days[4].right <= port.right + 4,
       weekendHidden: days[5].left >= port.right - 8,
       dayWide: days[0].width >= 60,
       name: name ? name.textContent : '',
-      wraps: style ? style.webkitLineClamp === '2' && style.whiteSpace !== 'nowrap' : false,
-      cardWidth: card ? card.getBoundingClientRect().width : 0
+      wraps: style ? style.webkitLineClamp === '2' && style.whiteSpace !== 'nowrap' : false
     };
   });
   assert.strictEqual(mobile.calFirst, true);
+  assert.strictEqual(mobile.hintAfterDays, true);
+  assert.strictEqual(mobile.hintText, 'Tap a day to view scheduled workouts.');
   assert.strictEqual(mobile.scrolls, true);
   assert.strictEqual(mobile.monFits, true);
   assert.strictEqual(mobile.weekendHidden, true);
   assert.strictEqual(mobile.dayWide, true);
   assert.strictEqual(mobile.name, 'Morning lift');
   assert.strictEqual(mobile.wraps, true);
-  assert.ok(mobile.cardWidth >= 140 && mobile.cardWidth <= 200);
   await client.evaluate(function () {
     var strip = document.querySelector('.pv-week-scroll');
     strip.scrollLeft = strip.scrollWidth;
@@ -797,8 +799,15 @@ async function stub(page, extra) {
   await lone.waitForSelector('#pv-cal');
   await assertCalendarBack(lone, 'trainer');
   await lone.waitForSelector('#pv-schedule-hint');
-  assert.strictEqual(await lone.$('#pv-client'), null);
-  assert.ok((await lone.$eval('#app', function (el) { return el.innerText; })).indexOf('No clients yet') !== -1);
+  await lone.waitForSelector('#pv-client');
+  assert.strictEqual(await lone.$eval('#pv-client', function (el) { return el.value; }), '');
+  assert.deepStrictEqual(await lone.$$eval('#pv-client option', function (els) {
+    return els.map(function (el) { return { value: el.value, label: el.textContent, disabled: el.disabled }; });
+  }), [
+    { value: '', label: 'My calendar', disabled: false },
+    { value: '__no_clients__', label: 'You have not linked clients yet.', disabled: true }
+  ]);
+  assert.strictEqual((await lone.$eval('#app', function (el) { return el.innerText; })).indexOf('No clients yet'), -1);
   await lone.click('.pv-day.today .pv-day-h');
   await lone.waitForSelector('#pv-empty-day');
   await lone.click('[data-sheet=add-day]');
