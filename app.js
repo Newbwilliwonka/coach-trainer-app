@@ -3180,7 +3180,7 @@
   function syncChrome() {
     var page = hashPage();
     var landingOn = document.documentElement.classList.contains('wb-landing');
-    var trialBare = !signedInNow && (trialPickerWanted() || repeatTrialOn);
+    var trialBare = (!signedInNow && trialPickerWanted()) || (repeatTrialOn && repeatTrialBare());
     var bare = landingOn || accessWaitOn || page === 'signin' || page === 'join' || page === 'forgot' || page === 'reset' || trialBare;
     document.documentElement.classList.toggle('wb-bare', bare);
     var parts = hashBody().split('/');
@@ -3259,10 +3259,17 @@
     if (ownAccountPage() && (trialReturnWanted() || pendingTrialSuccess)) return true;
     return false;
   }
+  // Repeat-trial notice: signed-out visitors and signed-in accounts with no app
+  // membership yet get the bare signed-out look (no black top bar, Rule #12).
+  function repeatTrialBare() {
+    if (!signedInNow) return true;
+    var m = cachedProfile && cachedProfile.membership;
+    return !(m === 'free_client' || m === 'enthusiast' || m === 'trainer' || m === 'master_trainer');
+  }
   function syncTrialPage() {
     var on = trialPageOn();
     document.body.classList.toggle('trial-page', on);
-    document.body.classList.toggle('trial-signed-out', on && !signedInNow && (trialPickerWanted() || repeatTrialOn));
+    document.body.classList.toggle('trial-signed-out', on && ((!signedInNow && trialPickerWanted()) || (repeatTrialOn && repeatTrialBare())));
     paintTrialBackground(on);
   }
   function paintTrialBackground(on) {
@@ -3278,7 +3285,11 @@
       document.body.insertBefore(host, document.body.firstChild);
     }
     var tile = 776;
+    // Measure without the background layer itself, so it can shrink after a tall page.
+    var prevHeight = host.style.height;
+    host.style.height = '0px';
     var height = Math.max(document.documentElement.scrollHeight || 0, document.body.scrollHeight || 0, window.innerHeight || 0, 844);
+    host.style.height = prevHeight;
     host.style.height = height + 'px';
     var need = Math.max(1, Math.ceil(height / tile));
     if (host.childElementCount !== need) {
@@ -4314,17 +4325,17 @@
     pendingTrialSuccess = false;
     if (trialWatchTimer) { clearTimeout(trialWatchTimer); trialWatchTimer = 0; }
     hideLanding();
-    titleEl.textContent = '';
+    var bareNotice = repeatTrialBare();
+    titleEl.textContent = bareNotice ? '' : 'Free trial';
     backBtn.hidden = true;
     showHeaderSignIn(false);
-    var signedIn = !!signedInNow;
     var h = '<div class="trial-repeat" id="trial-repeat">';
     h += '<div class="trial-notice">';
     h += '<h2>Free trial already used</h2>';
     h += '<p>Free trials are one per person and card. You can subscribe as a paid member instead.</p>';
     h += '<button type="button" class="pri" id="trial-paid-plan">Subscribe as a paid member</button>';
     h += '</div>';
-    h += '<button type="button" class="linkish trial-notice-back" id="trial-repeat-back">' + (signedIn ? 'Go back' : 'Back to sign in') + '</button>';
+    h += '<button type="button" class="linkish trial-notice-back" id="trial-repeat-back">' + (bareNotice ? 'Back to sign in' : 'Go back') + '</button>';
     h += '</div>';
     app.innerHTML = h;
     app.onclick = function (e) {

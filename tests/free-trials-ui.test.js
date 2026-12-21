@@ -207,7 +207,13 @@ function baseProfile(extra) {
       button: document.getElementById('trial-paid-plan').textContent,
       back: document.getElementById('trial-repeat-back').textContent,
       radius: getComputedStyle(document.querySelector('.trial-notice')).borderRadius,
-      bg: !!document.getElementById('trial-bg')
+      bg: !!document.getElementById('trial-bg'),
+      bgHeight: document.getElementById('trial-bg').style.height,
+      scrollHeight: document.documentElement.scrollHeight,
+      viewport: window.innerHeight,
+      scrollY: window.scrollY,
+      barShown: getComputedStyle(document.querySelector('header.bar')).display !== 'none',
+      barTitle: document.querySelector('header.bar h1').textContent
     };
   });
   assert.strictEqual(repeatView.title, 'Free trial already used');
@@ -216,6 +222,13 @@ function baseProfile(extra) {
   assert.strictEqual(repeatView.back, 'Go back');
   assert.strictEqual(repeatView.radius, '4px');
   assert.strictEqual(repeatView.bg, true);
+  // Signed-in member keeps the top bar, which must have a non-blank title.
+  assert.strictEqual(repeatView.barShown, true);
+  assert.strictEqual(repeatView.barTitle, 'Free trial');
+  // Background layer shrinks back from the tall picker: no empty scroll space.
+  assert.strictEqual(repeatView.bgHeight, repeatView.viewport + 'px');
+  assert.ok(repeatView.scrollHeight <= repeatView.viewport, 'repeat notice scrollHeight ' + repeatView.scrollHeight);
+  assert.strictEqual(repeatView.scrollY, 0);
   await repeat.screenshot({ path: OUT + '/trial-repeat-signed-in.png' });
   await repeat.click('#trial-paid-plan');
   await repeat.waitForFunction(function () {
@@ -395,8 +408,56 @@ function baseProfile(extra) {
   });
   await rejected.waitForSelector('#trial-repeat', { timeout: 8000 });
   assert.strictEqual(await rejected.$eval('#trial-repeat h2', function (el) { return el.textContent; }), 'Free trial already used');
-  assert.strictEqual(await rejected.$eval('#trial-repeat-back', function (el) { return el.textContent; }), 'Go back');
+  // Brand-new account with no membership yet: bare signed-out look, matching the approved mockup.
+  const rejectedView = await rejected.evaluate(function () {
+    return {
+      back: document.getElementById('trial-repeat-back').textContent,
+      barShown: getComputedStyle(document.querySelector('header.bar')).display !== 'none',
+      pad: getComputedStyle(document.querySelector('main')).paddingTop,
+      scrollHeight: document.documentElement.scrollHeight,
+      viewport: window.innerHeight
+    };
+  });
+  assert.strictEqual(rejectedView.back, 'Back to sign in');
+  assert.strictEqual(rejectedView.barShown, false);
+  assert.strictEqual(rejectedView.pad, '32px');
+  assert.ok(rejectedView.scrollHeight <= rejectedView.viewport);
   await rejected.close();
+
+  // Brand-new account (no membership) blocked by 409 on the long trial picker.
+  const repeatNone = await open({
+    profile: baseProfile({ membership: 'none' }),
+    url: URL + '?trial=1'
+  });
+  await repeatNone.waitForSelector('[data-trial-plan=trainer]');
+  await repeatNone.evaluate(function () {
+    window.WBAuth.startTrialCheckout = function () {
+      var err = new Error('Free trials are one per person and card. You can subscribe as a paid member instead.');
+      err.code = 'trial_already_used';
+      return Promise.reject(err);
+    };
+    window.scrollTo(0, 300);
+  });
+  await repeatNone.click('[data-trial-plan=trainer]');
+  await repeatNone.waitForSelector('#trial-repeat');
+  const repeatNoneView = await repeatNone.evaluate(function () {
+    return {
+      back: document.getElementById('trial-repeat-back').textContent,
+      barShown: getComputedStyle(document.querySelector('header.bar')).display !== 'none',
+      pad: getComputedStyle(document.querySelector('main')).paddingTop,
+      bgHeight: document.getElementById('trial-bg').style.height,
+      scrollHeight: document.documentElement.scrollHeight,
+      viewport: window.innerHeight,
+      scrollY: window.scrollY
+    };
+  });
+  assert.strictEqual(repeatNoneView.back, 'Back to sign in');
+  assert.strictEqual(repeatNoneView.barShown, false);
+  assert.strictEqual(repeatNoneView.pad, '32px');
+  assert.strictEqual(repeatNoneView.bgHeight, repeatNoneView.viewport + 'px');
+  assert.ok(repeatNoneView.scrollHeight <= repeatNoneView.viewport, 'repeat notice scrollHeight ' + repeatNoneView.scrollHeight);
+  assert.strictEqual(repeatNoneView.scrollY, 0);
+  await repeatNone.close();
 
   const paid = await open({
     profile: baseProfile({ membership: 'none' }),
