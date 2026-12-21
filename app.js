@@ -7297,6 +7297,7 @@
   function onModerationSearch(value) {
     modState.searchSeq += 1;
     modState.loadSeq += 1;
+    modState.memberOpening = false;
     modState.search = String(value || '');
     modState.selectedId = '';
     modState.detail = null;
@@ -7334,7 +7335,7 @@
         paintModeration();
         fillAdminFaces(document.getElementById('moderation-body'));
         var box = document.getElementById('moderation-search');
-        if (box) { try { box.focus(); box.setSelectionRange(box.value.length, box.value.length); } catch (e) {} }
+        if (box && !moderationMemberOpen()) { try { box.focus(); box.setSelectionRange(box.value.length, box.value.length); } catch (e) {} }
       });
     }, function (err) {
       if (hashPage() !== 'admin' || seq !== modState.searchSeq) return;
@@ -7342,11 +7343,26 @@
       paintModeration();
     });
   }
+  // Opening a member ends any member search that is still waiting or loading,
+  // so a late search can never repaint over the member card or its error.
+  function cancelModerationSearch() {
+    if (modState.searchTimer) {
+      clearTimeout(modState.searchTimer);
+      modState.searchTimer = 0;
+    }
+    modState.searchSeq += 1;
+  }
+  function moderationMemberOpen() {
+    return !!(modState.selectedId || modState.memberOpening);
+  }
   function loadModerationMember(id) {
     if (!id || !WBAuth.adminModerationHistory) return;
+    cancelModerationSearch();
+    modState.memberOpening = true;
     var seq = ++modState.loadSeq;
     WBAuth.adminModerationHistory(id).then(function (data) {
       if (seq !== modState.loadSeq || hashPage() !== 'admin') return;
+      modState.memberOpening = false;
       var user = (data && data.user) || {};
       var path = memberAvatarPath(user);
       if (!path) {
@@ -7370,6 +7386,7 @@
       });
     }, function (err) {
       if (seq !== modState.loadSeq || hashPage() !== 'admin') return;
+      modState.memberOpening = false;
       modState.error = (err && err.message) || 'Could not load that member.';
       paintModeration();
     });
@@ -7422,6 +7439,7 @@
     var action = btn.getAttribute('data-mod');
     if (action === 'change') {
       modState.loadSeq += 1;
+      modState.memberOpening = false;
       modState.selectedId = '';
       modState.detail = null;
       modState.form = '';

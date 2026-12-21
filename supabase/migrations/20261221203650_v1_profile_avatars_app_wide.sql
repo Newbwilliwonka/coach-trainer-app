@@ -6,6 +6,10 @@
 -- 1. Storage RLS: widen avatars_select to signed-in approved members and admins
 do $avatars$
 begin
+  -- Skipped when Storage is absent, like the earlier avatar migrations.
+  if to_regclass('storage.objects') is null then
+    return;
+  end if;
   execute 'drop policy if exists avatars_select on storage.objects';
   execute $policy$
     create policy avatars_select
