@@ -11,8 +11,10 @@ const CY = '44444444-4444-4444-8444-444444444444';
 const MAYA = '55555555-5555-4555-8555-555555555555';
 const GRID = '11111111-1111-4111-8111-111111111111';
 const LIST = '11111111-1111-4111-8111-111111111112';
-const PIXEL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
-const BROKEN = 'http://127.0.0.1:8787/missing-circuit-avatar.png';
+// profile.js only shows http/https avatar links, so use a static PNG the app already serves.
+const PIXEL = new globalThis.URL('icons/icon-192.png', URL).href;
+// A file the app does not serve (404), so the broken-photo fallback is genuinely exercised.
+const BROKEN = new globalThis.URL('does-not-exist-avatar.png', URL).href;
 
 function stations() {
   return ['Squat', 'Lunge', 'Row'].map(function (name, i) {
@@ -90,6 +92,14 @@ async function stubTrainer(page) {
         return Promise.resolve(urls[path]);
       };
       api.avatarUrlSync = function (path) { return urls[String(path || '')] || ''; };
+      api.avatarUrls = function (paths) {
+        var list = Array.isArray(paths) ? paths : [];
+        return Promise.all(list.map(function (p) { return api.avatarUrl(p); })).then(function () {
+          var out = {};
+          list.forEach(function (p) { p = String(p || ''); out[p] = urls[p] || ''; });
+          return out;
+        });
+      };
       api.avatarKnown = function (path) { return !!known[String(path || '')]; };
       return api;
     }
@@ -159,6 +169,14 @@ async function stubSlowTrainer(page) {
         });
       };
       api.avatarUrlSync = function (path) { return urls[String(path || '')] || ''; };
+      api.avatarUrls = function (paths) {
+        var list = Array.isArray(paths) ? paths : [];
+        return Promise.all(list.map(function (p) { return api.avatarUrl(p); })).then(function () {
+          var out = {};
+          list.forEach(function (p) { p = String(p || ''); out[p] = urls[p] || ''; });
+          return out;
+        });
+      };
       api.avatarKnown = function (path) { return !!known[String(path || '')]; };
       return api;
     }
@@ -220,6 +238,14 @@ async function stubGuest(page, photo) {
         return Promise.resolve(urls[path]);
       };
       api.avatarUrlSync = function (path) { return urls[String(path || '')] || ''; };
+      api.avatarUrls = function (paths) {
+        var list = Array.isArray(paths) ? paths : [];
+        return Promise.all(list.map(function (p) { return api.avatarUrl(p); })).then(function () {
+          var out = {};
+          list.forEach(function (p) { p = String(p || ''); out[p] = urls[p] || ''; });
+          return out;
+        });
+      };
       api.avatarKnown = function (path) { return !!known[String(path || '')]; };
       return api;
     }
@@ -311,7 +337,7 @@ async function dragTo(page, fromSel, toSel) {
     return { ada: read('Ada Client'), ben: read('Ben Ortiz'), cy: read('Cy Broken') };
   });
   assert.strictEqual(clients.ada.photo, true, 'Ada photo in Clients box');
-  assert.ok(clients.ada.src.indexOf('data:image/png') === 0);
+  assert.strictEqual(clients.ada.src, PIXEL, 'Ada photo uses the signed http avatar URL');
   assert.strictEqual(clients.ben.photo, false);
   assert.strictEqual(clients.ben.text, 'BO');
   assert.strictEqual(clients.ben.broken, false);

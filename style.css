@@ -700,6 +700,8 @@ article.card#hub-post>.actions>button.sm,article.card.hub-reply>.actions>button.
 .hub-title{font-size:20px;line-height:1.25;margin:10px 0 0}
 .hub-body{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0}
 .hub-report-title{font-weight:700;margin:8px 0 0}
+.hub-reporter{display:flex;align-items:center;gap:6px;margin:8px 0 0}
+.hub-reporter .av{width:24px;height:24px;min-width:24px;font-size:10px}
 .hub-replies-h{font-size:12px;margin:14px 2px 8px;color:var(--mute);font-weight:800;letter-spacing:.08em;text-transform:uppercase}
 body:has(#hub-reply) main{padding-bottom:150px}
 .dock .inner.composer textarea{flex:1;min-width:0;width:auto;min-height:48px;max-height:120px;resize:vertical}
@@ -715,7 +717,7 @@ body:has(#hub-reply) main{padding-bottom:150px}
 .find-person{display:flex;flex-direction:column;align-items:stretch;gap:8px}
 .find-person .pri{width:100%}
 .find-place{margin:0}
-button.find-linked{width:100%;text-align:left;background:var(--card);color:var(--ink);font-weight:400}
+button.find-linked{width:100%;height:auto;min-height:0;text-align:left;background:var(--card);color:var(--ink);font-weight:400}
 .find-yours{align-self:flex-start}
 #find-none{text-align:center;margin:2px 0 14px}
 .find-near-box{display:flex;flex-direction:column;align-items:stretch;gap:8px}

@@ -378,7 +378,9 @@
     });
     var requests = data.requests || [];
     var paths = facePaths(threads).concat(facePaths(requests));
-    var warm = root.WBProfile && WBProfile.warmAvatars ? WBProfile.warmAvatars(paths) : Promise.resolve();
+    var warm = (root.WBAuth && typeof root.WBAuth.avatarUrls === 'function')
+      ? Promise.resolve().then(function () { return root.WBAuth.avatarUrls(paths); }).then(function () {}, function () {})
+      : (root.WBProfile && WBProfile.warmAvatars ? WBProfile.warmAvatars(paths) : Promise.resolve());
     return warm.then(function () {
       if (!ctx || myGen !== gen || seq !== listSeq || currentThread()) return;
       openId = '';

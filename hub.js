@@ -34,7 +34,7 @@
   function authorOf(row) {
     row = row || {};
     var nested = row.author || {};
-    var path = nested.avatarPath || nested.avatar_path || row.avatarPath || row.avatar_path || row.authorAvatarPath || '';
+    var path = nested.avatarPath || nested.avatar_path || row.avatarPath || row.avatar_path || row.authorAvatarPath || row.author_avatar_path || '';
     return {
       name: publicName(nested.name != null ? nested.name : row.authorName, nested.role != null ? nested.role : row.authorRole),
       role: roleOf(nested.role != null ? nested.role : row.authorRole),
@@ -525,16 +525,20 @@
       var author = authorOf({
         authorName: row.authorName != null ? row.authorName : (row.author && row.author.name),
         authorRole: row.authorRole != null ? row.authorRole : (row.author && row.author.role),
-        authorVerified: row.authorVerified != null ? row.authorVerified : (row.author && row.author.verified)
+        authorVerified: row.authorVerified != null ? row.authorVerified : (row.author && row.author.verified),
+        avatarPath: row.authorAvatarPath || row.author_avatar_path || (row.author && (row.author.avatarPath || row.author.avatar_path)) || ''
       });
       var reporter = publicName(row.reporterName, 'Member');
+      var reporterPath = row.reporterAvatarPath || row.reporter_avatar_path || '';
       var kind = row.kind === 'reply' ? 'reply' : 'post';
       var h = '<article class="card" data-report="' + esc(row.id) + '">';
       h += '<div class="row" style="width:100%;margin:0">' + bylineHtml(author) + '</div>';
       h += '<p class="mute">' + (kind === 'reply' ? 'Reply' : 'Post') + ' · ' + esc(whenLabel(row.createdAt || row.created_at)) + '</p>';
       if (row.title) h += '<p class="hub-report-title">' + esc(row.title) + '</p>';
       h += '<p class="hub-body">' + esc(row.body || '') + '</p>';
-      if (reporter) h += '<p class="mute">Reported by ' + esc(reporter) + '</p>';
+      if (reporter) {
+        h += '<p class="mute hub-reporter">' + faceHtml(reporter, reporterPath) + '<span>Reported by ' + esc(reporter) + '</span></p>';
+      }
       h += '<div class="actions">';
       h += '<button type="button" data-hub-report="view" data-post="' + esc(row.postId || row.post_id || '') + '">View</button>';
       h += '<button type="button" class="danger" data-hub-report="delete" data-id="' + esc(row.id) + '" data-kind="' + kind + '" data-post="' + esc(row.postId || row.post_id || '') + '" data-reply="' + esc(row.replyId || row.reply_id || '') + '">Delete</button>';
@@ -588,8 +592,23 @@
     ctx.app.onclick = null;
   }
   function warmFaces(paths) {
+    var auth = root.WBAuth;
+    if (auth && typeof auth.avatarUrls === 'function') {
+      return Promise.resolve().then(function () { return auth.avatarUrls(paths || []); }).then(function () {}, function () {});
+    }
     if (root.WBProfile && WBProfile.warmAvatars) return WBProfile.warmAvatars(paths);
     return Promise.resolve();
+  }
+  function reportFacePaths(rows) {
+    var paths = [];
+    (rows || []).forEach(function (row) {
+      if (!row) return;
+      var authorPath = row.authorAvatarPath || row.author_avatar_path || (row.author && (row.author.avatarPath || row.author.avatar_path)) || '';
+      var reporterPath = row.reporterAvatarPath || row.reporter_avatar_path || '';
+      if (authorPath) paths.push(authorPath);
+      if (reporterPath) paths.push(reporterPath);
+    });
+    return paths;
   }
   function showList(rows, viewer, requestCount) {
     if (!ctx) return Promise.resolve();
@@ -988,13 +1007,19 @@
     function draw(trainer) {
       if (!ctx || myGen !== gen || parts()[1] !== 'find' || parts()[2] !== id) return;
       if (!trainer) return showFailure(new Error('That trainer is not available.'));
-      ctx.app.innerHTML = requestFormHtml(trainer);
-      ctx.app.onclick = onClick;
-      var form = document.getElementById('find-request');
-      var box = document.getElementById('find-note');
-      var count = document.getElementById('find-count');
-      if (form) form.onsubmit = function (e) { e.preventDefault(); sendRequest(id); };
-      if (box && count) box.oninput = function () { count.textContent = box.value.length + '/' + NOTE_MAX; };
+      var person = personBits(trainer);
+      var paths = person.avatarPath ? [person.avatarPath] : [];
+      return warmFaces(paths).then(function () {
+        if (!ctx || myGen !== gen || parts()[1] !== 'find' || parts()[2] !== id) return;
+        ctx.app.innerHTML = requestFormHtml(trainer);
+        ctx.app.onclick = onClick;
+        if (root.WBProfile) WBProfile.fillAvatars(ctx.app);
+        var form = document.getElementById('find-request');
+        var box = document.getElementById('find-note');
+        var count = document.getElementById('find-count');
+        if (form) form.onsubmit = function (e) { e.preventDefault(); sendRequest(id); };
+        if (box && count) box.oninput = function () { count.textContent = box.value.length + '/' + NOTE_MAX; };
+      });
     }
     var cached = trainerFromCache(id);
     if (cached) return draw(cached);
@@ -1016,8 +1041,17 @@
     ctx.app.innerHTML = '<p class="mute">Loading…</p>';
     Promise.resolve().then(function () { return auth.trainerRequests(); }).then(function (rows) {
       if (!ctx || myGen !== gen || parts()[1] !== 'requests') return;
-      ctx.app.innerHTML = '<div id="request-list">' + requestCardsHtml(rows || []) + '</div>';
-      ctx.app.onclick = onClick;
+      var paths = [];
+      (rows || []).forEach(function (row) {
+        var person = personBits(row);
+        if (person.avatarPath) paths.push(person.avatarPath);
+      });
+      return warmFaces(paths).then(function () {
+        if (!ctx || myGen !== gen || parts()[1] !== 'requests') return;
+        ctx.app.innerHTML = '<div id="request-list">' + requestCardsHtml(rows || []) + '</div>';
+        ctx.app.onclick = onClick;
+        if (root.WBProfile) WBProfile.fillAvatars(ctx.app);
+      });
     }, function (err) {
       if (!ctx || myGen !== gen) return;
       showFailure(err);
@@ -1328,6 +1362,7 @@
     formHtml: formHtml,
     postHtml: postHtml,
     reportCardsHtml: reportCardsHtml,
+    reportFacePaths: reportFacePaths,
     mount: mount,
     stop: stop,
     refreshLive: refreshLive
