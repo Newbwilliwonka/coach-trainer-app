@@ -199,7 +199,7 @@ async function openPage(browser, cfg) {
       email: document.getElementById('client-pick').innerHTML.indexOf('@') >= 0
     };
   });
-  assert.deepStrictEqual(picker.names, ['Me · Coach Lee', 'Ada Client', 'Neil Client', 'Fan Enthusiast', 'Pat Chooser', 'Kip Pending']);
+  assert.deepStrictEqual(picker.names, ['My Tracking', 'Ada Client', 'Neil Client', 'Fan Enthusiast', 'Pat Chooser', 'Kip Pending']);
   assert.strictEqual(picker.tag, 'SELECT');
   assert.strictEqual(picker.share, false);
   assert.strictEqual(picker.reset, 'Reset');

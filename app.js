@@ -9220,9 +9220,7 @@
     };
   }
   function selfOptionLabel() {
-    var name = personLabel(cachedProfile || {});
-    if (!name || name.indexOf('@') !== -1) return 'Me';
-    return 'Me · ' + name;
+    return 'My Tracking';
   }
   function trainerName() {
     var p = cachedProfile || {};
