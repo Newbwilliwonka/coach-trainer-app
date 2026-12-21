@@ -1150,6 +1150,99 @@
     avatarKnown: function (path) {
       return avatarLookup(String(path || '')) != null;
     },
+    avatarUrls: function (paths) {
+      var list = [];
+      var seen = {};
+      (Array.isArray(paths) ? paths : []).forEach(function (path) {
+        path = String(path || '');
+        if (!path || seen[path]) return;
+        seen[path] = true;
+        list.push(path);
+      });
+      if (!list.length) return Promise.resolve({});
+      function snapshot() {
+        var out = {};
+        list.forEach(function (path) {
+          var known = avatarLookup(path);
+          out[path] = known == null ? '' : known;
+        });
+        return out;
+      }
+      var missing = [];
+      var pending = [];
+      list.forEach(function (path) {
+        if (avatarLookup(path) != null) return;
+        if (avatarFlight[path]) pending.push(avatarFlight[path]);
+        else missing.push(path);
+      });
+      if (!missing.length) {
+        return Promise.all(pending).then(snapshot, snapshot);
+      }
+      var warmed = {};
+      function rememberOne(path, url) {
+        warmed[path] = url || '';
+        rememberAvatar(path, url);
+      }
+      function signOne(store, path) {
+        return store.createSignedUrl(path, 60 * 60).then(function (res) {
+          var url = (!res || res.error || !res.data) ? '' : (res.data.signedUrl || res.data.signedURL || '');
+          rememberOne(path, url);
+          return url;
+        }, function () {
+          rememberOne(path, '');
+          return '';
+        });
+      }
+      function signEach(store, chunk) {
+        return Promise.all(chunk.map(function (path) { return signOne(store, path); }));
+      }
+      function signChunk(store, chunk) {
+        if (typeof store.createSignedUrls !== 'function') return signEach(store, chunk);
+        return store.createSignedUrls(chunk, 60 * 60).then(function (signed) {
+          if (!signed || signed.error || !Array.isArray(signed.data)) return signEach(store, chunk);
+          var rows = signed.data;
+          var byPath = {};
+          rows.forEach(function (row) {
+            if (row && row.path) byPath[row.path] = row;
+          });
+          chunk.forEach(function (path, i) {
+            var row = byPath[path] || rows[i] || {};
+            var url = (!row || row.error) ? '' : (row.signedUrl || row.signedURL || '');
+            rememberOne(path, url);
+          });
+        }, function () {
+          return signEach(store, chunk);
+        });
+      }
+      var job = db().then(function (c) {
+        var store = c.storage.from('avatars');
+        var chunks = [];
+        var size = 1000;
+        for (var i = 0; i < missing.length; i += size) chunks.push(missing.slice(i, i + size));
+        return chunks.reduce(function (prev, chunk) {
+          return prev.then(function () { return signChunk(store, chunk); });
+        }, Promise.resolve());
+      }).then(function () {}, function () {
+        missing.forEach(function (path) {
+          if (!Object.prototype.hasOwnProperty.call(warmed, path)) rememberOne(path, '');
+        });
+      });
+      missing.forEach(function (path) {
+        var pathJob = job.then(function () {
+          var known = avatarLookup(path);
+          if (avatarFlight[path] === pathJob) delete avatarFlight[path];
+          return known == null ? '' : known;
+        }, function () {
+          if (avatarFlight[path] === pathJob) delete avatarFlight[path];
+          return '';
+        });
+        avatarFlight[path] = pathJob;
+      });
+      return Promise.all(pending.concat([job])).then(snapshot, function () {
+        missing.forEach(function (path) { delete avatarFlight[path]; });
+        return snapshot();
+      });
+    },
     forgetAvatarUrl: function (path) { forgetAvatar(path); },
     uploadExerciseImage: function (imageId, blob) {
       if (!blob) return Promise.reject(new Error('Choose an image.'));
@@ -1391,7 +1484,7 @@
     },
     hubPosts: function () {
       return db().then(function (c) {
-        return c.from('hub_feed').select('id,title,body,created_at,updated_at,activity_at,author_name,author_role,author_verified,reply_count,reported,mine').order('activity_at', { ascending: false }).limit(200);
+        return c.from('hub_feed').select('id,title,body,created_at,updated_at,activity_at,author_name,author_role,author_verified,author_avatar_path,reply_count,reported,mine').order('activity_at', { ascending: false }).limit(200);
       }).then(function (res) {
         if (res.error) throw hubError(res.error);
         return (res.data || []).map(hubPostRow);
@@ -1401,8 +1494,8 @@
       if (!isUuid(id)) return Promise.reject(new Error('That post is not available.'));
       return db().then(function (c) {
         return Promise.all([
-          c.from('hub_feed').select('id,title,body,created_at,updated_at,activity_at,author_name,author_role,author_verified,reply_count,reported,mine').eq('id', id).maybeSingle(),
-          c.from('hub_reply_feed').select('id,post_id,body,created_at,updated_at,author_name,author_role,author_verified,reported,mine').eq('post_id', id).order('created_at', { ascending: true })
+          c.from('hub_feed').select('id,title,body,created_at,updated_at,activity_at,author_name,author_role,author_verified,author_avatar_path,reply_count,reported,mine').eq('id', id).maybeSingle(),
+          c.from('hub_reply_feed').select('id,post_id,body,created_at,updated_at,author_name,author_role,author_verified,author_avatar_path,reported,mine').eq('post_id', id).order('created_at', { ascending: true })
         ]);
       }).then(function (pair) {
         var postRes = pair[0], replyRes = pair[1];
@@ -1480,7 +1573,7 @@
     },
     hubReports: function () {
       return db().then(function (c) {
-        return c.from('hub_report_queue').select('id,post_id,reply_id,kind,created_at,title,body,author_name,author_role,author_verified,reporter_name').order('created_at', { ascending: true });
+        return c.from('hub_report_queue').select('id,post_id,reply_id,kind,created_at,title,body,author_name,author_role,author_verified,author_avatar_path,reporter_name,reporter_avatar_path').order('created_at', { ascending: true });
       }).then(function (res) {
         if (res.error) throw hubError(res.error);
         return (res.data || []).map(hubReportRow);
@@ -2904,7 +2997,8 @@
       author: {
         name: hubText(row.author_name),
         role: hubText(row.author_role),
-        verified: !!row.author_verified
+        verified: !!row.author_verified,
+        avatarPath: row.author_avatar_path || row.authorAvatarPath || ''
       }
     };
   }
@@ -2921,7 +3015,8 @@
       author: {
         name: hubText(row.author_name),
         role: hubText(row.author_role),
-        verified: !!row.author_verified
+        verified: !!row.author_verified,
+        avatarPath: row.author_avatar_path || row.authorAvatarPath || ''
       }
     };
   }
@@ -2938,7 +3033,9 @@
       authorName: hubText(row.author_name),
       authorRole: hubText(row.author_role),
       authorVerified: !!row.author_verified,
-      reporterName: hubText(row.reporter_name)
+      authorAvatarPath: row.author_avatar_path || row.authorAvatarPath || '',
+      reporterName: hubText(row.reporter_name),
+      reporterAvatarPath: row.reporter_avatar_path || row.reporterAvatarPath || ''
     };
   }
   function hubError(err) {

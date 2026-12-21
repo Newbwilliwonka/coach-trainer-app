@@ -7123,12 +7123,26 @@
     for (var i = 0; i < s.length; i++) n += s.charCodeAt(i);
     return 'c' + ((n % 7) + 1);
   }
-  function memberFaceHtml(name) {
+  function memberAvatarPath(row) {
+    row = row || {};
+    return row.avatarPath || row.avatar_path || '';
+  }
+  function warmAdminFaces(paths) {
+    if (window.WBAuth && typeof WBAuth.avatarUrls === 'function') {
+      return Promise.resolve().then(function () { return WBAuth.avatarUrls(paths || []); }).then(function () {}, function () {});
+    }
+    if (window.WBProfile && WBProfile.warmAvatars) return WBProfile.warmAvatars(paths || []);
+    return Promise.resolve();
+  }
+  function fillAdminFaces(scope) {
+    if (window.WBProfile && WBProfile.fillAvatars) WBProfile.fillAvatars(scope || document.getElementById('moderation-body') || app);
+  }
+  function memberFaceHtml(name, path) {
     var title = name || 'Member';
     if (window.WBProfile && WBProfile.avatarMarkup) {
       return WBProfile.avatarMarkup({
         name: title,
-        path: '',
+        path: path || '',
         initials: (window.WBMessages && WBMessages.initials) ? WBMessages.initials(title) : title.slice(0, 2).toUpperCase(),
         className: 'av ' + memberTone(title),
         attrs: ' aria-hidden="true"'
@@ -7172,7 +7186,7 @@
       modState.results.forEach(function (row) {
         var name = row.displayName || row.email || 'Member';
         h += '<button type="button" class="mod-hit" data-mod-pick="' + esc(row.id) + '">';
-        h += memberFaceHtml(name);
+        h += memberFaceHtml(name, memberAvatarPath(row));
         h += '<span class="grow"><span class="name">' + esc(name) + '</span><span class="mod-tier">' + esc(membershipLabel(row.membership)) + '</span></span>';
         if (modState.selectedId && row.id === modState.selectedId) h += '<span class="mod-selected">Selected</span>';
         h += '</button>';
@@ -7181,14 +7195,21 @@
     }
     if (modState.detail && modState.detail.user) h += moderationCardHtml(modState.detail);
     body.innerHTML = h;
+    fillAdminFaces(body);
   }
   function moderationCardHtml(detail) {
     var user = detail.user || {};
     var name = user.displayName || user.email || 'Member';
     var muted = isMutedUntil(user.mutedUntil);
     var banned = !!user.bannedAt;
+    var facePath = memberAvatarPath(user);
+    if (!facePath && modState.selectedId) {
+      (modState.results || []).forEach(function (row) {
+        if (!facePath && row && row.id === modState.selectedId) facePath = memberAvatarPath(row);
+      });
+    }
     var h = '<article class="mod-card' + (modState.form === 'ban' ? ' mod-ban' : '') + '" id="moderation-card">';
-    h += '<div class="mod-head">' + memberFaceHtml(name);
+    h += '<div class="mod-head">' + memberFaceHtml(name, facePath);
     h += '<span class="grow"><span class="name">' + esc(name) + '</span>';
     h += '<span class="mute">' + esc(membershipLabel(user.membership)) + (user.email ? ' · ' + esc(user.email) : '') + '</span></span>';
     h += '<button type="button" class="mod-change" data-mod="change">Change</button></div>';
@@ -7295,15 +7316,26 @@
       return;
     }
     var q = String(modState.search || '').trim();
+    var seq = ++modState.loadSeq;
     WBAuth.adminModerationMembers(q, 'all', 50, 0).then(function (data) {
-      if (hashPage() !== 'admin') return;
-      modState.results = (data && data.members) || [];
-      modState.error = '';
-      paintModeration();
-      var box = document.getElementById('moderation-search');
-      if (box) { try { box.focus(); box.setSelectionRange(box.value.length, box.value.length); } catch (e) {} }
+      if (hashPage() !== 'admin' || seq !== modState.loadSeq) return;
+      var members = (data && data.members) || [];
+      var paths = [];
+      members.forEach(function (row) {
+        var path = memberAvatarPath(row);
+        if (path) paths.push(path);
+      });
+      return warmAdminFaces(paths).then(function () {
+        if (hashPage() !== 'admin' || seq !== modState.loadSeq) return;
+        modState.results = members;
+        modState.error = '';
+        paintModeration();
+        fillAdminFaces(document.getElementById('moderation-body'));
+        var box = document.getElementById('moderation-search');
+        if (box) { try { box.focus(); box.setSelectionRange(box.value.length, box.value.length); } catch (e) {} }
+      });
     }, function (err) {
-      if (hashPage() !== 'admin') return;
+      if (hashPage() !== 'admin' || seq !== modState.loadSeq) return;
       modState.error = (err && err.message) || 'Could not search members.';
       paintModeration();
     });
@@ -7313,11 +7345,22 @@
     var seq = ++modState.loadSeq;
     WBAuth.adminModerationHistory(id).then(function (data) {
       if (seq !== modState.loadSeq || hashPage() !== 'admin') return;
-      modState.selectedId = id;
-      modState.detail = data || null;
-      modState.form = '';
-      modState.error = '';
-      paintModeration();
+      var user = (data && data.user) || {};
+      var path = memberAvatarPath(user);
+      if (!path) {
+        (modState.results || []).forEach(function (row) {
+          if (!path && row && row.id === id) path = memberAvatarPath(row);
+        });
+      }
+      return warmAdminFaces(path ? [path] : []).then(function () {
+        if (seq !== modState.loadSeq || hashPage() !== 'admin') return;
+        modState.selectedId = id;
+        modState.detail = data || null;
+        modState.form = '';
+        modState.error = '';
+        paintModeration();
+        fillAdminFaces(document.getElementById('moderation-body'));
+      });
     }, function (err) {
       if (seq !== modState.loadSeq || hashPage() !== 'admin') return;
       modState.error = (err && err.message) || 'Could not load that member.';
@@ -7815,7 +7858,21 @@
     }
     var rows = Array.isArray(reports) ? reports : [];
     paintHubCount(rows.length);
-    body.innerHTML = window.WBHub ? WBHub.reportCardsHtml(rows) : '<div class="empty" id="hub-reports-empty">No reports waiting.</div>';
+    var paths = window.WBHub && WBHub.reportFacePaths ? WBHub.reportFacePaths(rows) : [];
+    if (!paths.length) {
+      rows.forEach(function (row) {
+        if (!row) return;
+        if (row.authorAvatarPath || row.author_avatar_path) paths.push(row.authorAvatarPath || row.author_avatar_path);
+        if (row.reporterAvatarPath || row.reporter_avatar_path) paths.push(row.reporterAvatarPath || row.reporter_avatar_path);
+      });
+    }
+    warmAdminFaces(paths).then(function () {
+      if (hashPage() !== 'admin') return;
+      var again = document.getElementById('hub-reports-body');
+      if (!again) return;
+      again.innerHTML = window.WBHub ? WBHub.reportCardsHtml(rows) : '<div class="empty" id="hub-reports-empty">No reports waiting.</div>';
+      fillAdminFaces(again);
+    });
   }
   function reviewHubReport(button) {
     var action = button.getAttribute('data-hub-report');

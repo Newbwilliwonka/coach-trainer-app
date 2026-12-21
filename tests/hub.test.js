@@ -117,7 +117,14 @@ assert.ok(reports.indexOf('Enthusiast') !== -1);
 assert.ok(reports.indexOf('Reported by Ada Lee') !== -1);
 assert.ok(reports.indexOf('data-hub-report="delete"') !== -1);
 assert.ok(reports.indexOf('data-hub-report="dismiss"') !== -1);
+assert.ok(reports.indexOf('hub-reporter') !== -1);
+assert.ok(reports.indexOf('>JP<') !== -1);
+assert.ok(reports.indexOf('>AL<') !== -1);
 assert.ok(H.reportCardsHtml([]).indexOf('No reports waiting') !== -1);
+assert.deepStrictEqual(H.reportFacePaths([{
+  authorAvatarPath: 'jo/avatar.jpg',
+  reporterAvatarPath: 'ada/avatar.jpg'
+}]), ['jo/avatar.jpg', 'ada/avatar.jpg']);
 
 assert.strictEqual(H.validateRequest('  hello  ').note, 'hello');
 assert.strictEqual(H.validateRequest('').ok, true);
@@ -397,6 +404,7 @@ assert.ok(incoming.indexOf('data-request-approve="r1"') !== -1);
 assert.ok(incoming.indexOf('data-request-decline="r1"') !== -1);
 assert.ok(incoming.indexOf('>Approve<') !== -1);
 assert.ok(incoming.indexOf('>Decline<') !== -1);
+assert.ok(incoming.indexOf('class="av ') !== -1);
 assert.strictEqual(H.viewerOf({ membership: 'free_client' }).finder, true);
 assert.strictEqual(H.viewerOf({ membership: 'trainer' }).inbox, true);
 assert.strictEqual(H.viewerOf({ membership: 'trainer' }).finder, false);
