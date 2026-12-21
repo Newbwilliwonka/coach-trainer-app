@@ -615,11 +615,8 @@
     });
     if (stepsAdjacent() && C.boardFlow) return paintFlowArrows(svg, tiles);
     var html = '<defs><marker id="session-arrowhead" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 Z" fill="#047857"></path></marker></defs>';
-    C.loopEdges(doc.order).forEach(function (edge) {
-      var a = tiles[edge.from];
-      var b = tiles[edge.to];
-      if (!a || !b) return;
-      var points = retractEnds(C.arrowPoints(a, b, cells, edge.close), 6);
+    C.arrowRoutes(C.loopEdges(doc.order), tiles, cells).forEach(function (edge) {
+      var points = retractEnds(edge.points, 6);
       if (!points || points.length < 2) return;
       html += '<polyline points="' + points.map(function (p) {
         return p[0].toFixed(1) + ',' + p[1].toFixed(1);

@@ -342,6 +342,65 @@ function workout(name) {
     return row && row.date === date;
   }, {}, drag.date, M.STORAGE_KEY);
 
+  await page.setViewport({ width: 390, height: 420, isMobile: true, hasTouch: true });
+  await page.goto(URL + '#/circuits/new', { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('[data-act=add]');
+  await page.evaluate(function () { window.scrollTo(0, 0); });
+  const scrollBeforeAdd = await page.evaluate(function () { return window.scrollY; });
+  await page.evaluate(function () { document.querySelector('[data-act=add]').click(); });
+  await page.waitForSelector('#circuit-lib-q');
+  const added = await page.evaluate(function () {
+    return {
+      y: window.scrollY,
+      active: document.activeElement ? document.activeElement.id : ''
+    };
+  });
+  assert.notStrictEqual(added.active, 'circuit-lib-q', 'adding a station focused the library field');
+  assert.ok(Math.abs(added.y - scrollBeforeAdd) < 2, 'adding a station scrolled the page ' + scrollBeforeAdd + ' -> ' + added.y);
+  await page.click('.wb-tile .circuit-change');
+  await page.waitForFunction(function () { return !document.getElementById('circuit-lib-q'); });
+  await page.click('.wb-tile .circuit-change');
+  await page.waitForSelector('#circuit-lib-q');
+  assert.strictEqual(await page.evaluate(function () {
+    return document.activeElement ? document.activeElement.id : '';
+  }), 'circuit-lib-q');
+  await page.click('#circuit-name');
+  await page.waitForSelector('#circuit-name-input');
+  assert.strictEqual(await page.evaluate(function () {
+    return document.activeElement ? document.activeElement.id : '';
+  }), 'circuit-name-input');
+
+  const editId = '11111111-1111-4111-8111-111111111111';
+  await page.evaluate(function (row) {
+    window.WBAuth.circuits = function () { return Promise.resolve([row]); };
+  }, {
+    id: editId,
+    name: 'Yup',
+    data: {
+      stations: [{ id: 'st_edit001', col: 0, row: 0, exercise: { source: 'manual', name: 'Squat', libraryId: null } }],
+      order: ['st_edit001'],
+      clock: { workSec: 45, moveSec: 15, rounds: 1 }
+    }
+  });
+  await page.evaluate(function (id) { location.hash = '#/circuits/' + id; }, editId);
+  await page.waitForSelector('.wb-tile .circuit-name');
+  await page.waitForFunction(function () {
+    var name = document.querySelector('.wb-tile .circuit-name');
+    return name && name.textContent === 'Squat';
+  });
+  await page.evaluate(function () { window.scrollTo(0, 0); });
+  const editBefore = await page.evaluate(function () { return window.scrollY; });
+  await page.evaluate(function () { document.querySelector('[data-act=add]').click(); });
+  await page.waitForSelector('#circuit-lib-q');
+  const editAdded = await page.evaluate(function () {
+    return {
+      y: window.scrollY,
+      active: document.activeElement ? document.activeElement.id : ''
+    };
+  });
+  assert.notStrictEqual(editAdded.active, 'circuit-lib-q', 'editing a circuit focused the library field');
+  assert.ok(Math.abs(editAdded.y - editBefore) < 2, 'editing a circuit scrolled the page ' + editBefore + ' -> ' + editAdded.y);
+
   assert.deepStrictEqual(errors, []);
   await browser.close();
   console.log('CIRCUIT EDITOR UI OK');

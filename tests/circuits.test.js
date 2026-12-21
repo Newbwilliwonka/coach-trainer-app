@@ -289,13 +289,22 @@ function interiorHits(points, cells) {
 }
 function checkLoop(placed, cells, label) {
   const order = placed.map(function (_, i) { return 's' + i; });
+  const tiles = {};
+  const occupied = {};
+  placed.forEach(function (spot, i) {
+    const box = cells[spot.join(',')];
+    tiles['s' + i] = box;
+    occupied[spot.join(',')] = box;
+  });
   const edges = C.loopEdges(order);
-  edges.forEach(function (edge) {
-    const a = cells[placed[Number(edge.from.slice(1))].join(',')];
-    const b = cells[placed[Number(edge.to.slice(1))].join(',')];
-    const points = C.arrowPoints(a, b, cells, edge.close);
+  const routes = C.arrowRoutes(edges, tiles, cells);
+  assert.strictEqual(routes.length, edges.length, label + ' route count');
+  routes.forEach(function (route) {
+    const edge = route;
+    const b = tiles[edge.to];
+    const points = route.points;
     assert.ok(points.length >= 2, label + ' missing arrow');
-    const hits = interiorHits(points, cells);
+    const hits = interiorHits(points, occupied);
     assert.deepStrictEqual(hits, [], label + ' ' + edge.from + '->' + edge.to + ' crosses ' + hits.join(','));
     if (edge.close) {
       const tip = points[points.length - 1];
@@ -350,6 +359,91 @@ checkLoop([[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1], [0, 2], [1, 2]], pack
   assert.ok(Math.abs(tip[0] - first.left) < 12, 'return arrow misses the left side of station 1');
   assert.ok(Math.abs(tip[1] - first.cy) < 8, 'return arrow misses the side of station 1');
   assert.ok(Math.abs(tip[1] - first.top) > 16 && Math.abs(tip[1] - first.bottom) > 16, 'return arrow meets station 1 at a corner');
+})();
+
+// Five stations on a 3-column grid. Empty cells are pathway. 1 leaves to the
+// right and meets 2 on top. 2 leaves downward and meets 3 on the right.
+// No arrow leaves a side that another arrow enters.
+(function () {
+  var cells = cellGrid(3, 4);
+  // (col, row). Order is station 1 at row 0, then (row 2, col 1), (row 3, col 0), (row 2, col 0), (row 1, col 0).
+  var placed = [[0, 0], [1, 2], [0, 3], [0, 2], [0, 1]];
+  var tiles = {};
+  var occupied = {};
+  placed.forEach(function (spot, i) {
+    tiles['s' + i] = cells[spot.join(',')];
+    occupied[spot.join(',')] = cells[spot.join(',')];
+  });
+  var order = ['s0', 's1', 's2', 's3', 's4'];
+  var routes = C.arrowRoutes(C.loopEdges(order), tiles, cells);
+  function route(from, to) {
+    var found = null;
+    routes.forEach(function (item) { if (item.from === from && item.to === to) found = item; });
+    return found;
+  }
+  function exitSide(points) {
+    var dx = points[1][0] - points[0][0];
+    var dy = points[1][1] - points[0][1];
+    if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? 'right' : 'left';
+    return dy > 0 ? 'bottom' : 'top';
+  }
+  function entrySide(points) {
+    var n = points.length;
+    var dx = points[n - 1][0] - points[n - 2][0];
+    var dy = points[n - 1][1] - points[n - 2][1];
+    if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? 'left' : 'right';
+    return dy > 0 ? 'top' : 'bottom';
+  }
+  function bends(points) {
+    var n = 0;
+    for (var i = 2; i < points.length; i++) {
+      var abx = points[i - 1][0] - points[i - 2][0];
+      var aby = points[i - 1][1] - points[i - 2][1];
+      var bcx = points[i][0] - points[i - 1][0];
+      var bcy = points[i][1] - points[i - 1][1];
+      if (Math.abs(abx) < 0.6 && Math.abs(bcx) > 0.6) n++;
+      else if (Math.abs(aby) < 0.6 && Math.abs(bcy) > 0.6) n++;
+    }
+    return n;
+  }
+  var one = route('s0', 's1');
+  var two = route('s1', 's2');
+  assert.ok(one && one.points.length >= 2, '1 to 2');
+  assert.strictEqual(exitSide(one.points), 'right', '1 leaves to the right');
+  assert.strictEqual(entrySide(one.points), 'top', '2 is entered on top');
+  assert.strictEqual(bends(one.points), 1, '1 to 2 is one right angle');
+  assert.ok(interiorHits(one.points, { a: cells['1,0'] }).length || interiorHits(one.points, { a: cells['1,1'] }).length, '1 to 2 misses the empty cells');
+  assert.deepStrictEqual(interiorHits(one.points, occupied), [], '1 to 2 crosses a station');
+  assert.ok(two && two.points.length >= 2, '2 to 3');
+  assert.strictEqual(exitSide(two.points), 'bottom', '2 leaves downward');
+  assert.strictEqual(entrySide(two.points), 'right', '3 is entered on the right');
+  assert.strictEqual(bends(two.points), 1, '2 to 3 is one right angle');
+  assert.ok(interiorHits(two.points, { a: cells['1,3'] }).length, '2 to 3 misses the empty cell');
+  assert.deepStrictEqual(interiorHits(two.points, occupied), [], '2 to 3 crosses a station');
+  ['s2', 's3', 's4'].forEach(function (from, i) {
+    var to = ['s3', 's4', 's0'][i];
+    var gap = route(from, to);
+    assert.strictEqual(gap.points.length, 2, from + ' to ' + to + ' is not a gap arrow');
+    assert.ok(Math.abs(gap.points[0][0] - gap.points[1][0]) < 0.6, from + ' to ' + to + ' is not vertical');
+  });
+  var ports = {};
+  routes.forEach(function (item) {
+    if (!ports[item.from]) ports[item.from] = {};
+    if (!ports[item.to]) ports[item.to] = {};
+    var out = exitSide(item.points);
+    var inn = entrySide(item.points);
+    assert.ok(!ports[item.from].exit || ports[item.from].exit === out, item.from + ' has two exits');
+    assert.ok(!ports[item.to].entry || ports[item.to].entry === inn, item.to + ' has two entries');
+    ports[item.from].exit = out;
+    ports[item.to].entry = inn;
+  });
+  Object.keys(ports).forEach(function (id) {
+    assert.notStrictEqual(ports[id].exit, ports[id].entry, id + ' leaves the side another arrow enters');
+  });
+  assert.strictEqual(ports.s0.entry, 'bottom');
+  assert.notStrictEqual(ports.s0.exit, 'bottom');
+  assert.strictEqual(ports.s2.exit, 'top');
+  assert.notStrictEqual(ports.s2.entry, 'top');
 })();
 
 (function () {

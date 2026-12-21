@@ -627,10 +627,302 @@
     points[last] = [tip[0] - dx / len * back, tip[1] - dy / len * back];
     return points;
   }
-  // Orthogonal route that stays in the gutters between cells.
-  // a and b are the cells the stations occupy. The line leaves one's edge,
-  // travels the gaps, and arrives at the other's edge.
-  function arrowPoints(a, b, cells, close) {
+  var ARROW_SIDES = ['top', 'right', 'bottom', 'left'];
+  var ARROW_OUTWARD = { top: 'up', bottom: 'down', left: 'left', right: 'right' };
+  var ARROW_INWARD = { top: 'down', bottom: 'up', left: 'right', right: 'left' };
+  function arrowRound(n) { return Math.round(n * 10) / 10; }
+  function arrowUniq(nums) {
+    nums.sort(function (a, b) { return a - b; });
+    var out = [];
+    nums.forEach(function (n) {
+      if (!out.length || n - out[out.length - 1] > 0.45) out.push(n);
+    });
+    return out;
+  }
+  function arrowSnap(v, axis) {
+    var best = axis[0];
+    var dist = Math.abs(v - best);
+    for (var i = 1; i < axis.length; i++) {
+      var d = Math.abs(v - axis[i]);
+      if (d < dist) { dist = d; best = axis[i]; }
+    }
+    return best;
+  }
+  function arrowPort(box, side) {
+    if (!box) return [0, 0];
+    if (side === 'left') return [box.left, box.cy];
+    if (side === 'right') return [box.right, box.cy];
+    if (side === 'top') return [box.cx, box.top];
+    return [box.cx, box.bottom];
+  }
+  function arrowInside(x, y, box) {
+    return !!(box && x > box.left + 0.8 && x < box.right - 0.8 && y > box.top + 0.8 && y < box.bottom - 0.8);
+  }
+  function arrowHits(x1, y1, x2, y2, blocks) {
+    var i, box, L, R, T, B, a, b;
+    for (i = 0; i < blocks.length; i++) {
+      box = blocks[i];
+      if (!box) continue;
+      L = box.left + 0.8;
+      R = box.right - 0.8;
+      T = box.top + 0.8;
+      B = box.bottom - 0.8;
+      if (R <= L || B <= T) continue;
+      if (Math.abs(y1 - y2) <= 0.45) {
+        var y = (y1 + y2) / 2;
+        if (y <= T || y >= B) continue;
+        a = Math.min(x1, x2);
+        b = Math.max(x1, x2);
+        if (b > L && a < R) return true;
+      } else if (Math.abs(x1 - x2) <= 0.45) {
+        var x = (x1 + x2) / 2;
+        if (x <= L || x >= R) continue;
+        a = Math.min(y1, y2);
+        b = Math.max(y1, y2);
+        if (b > T && a < B) return true;
+      } else return true;
+    }
+    return false;
+  }
+  function arrowInCell(x, y, cells) {
+    var keys = Object.keys(cells || {});
+    for (var i = 0; i < keys.length; i++) {
+      var cell = cells[keys[i]];
+      if (cell && x > cell.left + 0.5 && x < cell.right - 0.5 && y > cell.top + 0.5 && y < cell.bottom - 0.5) return true;
+    }
+    return false;
+  }
+  function arrowOverlap(x1, y1, x2, y2, busy) {
+    var extra = 0;
+    (busy || []).forEach(function (seg) {
+      var horiz = Math.abs(y1 - y2) < 0.8 && Math.abs(seg.y1 - seg.y2) < 0.8;
+      var vert = Math.abs(x1 - x2) < 0.8 && Math.abs(seg.x1 - seg.x2) < 0.8;
+      var overlap = 0;
+      if (horiz && Math.abs(y1 - seg.y1) < 7) {
+        overlap = Math.min(Math.max(x1, x2), Math.max(seg.x1, seg.x2)) - Math.max(Math.min(x1, x2), Math.min(seg.x1, seg.x2));
+      } else if (vert && Math.abs(x1 - seg.x1) < 7) {
+        overlap = Math.min(Math.max(y1, y2), Math.max(seg.y1, seg.y2)) - Math.max(Math.min(y1, y2), Math.min(seg.y1, seg.y2));
+      }
+      if (overlap > 10) extra += 36 + overlap * 0.15;
+    });
+    return extra;
+  }
+  function arrowSimplify(points) {
+    var out = [];
+    (points || []).forEach(function (p) {
+      var n = out.length;
+      if (n >= 2) {
+        var a = out[n - 2];
+        var b = out[n - 1];
+        var abx = b[0] - a[0];
+        var aby = b[1] - a[1];
+        var bpx = p[0] - b[0];
+        var bpy = p[1] - b[1];
+        var sameVert = Math.abs(abx) < 0.6 && Math.abs(bpx) < 0.6;
+        var sameHoriz = Math.abs(aby) < 0.6 && Math.abs(bpy) < 0.6;
+        if ((sameVert || sameHoriz) && abx * bpx + aby * bpy >= -0.1) {
+          out[n - 1] = p;
+          return;
+        }
+      }
+      out.push(p);
+    });
+    return dedupePoints(out);
+  }
+  function arrowSegments(points) {
+    var segs = [];
+    for (var i = 1; i < (points || []).length; i++) {
+      segs.push({ x1: points[i - 1][0], y1: points[i - 1][1], x2: points[i][0], y2: points[i][1] });
+    }
+    return segs;
+  }
+  // Orthogonal path from one card side to another. Empty cells are open canvas.
+  // Occupied station cards are the only rectangles the line may not enter.
+  function arrowMesh(a, b, exitSide, enterSide, blocks, cells, busy) {
+    if (!a || !b || !exitSide || !enterSide) return null;
+    var rawStart = arrowPort(a, exitSide);
+    var rawEnd = arrowPort(b, enterSide);
+    var outward = ARROW_OUTWARD[exitSide];
+    var inward = ARROW_INWARD[enterSide];
+    var xs = [];
+    var ys = [];
+    function take(box) {
+      if (!box) return;
+      xs.push(box.left, box.cx, box.right);
+      ys.push(box.top, box.cy, box.bottom);
+    }
+    (blocks || []).forEach(take);
+    Object.keys(cells || {}).forEach(function (key) { take(cells[key]); });
+    var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    xs.forEach(function (n) { if (n < minX) minX = n; if (n > maxX) maxX = n; });
+    ys.forEach(function (n) { if (n < minY) minY = n; if (n > maxY) maxY = n; });
+    if (!isFinite(minX)) { minX = Math.min(a.left, b.left); maxX = Math.max(a.right, b.right); minY = Math.min(a.top, b.top); maxY = Math.max(a.bottom, b.bottom); }
+    var pad = 18;
+    xs.push(minX - pad, maxX + pad, rawStart[0], rawEnd[0]);
+    ys.push(minY - pad, maxY + pad, rawStart[1], rawEnd[1]);
+    var colCount = 0;
+    var rowCount = 0;
+    Object.keys(cells || {}).forEach(function (key) {
+      var cell = cells[key];
+      if (!cell) return;
+      if (cell.col + 1 > colCount) colCount = cell.col + 1;
+      if (cell.row + 1 > rowCount) rowCount = cell.row + 1;
+    });
+    for (var col = 0; col < colCount; col++) xs.push(colGapX(cells, col));
+    for (var row = 0; row < rowCount; row++) ys.push(rowGapY(cells, row));
+    xs = arrowUniq(xs.map(arrowRound).filter(function (n) { return isFinite(n); }));
+    ys = arrowUniq(ys.map(arrowRound).filter(function (n) { return isFinite(n); }));
+    if (xs.length < 2 || ys.length < 2) return null;
+    var sx = arrowSnap(arrowRound(rawStart[0]), xs);
+    var sy = arrowSnap(arrowRound(rawStart[1]), ys);
+    var ex = arrowSnap(arrowRound(rawEnd[0]), xs);
+    var ey = arrowSnap(arrowRound(rawEnd[1]), ys);
+    function at(axis, v) {
+      for (var i = 0; i < axis.length; i++) if (Math.abs(axis[i] - v) < 0.2) return i;
+      return -1;
+    }
+    var sxAt = at(xs, sx);
+    var syAt = at(ys, sy);
+    if (sxAt < 0 || syAt < 0) return null;
+    function blockedNode(x, y) {
+      if (Math.abs(x - ex) < 0.2 && Math.abs(y - ey) < 0.2) return false;
+      if (Math.abs(x - sx) < 0.2 && Math.abs(y - sy) < 0.2) return false;
+      for (var i = 0; i < blocks.length; i++) if (arrowInside(x, y, blocks[i])) return true;
+      return false;
+    }
+    function stateKey(x, y, dir, moved) {
+      return x + ',' + y + ',' + dir + ',' + (moved ? 1 : 0);
+    }
+    var best = {};
+    var parent = {};
+    var state = {};
+    var heap = [];
+    function push(item) {
+      heap.push(item);
+      var i = heap.length - 1;
+      while (i > 0) {
+        var p = (i - 1) >> 1;
+        if (heap[p].cost <= heap[i].cost) break;
+        var tmp = heap[p];
+        heap[p] = heap[i];
+        heap[i] = tmp;
+        i = p;
+      }
+    }
+    function pop() {
+      var top = heap[0];
+      var last = heap.pop();
+      if (heap.length) {
+        heap[0] = last;
+        var i = 0;
+        while (true) {
+          var l = i * 2 + 1;
+          var r = l + 1;
+          var s = i;
+          if (l < heap.length && heap[l].cost < heap[s].cost) s = l;
+          if (r < heap.length && heap[r].cost < heap[s].cost) s = r;
+          if (s === i) break;
+          var tmp = heap[s];
+          heap[s] = heap[i];
+          heap[i] = tmp;
+          i = s;
+        }
+      }
+      return top;
+    }
+    var startKey = stateKey(sx, sy, outward, 0);
+    best[startKey] = 0;
+    parent[startKey] = '';
+    state[startKey] = { x: sx, y: sy };
+    push({ cost: 0, x: sx, y: sy, dir: outward, moved: 0, key: startKey });
+    var settled = {};
+    var guard = 0;
+    var foundKey = '';
+    while (heap.length && guard++ < 8000) {
+      var cur = pop();
+      if (!cur || settled[cur.key]) continue;
+      if (best[cur.key] != null && cur.cost > best[cur.key] + 0.01) continue;
+      settled[cur.key] = 1;
+      if (cur.moved && Math.abs(cur.x - ex) < 0.2 && Math.abs(cur.y - ey) < 0.2 && cur.dir === inward) {
+        foundKey = cur.key;
+        break;
+      }
+      var ix = at(xs, cur.x);
+      var iy = at(ys, cur.y);
+      if (ix < 0 || iy < 0) continue;
+      var steps = [];
+      if (ix > 0) steps.push(['left', xs[ix - 1], cur.y]);
+      if (ix + 1 < xs.length) steps.push(['right', xs[ix + 1], cur.y]);
+      if (iy > 0) steps.push(['up', cur.x, ys[iy - 1]]);
+      if (iy + 1 < ys.length) steps.push(['down', cur.x, ys[iy + 1]]);
+      for (var s = 0; s < steps.length; s++) {
+        var dir = steps[s][0];
+        var nx = steps[s][1];
+        var ny = steps[s][2];
+        if (!cur.moved && dir !== outward) continue;
+        if (blockedNode(nx, ny)) continue;
+        if (arrowHits(cur.x, cur.y, nx, ny, blocks)) continue;
+        var len = Math.abs(nx - cur.x) + Math.abs(ny - cur.y);
+        if (len < 0.4) continue;
+        var stepCost = len;
+        if (cur.moved && dir !== cur.dir) stepCost += 64;
+        var midX = (cur.x + nx) / 2;
+        var midY = (cur.y + ny) / 2;
+        if (!arrowInCell(midX, midY, cells)) stepCost += 4;
+        stepCost += arrowOverlap(cur.x, cur.y, nx, ny, busy);
+        var moved = 1;
+        var nk = stateKey(nx, ny, dir, moved);
+        var nextCost = cur.cost + stepCost;
+        if (best[nk] != null && nextCost >= best[nk] - 0.01) continue;
+        best[nk] = nextCost;
+        parent[nk] = cur.key;
+        state[nk] = { x: nx, y: ny };
+        push({ cost: nextCost, x: nx, y: ny, dir: dir, moved: moved, key: nk });
+      }
+    }
+    if (!foundKey) return null;
+    var pts = [];
+    var walk = foundKey;
+    var seen = {};
+    while (walk && !seen[walk]) {
+      seen[walk] = 1;
+      var node = state[walk];
+      if (!node) break;
+      pts.push([node.x, node.y]);
+      walk = parent[walk];
+    }
+    pts.reverse();
+    pts = pullTip(arrowSimplify(pts));
+    if (!pts || pts.length < 2) return null;
+    return { points: pts, cost: best[foundKey] };
+  }
+  function arrowSideRank(a, b, side, role) {
+    var dx = b.cx - a.cx;
+    var dy = b.cy - a.cy;
+    var across = Math.abs(dx) >= Math.abs(dy);
+    var exitFirst = across ? (dx >= 0 ? 'right' : 'left') : (dy >= 0 ? 'bottom' : 'top');
+    var exitSecond = across ? (dy >= 0 ? 'bottom' : 'top') : (dx >= 0 ? 'right' : 'left');
+    var enterFirst = across ? (dx >= 0 ? 'left' : 'right') : (dy >= 0 ? 'top' : 'bottom');
+    var enterSecond = across ? (dy >= 0 ? 'top' : 'bottom') : (dx >= 0 ? 'left' : 'right');
+    var first = role === 'exit' ? exitFirst : enterFirst;
+    var second = role === 'exit' ? exitSecond : enterSecond;
+    if (side === first) return 0;
+    if (side === second) return 1;
+    return 2;
+  }
+  function arrowFixedKind(a, b, cells, close) {
+    if (!a || !b) return '';
+    if (a.row === b.row && Math.abs(a.col - b.col) === 1) return 'adjacent';
+    if (a.col === b.col && Math.abs(a.row - b.row) === 1) return 'adjacent';
+    if (close && a.col === b.col) return 'column';
+    if (close && b.row < a.row && cellAt(cells, b.col, b.row + 1)) return 'wrap';
+    return 'open';
+  }
+  // One arrow. Adjacent cards keep the gap line. A closing arrow on a shared
+  // column, or a wrap that would land in a gap already used under station 1,
+  // keeps its outside route. Any other pair is drawn by arrowRoutes, which
+  // may cross empty cells and will not leave a side another arrow enters.
+  function arrowPoints(a, b, cells, close, opt) {
     if (!a || !b) return [];
     var shift = close ? 5 : -5;
     if (a.row === b.row && Math.abs(a.col - b.col) === 1) {
@@ -676,6 +968,10 @@
         [b.left, mid]
       ]));
     }
+    if (opt && opt.exitSide && opt.entrySide) {
+      var mesh = arrowMesh(a, b, opt.exitSide, opt.entrySide, opt.blocks || [], cells, opt.busy);
+      if (mesh) return mesh.points;
+    }
     var up = b.row < a.row;
     var exitY = up ? a.top : a.bottom;
     var enterY = a.row < b.row ? b.top : b.bottom;
@@ -696,6 +992,86 @@
       [enterX, gyB],
       [enterX, enterY]
     ]));
+  }
+  // Every arrow in the loop. Adjacent gap lines stay put. Open arrows may
+  // cross empty cells, leave on a free side, and arrive on a free side.
+  function arrowRoutes(edges, tiles, cells) {
+    var blocks = [];
+    Object.keys(tiles || {}).forEach(function (id) {
+      if (tiles[id]) blocks.push(tiles[id]);
+    });
+    var exitOf = {};
+    var entryOf = {};
+    (edges || []).forEach(function (edge) {
+      var a = tiles[edge.from];
+      var b = tiles[edge.to];
+      var kind = arrowFixedKind(a, b, cells, edge.close);
+      if (kind === 'adjacent') {
+        if (a.row === b.row) {
+          exitOf[edge.from] = a.col < b.col ? 'right' : 'left';
+          entryOf[edge.to] = a.col < b.col ? 'left' : 'right';
+        } else {
+          exitOf[edge.from] = a.row < b.row ? 'bottom' : 'top';
+          entryOf[edge.to] = a.row < b.row ? 'top' : 'bottom';
+        }
+      } else if (kind === 'column') {
+        var onLeft = !cellAt(cells, a.col - 1, a.row);
+        var side = onLeft ? 'left' : 'right';
+        exitOf[edge.from] = side;
+        entryOf[edge.to] = side;
+      } else if (kind === 'wrap') {
+        exitOf[edge.from] = 'bottom';
+        entryOf[edge.to] = 'left';
+      }
+    });
+    var busy = [];
+    var open = [];
+    var routed = (edges || []).map(function (edge) {
+      var a = tiles[edge.from];
+      var b = tiles[edge.to];
+      var kind = arrowFixedKind(a, b, cells, edge.close);
+      if (kind === 'open') {
+        open.push(edge);
+        return { from: edge.from, to: edge.to, close: !!edge.close, points: [] };
+      }
+      var points = arrowPoints(a, b, cells, edge.close);
+      arrowSegments(points).forEach(function (seg) { busy.push(seg); });
+      return { from: edge.from, to: edge.to, close: !!edge.close, points: points };
+    });
+    open.forEach(function (edge) {
+      var a = tiles[edge.from];
+      var b = tiles[edge.to];
+      var best = null;
+      var bestExit = '';
+      var bestEnter = '';
+      ARROW_SIDES.forEach(function (exitSide) {
+        if (entryOf[edge.from] === exitSide) return;
+        if (exitOf[edge.from] && exitOf[edge.from] !== exitSide) return;
+        ARROW_SIDES.forEach(function (enterSide) {
+          if (exitOf[edge.to] === enterSide) return;
+          if (entryOf[edge.to] && entryOf[edge.to] !== enterSide) return;
+          var mesh = arrowMesh(a, b, exitSide, enterSide, blocks, cells, busy);
+          if (!mesh) return;
+          var cost = mesh.cost + arrowSideRank(a, b, exitSide, 'exit') * 0.2 + arrowSideRank(a, b, enterSide, 'enter') * 0.05;
+          if (!best || cost < best.cost) {
+            best = { cost: cost, points: mesh.points };
+            bestExit = exitSide;
+            bestEnter = enterSide;
+          }
+        });
+      });
+      var points = best ? best.points : arrowPoints(a, b, cells, edge.close);
+      if (bestExit) exitOf[edge.from] = bestExit;
+      if (bestEnter) entryOf[edge.to] = bestEnter;
+      arrowSegments(points).forEach(function (seg) { busy.push(seg); });
+      for (var i = 0; i < routed.length; i++) {
+        if (routed[i].from === edge.from && routed[i].to === edge.to && routed[i].close === !!edge.close) {
+          routed[i].points = points;
+          break;
+        }
+      }
+    });
+    return routed;
   }
   function toPayload(doc) {
     var checked = guard(doc);
@@ -1062,6 +1438,7 @@
     loopComplete: loopComplete,
     loopEdges: loopEdges,
     arrowPoints: arrowPoints,
+    arrowRoutes: arrowRoutes,
     linkedClient: linkedClient,
     toggleLinked: toggleLinked,
     addManualClient: addManualClient,

@@ -362,12 +362,9 @@
     if (flowReady() && C.boardFlow) return paintFlowArrows(svg, tiles);
     var lift = draggingId();
     var html = '<defs><marker id="circuit-arrowhead" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 Z" fill="#047857" stroke="#fff" stroke-width="2"></path></marker></defs>';
-    C.loopEdges(draft.order).forEach(function (edge) {
+    C.arrowRoutes(C.loopEdges(draft.order), tiles, cells).forEach(function (edge) {
       if (lift && (edge.from === lift || edge.to === lift)) return;
-      var a = tiles[edge.from];
-      var b = tiles[edge.to];
-      if (!a || !b) return;
-      var points = retractEnds(C.arrowPoints(a, b, cells, edge.close), 6);
+      var points = retractEnds(edge.points, 6);
       if (!points || points.length < 2) return;
       html += '<polyline points="' + points.map(function (p) {
         return p[0].toFixed(1) + ',' + p[1].toFixed(1);
@@ -649,8 +646,6 @@
     manualExercise = '';
     formError = [];
     paint();
-    var box = document.getElementById('circuit-lib-q');
-    if (box) box.focus();
   }
   function onRemove(id) {
     if (busy || !draft) return;
