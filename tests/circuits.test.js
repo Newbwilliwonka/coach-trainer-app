@@ -149,6 +149,10 @@ assert.strictEqual(C.normalizeExercise({ source: 'manual', name: 'Farmer carry',
 let clients = C.toggleLinked([], { id: ADA, name: 'Ada Client', email: 'ada@example.com' });
 assert.deepStrictEqual(clients, [{ source: 'linked', id: ADA, name: 'Ada Client' }]);
 assert.ok(!('email' in clients[0]));
+const pictured = C.toggleLinked([], { id: ADA, name: 'Ada Client', avatarPath: 'ada/avatar.jpg', email: 'ada@example.com' });
+assert.strictEqual(pictured[0].avatarPath, 'ada/avatar.jpg');
+assert.ok(!('email' in pictured[0]));
+assert.ok(!C.linkedClient({ id: ADA, name: 'Ada Client', avatar_path: 'ada@example.com' }).avatarPath);
 clients = C.toggleLinked(clients, { id: ADA, name: 'Ada Client' });
 assert.deepStrictEqual(clients, []);
 clients = C.toggleLinked([], { id: ADA, display_name: 'ada@example.com' });

@@ -121,6 +121,7 @@
           key: key,
           name: C.publicName(c.name),
           manual: c.source === 'manual',
+          avatarPath: c.source === 'manual' ? '' : (c.avatarPath || c.avatar_path || ''),
           benched: !!spot.bench,
           stationId: spot.bench ? '' : (spot.stationId || ''),
           spotId: spot.bench ? (spot.stationId || '') : '',
@@ -135,6 +136,7 @@
         key: p.key,
         name: p.name,
         manual: p.source === 'manual',
+        avatarPath: p.source === 'manual' ? '' : (p.avatarPath || ''),
         benched: !!p.benched,
         stationId: p.benched ? '' : sid,
         spotId: p.benched ? sid : '',
@@ -146,11 +148,84 @@
   function previewTag() {
     return '<span class="tag" id="pv-not-tracked">Preview, not tracked</span>';
   }
+  function facePath(person) {
+    if (!person || person.manual || person.source === 'manual') return '';
+    return String(person.avatarPath || person.avatar_path || '');
+  }
+  function faceHtml(person) {
+    var C = model();
+    var manual = !!(person && (person.manual || person.source === 'manual'));
+    var letters = C.initials(person && person.name);
+    var color = manual ? '' : C.avatarColor(person && person.name);
+    var cls = 'c-ava' + (manual ? ' is-manual' : '');
+    var path = facePath(person);
+    var style = color ? ' style="background:' + color + '"' : '';
+    if (path && root.WBProfile && WBProfile.avatarMarkup) {
+      var html = WBProfile.avatarMarkup({
+        name: person.name,
+        path: path,
+        initials: letters,
+        className: cls,
+        attrs: style + ' aria-hidden="true"'
+      });
+      if (html.indexOf('data-avatar-fallback') === -1) {
+        html = html.replace('<span class="', '<span data-avatar-fallback="' + esc(letters) + '" class="');
+      }
+      return html.replace(/<img /g, '<img draggable="false" ');
+    }
+    return '<span class="' + cls + '"' + style + ' aria-hidden="true">' + esc(letters) + '</span>';
+  }
+  function facePaths() {
+    var paths = [];
+    var seen = {};
+    function add(person) {
+      var path = facePath(person);
+      if (!path || seen[path]) return;
+      seen[path] = 1;
+      paths.push(path);
+    }
+    if (mode === 'summary') {
+      ((record && record.people) || []).forEach(add);
+    } else {
+      views().forEach(add);
+    }
+    return paths;
+  }
+  function failFace(img) {
+    var node = img && img.parentNode;
+    if (!node || !node.classList || !node.classList.contains('c-ava')) return;
+    var letters = node.getAttribute('data-avatar-fallback') || '';
+    if (node.classList) node.classList.remove('has-photo');
+    node.textContent = letters;
+  }
+  function bindFaceErrors(scope) {
+    if (!scope || !scope.querySelectorAll) return;
+    if (!scope.__cFaceWatch) {
+      scope.__cFaceWatch = true;
+      scope.addEventListener('error', function (e) {
+        if (e && e.target && e.target.tagName === 'IMG') failFace(e.target);
+      }, true);
+    }
+    Array.prototype.forEach.call(scope.querySelectorAll('.c-ava img'), function (img) {
+      img.setAttribute('draggable', 'false');
+      if (img.getAttribute('data-c-face') === '1') return;
+      img.setAttribute('data-c-face', '1');
+      img.onerror = function () { failFace(img); };
+    });
+  }
+  function paintFaces(scope) {
+    if (!scope) return;
+    if (root.WBProfile && WBProfile.fillAvatars) WBProfile.fillAvatars(scope);
+    bindFaceErrors(scope);
+  }
+  function warmFaces() {
+    if (!root.WBProfile || !WBProfile.warmAvatars) return Promise.resolve();
+    return WBProfile.warmAvatars(facePaths());
+  }
   function personButton(person, picked, compact) {
     var C = model();
-    var color = person.manual ? '' : C.avatarColor(person.name);
     return '<button type="button" class="c-person' + (person.manual ? ' is-manual' : '') + (picked ? ' is-picked' : '') + (compact ? ' is-compact' : '') + '" data-person="' + esc(person.key) + '" data-label="' + esc(C.firstName(person.name)) + '" aria-label="' + esc(person.name) + '">' +
-      '<span class="c-ava' + (person.manual ? ' is-manual' : '') + '"' + (color ? ' style="background:' + color + '"' : '') + ' aria-hidden="true">' + esc(C.initials(person.name)) + '</span>' +
+      faceHtml(person) +
       (compact ? '' : '<span class="c-name">' + esc(C.firstName(person.name)) + '</span>') + '</button>';
   }
   function spotHtml(person) {
@@ -361,9 +436,8 @@
       '<div class="circuit-plus-title">' + esc(stationName(station)) + ' · ' + people.length + (people.length === 1 ? ' client' : ' clients') + '</div>' +
       '<div class="circuit-plus-rule"></div><span class="circuit-plus-caret" aria-hidden="true"></span>';
     people.forEach(function (person) {
-      var color = person.manual ? '' : model().avatarColor(person.name);
-      h += '<button type="button" class="circuit-plus-row' + (selected === person.key ? ' is-picked' : '') + '" data-person="' + esc(person.key) + '" data-label="' + esc(model().firstName(person.name)) + '" aria-label="' + esc(person.name) + '"><span class="c-ava' + (person.manual ? ' is-manual' : '') + '"' +
-        (color ? ' style="background:' + color + '"' : '') + '>' + esc(model().initials(person.name)) + '</span><span>' + esc(person.name) + '</span></button>';
+      h += '<button type="button" class="circuit-plus-row' + (selected === person.key ? ' is-picked' : '') + '" data-person="' + esc(person.key) + '" data-label="' + esc(model().firstName(person.name)) + '" aria-label="' + esc(person.name) + '">' +
+        faceHtml(person) + '<span>' + esc(person.name) + '</span></button>';
     });
     return h + '</div>';
   }
@@ -374,9 +448,7 @@
     if (!people.length) h += '<p class="mute">No clients were in this session.</p>';
     people.forEach(function (person) {
       h += '<div class="card circuit-sum"><div class="circuit-sum-who">' +
-        '<span class="c-ava' + (person.source === 'manual' ? ' is-manual' : '') + '"' +
-        (person.source === 'manual' ? '' : ' style="background:' + model().avatarColor(person.name) + '"') + '>' +
-        esc(model().initials(person.name)) + '</span><span>' + esc(person.name) + '</span></div>';
+        faceHtml(person) + '<span>' + esc(person.name) + '</span></div>';
       (person.stations || []).forEach(function (row) {
         h += '<div class="circuit-sum-row"><span>' + esc(row.name) + '</span><b>' + fmtSec(row.seconds) + '</b></div>';
       });
@@ -440,6 +512,8 @@
       ctx.app.onclick = onClick;
       ctx.app.onpointerdown = null;
       stopArrows();
+      paintFaces(ctx.app);
+      warmFaces().then(function () { if (ctx && mode === 'summary') paintFaces(ctx.app); });
       return;
     }
     var h = '<div class="circuit-live" id="circuit-live"' + (tracking ? '' : ' data-track="0"') + '>';
@@ -462,6 +536,8 @@
     if (isList()) stopArrows();
     else watchArrows();
     if (plusKey) requestAnimationFrame(placePlus);
+    paintFaces(ctx.app);
+    warmFaces().then(function () { if (ctx && ctx.app) paintFaces(ctx.app); });
   }
   function boardPoint(el, board) {
     var rect = el.getBoundingClientRect();
@@ -997,6 +1073,7 @@
         var ava = chip.querySelector('.c-ava');
         ghost.innerHTML = ava ? ava.outerHTML : '';
         document.body.appendChild(ghost);
+        paintFaces(ghost);
         chip.classList.add('is-dim');
         try { document.body.classList.add('is-face-drag'); } catch (err0) {}
         try { chip.setPointerCapture(pointerId); } catch (err) {}
@@ -1104,6 +1181,7 @@
       if (state.done) return showSummary();
       if (played && clockApi()) clockApi().lockScreen();
       paint();
+      warmFaces().then(function () { if (ctx && mode === 'live') paint(); });
       if (running) kick();
       return;
     }
@@ -1113,6 +1191,7 @@
     played = false;
     ownerId = '';
     paint();
+    warmFaces().then(function () { if (ctx && mode === 'place') paint(); });
   }
   function ensureRunner() {
     if (sessionReady) return sessionReady;
@@ -1179,7 +1258,11 @@
   function viewerFrom(userId, profile) {
     if (!userId) return null;
     var name = profile && (profile.display_name || profile.name) || '';
-    return model().linkedClient({ id: userId, name: name });
+    return model().linkedClient({
+      id: userId,
+      name: name,
+      avatarPath: profile && (profile.avatar_path || profile.avatarPath) || ''
+    });
   }
   function beginPlace(opened, clients, viewer) {
     doc = opened.value;
@@ -1196,6 +1279,7 @@
     formError = '';
     placeSeq = 1;
     paint();
+    warmFaces().then(function () { if (ctx && mode === 'place') paint(); });
   }
   function guestData(row) {
     var data = row && (row.circuit_data || row.circuitData);
