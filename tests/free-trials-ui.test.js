@@ -1,0 +1,450 @@
+// Front-end 2-week Trainer / Master Trainer trial screens.
+// node tests/free-trials-ui.test.js [url]
+const assert = require('assert');
+const fs = require('fs');
+const pp = require('puppeteer-core');
+const stubAuth = require('./allow.js').stubAuth;
+
+const URL = process.argv[2] || 'http://127.0.0.1:8787/';
+const OUT = '/opt/cursor/artifacts';
+const chrome = process.env.CHROME || (fs.existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : '/usr/local/bin/google-chrome');
+
+function baseProfile(extra) {
+  return Object.assign({
+    id: 'payer',
+    email: 'ada@example.com',
+    membership: 'none',
+    intended_plan: null,
+    access_approved: true,
+    display_name: 'Ada Coach',
+    billing_status: null,
+    stripe_customer_id: null,
+    complimentary: false,
+    trial_ends_at: null,
+    trial_rejected_at: null,
+    had_trainer_tier: false
+  }, extra || {});
+}
+
+(async () => {
+  fs.mkdirSync(OUT, { recursive: true });
+  const browser = await pp.launch({ executablePath: chrome, args: ['--no-sandbox', '--hide-scrollbars'] });
+  const errs = [];
+
+  async function open(opts) {
+    const page = await browser.newPage();
+    page.on('pageerror', function (e) { errs.push(String(e)); });
+    await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
+    page.__hits = [];
+    await page.setRequestInterception(true);
+    page.on('request', function (req) {
+      var url = req.url();
+      if (/checkout\.stripe\.com|billing\.stripe\.com|invoice\.stripe\.com/.test(url)) {
+        page.__hits.push(url);
+        req.abort('aborted');
+        return;
+      }
+      req.continue();
+    });
+    await stubAuth(page, {
+      session: opts.signedOut ? null : { user: { id: 'payer', email: 'ada@example.com' } },
+      profile: opts.signedOut ? null : (opts.profile || baseProfile())
+    });
+    await page.goto(opts.url || URL, { waitUntil: 'domcontentloaded' });
+    await page.evaluate(function () {
+      if (!window.WBAuth) return;
+      window.WBAuth.myConnection = function () { return Promise.resolve(null); };
+      window.WBAuth.roster = function () { return Promise.resolve({ role: null, clients: [] }); };
+      window.WBAuth.clientInfo = function () { return Promise.resolve(null); };
+      window.WBAuth.betaPricing = function () { return Promise.resolve(true); };
+    });
+    return page;
+  }
+
+  async function waitHit(page, url) {
+    var start = Date.now();
+    while (Date.now() - start < 8000) {
+      if (page.__hits.indexOf(url) !== -1) return;
+      await new Promise(function (resolve) { setTimeout(resolve, 40); });
+    }
+    throw new Error('no navigation to ' + url + ' saw ' + page.__hits.join(' | '));
+  }
+
+  const picker = await open({ signedOut: true, url: URL + '?trial=1' });
+  await picker.waitForSelector('#trial-picker');
+  const pickerView = await picker.evaluate(function () {
+    var bar = document.getElementById('app-bar');
+    return {
+      heading: document.querySelector('#trial-picker h2').textContent,
+      lede: document.querySelector('#trial-picker .lede').textContent,
+      beta: document.querySelector('#trial-picker .beta-note').textContent,
+      names: Array.prototype.map.call(document.querySelectorAll('#trial-picker article.plan h3'), function (el) { return el.textContent; }),
+      after: Array.prototype.map.call(document.querySelectorAll('#trial-picker .after-trial'), function (el) { return el.textContent; }),
+      buttons: Array.prototype.map.call(document.querySelectorAll('#trial-picker [data-trial-plan]'), function (el) {
+        return el.getAttribute('data-trial-plan') + ':' + el.textContent;
+      }),
+      foot: document.querySelector('#trial-picker .foot').textContent,
+      signin: document.getElementById('trial-signin').textContent,
+      text: document.querySelector('#trial-picker').innerText,
+      barHidden: getComputedStyle(bar).display === 'none',
+      pad: getComputedStyle(document.querySelector('main')).paddingTop,
+      radius: getComputedStyle(document.querySelector('#trial-picker article.plan')).borderRadius,
+      btnRadius: getComputedStyle(document.querySelector('#trial-picker [data-trial-plan]')).borderRadius,
+      copies: document.querySelectorAll('#trial-bg .trial-bg-copy').length,
+      fade: document.querySelectorAll('#trial-bg .trial-bg-copy.is-fade').length,
+      landing: getComputedStyle(document.getElementById('landing')).display
+    };
+  });
+  assert.strictEqual(pickerView.heading, 'Choose how you want to train');
+  assert.strictEqual(pickerView.lede, 'Free 2-week trial. A card is required. Cancel anytime before the trial ends, otherwise your card will be charged automatically.');
+  assert.strictEqual(pickerView.beta, 'Lifetime beta pricing for the first 100 subscribers');
+  assert.deepStrictEqual(pickerView.names, ['Trainer', 'Master Trainer']);
+  assert.deepStrictEqual(pickerView.after, ['After your 2-week free trial', 'After your 2-week free trial']);
+  assert.deepStrictEqual(pickerView.buttons, ['trainer:Start 2-week free trial', 'master_trainer:Start 2-week free trial']);
+  assert.strictEqual(pickerView.foot, "You'll enter your card on Stripe Checkout.");
+  assert.strictEqual(pickerView.signin, 'Already have an account? Sign in');
+  assert.ok(pickerView.text.indexOf('Invite up to 15 clients and enthusiasts') !== -1);
+  assert.ok(pickerView.text.indexOf('Get found in the Trainer Hub by clients who have trained with a coach') !== -1);
+  assert.ok(pickerView.text.indexOf('Create group speed and agility drills') !== -1);
+  assert.strictEqual(pickerView.text.indexOf('Free Client'), -1);
+  assert.strictEqual(pickerView.text.indexOf('Choose Enthusiast'), -1);
+  assert.strictEqual(pickerView.barHidden, true);
+  assert.strictEqual(pickerView.pad, '32px');
+  assert.strictEqual(pickerView.radius, '4px');
+  assert.strictEqual(pickerView.btnRadius, '4px');
+  assert.ok(pickerView.copies >= 2);
+  assert.ok(pickerView.fade >= 1);
+  assert.strictEqual(pickerView.landing, 'none');
+  await picker.screenshot({ path: OUT + '/trial-picker-signed-out.png', fullPage: true });
+
+  await picker.click('[data-trial-plan=trainer]');
+  await picker.waitForFunction(function () {
+    return location.hash === '#/join' && location.search.indexOf('trial=1') !== -1 && sessionStorage.getItem('wb.trial.pick') === 'trainer' && document.querySelector('[data-auth="up"]');
+  });
+  await picker.click('[data-auth="switch"]');
+  await picker.waitForFunction(function () {
+    return location.hash === '#/signin' && location.search.indexOf('trial=1') !== -1 && sessionStorage.getItem('wb.trial.pick') === 'trainer' && document.querySelector('[data-auth="in"]');
+  });
+  await picker.evaluate(function () {
+    window.__trialCheckout = [];
+    window.WBAuth.signIn = function () { return Promise.resolve({ user: { id: 'payer', email: 'ada@example.com' } }); };
+    window.WBAuth.session = function () { return Promise.resolve({ user: { id: 'payer', email: 'ada@example.com' } }); };
+    window.WBAuth.profile = function () {
+      return Promise.resolve({ id: 'payer', email: 'ada@example.com', membership: 'none', intended_plan: null, access_approved: true, billing_status: null });
+    };
+    window.WBAuth.startTrialCheckout = function (plan) {
+      window.__trialCheckout.push(plan);
+      return new Promise(function () {});
+    };
+  });
+  await picker.$eval('#acct-email', function (el) { el.value = 'ada@example.com'; });
+  await picker.$eval('#acct-pass', function (el) { el.value = 'correct horse battery'; });
+  await picker.click('[data-auth="in"]');
+  await picker.waitForFunction(function () { return window.__trialCheckout && window.__trialCheckout[0] === 'trainer'; });
+  await picker.close();
+
+  const signinLink = await open({ signedOut: true, url: URL + '?trial=1' });
+  await signinLink.waitForSelector('#trial-signin');
+  await signinLink.click('#trial-signin');
+  await signinLink.waitForFunction(function () { return location.hash === '#/signin' && location.search.indexOf('trial=1') !== -1; });
+  await signinLink.close();
+
+  const signedPicker = await open({
+    profile: baseProfile({ membership: 'enthusiast', intended_plan: 'enthusiast', billing_status: 'active', stripe_customer_id: 'cus_e' }),
+    url: URL + '?trial=1'
+  });
+  await signedPicker.waitForSelector('#trial-picker');
+  const signedView = await signedPicker.evaluate(function () {
+    return {
+      signin: !!document.getElementById('trial-signin'),
+      nav: !document.getElementById('nav-links').hidden,
+      bar: getComputedStyle(document.getElementById('app-bar')).display !== 'none',
+      names: Array.prototype.map.call(document.querySelectorAll('#trial-picker article.plan h3'), function (el) { return el.textContent; })
+    };
+  });
+  assert.strictEqual(signedView.signin, false);
+  assert.strictEqual(signedView.nav, true);
+  assert.strictEqual(signedView.bar, true);
+  assert.deepStrictEqual(signedView.names, ['Trainer', 'Master Trainer']);
+  await signedPicker.evaluate(function () {
+    window.__started = [];
+    window.WBAuth.startTrialCheckout = function (plan) {
+      window.__started.push(plan);
+      return Promise.resolve({ started: true, trial: true, membership: plan, trial_ends_at: '2027-01-04T12:00:00.000Z' });
+    };
+    window.WBAuth.profile = function () {
+      return Promise.resolve({
+        id: 'payer', email: 'ada@example.com', membership: 'trainer', billing_status: 'trialing',
+        trial_ends_at: '2027-01-04T12:00:00.000Z', access_approved: true, display_name: 'Ada Coach',
+        stripe_customer_id: 'cus_e'
+      });
+    };
+  });
+  await signedPicker.click('[data-trial-plan=master_trainer]');
+  await signedPicker.waitForFunction(function () {
+    return window.__started[0] === 'master_trainer' && location.hash.indexOf('#/account') === 0;
+  });
+  await signedPicker.close();
+
+  const repeat = await open({
+    profile: baseProfile({ membership: 'free_client' }),
+    url: URL + '?trial=1'
+  });
+  await repeat.waitForSelector('[data-trial-plan=trainer]');
+  await repeat.evaluate(function () {
+    window.WBAuth.startTrialCheckout = function () {
+      var err = new Error('Free trials are one per person and card. You can subscribe as a paid member instead.');
+      err.code = 'trial_already_used';
+      return Promise.reject(err);
+    };
+  });
+  await repeat.click('[data-trial-plan=trainer]');
+  await repeat.waitForSelector('#trial-repeat');
+  const repeatView = await repeat.evaluate(function () {
+    return {
+      title: document.querySelector('#trial-repeat h2').textContent,
+      body: document.querySelector('#trial-repeat p').textContent,
+      button: document.getElementById('trial-paid-plan').textContent,
+      back: document.getElementById('trial-repeat-back').textContent,
+      radius: getComputedStyle(document.querySelector('.trial-notice')).borderRadius,
+      bg: !!document.getElementById('trial-bg')
+    };
+  });
+  assert.strictEqual(repeatView.title, 'Free trial already used');
+  assert.strictEqual(repeatView.body, 'Free trials are one per person and card. You can subscribe as a paid member instead.');
+  assert.strictEqual(repeatView.button, 'Subscribe as a paid member');
+  assert.strictEqual(repeatView.back, 'Go back');
+  assert.strictEqual(repeatView.radius, '4px');
+  assert.strictEqual(repeatView.bg, true);
+  await repeat.screenshot({ path: OUT + '/trial-repeat-signed-in.png' });
+  await repeat.click('#trial-paid-plan');
+  await repeat.waitForFunction(function () {
+    return location.hash === '#/subscriptions' && document.querySelectorAll('#app article.plan').length === 4;
+  });
+  await repeat.close();
+
+  const settings = await open({
+    profile: baseProfile({
+      membership: 'trainer',
+      intended_plan: 'trainer',
+      billing_status: 'trialing',
+      stripe_customer_id: 'cus_trial',
+      trial_ends_at: '2027-01-04T12:00:00.000Z'
+    }),
+    url: URL + '#/account/settings'
+  });
+  await settings.waitForSelector('#trial-end-now');
+  const settingsView = await settings.evaluate(function () {
+    return {
+      line: document.getElementById('settings-plan-line').textContent,
+      upgrade: document.getElementById('settings-upgrade').textContent,
+      rows: Array.prototype.map.call(document.querySelectorAll('#account-settings > .settings-row'), function (el) { return el.id; }),
+      promptText: document.getElementById('trial-prompt').innerText,
+      button: document.getElementById('trial-end-now').textContent,
+      radius: getComputedStyle(document.getElementById('settings-plan')).borderRadius,
+      billing: document.getElementById('account-billing').innerText,
+      appearance: document.getElementById('settings-appearance').innerText,
+      bg: !!document.getElementById('trial-bg')
+    };
+  });
+  assert.strictEqual(settingsView.line, 'Trainer · 2-week free trial · Ends Jan 4');
+  assert.strictEqual(settingsView.upgrade, 'Change subscription');
+  assert.deepStrictEqual(settingsView.rows, ['settings-plan', 'settings-appearance', 'account-billing', 'settings-rules', 'settings-download', 'settings-delete']);
+  assert.ok(settingsView.promptText.indexOf('Become one of the first 100 at the lifetime Beta price.') !== -1);
+  assert.ok(settingsView.promptText.indexOf('Spots are first-come when payment clears.') !== -1);
+  assert.strictEqual(settingsView.button, 'End trial & pay now');
+  assert.strictEqual(settingsView.radius, '4px');
+  assert.ok(settingsView.billing.indexOf('Manage billing') !== -1);
+  assert.ok(settingsView.billing.indexOf('Payment method, invoices, and plan billing') !== -1);
+  assert.ok(settingsView.appearance.indexOf('Coming soon') !== -1);
+  assert.strictEqual(settingsView.bg, true);
+  await settings.screenshot({ path: OUT + '/trial-settings.png', fullPage: true });
+
+  await settings.evaluate(function () {
+    window.__endCalls = 0;
+    var gate = {};
+    gate.p = new Promise(function (resolve) { gate.resolve = resolve; });
+    window.__endGate = gate;
+    window.WBAuth.endTrialNow = function () {
+      window.__endCalls += 1;
+      return gate.p;
+    };
+  });
+  await settings.click('#trial-end-now');
+  await settings.waitForFunction(function () {
+    var btn = document.getElementById('trial-end-now');
+    return window.__endCalls === 1 && btn && btn.getAttribute('aria-busy') === 'true';
+  });
+  await settings.$eval('#trial-end-now', function (btn) { btn.click(); });
+  assert.strictEqual(await settings.evaluate(function () { return window.__endCalls; }), 1);
+  await settings.evaluate(function () {
+    window.__endGate.resolve({ status: 'ok', membership: 'trainer', billing_status: 'active', beta_locked: true });
+    window.WBAuth.profile = function () {
+      return Promise.resolve({
+        id: 'payer', email: 'ada@example.com', membership: 'trainer', billing_status: 'active',
+        stripe_customer_id: 'cus_trial', access_approved: true, display_name: 'Ada Coach', beta_locked: true
+      });
+    };
+  });
+  await settings.waitForFunction(function () {
+    return document.getElementById('settings-plan-line').textContent.indexOf('2-week free trial') === -1
+      && !document.getElementById('trial-end-now');
+  });
+  await settings.close();
+
+  const payFail = await open({
+    profile: baseProfile({
+      membership: 'master_trainer',
+      billing_status: 'trialing',
+      stripe_customer_id: 'cus_trial',
+      trial_ends_at: '2027-01-04T12:00:00.000Z'
+    }),
+    url: URL + '#/account/settings'
+  });
+  await payFail.waitForSelector('#trial-end-now');
+  assert.strictEqual(await payFail.$eval('#settings-plan-line', function (el) { return el.textContent; }), 'Master Trainer · 2-week free trial · Ends Jan 4');
+  await payFail.evaluate(function () {
+    window.WBAuth.endTrialNow = function () { return Promise.resolve({ status: 'payment_failed' }); };
+  });
+  await payFail.click('#trial-end-now');
+  await payFail.waitForSelector('#plan-note');
+  assert.ok((await payFail.$eval('#plan-note', function (el) { return el.textContent; })).indexOf("didn't go through") !== -1);
+  await payFail.evaluate(function () {
+    window.WBAuth.endTrialNow = function () { return Promise.resolve({ status: 'requires_action', url: 'https://invoice.stripe.com/i/trial' }); };
+  });
+  await payFail.click('#trial-end-now');
+  await waitHit(payFail, 'https://invoice.stripe.com/i/trial');
+  await payFail.close();
+
+  const mid = await open({
+    profile: baseProfile({
+      membership: 'trainer',
+      billing_status: 'trialing',
+      stripe_customer_id: 'cus_trial',
+      trial_ends_at: '2027-01-04T12:00:00.000Z'
+    }),
+    url: URL + '#/subscriptions'
+  });
+  await mid.waitForSelector('#switch-enthusiast');
+  assert.deepStrictEqual(await mid.$$eval('#app article.plan h3', function (els) { return els.map(function (el) { return el.textContent; }); }), [
+    'Free Client', 'Enthusiast', 'Trainer', 'Master Trainer'
+  ]);
+  await mid.click('#switch-enthusiast');
+  await mid.waitForSelector('#plan-note');
+  assert.strictEqual(await mid.$eval('#plan-note', function (el) { return el.textContent; }), 'Cancel your trial first to switch to Enthusiast.');
+  assert.strictEqual(await mid.$('#plan-switch'), null);
+  await mid.evaluate(function () {
+    window.__switch = [];
+    window.WBAuth.changePlan = function (plan) {
+      window.__switch.push(plan);
+      return Promise.resolve({ status: 'ok', membership: plan, billing_status: 'trialing', trial_ends_at: '2027-01-04T12:00:00.000Z' });
+    };
+    window.WBAuth.profile = function () {
+      return Promise.resolve({
+        id: 'payer', email: 'ada@example.com', membership: 'master_trainer', billing_status: 'trialing',
+        stripe_customer_id: 'cus_trial', trial_ends_at: '2027-01-04T12:00:00.000Z', access_approved: true, display_name: 'Ada Coach'
+      });
+    };
+  });
+  await mid.click('#switch-master_trainer');
+  await mid.waitForSelector('#plan-switch');
+  assert.ok((await mid.$eval('#plan-switch-body', function (el) { return el.textContent; })).indexOf('Nothing is charged today') !== -1);
+  await mid.click('#plan-switch-yes');
+  await mid.waitForFunction(function () { return window.__switch[0] === 'master_trainer' && document.getElementById('current-plan'); });
+  await mid.close();
+
+  const activating = await open({
+    profile: baseProfile({ membership: 'none', billing_status: null }),
+    url: URL + '#/account?checkout=success&trial=1'
+  });
+  await activating.waitForSelector('#checkout-note');
+  assert.strictEqual(await activating.$eval('#checkout-note', function (el) { return el.textContent; }), 'Your 2-week free trial is activating.');
+  await activating.screenshot({ path: OUT + '/trial-activating.png' });
+  await activating.evaluate(function () {
+    window.__polls = 0;
+    window.WBAuth.profile = function () {
+      window.__polls += 1;
+      if (window.__polls < 3) {
+        return Promise.resolve({
+          id: 'payer', email: 'ada@example.com', membership: 'none', billing_status: null,
+          access_approved: true, display_name: 'Ada Coach'
+        });
+      }
+      return Promise.resolve({
+        id: 'payer', email: 'ada@example.com', membership: 'trainer', billing_status: 'trialing',
+        trial_ends_at: '2027-01-04T12:00:00.000Z', access_approved: true, display_name: 'Ada Coach',
+        stripe_customer_id: 'cus_trial'
+      });
+    };
+  });
+  await activating.waitForFunction(function () { return window.__polls >= 3; }, { timeout: 8000 });
+  await activating.close();
+
+  const rejected = await open({
+    profile: baseProfile({ membership: 'none', billing_status: null }),
+    url: URL + '#/account?checkout=success&trial=1'
+  });
+  await rejected.waitForSelector('#checkout-note');
+  await rejected.evaluate(function () {
+    window.WBAuth.profile = function () {
+      return Promise.resolve({
+        id: 'payer', email: 'ada@example.com', membership: 'none', billing_status: null,
+        trial_rejected_at: '2026-12-21T14:00:00.000Z', access_approved: true, display_name: 'Ada Coach'
+      });
+    };
+  });
+  await rejected.waitForSelector('#trial-repeat', { timeout: 8000 });
+  assert.strictEqual(await rejected.$eval('#trial-repeat h2', function (el) { return el.textContent; }), 'Free trial already used');
+  assert.strictEqual(await rejected.$eval('#trial-repeat-back', function (el) { return el.textContent; }), 'Go back');
+  await rejected.close();
+
+  const paid = await open({
+    profile: baseProfile({ membership: 'none' }),
+    url: URL + '#/subscriptions'
+  });
+  await paid.waitForSelector('[data-plan=enthusiast]');
+  const paidView = await paid.evaluate(function () {
+    return {
+      names: Array.prototype.map.call(document.querySelectorAll('#app article.plan h3'), function (el) { return el.textContent; }),
+      buttons: Array.prototype.map.call(document.querySelectorAll('[data-plan]'), function (el) { return el.textContent; }),
+      foot: document.querySelector('.foot').textContent,
+      lede: document.querySelector('.lede').textContent,
+      trialBtn: !!document.querySelector('[data-trial-plan]')
+    };
+  });
+  assert.deepStrictEqual(paidView.names, ['Free Client', 'Enthusiast', 'Trainer', 'Master Trainer']);
+  assert.deepStrictEqual(paidView.buttons, ['Subscribe', 'Subscribe', 'Subscribe']);
+  assert.strictEqual(paidView.foot, "You'll finish payment on Stripe Checkout.");
+  assert.strictEqual(paidView.lede, 'Every plan is defined by what you can do, now and as the next features arrive.');
+  assert.strictEqual(paidView.trialBtn, false);
+  await paid.close();
+
+  const paidSettings = await open({
+    profile: baseProfile({
+      membership: 'trainer',
+      billing_status: 'active',
+      stripe_customer_id: 'cus_paid'
+    }),
+    url: URL + '#/account/settings'
+  });
+  await paidSettings.waitForSelector('#settings-plan-line');
+  assert.strictEqual(await paidSettings.$eval('#settings-plan-line', function (el) { return el.textContent; }), 'Trainer · $19.99 / month');
+  assert.strictEqual(await paidSettings.$('#trial-end-now'), null);
+  assert.strictEqual(await paidSettings.$('#trial-prompt'), null);
+  await paidSettings.close();
+
+  const paidReturn = await open({
+    profile: baseProfile({ membership: 'trainer', billing_status: 'active', stripe_customer_id: 'cus_paid' }),
+    url: URL + '#/account?checkout=success'
+  });
+  await paidReturn.waitForSelector('#checkout-note');
+  assert.strictEqual(await paidReturn.$eval('#checkout-note', function (el) { return el.textContent; }), 'Payment received, your plan is activating.');
+  await paidReturn.close();
+
+  assert.deepStrictEqual(errs, []);
+  console.log('FREE TRIALS UI OK');
+  await browser.close();
+})().catch(function (err) {
+  console.error(err);
+  process.exit(1);
+});

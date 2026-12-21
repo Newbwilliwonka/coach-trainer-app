@@ -52,6 +52,18 @@ assert.deepStrictEqual(Bill.switchOutcome({ error: 'Subscribe to a plan before s
 assert.deepStrictEqual(Bill.switchOutcome({ error: 'You are already on that plan.' }, 'That plan could not be changed.'), {
   error: 'You are already on that plan.'
 });
+assert.deepStrictEqual(
+  Bill.trialOutcome({ url: 'https://checkout.stripe.com/c/pay/cs_trial_123' }, 'Checkout could not be started.'),
+  { url: 'https://checkout.stripe.com/c/pay/cs_trial_123' }
+);
+assert.deepStrictEqual(
+  Bill.trialOutcome({ started: true, trial: true, membership: 'trainer', trial_ends_at: '2027-01-04T12:00:00.000Z' }, 'Checkout could not be started.'),
+  { started: true, trial: true, membership: 'trainer', trial_ends_at: '2027-01-04T12:00:00.000Z' }
+);
+assert.deepStrictEqual(
+  Bill.trialOutcome({ error: 'Free trials are one per person and card. You can subscribe as a paid member instead.', code: 'trial_already_used' }, 'Checkout could not be started.'),
+  { error: 'Free trials are one per person and card. You can subscribe as a paid member instead.', code: 'trial_already_used' }
+);
 
 assert.strictEqual(Mem.activePaidPlan({ membership: 'enthusiast', billing_status: 'active' }), 'enthusiast');
 assert.strictEqual(Mem.activePaidPlan({ membership: 'free_client', billing_status: 'active' }), null);
@@ -98,6 +110,15 @@ assert.ok(app.indexOf('Lifetime beta pricing for the first 100 subscribers') !==
 assert.ok(app.indexOf('Choosing a plan saves your selection.') === -1);
 assert.ok(!/sold out|beta has ended|Beta ended/i.test(app));
 assert.ok(auth.indexOf("callBilling('create-checkout-session', { plan: planId }, 'Checkout could not be started.')") !== -1);
+assert.ok(auth.indexOf('startTrialCheckout') !== -1);
+assert.ok(auth.indexOf("{ plan: planId, trial: true }") !== -1);
+assert.ok(auth.indexOf("{ end_trial_now: true }") !== -1);
+assert.ok(auth.indexOf('trial_ends_at,trial_rejected_at,had_trainer_tier') !== -1);
+assert.ok(app.indexOf('Start 2-week free trial') !== -1);
+assert.ok(app.indexOf('Your 2-week free trial is activating.') !== -1);
+assert.ok(app.indexOf('Free trial already used') !== -1);
+assert.ok(app.indexOf('End trial &amp; pay now') !== -1);
+assert.ok(app.indexOf('Cancel your trial first to switch to Enthusiast.') !== -1);
 assert.ok(auth.indexOf('opts.timeout = 20000') !== -1);
 assert.ok(auth.indexOf('checkoutFlight') !== -1);
 assert.ok(auth.indexOf("callBilling('create-portal-session', {}, 'The billing page could not be opened.')") !== -1);

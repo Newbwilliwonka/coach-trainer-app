@@ -193,6 +193,12 @@ assert.strictEqual(Mem.dataHoldLine({ membership: 'none', plan_ended_at: null },
 assert.strictEqual(Mem.dataHoldLine({ membership: 'free_client', plan_ended_at: '2026-11-20T12:00:00Z' }, holdNow), '');
 assert.strictEqual(Mem.dataHoldLine({ membership: 'trainer', billing_status: 'active', plan_ended_at: '2026-11-20T12:00:00Z' }, holdNow), '');
 assert.strictEqual(Mem.activePaidPlan({ membership: 'master_trainer', billing_status: 'trialing' }), 'master_trainer');
+assert.strictEqual(Mem.isTrialPlan('trainer'), true);
+assert.strictEqual(Mem.isTrialPlan('master_trainer'), true);
+assert.strictEqual(Mem.isTrialPlan('enthusiast'), false);
+assert.strictEqual(Mem.trialStatusLine({ membership: 'trainer', billing_status: 'trialing', trial_ends_at: '2027-01-04T12:00:00.000Z' }, Date.parse('2026-12-21T00:00:00Z')), 'Trainer · 2-week free trial · Ends Jan 4');
+assert.strictEqual(Mem.trialStatusLine({ membership: 'master_trainer', billing_status: 'trialing', trial_ends_at: '2027-01-04T12:00:00.000Z' }, Date.parse('2026-12-21T00:00:00Z')), 'Master Trainer · 2-week free trial · Ends Jan 4');
+assert.strictEqual(Mem.trialStatusLine({ membership: 'trainer', billing_status: 'active', trial_ends_at: '2027-01-04T12:00:00.000Z' }, Date.parse('2026-12-21T00:00:00Z')), '');
 var endsNow = Date.parse('2026-11-27T00:00:00Z');
 assert.strictEqual(Mem.planEndsLabel('2026-12-27T12:00:00.000Z', endsNow), 'Ends Dec 27');
 assert.strictEqual(Mem.planEndsLabel('2026-01-05T00:00:00.000Z', Date.parse('2025-12-01T00:00:00Z')), 'Ends Jan 5');

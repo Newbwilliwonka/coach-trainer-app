@@ -165,13 +165,13 @@
   }
   var PROFILE_FULL = 'id,email,membership,intended_plan,display_name,city,state,online_only,bio,avatar_path';
   var PROFILE_BASE = 'id,email,membership,intended_plan';
-  var PROFILE_EXTRA = 'verified_until,access_approved,banned_at,listed,service_type,billing_status,stripe_customer_id,complimentary,beta_locked,plan_ended_at,cancel_at,trainer_left_grace_until';
+  var PROFILE_EXTRA = 'verified_until,access_approved,banned_at,listed,service_type,billing_status,stripe_customer_id,complimentary,beta_locked,plan_ended_at,cancel_at,trainer_left_grace_until,trial_ends_at,trial_rejected_at,had_trainer_tier';
   var PROFILE_WIDE = PROFILE_FULL + ',' + PROFILE_EXTRA;
   function userOf(session) { return session && session.user ? session.user : null; }
   function profileColumnMissing(err) {
     var msg = String((err && (err.message || err.details || err.hint || err.code)) || '');
     if (/\b42703\b|PGRST204|schema cache/i.test(msg)) return true;
-    if (/display_name|online_only|avatar_path|cancel_at|plan_ended_at|banned_at/i.test(msg)) return true;
+    if (/display_name|online_only|avatar_path|cancel_at|plan_ended_at|banned_at|trial_ends_at|trial_rejected_at|had_trainer_tier/i.test(msg)) return true;
     return /['"]listed['"]|['"]service_type['"]|column\s+(?:profiles\.)?(?:listed|service_type)\b/i.test(msg);
   }
   function withReady(row, ready) {
@@ -242,6 +242,9 @@
     row.beta_locked = data.beta_locked === true;
     row.plan_ended_at = data.plan_ended_at || null;
     row.cancel_at = data.cancel_at || null;
+    row.trial_ends_at = data.trial_ends_at || null;
+    row.trial_rejected_at = data.trial_rejected_at || null;
+    row.had_trainer_tier = data.had_trainer_tier === true;
     return row;
   }
   function emptyBilling(row) {
@@ -251,6 +254,9 @@
     row.beta_locked = false;
     row.plan_ended_at = null;
     row.cancel_at = null;
+    row.trial_ends_at = null;
+    row.trial_rejected_at = null;
+    row.had_trainer_tier = false;
     return row;
   }
   function withBilling(c, userId, row) {
@@ -258,6 +264,7 @@
     var full = 'billing_status,stripe_customer_id,complimentary,beta_locked,plan_ended_at,cancel_at';
     var held = 'billing_status,stripe_customer_id,complimentary,beta_locked,plan_ended_at';
     var base = 'billing_status,stripe_customer_id,complimentary,beta_locked';
+    var trial = full + ',trial_ends_at,trial_rejected_at,had_trainer_tier';
     function readBilling(columns, next) {
       return c.from('profiles').select(columns).eq('id', userId).maybeSingle().then(function (v) {
         if (v && !v.error && v.data) return applyBilling(row, v.data);
@@ -265,7 +272,7 @@
         return emptyBilling(row);
       }, function () { return emptyBilling(row); });
     }
-    return readBilling(full, { columns: held, next: { columns: base, next: null } });
+    return readBilling(trial, { columns: full, next: { columns: held, next: { columns: base, next: null } } });
   }
   function withGrace(c, userId, row) {
     if (!row || !userId) return Promise.resolve(row);
@@ -1555,6 +1562,39 @@
       promise.then(clear, clear);
       return promise;
     },
+    startTrialCheckout: function (planId) {
+      var fallback = 'Checkout could not be started.';
+      var Bill = root.WBBilling;
+      if (!Bill || !Bill.trialOutcome) return Promise.reject(new Error(fallback));
+      if (planId !== 'trainer' && planId !== 'master_trainer') return Promise.reject(new Error(fallback));
+      var flightKey = 'trial:' + planId;
+      if (checkoutFlight && checkoutFlight.plan === flightKey) return checkoutFlight.promise;
+      var promise = sessionForCheckout(fallback).then(function () {
+        return db().then(function (c) {
+          if (!c.functions || !c.functions.invoke) throw new Error(fallback);
+          return c.functions.invoke('create-checkout-session', { body: { plan: planId, trial: true }, timeout: 20000 });
+        }).then(function (res) {
+          return billingPayload(res, fallback, Bill.trialOutcome);
+        }, function () {
+          return Bill.trialOutcome(null, fallback);
+        }).then(function (out) {
+          if (out && out.code === 'trial_already_used') {
+            var used = new Error(out.error || fallback);
+            used.code = 'trial_already_used';
+            throw used;
+          }
+          if (out && out.started === true) return out;
+          if (out && out.url) return out;
+          throw new Error((out && out.error) || fallback);
+        });
+      });
+      checkoutFlight = { plan: flightKey, promise: promise };
+      function clear() {
+        if (checkoutFlight && checkoutFlight.promise === promise) checkoutFlight = null;
+      }
+      promise.then(clear, clear);
+      return promise;
+    },
     openBilling: function () {
       return callBilling('create-portal-session', {}, 'The billing page could not be opened.');
     },
@@ -1565,6 +1605,24 @@
       return db().then(function (c) {
         if (!c.functions || !c.functions.invoke) throw new Error(fallback);
         return c.functions.invoke('change-subscription', { body: { plan: planId } });
+      }).then(function (res) {
+        return billingPayload(res, fallback, Bill.switchOutcome);
+      }, function () {
+        return Bill.switchOutcome(null, fallback);
+      }).then(function (out) {
+        if (!out || out.error || (out.status !== 'ok' && out.status !== 'payment_failed' && out.status !== 'requires_action')) {
+          throw new Error((out && out.error) || fallback);
+        }
+        return out;
+      });
+    },
+    endTrialNow: function () {
+      var fallback = 'That plan could not be changed.';
+      var Bill = root.WBBilling;
+      if (!Bill || !Bill.switchOutcome) return Promise.reject(new Error(fallback));
+      return db().then(function (c) {
+        if (!c.functions || !c.functions.invoke) throw new Error(fallback);
+        return c.functions.invoke('change-subscription', { body: { end_trial_now: true } });
       }).then(function (res) {
         return billingPayload(res, fallback, Bill.switchOutcome);
       }, function () {

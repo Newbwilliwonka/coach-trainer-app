@@ -21,7 +21,9 @@
       if ((localStorage.getItem(key) || '').indexOf('access_token') !== -1) { stored = true; break; }
     }
   } catch (e) {}
-  if (!marketing || authLink || stored) document.documentElement.classList.add('wb-app');
+  var trialPick = /(?:^|[?&])trial=1(?:&|$)/.test(search);
+  if (!marketing || authLink || stored || trialPick) document.documentElement.classList.add('wb-app');
+  if (trialPick && !stored && (!hash || hash === '#')) document.documentElement.classList.add('wb-bare');
 })();
 </script>
 <meta name="theme-color" content="#111827">
