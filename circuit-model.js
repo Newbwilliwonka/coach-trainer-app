@@ -452,10 +452,18 @@
     edges.push({ from: order[order.length - 1], to: order[0], close: true });
     return edges;
   }
+  function avatarPathOf(person) {
+    var path = clean(person && (person.avatarPath || person.avatar_path) || '');
+    if (!path || path.indexOf('@') !== -1) return '';
+    return path;
+  }
   function linkedClient(person) {
     var id = String(person && person.id || '');
     if (!UUID.test(id)) return null;
-    return { source: 'linked', id: id, name: publicName(person.name || person.display_name) };
+    var row = { source: 'linked', id: id, name: publicName(person.name || person.display_name) };
+    var path = avatarPathOf(person);
+    if (path) row.avatarPath = path;
+    return row;
   }
   function toggleLinked(clients, person) {
     var row = linkedClient(person);
@@ -869,7 +877,7 @@
         var at = order.indexOf(spot.stationId);
         if (at >= 0) startIndex = at;
       }
-      return {
+      var person = {
         key: key,
         source: c.source,
         id: c.source === 'linked' ? c.id : null,
@@ -880,6 +888,11 @@
         rounds: [],
         slice: null
       };
+      if (c.source === 'linked') {
+        var path = avatarPathOf(c);
+        if (path) person.avatarPath = path;
+      }
+      return person;
     });
     return {
       phase: 'standoff',
@@ -969,7 +982,12 @@
         var rounds = (p.rounds || []).map(function (round) {
           return { stationId: round.stationId, workSec: Math.max(1, Math.round((round.workMs || 0) / 1000)) };
         });
-        return { key: p.key, source: p.source, id: p.id || null, name: p.name, stations: rows, total: total, rounds: rounds };
+        var row = { key: p.key, source: p.source, id: p.id || null, name: p.name, stations: rows, total: total, rounds: rounds };
+        if (p.source === 'linked') {
+          var path = avatarPathOf(p);
+          if (path) row.avatarPath = path;
+        }
+        return row;
       })
     };
   }
