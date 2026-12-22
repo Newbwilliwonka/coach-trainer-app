@@ -26,6 +26,8 @@ async function stubAuth(page, opts) {
       api.trainerRequestCount = function () { return Promise.resolve(0); };
       api.navBadges = function () { return Promise.resolve({ messages: 0, hub: 0, tracking: 0 }); };
       api.navMarkSeen = function () { return Promise.resolve(null); };
+      api.hubWelcomeUnread = function () { return Promise.resolve(null); };
+      api.hubMarkPostRead = function () { return Promise.resolve(null); };
       api.circuits = function () { return Promise.resolve([]); };
       api.drills = function () { return Promise.resolve([]); };
       api.reorderDrills = function () { return Promise.resolve(true); };

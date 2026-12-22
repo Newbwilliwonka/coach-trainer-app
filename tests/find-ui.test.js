@@ -81,6 +81,8 @@ const QUINN = '66666666-6666-4666-8666-666666666666';
         });
       };
       api.signOut = function () { return Promise.resolve(); };
+      api.hubWelcomeUnread = function () { return Promise.resolve(null); };
+      api.hubMarkPostRead = function () { return Promise.resolve(null); };
       api.navBadges = function () {
         var all = {};
         try { all = JSON.parse(sessionStorage.getItem('wb.testNavSeen') || '{}'); } catch (e) {}

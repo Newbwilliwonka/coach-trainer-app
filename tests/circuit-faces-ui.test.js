@@ -65,6 +65,8 @@ async function stubTrainer(page) {
         });
       };
       api.navBadges = function () { return Promise.resolve({ messages: 0, hub: 0, tracking: 0 }); };
+      api.hubWelcomeUnread = function () { return Promise.resolve(null); };
+      api.hubMarkPostRead = function () { return Promise.resolve(null); };
       api.trainerRequestCount = function () { return Promise.resolve(0); };
       api.roster = function () {
         return Promise.resolve({
@@ -141,6 +143,8 @@ async function stubSlowTrainer(page) {
         });
       };
       api.navBadges = function () { return Promise.resolve({ messages: 0, hub: 0, tracking: 0 }); };
+      api.hubWelcomeUnread = function () { return Promise.resolve(null); };
+      api.hubMarkPostRead = function () { return Promise.resolve(null); };
       api.trainerRequestCount = function () { return Promise.resolve(0); };
       api.roster = function () {
         return Promise.resolve({
@@ -213,6 +217,8 @@ async function stubGuest(page, photo) {
         });
       };
       api.navBadges = function () { return Promise.resolve({ messages: 0, hub: 0, tracking: 0 }); };
+      api.hubWelcomeUnread = function () { return Promise.resolve(null); };
+      api.hubMarkPostRead = function () { return Promise.resolve(null); };
       api.trainerRequestCount = function () { return Promise.resolve(0); };
       api.roster = function () { return Promise.resolve({ role: 'client', clients: [] }); };
       api.circuits = function () { return Promise.resolve([]); };

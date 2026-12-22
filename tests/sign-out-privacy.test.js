@@ -77,6 +77,8 @@ function exercise() {
         return Promise.resolve();
       };
       api.navBadges = function () { return Promise.resolve({ messages: 0, hub: 0, tracking: 0 }); };
+      api.hubWelcomeUnread = function () { return Promise.resolve(null); };
+      api.hubMarkPostRead = function () { return Promise.resolve(null); };
       api.workoutCopies = function () { return Promise.resolve([]); };
       api.shareSetting = function () { return Promise.resolve({ on: false, enthusiast: true }); };
       api.programEntries = function () { return Promise.resolve([]); };
@@ -313,6 +315,8 @@ function exercise() {
           return Promise.resolve();
         };
         api.navBadges = function () { return Promise.resolve({ messages: 0, hub: 0, tracking: 0 }); };
+        api.hubWelcomeUnread = function () { return Promise.resolve(null); };
+        api.hubMarkPostRead = function () { return Promise.resolve(null); };
         api.workoutCopies = function () { return Promise.resolve([]); };
         api.roster = function () { return Promise.resolve({ role: null, clients: [] }); };
         api.myConnection = function () {
@@ -733,6 +737,8 @@ function exercise() {
           return Promise.resolve();
         };
         api.navBadges = function () { return Promise.resolve({ messages: 0, hub: 0, tracking: 0 }); };
+        api.hubWelcomeUnread = function () { return Promise.resolve(null); };
+        api.hubMarkPostRead = function () { return Promise.resolve(null); };
         api.workoutCopies = function () { return new Promise(function () {}); };
         api.roster = function () { return Promise.resolve({ role: null, clients: [] }); };
         api.myConnection = function () { return Promise.resolve(null); };

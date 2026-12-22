@@ -171,6 +171,12 @@ const ART = '/opt/cursor/artifacts';
       api.avatarUrl = function () { return Promise.resolve(''); };
       api.verificationQueue = function () { return Promise.resolve([]); };
       api.accessAccounts = function () { return Promise.resolve([]); };
+      api.navBadges = function () { return Promise.resolve({ messages: 0, hub: 0, tracking: 0, workouts: 0 }); };
+      api.navMarkSeen = function () { return Promise.resolve(null); };
+      api.hubWelcomeUnread = function () { return Promise.resolve(null); };
+      api.hubMarkPostRead = function () { return Promise.resolve(null); };
+      api.hubUnreadReplies = function () { return Promise.resolve([]); };
+      api.hubMarkPostSeen = function () { return Promise.resolve(null); };
       api.hubPosts = function () {
         var who = me();
         return Promise.resolve(box().posts.map(function (row) { return postRow(row, who); }));

@@ -140,6 +140,8 @@ async function shot(page, name) {
         });
         value.navBadges = function () { return Promise.resolve({ messages: 0, hub: 0, tracking: 0 }); };
         value.navMarkSeen = function () { return Promise.resolve(null); };
+        value.hubWelcomeUnread = function () { return Promise.resolve(null); };
+        value.hubMarkPostRead = function () { return Promise.resolve(null); };
       }
     });
   }, {
@@ -456,6 +458,8 @@ async function shot(page, name) {
         value.clientTracking = function () { return Promise.resolve({ sets: [], sessions: [], exercises: [] }); };
         value.navBadges = function () { return Promise.resolve({ messages: 0, hub: 0, tracking: 0 }); };
         value.navMarkSeen = function () { return Promise.resolve(null); };
+        value.hubWelcomeUnread = function () { return Promise.resolve(null); };
+        value.hubMarkPostRead = function () { return Promise.resolve(null); };
       }
     });
   });
