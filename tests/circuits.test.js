@@ -680,4 +680,82 @@ function flowBoxes(n) {
   assert.strictEqual(keptOpen.value.stations[12].row, 4);
 })();
 
+// Side helpers shared by the 4x6 and reserved-side arrow checks.
+function arrowExitSide(points) {
+  var dx = points[1][0] - points[0][0];
+  var dy = points[1][1] - points[0][1];
+  if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? 'right' : 'left';
+  return dy > 0 ? 'bottom' : 'top';
+}
+function arrowEntrySide(points) {
+  var n = points.length;
+  var dx = points[n - 1][0] - points[n - 2][0];
+  var dy = points[n - 1][1] - points[n - 2][1];
+  if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? 'left' : 'right';
+  return dy > 0 ? 'top' : 'bottom';
+}
+function assertNoSharedSides(routes, label) {
+  var exits = {};
+  var entries = {};
+  routes.forEach(function (route) {
+    assert.ok(route.points.length >= 2, label + ' missing arrow ' + route.from + '->' + route.to);
+    exits[route.from] = arrowExitSide(route.points);
+    entries[route.to] = arrowEntrySide(route.points);
+  });
+  Object.keys(exits).forEach(function (id) {
+    if (entries[id]) assert.notStrictEqual(exits[id], entries[id], label + ' ' + id + ' leaves the side another arrow enters');
+  });
+}
+function placeTiles(placed, cells) {
+  var tiles = {};
+  var occupied = {};
+  placed.forEach(function (spot, i) {
+    tiles['s' + i] = cells[spot.join(',')];
+    occupied[spot.join(',')] = cells[spot.join(',')];
+  });
+  return { tiles: tiles, occupied: occupied, order: placed.map(function (_, i) { return 's' + i; }) };
+}
+
+// A 4x6 board with stations spread across opposite corners and rows. Every
+// arrow is found, stays orthogonal, crosses no station, and no station has an
+// arrow leaving the side another arrow enters.
+(function () {
+  var cells = cellGrid(4, 6);
+  [
+    [[0, 0], [3, 0], [3, 5], [0, 5]],
+    [[0, 0], [2, 1], [3, 3], [1, 5], [0, 3], [1, 2]],
+    [[3, 0], [0, 1], [3, 2], [0, 4], [2, 5], [1, 3], [2, 2]],
+    [[0, 5], [3, 5], [3, 0], [0, 0], [1, 2], [2, 3]]
+  ].forEach(function (placed, n) {
+    var p = placeTiles(placed, cells);
+    var routes = C.arrowRoutes(C.loopEdges(p.order), p.tiles, cells);
+    assert.strictEqual(routes.length, p.order.length, '4x6 #' + n + ' route count');
+    routes.forEach(function (route) {
+      var hits = interiorHits(route.points, p.occupied);
+      assert.deepStrictEqual(hits, [], '4x6 #' + n + ' ' + route.from + '->' + route.to + ' crosses ' + hits.join(','));
+    });
+    assertNoSharedSides(routes, '4x6 #' + n);
+  });
+})();
+
+// Reserved sides. Adjacent and fixed arrows reserve a side of each station
+// they touch first. The open arrows routed afterwards must never leave a side
+// that is already an entry, or enter a side that is already an exit.
+(function () {
+  var cells = cellGrid(4, 6);
+  [
+    [[0, 0], [1, 0], [3, 2], [2, 4], [0, 5], [0, 3]],
+    [[0, 0], [0, 1], [2, 3], [3, 5], [1, 4], [3, 1]],
+    [[1, 0], [2, 0], [3, 0], [3, 5], [0, 5], [0, 2], [2, 3]]
+  ].forEach(function (placed, n) {
+    var p = placeTiles(placed, cells);
+    var routes = C.arrowRoutes(C.loopEdges(p.order), p.tiles, cells);
+    routes.forEach(function (route) {
+      var hits = interiorHits(route.points, p.occupied);
+      assert.deepStrictEqual(hits, [], 'reserved #' + n + ' ' + route.from + '->' + route.to + ' crosses ' + hits.join(','));
+    });
+    assertNoSharedSides(routes, 'reserved #' + n);
+  });
+})();
+
 console.log('CIRCUITS OK');

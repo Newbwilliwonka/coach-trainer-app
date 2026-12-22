@@ -834,27 +834,31 @@
     best[startKey] = 0;
     parent[startKey] = '';
     state[startKey] = { x: sx, y: sy };
-    push({ cost: 0, x: sx, y: sy, dir: outward, moved: 0, key: startKey });
+    push({ cost: 0, x: sx, y: sy, ix: sxAt, iy: syAt, dir: outward, moved: 0, key: startKey });
     var settled = {};
-    var guard = 0;
+    var settledCount = 0;
+    // Every grid point has at most four settled directions plus the unmoved
+    // start, so this bound covers the whole state space and never stops early.
+    var stateLimit = xs.length * ys.length * 4 + 16;
     var foundKey = '';
-    while (heap.length && guard++ < 8000) {
+    while (heap.length) {
       var cur = pop();
       if (!cur || settled[cur.key]) continue;
       if (best[cur.key] != null && cur.cost > best[cur.key] + 0.01) continue;
+      if (++settledCount > stateLimit) break;
       settled[cur.key] = 1;
       if (cur.moved && Math.abs(cur.x - ex) < 0.2 && Math.abs(cur.y - ey) < 0.2 && cur.dir === inward) {
         foundKey = cur.key;
         break;
       }
-      var ix = at(xs, cur.x);
-      var iy = at(ys, cur.y);
-      if (ix < 0 || iy < 0) continue;
+      var ix = cur.ix;
+      var iy = cur.iy;
+      if (ix == null || iy == null || ix < 0 || iy < 0) continue;
       var steps = [];
-      if (ix > 0) steps.push(['left', xs[ix - 1], cur.y]);
-      if (ix + 1 < xs.length) steps.push(['right', xs[ix + 1], cur.y]);
-      if (iy > 0) steps.push(['up', cur.x, ys[iy - 1]]);
-      if (iy + 1 < ys.length) steps.push(['down', cur.x, ys[iy + 1]]);
+      if (ix > 0) steps.push(['left', xs[ix - 1], cur.y, ix - 1, iy]);
+      if (ix + 1 < xs.length) steps.push(['right', xs[ix + 1], cur.y, ix + 1, iy]);
+      if (iy > 0) steps.push(['up', cur.x, ys[iy - 1], ix, iy - 1]);
+      if (iy + 1 < ys.length) steps.push(['down', cur.x, ys[iy + 1], ix, iy + 1]);
       for (var s = 0; s < steps.length; s++) {
         var dir = steps[s][0];
         var nx = steps[s][1];
@@ -877,7 +881,7 @@
         best[nk] = nextCost;
         parent[nk] = cur.key;
         state[nk] = { x: nx, y: ny };
-        push({ cost: nextCost, x: nx, y: ny, dir: dir, moved: moved, key: nk });
+        push({ cost: nextCost, x: nx, y: ny, ix: steps[s][3], iy: steps[s][4], dir: dir, moved: moved, key: nk });
       }
     }
     if (!foundKey) return null;
@@ -993,7 +997,62 @@
       [enterX, enterY]
     ]));
   }
-  // Every arrow in the loop. Adjacent gap lines stay put. Open arrows may
+  // Last resort when arrowMesh finds no route for any allowed side pair.
+  // Leaves arrowPort(a, exitSide) straight out to the outer margin, walks the
+  // outer rectangle (shorter way around), and comes back in to
+  // arrowPort(b, enterSide). The margin is past every card, so the path never
+  // crosses a station.
+  function arrowPerimeterFallback(a, b, exitSide, enterSide, bounds) {
+    var pad = 18;
+    var L = bounds.minX - pad, R = bounds.maxX + pad, T = bounds.minY - pad, Bo = bounds.maxY + pad;
+    var W = R - L, H = Bo - T;
+    var per = 2 * (W + H);
+    var start = arrowPort(a, exitSide);
+    var end = arrowPort(b, enterSide);
+    function outer(side, p) {
+      if (side === 'left') return [L, p[1]];
+      if (side === 'right') return [R, p[1]];
+      if (side === 'top') return [p[0], T];
+      return [p[0], Bo];
+    }
+    function param(side, p) {
+      if (side === 'top') return p[0] - L;
+      if (side === 'right') return W + (p[1] - T);
+      if (side === 'bottom') return W + H + (R - p[0]);
+      return 2 * W + H + (Bo - p[1]);
+    }
+    var corners = [[W, [R, T]], [W + H, [R, Bo]], [2 * W + H, [L, Bo]], [per, [L, T]]];
+    var o1 = outer(exitSide, start);
+    var o2 = outer(enterSide, end);
+    var t1 = param(exitSide, o1);
+    var t2 = param(enterSide, o2);
+    var cw = ((t2 - t1) % per + per) % per;
+    var ccw = per - cw;
+    var mid = [];
+    var k, c, d;
+    if (cw <= ccw) {
+      for (k = 0; k < 4; k++) {
+        c = corners[k];
+        d = ((c[0] - t1) % per + per) % per;
+        if (d > 0.4 && d < cw - 0.4) mid.push({ d: d, p: c[1] });
+      }
+    } else {
+      for (k = 0; k < 4; k++) {
+        c = corners[k];
+        d = ((t1 - c[0]) % per + per) % per;
+        if (d > 0.4 && d < ccw - 0.4) mid.push({ d: d, p: c[1] });
+      }
+    }
+    mid.sort(function (m, n) { return m.d - n.d; });
+    var pts = [start, o1];
+    mid.forEach(function (m) { pts.push(m.p); });
+    pts.push(o2, end);
+    pts = pullTip(arrowSimplify(pts));
+    if (!pts || pts.length < 2) return null;
+    return pts;
+  }
+  // Every arrow in the loop.
+  // Adjacent gap lines stay put. Open arrows may
   // cross empty cells, leave on a free side, and arrive on a free side.
   function arrowRoutes(edges, tiles, cells) {
     var blocks = [];
@@ -1060,9 +1119,44 @@
           }
         });
       });
-      var points = best ? best.points : arrowPoints(a, b, cells, edge.close);
-      if (bestExit) exitOf[edge.from] = bestExit;
-      if (bestEnter) entryOf[edge.to] = bestEnter;
+      var points;
+      if (best) {
+        points = best.points;
+        exitOf[edge.from] = bestExit;
+        entryOf[edge.to] = bestEnter;
+      } else {
+        // Keep the reserved-side rule: use the first allowed side pair, ranked
+        // like the mesh search, and record it so later arrows respect it.
+        var pairs = [];
+        ARROW_SIDES.forEach(function (exitSide) {
+          if (entryOf[edge.from] === exitSide) return;
+          if (exitOf[edge.from] && exitOf[edge.from] !== exitSide) return;
+          ARROW_SIDES.forEach(function (enterSide) {
+            if (exitOf[edge.to] === enterSide) return;
+            if (entryOf[edge.to] && entryOf[edge.to] !== enterSide) return;
+            pairs.push({ exit: exitSide, enter: enterSide, rank: arrowSideRank(a, b, exitSide, 'exit') * 4 + arrowSideRank(a, b, enterSide, 'enter') });
+          });
+        });
+        pairs.sort(function (p, q) { return p.rank - q.rank; });
+        var bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+        blocks.forEach(function (box) {
+          if (!box) return;
+          bounds.minX = Math.min(bounds.minX, box.left);
+          bounds.maxX = Math.max(bounds.maxX, box.right);
+          bounds.minY = Math.min(bounds.minY, box.top);
+          bounds.maxY = Math.max(bounds.maxY, box.bottom);
+        });
+        if (!isFinite(bounds.minX)) {
+          bounds = { minX: Math.min(a.left, b.left), maxX: Math.max(a.right, b.right), minY: Math.min(a.top, b.top), maxY: Math.max(a.bottom, b.bottom) };
+        }
+        if (pairs.length) {
+          points = arrowPerimeterFallback(a, b, pairs[0].exit, pairs[0].enter, bounds) || [];
+          exitOf[edge.from] = pairs[0].exit;
+          entryOf[edge.to] = pairs[0].enter;
+        } else {
+          points = arrowPoints(a, b, cells, edge.close);
+        }
+      }
       arrowSegments(points).forEach(function (seg) { busy.push(seg); });
       for (var i = 0; i < routed.length; i++) {
         if (routed[i].from === edge.from && routed[i].to === edge.to && routed[i].close === !!edge.close) {
