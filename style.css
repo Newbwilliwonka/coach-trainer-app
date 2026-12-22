@@ -2299,7 +2299,7 @@ html.wb-app body.r5-page::before{background:transparent;background-image:none}
     linear-gradient(180deg,rgba(197,212,230,.25) 0%,rgba(197,212,230,.12) 48%,#c5d4e6 100%),
     image-set(url("assets/bg/app-bg-phone.webp") type("image/webp"),url("assets/bg/app-bg-phone.jpg") type("image/jpeg"));
   background-repeat:no-repeat;
-  background-size:100% max(1120px,100%),135% auto;
+  background-size:100% calc(1120 / 936 * 100%),135% auto;
   background-position:center top,center top
 }
 #r5-bg .r5-tile.flip{transform:scaleY(-1)}
