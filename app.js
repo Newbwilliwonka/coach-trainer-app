@@ -3308,7 +3308,9 @@
   var r5PaintQueued = false;
   function r5TileHeight() {
     var w = document.documentElement.clientWidth || window.innerWidth || 390;
-    if (w >= 900) return Math.max(window.innerHeight || 800, 720);
+    if (window.matchMedia && window.matchMedia('(min-width: 900px)').matches) {
+      return Math.max(window.innerHeight || 800, 720);
+    }
     return 1280 * (w * 1.35) / 720;
   }
   function stopR5Watch() {
@@ -3362,7 +3364,7 @@
     host.style.display = prevDisplay;
     var step = Math.max(1, H - O);
     var need = 0;
-    while (need * step < pageH && need < 24) need += 1;
+    while (need * step < pageH) need += 1;
     if (need < 1) need = 1;
     var stamp = Math.round(H) + 'x' + need;
     if (host.getAttribute('data-r5') !== stamp) {

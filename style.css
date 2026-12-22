@@ -2299,7 +2299,7 @@ html.wb-app body.r5-page::before{background:transparent;background-image:none}
     linear-gradient(180deg,rgba(197,212,230,.25) 0%,rgba(197,212,230,.12) 48%,#c5d4e6 100%),
     image-set(url("assets/bg/app-bg-phone.webp") type("image/webp"),url("assets/bg/app-bg-phone.jpg") type("image/jpeg"));
   background-repeat:no-repeat;
-  background-size:100% 1120px,135% auto;
+  background-size:100% max(1120px,100%),135% auto;
   background-position:center top,center top
 }
 #r5-bg .r5-tile.flip{transform:scaleY(-1)}
@@ -2366,6 +2366,9 @@ body.r5-page article.card.hx-session{
   padding:11px 14px 12px;
   border-top:1px solid rgba(15,23,42,.14);border-bottom:1px solid rgba(15,23,42,.14);
   border-left:0;border-right:0
+}
+body.r5-page article.card.hx-session + article.card.hx-session{
+  border-top:0;padding-top:12px
 }
 body.r5-page .hx-set{padding:10px 0 6px;border-top:0}
 body.r5-page .hx-session .hx-set:first-of-type{border-top:0}
