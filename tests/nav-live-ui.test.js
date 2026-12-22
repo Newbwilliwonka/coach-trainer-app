@@ -80,6 +80,8 @@ function badge(page, id) {
         if (section !== 'tracking') window.__counts[section] = 0;
         return Promise.resolve('2026-12-02T17:00:00.000Z');
       };
+      api.hubWelcomeUnread = function () { return Promise.resolve(null); };
+      api.hubMarkPostRead = function () { return Promise.resolve(null); };
       api.watchHub = function (handler) {
         window.__hubWatch = handler;
         return Promise.resolve(function () { if (window.__hubWatch === handler) window.__hubWatch = null; });

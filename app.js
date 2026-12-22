@@ -6769,6 +6769,8 @@
   var navCounts = { messages: 0, hub: 0, tracking: 0, workouts: 0 };
   var navSeenFlight = { messages: 0, hub: 0, tracking: 0, workouts: 0 };
   var navHoldQuiet = { messages: false, hub: false, tracking: false, workouts: false };
+  var hubWelcomeUnread = false;
+  var hubWelcomeKnown = false;
   var navWatchGen = 0;
   var navWatchOff = null;
   var navWatchPending = false;
@@ -6856,8 +6858,13 @@
     navBadgeUser = '';
     navSeenFlight = { messages: 0, hub: 0, tracking: 0, workouts: 0 };
     navHoldQuiet = { messages: false, hub: false, tracking: false, workouts: false };
+    hubWelcomeUnread = false;
+    hubWelcomeKnown = false;
     stopNavWatch();
     paintNavBadges({ messages: 0, hub: 0, tracking: 0, workouts: 0 });
+  }
+  function welcomeKeepsHubDot() {
+    return !!hubWelcomeUnread;
   }
   function countsWithHold(counts, started) {
     var out = {
@@ -6867,9 +6874,9 @@
       workouts: Math.max(0, Number(counts && counts.workouts) || 0)
     };
     var here = navSectionOf(hashPage());
-    if (here) out[here] = 0;
+    if (here && !(here === 'hub' && welcomeKeepsHubDot())) out[here] = 0;
     if (started.messages || navSeenFlight.messages) out.messages = 0;
-    if (started.hub || navSeenFlight.hub) out.hub = 0;
+    if ((started.hub || navSeenFlight.hub) && !welcomeKeepsHubDot()) out.hub = 0;
     if (started.tracking || navSeenFlight.tracking) out.tracking = 0;
     if (started.workouts || navSeenFlight.workouts) out.workouts = 0;
     return out;
@@ -6898,6 +6905,8 @@
         navSection = '';
         navSeenFlight = { messages: 0, hub: 0, tracking: 0, workouts: 0 };
         navHoldQuiet = { messages: false, hub: false, tracking: false, workouts: false };
+        hubWelcomeUnread = false;
+        hubWelcomeKnown = false;
         paintNavBadges({ messages: 0, hub: 0, tracking: 0, workouts: 0 });
       }
     }
@@ -6914,9 +6923,17 @@
     if (!window.WBAuth || !WBAuth.navBadges) return;
     Promise.resolve().then(function () {
       if (gen !== navBadgeGen || write !== navWriteGen || seq !== navSeenSeq || !navGateReady || !signedInNow) return null;
-      return WBAuth.navBadges();
-    }).then(function (counts) {
-      if (gen !== navBadgeGen || write !== navWriteGen || seq !== navSeenSeq || !navGateReady) return;
+      var badgesP = WBAuth.navBadges();
+      var welcomeP = WBAuth.hubWelcomeUnread
+        ? Promise.resolve().then(function () { return WBAuth.hubWelcomeUnread(); }).catch(function () { return null; })
+        : Promise.resolve(null);
+      return Promise.all([badgesP, welcomeP]);
+    }).then(function (pair) {
+      if (!pair || gen !== navBadgeGen || write !== navWriteGen || seq !== navSeenSeq || !navGateReady) return;
+      var counts = pair[0];
+      var welcome = pair[1];
+      hubWelcomeUnread = !!(welcome && welcome.unread);
+      hubWelcomeKnown = true;
       if (counts == null) return;
       var here = navSectionOf(hashPage());
       var rawHere = here ? Math.max(0, Number(counts[here]) || 0) : 0;
@@ -6932,8 +6949,10 @@
     navBadgeGen++;
     navHoldQuiet[section] = true;
     navSeenFlight[section] += 1;
-    navCounts[section] = 0;
-    paintNavBadges(navCounts);
+    if (!(section === 'hub' && (!hubWelcomeKnown || welcomeKeepsHubDot()))) {
+      navCounts[section] = 0;
+      paintNavBadges(navCounts);
+    }
     function finishMark() {
       navSeenFlight[section] = Math.max(0, navSeenFlight[section] - 1);
       navSeenSeq++;
@@ -8092,7 +8111,10 @@
         app.innerHTML = '<div class="card" id="hub-wait"><div class="name">Not available yet</div><p class="mute">Trainer Hub is not available yet. Apply the hub SQL in the Supabase SQL editor.</p></div>';
         return;
       }
-      WBHub.mount({ app: app, titleEl: titleEl, backBtn: backBtn, go: go, toast: toast });
+      WBHub.mount({
+        app: app, titleEl: titleEl, backBtn: backBtn, go: go, toast: toast,
+        onBadges: function () { refreshNavBadges(); }
+      });
     }).catch(function () {
       if (token !== routeToken || location.hash !== requested) return;
       go('#/signin');

@@ -82,6 +82,8 @@ async function shot(page, name) {
       api.trainerRequestCount = function () { return Promise.resolve(0); };
       api.navBadges = function () { return Promise.resolve({ messages: 0, hub: 0, tracking: 0 }); };
       api.navMarkSeen = function () { return Promise.resolve(null); };
+      api.hubWelcomeUnread = function () { return Promise.resolve(null); };
+      api.hubMarkPostRead = function () { return Promise.resolve(null); };
       api.circuits = function () { return Promise.resolve(rows.map(function (row) { return JSON.parse(JSON.stringify(row)); })); };
       api.circuitGuestPlacements = function () { return Promise.resolve([]); };
       api.saveCircuit = function (row) {

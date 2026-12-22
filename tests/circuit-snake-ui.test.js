@@ -56,6 +56,8 @@ function cellOf(list, id) {
         });
       };
       api.navBadges = function () { return Promise.resolve({ messages: 0, hub: 0, tracking: 0 }); };
+      api.hubWelcomeUnread = function () { return Promise.resolve(null); };
+      api.hubMarkPostRead = function () { return Promise.resolve(null); };
       api.trainerRequestCount = function () { return Promise.resolve(0); };
       api.roster = function () { return Promise.resolve({ role: 'trainer', clients: clients }); };
       api.circuits = function () { return Promise.resolve(rows.map(function (row) { return JSON.parse(JSON.stringify(row)); })); };

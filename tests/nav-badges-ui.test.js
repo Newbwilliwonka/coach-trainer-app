@@ -87,6 +87,8 @@ function badge(page, id) {
         }
         return Promise.resolve(snap);
       };
+      api.hubWelcomeUnread = function () { return Promise.resolve(null); };
+      api.hubMarkPostRead = function () { return Promise.resolve(null); };
       api.watchHub = function (handler) {
         window.__hubWatch = handler;
         return Promise.resolve(function () {

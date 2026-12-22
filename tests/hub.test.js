@@ -28,6 +28,30 @@ const posts = H.sortPosts([
 ]);
 assert.deepStrictEqual(posts.map(function (row) { return row.id; }), ['c', 'b', 'a']);
 
+const welcomePinned = H.sortPosts([
+  { id: 'newer', title: 'Later', activityAt: '2026-12-22T18:00:00.000Z' },
+  {
+    id: 'welcome',
+    title: 'Welcome',
+    activityAt: '2026-12-22T12:00:00.000Z',
+    welcomePinnedAt: '2026-12-22T12:34:38.926Z',
+    welcomeUnread: true,
+    unreadReplies: 1
+  }
+]);
+assert.deepStrictEqual(welcomePinned.map(function (row) { return row.id; }), ['welcome', 'newer']);
+const welcomeRead = H.sortPosts([
+  { id: 'newer', title: 'Later', activityAt: '2026-12-22T18:00:00.000Z' },
+  {
+    id: 'welcome',
+    title: 'Welcome',
+    activityAt: '2026-12-22T12:00:00.000Z',
+    welcomePinnedAt: '2026-12-22T12:34:38.926Z',
+    welcomeUnread: false
+  }
+]);
+assert.deepStrictEqual(welcomeRead.map(function (row) { return row.id; }), ['newer', 'welcome']);
+
 const nasty = {
   id: 'p1',
   title: '<script>alert(1)</script>',
@@ -60,6 +84,16 @@ assert.ok(unreadCard.indexOf('5 replies') < unreadCard.indexOf('aria-label="2 un
 const oneUnread = H.listHtml([Object.assign({}, nasty, { unreadReplies: 1 })]);
 assert.ok(oneUnread.indexOf('aria-label="1 unread reply"') !== -1);
 assert.ok(oneUnread.indexOf('>1</span>') !== -1);
+const welcomeUnreadCard = H.listHtml([
+  Object.assign({}, nasty, { id: 'welcome', title: 'Welcome', unreadReplies: 1, welcomeUnread: true, welcomePinnedAt: '2026-12-22T12:34:38.926Z' }),
+  Object.assign({}, nasty, { id: 'later', title: 'Later', activityAt: '2026-11-19T15:00:00.000Z' })
+]);
+assert.ok(welcomeUnreadCard.indexOf('data-post="welcome"') < welcomeUnreadCard.indexOf('data-post="later"'));
+assert.ok(welcomeUnreadCard.indexOf('class="request-count"') !== -1);
+assert.ok(welcomeUnreadCard.indexOf('>1</span>') !== -1);
+assert.strictEqual(welcomeUnreadCard.indexOf('Pinned'), -1);
+const welcomePlusReplies = H.listHtml([Object.assign({}, nasty, { unreadReplies: 3, welcomeUnread: true })]);
+assert.ok(welcomePlusReplies.indexOf('>3</span>') !== -1);
 
 const thread = H.postHtml(Object.assign({ mine: false, reported: false, createdAt: nasty.activityAt }, nasty), [
   {
