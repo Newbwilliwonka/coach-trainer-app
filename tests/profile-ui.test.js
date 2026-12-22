@@ -286,13 +286,15 @@ const ART = '/opt/cursor/artifacts';
     var card = document.getElementById('account-card');
     var link = document.getElementById('account-signout');
     var edit = document.getElementById('profile-edit');
-    var plan = edit.parentElement;
+    var plan = card.querySelector('.profile-tier');
+    var face = document.getElementById('profile-open');
     var style = getComputedStyle(link);
     var editStyle = getComputedStyle(edit);
     var title = document.getElementById('title').getBoundingClientRect();
     var sign = link.getBoundingClientRect();
     var planBox = plan.getBoundingClientRect();
     var editBox = edit.getBoundingClientRect();
+    var faceBox = face.getBoundingClientRect();
     return {
       label: document.getElementById('account-label').textContent,
       cardText: card.innerText,
@@ -305,10 +307,11 @@ const ART = '/opt/cursor/artifacts';
       editType: edit.getAttribute('type'),
       editText: edit.textContent,
       planText: plan.textContent,
+      planShown: plan.innerText,
       editColor: editStyle.color,
       editDecoration: editStyle.textDecorationLine,
       editBg: editStyle.backgroundColor,
-      editSameLine: Math.abs((planBox.top + planBox.height / 2) - (editBox.top + editBox.height / 2)) < 8,
+      editSameLine: Math.abs((faceBox.top + faceBox.height / 2) - (editBox.top + editBox.height / 2)) < 8,
       editAfterPlan: editBox.left > planBox.left
     };
   });
@@ -323,12 +326,14 @@ const ART = '/opt/cursor/artifacts';
   assert.strictEqual(account.editTag, 'BUTTON');
   assert.strictEqual(account.editType, 'button');
   assert.strictEqual(account.editText, 'Edit profile');
-  assert.strictEqual(account.planText, 'Enthusiast · Edit profile');
+  assert.strictEqual(account.planText, 'Enthusiast');
+  assert.strictEqual(account.planShown, 'ENTHUSIAST');
   assert.strictEqual(account.editColor, 'rgb(17, 24, 39)');
   assert.strictEqual(account.editDecoration, 'none');
   assert.ok(account.editBg === 'rgba(0, 0, 0, 0)' || account.editBg === 'transparent');
   assert.strictEqual(account.editSameLine, true);
   assert.strictEqual(account.editAfterPlan, true);
+  assert.ok(account.cardText.indexOf('·') === -1);
   await p.screenshot({ path: ART + '/account-after.png' });
   await p.screenshot({ path: ART + '/account-edit-profile.png' });
 

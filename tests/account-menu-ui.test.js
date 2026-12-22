@@ -124,7 +124,7 @@ const names = { free_client: 'Free Client', enthusiast: 'Enthusiast', trainer: '
     const id = tiers[i];
     const page = await open(profile(id, id === 'free_client' ? {} : paid[id]));
     await waitAccount(page);
-    assert.ok((await page.$eval('#account-card', function (el) { return el.innerText; })).indexOf(names[id]) !== -1, id);
+    assert.ok((await page.$eval('#account-card', function (el) { return el.innerText; })).toUpperCase().indexOf(names[id].toUpperCase()) !== -1, id);
     await page.evaluate(function () { location.hash = '#/workouts'; });
     await page.waitForSelector('[data-a=new]');
     assert.strictEqual(await page.$eval('#title', function (el) { return el.textContent; }), 'Workouts');

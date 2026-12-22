@@ -346,19 +346,23 @@ const ART = '/opt/cursor/artifacts';
   assert.strictEqual(list.script, null);
   const line = await p.evaluate(function () {
     var card = document.querySelector('[data-post="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"]');
-    var title = card.querySelector('.hub-line .name');
+    var name = card.querySelector('.hub-head b');
     var time = card.querySelector('.hub-when');
-    var tr = title.getBoundingClientRect();
+    var title = card.querySelector('.hub-line .name');
+    var nr = name.getBoundingClientRect();
     var mr = time.getBoundingClientRect();
+    var tr = title.getBoundingClientRect();
     var cr = card.getBoundingClientRect();
     return {
-      sameLine: Math.abs(mr.top - tr.top) < 6,
-      timeRight: mr.left + 1 >= tr.right,
+      sameLine: Math.abs(mr.top - nr.top) < 6,
+      timeRight: mr.left + 1 >= nr.right,
+      titleBelow: tr.top > nr.bottom - 1,
       inside: mr.right <= cr.right + 1 && mr.left > cr.left
     };
   });
   assert.strictEqual(line.sameLine, true);
   assert.strictEqual(line.timeRight, true);
+  assert.strictEqual(line.titleBelow, true);
   assert.strictEqual(line.inside, true);
   await p.screenshot({ path: ART + '/hub_post_list.png' });
 

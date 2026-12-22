@@ -151,7 +151,7 @@ const URL = process.argv[2] || 'http://127.0.0.1:8787/';
     window.__inviteBook.setMe('t1', true);
   });
   await p.goto(URL + '#/account');
-  await p.waitForFunction(() => document.querySelector('[data-invite=end]') && document.body.innerText.includes('Enthusiast'));
+  await p.waitForFunction(() => document.querySelector('[data-invite=end]') && document.body.innerText.toUpperCase().includes('ENTHUSIAST'));
   assert.ok(!(await p.evaluate(() => document.body.innerText.includes('fan@example.com'))));
   await p.click('[data-invite=end]');
   await p.waitForFunction(() => document.body.innerText.includes('Connection ended') && !document.querySelector('[data-invite=end]'));

@@ -3049,6 +3049,16 @@
     if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
     return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
   }
+  function knownTier(label) {
+    return label === 'Free Client' || label === 'Enthusiast' || label === 'Trainer' || label === 'Master Trainer';
+  }
+  function profileTierHtml(label, tag) {
+    tag = tag || 'div';
+    var text = String(label || '');
+    if (!knownTier(text)) return '<' + tag + ' class="mute">' + esc(text) + '</' + tag + '>';
+    var paid = text !== 'Free Client';
+    return '<' + tag + ' class="profile-tier ' + (paid ? 'is-paid' : 'is-free') + '">' + esc(text) + '</' + tag + '>';
+  }
   function trainerSection(roster) {
     if (!roster) return '';
     if (roster.error) return '<div class="errs">' + esc(roster.error) + '</div>';
@@ -3075,7 +3085,7 @@
         ? WBProfile.avatarMarkup({ name: label, path: c.avatarPath || c.avatar_path || '', initials: initialsOf(label), className: 'av ' + tone, attrs: ' aria-hidden="true"' })
         : '<span class="av ' + tone + '" aria-hidden="true">' + esc(initialsOf(label)) + '</span>';
       h += '<div class="client-row">' + face;
-      h += '<div class="grow"><b>' + esc(label) + '</b><div class="mute">' + esc(c.plan) + '</div></div>';
+      h += '<div class="grow"><b>' + esc(label) + '</b>' + profileTierHtml(c.plan) + '</div>';
       h += '<button class="sm" type="button" data-client-view="' + esc(c.id) + '">View</button>';
       h += '<button class="sm danger" data-invite="end" data-client="' + esc(c.id) + '">End connection</button></div>';
     });
@@ -6696,7 +6706,8 @@
     h += '<div class="card" id="account-card"><div class="account-id">' +
       accountFaceHtml(who, profile && profile.avatar_path) +
       '<div class="grow"><div class="name" id="account-label">' + whoHtml + '</div>' +
-      '<p class="mute">' + esc(plan ? plan.name : 'Membership') + ' · <button type="button" id="profile-edit">Edit profile</button></p></div></div></div>';
+      profileTierHtml(plan ? plan.name : 'Membership') + '</div>' +
+      '<button type="button" id="profile-edit">Edit profile</button></div></div>';
     h += clientCardsHtml();
     if (window.WBProfile && session && WBProfile.isAdminEmail(session.user && session.user.email)) {
       h += '<button type="button" class="link-row" id="admin-open" data-go="admin"><span class="grow"><span class="name">Admin</span><div class="mute">Access, verifications, Hub reports</div></span><span class="admin-count" id="admin-count" hidden></span><span class="chev" aria-hidden="true">›</span></button>';

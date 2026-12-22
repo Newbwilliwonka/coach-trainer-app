@@ -209,8 +209,9 @@ function install(page, who) {
   assert.ok(inbox.indexOf('@') === -1);
   assert.ok(inbox.indexOf('fan@') === -1);
   assert.ok(inbox.indexOf('ada@') === -1);
-  assert.ok(inbox.indexOf('Enthusiast') !== -1);
-  assert.ok(inbox.indexOf('Free Client') !== -1);
+  assert.ok(inbox.toUpperCase().indexOf('ENTHUSIAST') !== -1);
+  assert.ok(inbox.toUpperCase().indexOf('FREE CLIENT') !== -1);
+  assert.ok(inbox.indexOf('Today') !== -1);
   assert.strictEqual(await trainer.$('#sample-role, [data-role]'), null);
   await trainer.screenshot({ path: ART + '/trainer-messages-unread.png' });
 

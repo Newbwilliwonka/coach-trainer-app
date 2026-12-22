@@ -150,6 +150,27 @@
     if (d.toDateString() === y.toDateString()) return 'Yesterday';
     return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
   }
+  function whenParts(value) {
+    if (!value) return { date: '', time: '', today: false };
+    var d = new Date(value);
+    if (isNaN(d.getTime())) return { date: '', time: '', today: false };
+    var now = new Date();
+    if (d.toDateString() === now.toDateString()) {
+      return { date: 'Today', time: d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), today: true };
+    }
+    var y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    if (d.toDateString() === y.toDateString()) return { date: 'Yesterday', time: '', today: false };
+    return { date: d.toLocaleDateString([], { month: 'short', day: 'numeric' }), time: '', today: false };
+  }
+  function knownTier(label) {
+    return label === 'Free Client' || label === 'Enthusiast' || label === 'Trainer' || label === 'Master Trainer';
+  }
+  function profileTierHtml(label) {
+    var text = String(label || '');
+    if (!knownTier(text)) return '<span class="mute">' + esc(text) + '</span>';
+    var paid = text !== 'Free Client';
+    return '<span class="profile-tier ' + (paid ? 'is-paid' : 'is-free') + '">' + esc(text) + '</span>';
+  }
   function newId() {
     var c = (root && root.crypto) || (typeof crypto !== 'undefined' ? crypto : null);
     if (c && c.randomUUID) return c.randomUUID();
@@ -273,20 +294,30 @@
     }
     return '<span class="av ' + toneOf(title) + '" aria-hidden="true">' + esc(initials(title)) + '</span>';
   }
+  function personPlanHtml(p) {
+    if (p.system || isSystemThread(p.id)) return '<span class="mute">Official notices</span>';
+    var heading = threadHeading(p);
+    var plan = heading.life ? (heading.sub || '') : (p.plan || '');
+    var html = '<span class="person-tier-copy">';
+    if (plan) html += profileTierHtml(plan);
+    if (heading.life) html += '<span class="mute tier-note">' + (plan ? ' · ' : '') + esc(heading.life) + '</span>';
+    html += '</span>';
+    return html;
+  }
   function personRow(p) {
     var unread = Number(p.unread) || 0;
     var title = personTitle(p);
-    var heading = threadHeading(p);
-    var planLine = (p.system || isSystemThread(p.id))
-      ? 'Official notices'
-      : (heading.life ? (heading.sub ? heading.sub + ' · ' + heading.life : heading.life) : (p.plan || ''));
+    var when = whenParts(p.at);
     return '<button type="button" class="person" data-thread="' + esc(p.id) + '">' +
+      '<span class="person-head">' +
       personFace(title, p.avatarPath || '') +
-      '<span class="grow"><span class="row" style="width:100%;margin:0"><span class="name">' + (root.WBProfile ? WBProfile.nameHtml(title, !!p.verified) : esc(title)) + '</span>' +
-      '<span class="mute" style="margin-left:auto">' + esc(whenLabel(p.at)) + '</span></span>' +
-      '<span class="preview">' + esc(p.preview || 'No messages yet') + '</span>' +
-      '<span class="mute">' + esc(planLine) + '</span></span>' +
-      (unread ? '<span class="count">' + esc(unread) + '</span>' : '') + '</button>';
+      '<span class="grow"><span class="person-line"><span class="name">' + (root.WBProfile ? WBProfile.nameHtml(title, !!p.verified) : esc(title)) + '</span>' +
+      '<span class="mute person-when">' + esc(when.date) + '</span></span>' +
+      '<span class="person-line person-tier-line">' + personPlanHtml(p) +
+      (when.time ? '<span class="mute person-time">' + esc(when.time) + '</span>' : '') +
+      '</span></span></span>' +
+      '<span class="person-preview"><span class="preview">' + esc(p.preview || 'No messages yet') + '</span>' +
+      (unread ? '<span class="count">' + esc(unread) + '</span>' : '') + '</span></button>';
   }
   function ask(message) {
     if (root && typeof root.confirm === 'function') return root.confirm(message);

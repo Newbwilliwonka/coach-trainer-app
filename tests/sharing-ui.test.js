@@ -652,8 +652,8 @@ const E = '33333333-3333-4333-8333-333333333333';
   assert.ok(rosterText.indexOf('fan@example.com') === -1);
   assert.ok(rosterText.indexOf('ada@example.com') === -1);
   assert.ok(rosterText.indexOf('@') === -1);
-  assert.ok(rosterText.indexOf('Enthusiast') !== -1);
-  assert.ok(rosterText.indexOf('Free Client') !== -1);
+  assert.ok(rosterText.toUpperCase().indexOf('ENTHUSIAST') !== -1);
+  assert.ok(rosterText.toUpperCase().indexOf('FREE CLIENT') !== -1);
   await page.click('[data-client-view="' + E + '"]');
   await page.waitForFunction(function (id) {
     return location.hash === '#/account/client/' + id
