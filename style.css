@@ -2226,7 +2226,7 @@ body.wp-account #invites button.sm.danger{
   flex:none;margin:0;font-size:12px;font-weight:400;line-height:1.2;color:#6b7280;white-space:nowrap
 }
 #thread-list button.person .person-tier-line{align-items:center}
-#thread-list button.person .person-tier-copy{display:inline-flex;align-items:baseline;min-width:0;gap:0}
+#thread-list button.person .person-tier-copy{display:inline-flex;align-items:baseline;min-width:0;gap:0 0.33em}
 #thread-list button.person .profile-tier{display:inline;font-size:12px;font-weight:600;letter-spacing:.02em}
 #thread-list button.person .tier-note{font-size:12px;font-weight:400;line-height:1.2;color:#6b7280;white-space:nowrap}
 #thread-list button.person .person-preview{
@@ -2258,7 +2258,7 @@ button.hub-card .hub-time{
 }
 button.hub-card .hub-tier-line{align-items:center}
 button.hub-card .profile-tier{display:inline;font-size:10px;font-weight:800;letter-spacing:.06em}
-button.hub-card .hub-line{margin-top:12px}
+#hub-list button.hub-card .hub-line{margin-top:12px}
 button.hub-card .hub-body{margin:2px 0 8px}
 button.hub-card .hub-reply-meta{
   display:flex;align-items:center;justify-content:flex-end;gap:6px;width:100%;margin-left:0
