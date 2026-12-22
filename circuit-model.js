@@ -998,55 +998,129 @@
     ]));
   }
   // Last resort when arrowMesh finds no route for any allowed side pair.
-  // Leaves arrowPort(a, exitSide) straight out to the outer margin, walks the
-  // outer rectangle (shorter way around), and comes back in to
-  // arrowPort(b, enterSide). The margin is past every card, so the path never
-  // crosses a station.
-  function arrowPerimeterFallback(a, b, exitSide, enterSide, bounds) {
+  // Searches the same orthogonal grid as arrowMesh, but a segment is refused
+  // only when it crosses a station card: sharing a lane with another arrow
+  // (busy) is allowed here. The route leaves arrowPort(a, exitSide) outward and
+  // arrives at arrowPort(b, enterSide) inward, so it never crosses a station
+  // and keeps the sides arrowRoutes picked. Returns null if no such route.
+  function arrowPerimeterFallback(a, b, exitSide, enterSide, blocks, cells, relax) {
+    if (!a || !b || !exitSide || !enterSide) return null;
+    blocks = blocks || [];
+    var rawStart = arrowPort(a, exitSide);
+    var rawEnd = arrowPort(b, enterSide);
+    var outward = ARROW_OUTWARD[exitSide];
+    var inward = ARROW_INWARD[enterSide];
+    var xs = [];
+    var ys = [];
+    function take(box) {
+      if (!box) return;
+      xs.push(box.left, box.cx, box.right);
+      ys.push(box.top, box.cy, box.bottom);
+    }
+    blocks.forEach(take);
+    Object.keys(cells || {}).forEach(function (key) { take(cells[key]); });
+    var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    xs.forEach(function (n) { if (n < minX) minX = n; if (n > maxX) maxX = n; });
+    ys.forEach(function (n) { if (n < minY) minY = n; if (n > maxY) maxY = n; });
+    if (!isFinite(minX)) { minX = Math.min(a.left, b.left); maxX = Math.max(a.right, b.right); minY = Math.min(a.top, b.top); maxY = Math.max(a.bottom, b.bottom); }
     var pad = 18;
-    var L = bounds.minX - pad, R = bounds.maxX + pad, T = bounds.minY - pad, Bo = bounds.maxY + pad;
-    var W = R - L, H = Bo - T;
-    var per = 2 * (W + H);
-    var start = arrowPort(a, exitSide);
-    var end = arrowPort(b, enterSide);
-    function outer(side, p) {
-      if (side === 'left') return [L, p[1]];
-      if (side === 'right') return [R, p[1]];
-      if (side === 'top') return [p[0], T];
-      return [p[0], Bo];
+    xs.push(minX - pad, maxX + pad, rawStart[0], rawEnd[0]);
+    ys.push(minY - pad, maxY + pad, rawStart[1], rawEnd[1]);
+    var colCount = 0;
+    var rowCount = 0;
+    Object.keys(cells || {}).forEach(function (key) {
+      var cell = cells[key];
+      if (!cell) return;
+      if (cell.col + 1 > colCount) colCount = cell.col + 1;
+      if (cell.row + 1 > rowCount) rowCount = cell.row + 1;
+    });
+    for (var col = 0; col < colCount; col++) xs.push(colGapX(cells, col));
+    for (var row = 0; row < rowCount; row++) ys.push(rowGapY(cells, row));
+    xs = arrowUniq(xs.map(arrowRound).filter(function (n) { return isFinite(n); }));
+    ys = arrowUniq(ys.map(arrowRound).filter(function (n) { return isFinite(n); }));
+    if (xs.length < 2 || ys.length < 2) return null;
+    var sx = arrowSnap(arrowRound(rawStart[0]), xs);
+    var sy = arrowSnap(arrowRound(rawStart[1]), ys);
+    var ex = arrowSnap(arrowRound(rawEnd[0]), xs);
+    var ey = arrowSnap(arrowRound(rawEnd[1]), ys);
+    function at(axis, v) {
+      for (var i = 0; i < axis.length; i++) if (Math.abs(axis[i] - v) < 0.2) return i;
+      return -1;
     }
-    function param(side, p) {
-      if (side === 'top') return p[0] - L;
-      if (side === 'right') return W + (p[1] - T);
-      if (side === 'bottom') return W + H + (R - p[0]);
-      return 2 * W + H + (Bo - p[1]);
+    var sxAt = at(xs, sx);
+    var syAt = at(ys, sy);
+    if (sxAt < 0 || syAt < 0) return null;
+    function blockedNode(x, y) {
+      if (Math.abs(x - ex) < 0.2 && Math.abs(y - ey) < 0.2) return false;
+      if (Math.abs(x - sx) < 0.2 && Math.abs(y - sy) < 0.2) return false;
+      for (var i = 0; i < blocks.length; i++) if (arrowInside(x, y, blocks[i])) return true;
+      return false;
     }
-    var corners = [[W, [R, T]], [W + H, [R, Bo]], [2 * W + H, [L, Bo]], [per, [L, T]]];
-    var o1 = outer(exitSide, start);
-    var o2 = outer(enterSide, end);
-    var t1 = param(exitSide, o1);
-    var t2 = param(enterSide, o2);
-    var cw = ((t2 - t1) % per + per) % per;
-    var ccw = per - cw;
-    var mid = [];
-    var k, c, d;
-    if (cw <= ccw) {
-      for (k = 0; k < 4; k++) {
-        c = corners[k];
-        d = ((c[0] - t1) % per + per) % per;
-        if (d > 0.4 && d < cw - 0.4) mid.push({ d: d, p: c[1] });
+    function stateKey(ix, iy, dir, moved) {
+      return ix + ',' + iy + ',' + dir + ',' + (moved ? 1 : 0);
+    }
+    var best = {};
+    var parent = {};
+    var node = {};
+    var open = [{ cost: 0, ix: sxAt, iy: syAt, dir: outward, moved: 0, key: stateKey(sxAt, syAt, outward, 0) }];
+    best[open[0].key] = 0;
+    parent[open[0].key] = '';
+    node[open[0].key] = { x: sx, y: sy };
+    var settled = {};
+    var foundKey = '';
+    while (open.length) {
+      var bi = 0;
+      for (var q = 1; q < open.length; q++) if (open[q].cost < open[bi].cost) bi = q;
+      var cur = open.splice(bi, 1)[0];
+      if (settled[cur.key]) continue;
+      settled[cur.key] = 1;
+      var cx = xs[cur.ix];
+      var cy = ys[cur.iy];
+      if (cur.moved && Math.abs(cx - ex) < 0.2 && Math.abs(cy - ey) < 0.2 && (relax || cur.dir === inward)) {
+        foundKey = cur.key;
+        break;
       }
-    } else {
-      for (k = 0; k < 4; k++) {
-        c = corners[k];
-        d = ((t1 - c[0]) % per + per) % per;
-        if (d > 0.4 && d < ccw - 0.4) mid.push({ d: d, p: c[1] });
+      var steps = [];
+      if (cur.ix > 0) steps.push(['left', cur.ix - 1, cur.iy]);
+      if (cur.ix + 1 < xs.length) steps.push(['right', cur.ix + 1, cur.iy]);
+      if (cur.iy > 0) steps.push(['up', cur.ix, cur.iy - 1]);
+      if (cur.iy + 1 < ys.length) steps.push(['down', cur.ix, cur.iy + 1]);
+      for (var s = 0; s < steps.length; s++) {
+        var dir = steps[s][0];
+        var nix = steps[s][1];
+        var niy = steps[s][2];
+        var nx = xs[nix];
+        var ny = ys[niy];
+        if (!cur.moved && dir !== outward) continue;
+        if (blockedNode(nx, ny)) continue;
+        if (arrowHits(cx, cy, nx, ny, blocks)) continue;
+        var len = Math.abs(nx - cx) + Math.abs(ny - cy);
+        if (len < 0.4) continue;
+        var stepCost = len;
+        if (cur.moved && dir !== cur.dir) stepCost += 64;
+        var nk = stateKey(nix, niy, dir, 1);
+        var nextCost = cur.cost + stepCost;
+        if (best[nk] != null && nextCost >= best[nk] - 0.01) continue;
+        best[nk] = nextCost;
+        parent[nk] = cur.key;
+        node[nk] = { x: nx, y: ny };
+        open.push({ cost: nextCost, ix: nix, iy: niy, dir: dir, moved: 1, key: nk });
       }
     }
-    mid.sort(function (m, n) { return m.d - n.d; });
-    var pts = [start, o1];
-    mid.forEach(function (m) { pts.push(m.p); });
-    pts.push(o2, end);
+    // Nothing arrives inward: take any clear route into the entry port rather
+    // than fall back to a line that could cross a station.
+    if (!foundKey && !relax) return arrowPerimeterFallback(a, b, exitSide, enterSide, blocks, cells, true);
+    if (!foundKey) return null;
+    var pts = [];
+    var walk = foundKey;
+    var seen = {};
+    while (walk && !seen[walk]) {
+      seen[walk] = 1;
+      if (!node[walk]) break;
+      pts.push([node[walk].x, node[walk].y]);
+      walk = parent[walk];
+    }
+    pts.reverse();
     pts = pullTip(arrowSimplify(pts));
     if (!pts || pts.length < 2) return null;
     return pts;
@@ -1138,21 +1212,26 @@
           });
         });
         pairs.sort(function (p, q) { return p.rank - q.rank; });
-        var bounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
-        blocks.forEach(function (box) {
-          if (!box) return;
-          bounds.minX = Math.min(bounds.minX, box.left);
-          bounds.maxX = Math.max(bounds.maxX, box.right);
-          bounds.minY = Math.min(bounds.minY, box.top);
-          bounds.maxY = Math.max(bounds.maxY, box.bottom);
-        });
-        if (!isFinite(bounds.minX)) {
-          bounds = { minX: Math.min(a.left, b.left), maxX: Math.max(a.right, b.right), minY: Math.min(a.top, b.top), maxY: Math.max(a.bottom, b.bottom) };
-        }
         if (pairs.length) {
-          points = arrowPerimeterFallback(a, b, pairs[0].exit, pairs[0].enter, bounds) || [];
-          exitOf[edge.from] = pairs[0].exit;
-          entryOf[edge.to] = pairs[0].enter;
+          // Try each allowed side pair, best ranked first, and keep the first
+          // fallback route that exists. Every candidate avoids station cards.
+          points = [];
+          for (var pi = 0; pi < pairs.length; pi++) {
+            var fb = arrowPerimeterFallback(a, b, pairs[pi].exit, pairs[pi].enter, blocks, cells);
+            if (fb && fb.length >= 2) {
+              points = fb;
+              exitOf[edge.from] = pairs[pi].exit;
+              entryOf[edge.to] = pairs[pi].enter;
+              break;
+            }
+          }
+          if (!points.length) {
+            // No clear route exists for any allowed pair: still draw an arrow
+            // rather than drop it, as before.
+            points = arrowPoints(a, b, cells, edge.close);
+            exitOf[edge.from] = pairs[0].exit;
+            entryOf[edge.to] = pairs[0].enter;
+          }
         } else {
           points = arrowPoints(a, b, cells, edge.close);
         }
@@ -1533,6 +1612,7 @@
     loopEdges: loopEdges,
     arrowPoints: arrowPoints,
     arrowRoutes: arrowRoutes,
+    arrowPerimeterFallback: arrowPerimeterFallback,
     linkedClient: linkedClient,
     toggleLinked: toggleLinked,
     addManualClient: addManualClient,

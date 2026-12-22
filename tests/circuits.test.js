@@ -758,4 +758,61 @@ function placeTiles(placed, cells) {
   });
 })();
 
+// Backup arrow (arrowPerimeterFallback), used only when the mesh search finds
+// no route. It must never cross a station card, even when a station sits
+// between the card and the outer edge, and it must leave and arrive on the
+// sides it is given.
+(function () {
+  var cells = cellGrid(4, 6);
+  var sideOf = function (p, q) {
+    var dx = q[0] - p[0];
+    var dy = q[1] - p[1];
+    if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? 'right' : 'left';
+    return dy > 0 ? 'bottom' : 'top';
+  };
+  [
+    // Station (2,1) sits to the right of (1,1); (2,3) sits below (1,2).
+    { placed: [[1, 1], [1, 2], [2, 1], [2, 3], [0, 4]], from: 0, to: 1 },
+    // Station (3,2) sits to the right of (2,2), between it and the outer edge.
+    { placed: [[2, 2], [0, 0], [3, 2], [1, 5], [3, 0]], from: 0, to: 1 },
+    // Full 4x6 board: every outward ray from an inner card meets a station or the edge.
+    { placed: (function () { var all = []; for (var r = 0; r < 6; r++) for (var c = 0; c < 4; c++) all.push([c, r]); return all; })(), from: 5, to: 9 }
+  ].forEach(function (cfg, n) {
+    var p = placeTiles(cfg.placed, cells);
+    var blocks = cfg.placed.map(function (spot) { return cells[spot.join(',')]; });
+    var a = p.tiles['s' + cfg.from];
+    var b = p.tiles['s' + cfg.to];
+    ['top', 'right', 'bottom', 'left'].forEach(function (exitSide) {
+      ['top', 'right', 'bottom', 'left'].forEach(function (enterSide) {
+        var label = 'fallback #' + n + ' ' + exitSide + '->' + enterSide;
+        var points = C.arrowPerimeterFallback(a, b, exitSide, enterSide, blocks, cells);
+        assert.ok(points && points.length >= 2, label + ' missing backup arrow');
+        var hits = interiorHits(points, p.occupied);
+        assert.deepStrictEqual(hits, [], label + ' crosses ' + hits.join(','));
+        assert.strictEqual(sideOf(points[0], points[1]), exitSide, label + ' leaves the wrong side');
+        var k = points.length;
+        var arrive = sideOf(points[k - 2], points[k - 1]);
+        var enterFrom = { right: 'left', left: 'right', top: 'bottom', bottom: 'top' }[enterSide];
+        // Arrives heading into the chosen side (or, only if impossible, along it).
+        var tip = points[k - 1];
+        var onSide = enterSide === 'left' ? Math.abs(tip[0] - b.left) < 8
+          : enterSide === 'right' ? Math.abs(tip[0] - b.right) < 8
+          : enterSide === 'top' ? Math.abs(tip[1] - b.top) < 8
+          : Math.abs(tip[1] - b.bottom) < 8;
+        assert.ok(onSide, label + ' tip is not on the ' + enterSide + ' side');
+        assert.strictEqual(arrive, enterFrom, label + ' arrives on the wrong side');
+      });
+    });
+  });
+
+  // The case from the review: leaving right from (1,1) with station (2,1)
+  // straight to the right. The old backup line ran through that station.
+  var p = placeTiles([[1, 1], [1, 4], [2, 1]], cells);
+  var blocks = [[1, 1], [1, 4], [2, 1]].map(function (spot) { return cells[spot.join(',')]; });
+  var right = C.arrowPerimeterFallback(p.tiles.s0, p.tiles.s1, 'right', 'right', blocks, cells);
+  assert.ok(right && right.length >= 2, 'fallback right missing');
+  assert.deepStrictEqual(interiorHits(right, p.occupied), [], 'fallback right crosses the station between the card and the edge');
+  assert.strictEqual(sideOf(right[0], right[1]), 'right', 'fallback right leaves the right side');
+})();
+
 console.log('CIRCUITS OK');
