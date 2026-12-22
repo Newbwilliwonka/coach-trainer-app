@@ -1058,7 +1058,12 @@
       });
     },
     biometrics: function (clientId) {
-      var cols = 'saved_at,resting_hr,resting_position,recovery_hr,recovery_method,recovery_other,hrv,hrv_unit,hrv_lfhf,vo2,vo2_unit,vo2_note,body_fat,body_fat_method,lean_mass,lean_unit,goal_mass,goal_unit,goal_direction,goal_kind,waist,hip,girth_unit,systolic,diastolic,snapshot_weight,snapshot_weight_unit';
+      var cols = 'saved_at,resting_hr,resting_position,recovery_hr,recovery_method,recovery_other,hrv,hrv_unit,hrv_lfhf,vo2,vo2_unit,vo2_note,body_fat,body_fat_method,lean_mass,lean_unit,goal_mass,goal_unit,goal_direction,goal_kind,goal_body_fat,goal_lean_mass,waist,hip,girth_unit,systolic,diastolic,snapshot_weight,snapshot_weight_unit';
+      var colsLegacy = 'saved_at,resting_hr,resting_position,recovery_hr,recovery_method,recovery_other,hrv,hrv_unit,hrv_lfhf,vo2,vo2_unit,vo2_note,body_fat,body_fat_method,lean_mass,lean_unit,goal_mass,goal_unit,goal_direction,goal_kind,waist,hip,girth_unit,systolic,diastolic,snapshot_weight,snapshot_weight_unit';
+      function missingGoalCols(err) {
+        var msg = String((err && (err.message || err.details || err.hint || err.code)) || '');
+        return /goal_body_fat|goal_lean_mass/i.test(msg) && (/42703|PGRST204|schema cache|does not exist|could not find/i.test(msg));
+      }
       return db().then(function (c) {
         return c.auth.getSession().then(function (res) {
           if (res.error) throw res.error;
@@ -1066,7 +1071,13 @@
           if (!user) return null;
           var owner = explicitOwner(user, clientId);
           if (!owner) throw new Error('Could not load client info.');
-          return c.from('biometrics_entries').select(cols).eq('user_id', owner).order('saved_at', { ascending: false }).limit(1);
+          function read(selectCols) {
+            return c.from('biometrics_entries').select(selectCols).eq('user_id', owner).order('saved_at', { ascending: false }).limit(1);
+          }
+          return read(cols).then(function (got) {
+            if (got && got.error && missingGoalCols(got.error)) return read(colsLegacy);
+            return got;
+          });
         });
       }).then(function (res) {
         if (!res) return null;
@@ -1077,7 +1088,49 @@
     },
     saveBiometrics: function (fields, clientId) {
       fields = fields || {};
-      var cols = 'saved_at,resting_hr,resting_position,recovery_hr,recovery_method,recovery_other,hrv,hrv_unit,hrv_lfhf,vo2,vo2_unit,vo2_note,body_fat,body_fat_method,lean_mass,lean_unit,goal_mass,goal_unit,goal_direction,goal_kind,waist,hip,girth_unit,systolic,diastolic,snapshot_weight,snapshot_weight_unit';
+      var cols = 'saved_at,resting_hr,resting_position,recovery_hr,recovery_method,recovery_other,hrv,hrv_unit,hrv_lfhf,vo2,vo2_unit,vo2_note,body_fat,body_fat_method,lean_mass,lean_unit,goal_mass,goal_unit,goal_direction,goal_kind,goal_body_fat,goal_lean_mass,waist,hip,girth_unit,systolic,diastolic,snapshot_weight,snapshot_weight_unit';
+      var colsLegacy = 'saved_at,resting_hr,resting_position,recovery_hr,recovery_method,recovery_other,hrv,hrv_unit,hrv_lfhf,vo2,vo2_unit,vo2_note,body_fat,body_fat_method,lean_mass,lean_unit,goal_mass,goal_unit,goal_direction,goal_kind,waist,hip,girth_unit,systolic,diastolic,snapshot_weight,snapshot_weight_unit';
+      function missingGoalCols(err) {
+        var msg = String((err && (err.message || err.details || err.hint || err.code)) || '');
+        return /goal_body_fat|goal_lean_mass/i.test(msg) && (/42703|PGRST204|schema cache|does not exist|could not find/i.test(msg));
+      }
+      function rowOf(owner, userId, withGoals) {
+        var row = {
+          user_id: owner,
+          saved_by: userId,
+          resting_hr: fields.restingHr == null ? null : fields.restingHr,
+          resting_position: fields.restingPosition || null,
+          recovery_hr: fields.recoveryHr == null ? null : fields.recoveryHr,
+          recovery_method: fields.recoveryMethod || null,
+          recovery_other: fields.recoveryOther || null,
+          hrv: fields.hrv == null ? null : fields.hrv,
+          hrv_unit: fields.hrvUnit || null,
+          hrv_lfhf: fields.hrvLfhf == null ? null : fields.hrvLfhf,
+          vo2: fields.vo2 == null ? null : fields.vo2,
+          vo2_unit: fields.vo2Unit || null,
+          vo2_note: fields.vo2Note || null,
+          body_fat: fields.bodyFat == null ? null : fields.bodyFat,
+          body_fat_method: fields.bodyFatMethod || null,
+          lean_mass: fields.leanMass == null ? null : fields.leanMass,
+          lean_unit: fields.leanUnit || null,
+          goal_mass: fields.goalMass == null ? null : fields.goalMass,
+          goal_unit: fields.goalUnit || null,
+          goal_direction: fields.goalDirection || null,
+          goal_kind: fields.goalKind || null,
+          waist: fields.waist == null ? null : fields.waist,
+          hip: fields.hip == null ? null : fields.hip,
+          girth_unit: fields.girthUnit || null,
+          systolic: fields.systolic == null ? null : fields.systolic,
+          diastolic: fields.diastolic == null ? null : fields.diastolic,
+          snapshot_weight: fields.snapshotWeight == null ? null : fields.snapshotWeight,
+          snapshot_weight_unit: fields.snapshotWeightUnit || null
+        };
+        if (withGoals) {
+          row.goal_body_fat = fields.goalBodyFat == null ? null : fields.goalBodyFat;
+          row.goal_lean_mass = fields.goalLeanMass == null ? null : fields.goalLeanMass;
+        }
+        return row;
+      }
       return db().then(function (c) {
         return c.auth.getSession().then(function (res) {
           if (res.error) throw res.error;
@@ -1085,36 +1138,12 @@
           if (!user) throw new Error('Sign in first.');
           var owner = explicitOwner(user, clientId);
           if (!owner) throw new Error('Could not save biometrics.');
-          return c.from('biometrics_entries').insert({
-            user_id: owner,
-            saved_by: user.id,
-            resting_hr: fields.restingHr == null ? null : fields.restingHr,
-            resting_position: fields.restingPosition || null,
-            recovery_hr: fields.recoveryHr == null ? null : fields.recoveryHr,
-            recovery_method: fields.recoveryMethod || null,
-            recovery_other: fields.recoveryOther || null,
-            hrv: fields.hrv == null ? null : fields.hrv,
-            hrv_unit: fields.hrvUnit || null,
-            hrv_lfhf: fields.hrvLfhf == null ? null : fields.hrvLfhf,
-            vo2: fields.vo2 == null ? null : fields.vo2,
-            vo2_unit: fields.vo2Unit || null,
-            vo2_note: fields.vo2Note || null,
-            body_fat: fields.bodyFat == null ? null : fields.bodyFat,
-            body_fat_method: fields.bodyFatMethod || null,
-            lean_mass: fields.leanMass == null ? null : fields.leanMass,
-            lean_unit: fields.leanUnit || null,
-            goal_mass: fields.goalMass == null ? null : fields.goalMass,
-            goal_unit: fields.goalUnit || null,
-            goal_direction: fields.goalDirection || null,
-            goal_kind: fields.goalKind || null,
-            waist: fields.waist == null ? null : fields.waist,
-            hip: fields.hip == null ? null : fields.hip,
-            girth_unit: fields.girthUnit || null,
-            systolic: fields.systolic == null ? null : fields.systolic,
-            diastolic: fields.diastolic == null ? null : fields.diastolic,
-            snapshot_weight: fields.snapshotWeight == null ? null : fields.snapshotWeight,
-            snapshot_weight_unit: fields.snapshotWeightUnit || null
-          }).select(cols);
+          return c.from('biometrics_entries').insert(rowOf(owner, user.id, true)).select(cols).then(function (got) {
+            if (got && got.error && missingGoalCols(got.error)) {
+              return c.from('biometrics_entries').insert(rowOf(owner, user.id, false)).select(colsLegacy);
+            }
+            return got;
+          });
         });
       }).then(function (res) {
         if (res.error) throw new Error('Could not save biometrics.');

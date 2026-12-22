@@ -319,6 +319,7 @@
     'biometrics_saved_at', 'resting_hr', 'resting_position', 'recovery_hr', 'recovery_method', 'recovery_other',
     'hrv', 'hrv_unit', 'hrv_lfhf', 'vo2', 'vo2_unit', 'vo2_note', 'body_fat', 'body_fat_method',
     'lean_mass', 'lean_unit', 'goal_mass', 'goal_unit', 'goal_direction', 'goal_kind',
+    'goal_body_fat', 'goal_lean_mass',
     'waist', 'hip', 'girth_unit', 'systolic', 'diastolic', 'snapshot_weight', 'snapshot_weight_unit'
   ];
   function profileRows(input, tier, day) {
@@ -353,7 +354,7 @@
         biometrics_saved_at: '', resting_hr: null, resting_position: '', recovery_hr: null, recovery_method: '',
         recovery_other: '', hrv: null, hrv_unit: '', hrv_lfhf: null, vo2: null, vo2_unit: '', vo2_note: '',
         body_fat: null, body_fat_method: '', lean_mass: null, lean_unit: '', goal_mass: null, goal_unit: '',
-        goal_direction: '', goal_kind: '', waist: null, hip: null, girth_unit: '', systolic: null,
+        goal_direction: '', goal_kind: '', goal_body_fat: null, goal_lean_mass: null, waist: null, hip: null, girth_unit: '', systolic: null,
         diastolic: null, snapshot_weight: null, snapshot_weight_unit: ''
       })];
     }
@@ -379,6 +380,8 @@
         goal_unit: textField(row, 'goal_unit', 'goalUnit'),
         goal_direction: textField(row, 'goal_direction', 'goalDirection'),
         goal_kind: textField(row, 'goal_kind', 'goalKind'),
+        goal_body_fat: numField(row, 'goal_body_fat', 'goalBodyFat'),
+        goal_lean_mass: numField(row, 'goal_lean_mass', 'goalLeanMass'),
         waist: numField(row, 'waist'),
         hip: numField(row, 'hip'),
         girth_unit: textField(row, 'girth_unit', 'girthUnit'),
@@ -839,6 +842,8 @@
           goalUnit: flat.goal_unit || '',
           goalDirection: flat.goal_direction || '',
           goalKind: flat.goal_kind || '',
+          goalBodyFat: flat.goal_body_fat,
+          goalLeanMass: flat.goal_lean_mass,
           waist: flat.waist,
           hip: flat.hip,
           girthUnit: flat.girth_unit || '',

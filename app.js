@@ -5316,6 +5316,84 @@
     if (parts.length > 2) v = parts[0] + '.' + parts.slice(1).join('');
     if (el.value !== v) el.value = v;
   }
+  function oneDecimalLimit(el, wholeMax) {
+    var v = String(el.value || '').replace(/[^\d.]/g, '');
+    var parts = v.split('.');
+    var whole = (parts[0] || '').slice(0, wholeMax);
+    if (parts.length === 1) v = whole;
+    else v = whole + '.' + parts.slice(1).join('').replace(/\./g, '').slice(0, 1);
+    if (el.value !== v) el.value = v;
+  }
+  function oneDecimalText(v) {
+    if (v == null || v === '') return '';
+    var n = Number(v);
+    if (!isFinite(n)) return '';
+    return (Math.round(n * 10) / 10).toFixed(1);
+  }
+  function parseLooseNumber(v) {
+    var s = String(v == null ? '' : v).replace(/^\s+|\s+$/g, '');
+    if (!s || s === '.') return null;
+    if (s.charAt(s.length - 1) === '.') s = s.slice(0, -1);
+    if (!s) return null;
+    var n = Number(s);
+    return isFinite(n) ? n : null;
+  }
+  function liveWeightBits() {
+    var bits = liveMetricBits();
+    var m = String(bits.weight || '').match(/^([0-9]+(?:\.[0-9]+)?)\s*(lb|kg)?$/i);
+    if (!m) return { value: null, unit: 'lb', text: bits.weight || '' };
+    var n = Number(m[1]);
+    var unit = (m[2] || 'lb').toLowerCase();
+    if (!isFinite(n) || n <= 0) return { value: null, unit: unit, text: bits.weight || '' };
+    return { value: n, unit: unit, text: bits.weight || '' };
+  }
+  function leanMassFrom(weight, fat) {
+    if (weight == null || fat == null) return null;
+    return weight * (1 - fat / 100);
+  }
+  function fatGoalDelta(weight, fat, goal) {
+    if (weight == null || fat == null || goal == null) return null;
+    return weight * (goal - fat) / 100;
+  }
+  function leanGoalDelta(goalLean, lean) {
+    if (goalLean == null || lean == null) return null;
+    return goalLean - lean;
+  }
+  function massDeltaText(delta, unit, kind) {
+    if (delta == null || !unit) return '';
+    var rounded = Math.round(delta * 10) / 10;
+    if (rounded === 0) return kind === 'fat' ? '0.0 ' + unit + ' fat (no change)' : '0.0 ' + unit + ' lean mass (no change)';
+    var abs = Math.abs(rounded).toFixed(1);
+    if (kind === 'fat') return abs + ' ' + unit + (rounded < 0 ? ' fat reduction' : ' fat increase');
+    return abs + ' ' + unit + (rounded < 0 ? ' lean mass reduction' : ' lean mass increase');
+  }
+  function storedWeightBits() {
+    var row = clientInfoRow || {};
+    var pounds = lbFromKg(row.weight_kg);
+    var n = parseLooseNumber(pounds);
+    if (n == null) return { value: null, unit: 'lb' };
+    return { value: n, unit: 'lb' };
+  }
+  function paintBioCalcs() {
+    var weight = liveWeightBits();
+    var fatEl = document.getElementById('bio-fat');
+    var goalFatEl = document.getElementById('bio-goal-fat');
+    var leanEl = document.getElementById('bio-lean');
+    var goalLeanEl = document.getElementById('bio-goal-lean');
+    var fatDeltaEl = document.getElementById('bio-fat-delta');
+    var leanDeltaEl = document.getElementById('bio-lean-delta');
+    var leanUnitEl = document.getElementById('bio-lean-unit');
+    var goalLeanUnitEl = document.getElementById('bio-goal-lean-unit');
+    var fat = fatEl ? parseLooseNumber(fatEl.value) : null;
+    var goalFat = goalFatEl ? parseLooseNumber(goalFatEl.value) : null;
+    var lean = leanMassFrom(weight.value, fat);
+    var goalLean = goalLeanEl ? parseLooseNumber(goalLeanEl.value) : null;
+    if (leanEl) leanEl.textContent = lean == null ? '' : oneDecimalText(lean);
+    if (leanUnitEl) leanUnitEl.textContent = weight.unit;
+    if (goalLeanUnitEl) goalLeanUnitEl.textContent = weight.unit;
+    if (fatDeltaEl) fatDeltaEl.textContent = massDeltaText(fatGoalDelta(weight.value, fat, goalFat), weight.unit, 'fat');
+    if (leanDeltaEl) leanDeltaEl.textContent = massDeltaText(leanGoalDelta(goalLean, lean), weight.unit, 'lean');
+  }
   function growNote(el) {
     if (!el) return;
     el.style.height = '44px';
@@ -5369,9 +5447,10 @@
     var host = document.getElementById('bio-metrics');
     if (!host) return;
     var bits = liveMetricBits();
-    var values = [bits.age, bits.sex, bits.height, bits.weight];
+    var values = [bits.age, bits.height, bits.weight, bits.sex];
     var cells = host.querySelectorAll('.client-stat-v');
     for (var i = 0; i < 4 && i < cells.length; i++) cells[i].textContent = values[i];
+    paintBioCalcs();
   }
   function syncRecoveryOther() {
     var field = document.getElementById('bio-recovery-other');
@@ -5387,11 +5466,15 @@
       touchCard(e.target);
       var t = e.target;
       if (!t) return;
-      if (t.id === 'bio-rhr' || t.id === 'bio-vo2' || t.id === 'bio-lean' || t.id === 'bio-goal' || t.id === 'bio-sys' || t.id === 'bio-dia') digitsOnly(t, 3);
-      if (t.id === 'bio-hrr' || t.id === 'bio-hrv' || t.id === 'bio-fat') digitsOnly(t, 2);
-      if (t.id === 'bio-lfhf' || t.id === 'bio-waist' || t.id === 'bio-hip') decimalOnly(t);
+      if (t.id === 'bio-rhr' || t.id === 'bio-vo2' || t.id === 'bio-sys' || t.id === 'bio-dia') digitsOnly(t, 3);
+      if (t.id === 'bio-hrr' || t.id === 'bio-hrv') digitsOnly(t, 2);
+      if (t.id === 'bio-fat' || t.id === 'bio-goal-fat') oneDecimalLimit(t, 2);
+      if (t.id === 'bio-goal-lean') oneDecimalLimit(t, 4);
+      if (t.id === 'bio-lfhf') decimalOnly(t);
+      if (t.id === 'bio-waist' || t.id === 'bio-hip') oneDecimalLimit(t, 3);
       if (t.id === 'bio-vo2-note') growNote(t);
       if (t.id === 'bio-waist' || t.id === 'bio-hip') paintRatio();
+      if (t.id === 'bio-fat' || t.id === 'bio-goal-fat' || t.id === 'bio-goal-lean') paintBioCalcs();
       if (t.id === 'client-birthday' || t.id === 'client-ft' || t.id === 'client-in' || t.id === 'client-lb') syncBioGrid();
     });
     box.addEventListener('change', function (e) {
@@ -5456,15 +5539,19 @@
     var btn = card.querySelector('.client-fold-h');
     if (body) body.hidden = !open;
     if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    if (open && id === 'bio') growNote(document.getElementById('bio-vo2-note'));
+    if (open && id === 'bio') {
+      growNote(document.getElementById('bio-vo2-note'));
+      paintBioCalcs();
+    }
   }
   function foldHead(id, title) {
     var open = !!openFolds[id];
     return '<button type="button" class="client-fold-h" data-fold="' + id + '" aria-expanded="' + (open ? 'true' : 'false') + '">' +
       '<span class="name">' + esc(title) + '</span><span class="chev" aria-hidden="true"></span></button>';
   }
-  function clientInfoStat(label, value, wrap) {
-    return '<div class="client-stat' + (wrap ? ' can-wrap' : '') + '"><span class="client-stat-k">' + esc(label) + '</span> <span class="client-stat-v">' + esc(value) + '</span></div>';
+  function clientInfoStat(label, value, wrap, extra) {
+    return '<div class="client-stat' + (wrap ? ' can-wrap' : '') + '"><span class="client-stat-k">' + esc(label) + '</span> <span class="client-stat-v">' + esc(value) + '</span>' +
+      (extra ? '<span class="client-stat-goal">' + esc(extra) + '</span>' : '') + '</div>';
   }
   function fieldText(v) {
     return v == null ? '' : String(v);
@@ -5505,7 +5592,7 @@
       height: heightText(row.height_cm) || '',
       weight: pounds ? pounds + ' lb' : ''
     };
-    return clientInfoStat('Age', bits.age) + clientInfoStat('Sex', bits.sex) + clientInfoStat('Height', bits.height) + clientInfoStat('Weight', bits.weight);
+    return clientInfoStat('Age', bits.age) + clientInfoStat('Height', bits.height) + clientInfoStat('Weight', bits.weight) + clientInfoStat('Sex', bits.sex);
   }
   function canEditBiometrics(profile) {
     if (clientAccountView) return true;
@@ -5528,8 +5615,6 @@
     row = row || {};
     var pos = { standing: 'Standing', seated: 'Seated', laying: 'Laying' };
     var fat = { skinfold: 'Skinfold', bia: 'Bioelectrical impedance', hydrostatic: 'Hydrostatic' };
-    var dir = { reduction: 'Reduction', increase: 'Increase' };
-    var kind = { fat: 'Fat', lean: 'Lean mass' };
     var cardio = '';
     if (row.resting_hr != null && row.resting_hr !== '') {
       cardio += clientInfoStat('Resting Heart Rate', joinBits([String(row.resting_hr) + ' BPM', pos[row.resting_position] || '']));
@@ -5556,16 +5641,39 @@
       else if (row.vo2_unit === 'l') vo2 += ' L/min';
       cardio += clientInfoStat('VO2 Max', joinBits([vo2, row.vo2_note || '']), true);
     }
+    var weight = storedWeightBits();
+    var viewUnit = weight.unit || row.lean_unit || row.snapshot_weight_unit || 'lb';
+    var viewWeight = weight.value;
+    if (viewWeight == null && row.snapshot_weight != null && row.snapshot_weight !== '') {
+      viewWeight = parseLooseNumber(row.snapshot_weight);
+      if (row.snapshot_weight_unit) viewUnit = row.snapshot_weight_unit;
+    }
+    var bodyFat = parseLooseNumber(row.body_fat);
+    var goalFat = parseLooseNumber(row.goal_body_fat);
+    var savedLean = parseLooseNumber(row.lean_mass);
+    var goalLean = parseLooseNumber(row.goal_lean_mass);
+    var calcLean = leanMassFrom(viewWeight, bodyFat);
+    var viewLean = calcLean != null ? calcLean : savedLean;
     var bodyExtra = '';
-    if (row.body_fat != null && row.body_fat !== '') {
-      bodyExtra += clientInfoStat('Body fat percentage', joinBits([String(row.body_fat) + '%', fat[row.body_fat_method] || '']));
+    if (bodyFat != null || goalFat != null) {
+      var fatValue = bodyFat == null ? '' : oneDecimalText(bodyFat) + '%';
+      var fatGoalLine = '';
+      if (goalFat != null) {
+        fatGoalLine = 'Goal: ' + oneDecimalText(goalFat) + '%';
+        var fatPhrase = massDeltaText(fatGoalDelta(viewWeight, bodyFat, goalFat), viewUnit, 'fat');
+        if (fatPhrase) fatGoalLine += ' (' + fatPhrase + ')';
+      }
+      bodyExtra += clientInfoStat('Body fat %', joinBits([fatValue, fat[row.body_fat_method] || '']), true, fatGoalLine);
     }
-    if (row.lean_mass != null && row.lean_mass !== '') {
-      bodyExtra += clientInfoStat('Lean body mass', String(row.lean_mass) + (row.lean_unit ? ' ' + row.lean_unit : ''));
-    }
-    if (row.goal_mass != null && row.goal_mass !== '') {
-      var phrase = [dir[row.goal_direction] || '', kind[row.goal_kind] || ''].filter(Boolean).join(' ');
-      bodyExtra += clientInfoStat('Goal to optimal', joinBits([String(row.goal_mass) + (row.goal_unit ? ' ' + row.goal_unit : ''), phrase]));
+    if (viewLean != null || goalLean != null) {
+      var leanValue = viewLean == null ? '' : oneDecimalText(viewLean) + (viewUnit ? ' ' + viewUnit : '');
+      var leanGoalLine = '';
+      if (goalLean != null) {
+        leanGoalLine = 'Goal: ' + oneDecimalText(goalLean) + (viewUnit ? ' ' + viewUnit : '');
+        var leanPhrase = massDeltaText(leanGoalDelta(goalLean, viewLean), viewUnit, 'lean');
+        if (leanPhrase) leanGoalLine += ' (' + leanPhrase + ')';
+      }
+      bodyExtra += clientInfoStat('Lean body mass', leanValue, true, leanGoalLine);
     }
     if (row.waist != null && row.waist !== '' && row.hip != null && row.hip !== '') {
       var ratio = waistHipRatio(row.waist, row.hip);
@@ -5583,16 +5691,38 @@
     h += '<div id="bio-gate"><p id="bio-gate-text">Editing biometrics is for Enthusiasts and above.</p>';
     h += '<div class="actions"><button class="pri" type="button" id="bio-upgrade">Upgrade</button>';
     h += '<button type="button" id="bio-not-now">Not now</button></div></div>';
-    if (cardio) h += '<div class="name bio-section">Cardio metrics</div><div class="client-stats bio-stack">' + cardio + '</div>';
     h += '<div class="name bio-section">Body Composition</div><div class="client-stats" id="bio-metrics">' + bioMetricsCells() + '</div>';
     if (bodyExtra) h += '<div class="client-stats bio-stack">' + bodyExtra + '</div>';
+    if (cardio) h += '<div class="name bio-section">Cardio metrics</div><div class="client-stats bio-stack">' + cardio + '</div>';
     if (heart) h += '<div class="name bio-section">Cardiovascular</div><div class="client-stats bio-stack">' + heart + '</div>';
     return h;
   }
   function bioFormHtml(row) {
     row = row || {};
     var otherOn = row.recovery_method === 'other';
+    var weight = liveWeightBits();
+    var fat = parseLooseNumber(row.body_fat);
+    var lean = leanMassFrom(weight.value, fat);
+    var unit = weight.unit || 'lb';
     var h = '<p class="mute" id="bio-trainer-note">The following metrics should be filled out with the help of your trainer</p>';
+    h += '<div class="name bio-section">Body Composition</div>';
+    h += '<div class="client-stats" id="bio-metrics">' + bioMetricsCells() + '</div>';
+    h += '<div class="bio-pair">';
+    h += '<div class="bio-pair-col"><label for="bio-fat">Body fat %</label><div class="bio-compact"><input id="bio-fat" inputmode="decimal" aria-label="Body fat %" value="' + esc(oneDecimalText(row.body_fat) || fieldText(row.body_fat)) + '"><span>%</span></div></div>';
+    h += '<div class="bio-pair-col"><label for="bio-goal-fat">Goal %</label><div class="bio-compact"><input id="bio-goal-fat" inputmode="decimal" aria-label="Goal %" value="' + esc(oneDecimalText(row.goal_body_fat) || fieldText(row.goal_body_fat)) + '"><span>%</span></div></div>';
+    h += '</div>';
+    h += '<p class="bio-auto" id="bio-fat-delta">' + esc(massDeltaText(fatGoalDelta(weight.value, fat, parseLooseNumber(row.goal_body_fat)), unit, 'fat')) + '</p>';
+    h += radioRow('bio-fat-method', 'Method', [['skinfold', 'Skinfold'], ['bia', 'Bioelectrical impedance'], ['hydrostatic', 'Hydrostatic']], row.body_fat_method || '', true, [[0, 1], [2]]);
+    h += '<div class="bio-pair bio-mass">';
+    h += '<div class="bio-pair-col"><span class="client-k">Lean body mass</span><div class="bio-compact"><div class="bio-ro" id="bio-lean" aria-label="Lean body mass">' + esc(lean == null ? '' : oneDecimalText(lean)) + '</div><span id="bio-lean-unit">' + esc(unit) + '</span></div></div>';
+    h += '<div class="bio-pair-col"><label for="bio-goal-lean">Goal lean body mass</label><div class="bio-compact"><input id="bio-goal-lean" inputmode="decimal" aria-label="Goal lean body mass" value="' + esc(oneDecimalText(row.goal_lean_mass) || fieldText(row.goal_lean_mass)) + '"><span id="bio-goal-lean-unit">' + esc(unit) + '</span></div></div>';
+    h += '</div>';
+    h += '<p class="bio-auto" id="bio-lean-delta">' + esc(massDeltaText(leanGoalDelta(parseLooseNumber(row.goal_lean_mass), lean), unit, 'lean')) + '</p>';
+    h += '<span class="client-k">Waist to hip ratio</span><div class="bio-girth">';
+    h += '<div class="bio-girth-col"><label for="bio-waist">Waist</label><input id="bio-waist" inputmode="decimal" aria-label="Waist" value="' + esc(fieldText(row.waist)) + '"></div>';
+    h += '<div class="bio-girth-col"><label for="bio-hip">Hip</label><input id="bio-hip" inputmode="decimal" aria-label="Hip" value="' + esc(fieldText(row.hip)) + '"></div>';
+    h += segHtml('girth', [['in', 'in'], ['cm', 'cm']], row.girth_unit || '', true) + '</div>';
+    h += '<div class="bio-ratio"><div class="bio-ratio-col"><span class="client-k">Ratio</span><div class="bio-ro" id="bio-ratio">' + esc(waistHipRatio(row.waist, row.hip)) + '</div></div></div>';
     h += '<div class="name bio-section">Cardio metrics</div>';
     h += '<label for="bio-rhr">Resting Heart Rate</label>';
     h += '<div class="client-measures"><input id="bio-rhr" inputmode="numeric" maxlength="3" aria-label="Resting Heart Rate" value="' + esc(fieldText(row.resting_hr)) + '"><span>BPM</span></div>';
@@ -5609,24 +5739,6 @@
     h += '<div class="client-measures"><input id="bio-vo2" inputmode="numeric" maxlength="3" aria-label="VO2 Max" value="' + esc(fieldText(row.vo2)) + '">';
     h += segHtml('vo2', [['ml', 'ml/kg/min'], ['l', 'L/min']], row.vo2_unit || '', true) + '</div>';
     h += '<textarea id="bio-vo2-note" rows="1" placeholder="Explain the equipment and method used">' + esc(fieldText(row.vo2_note)) + '</textarea>';
-    h += '<div class="name bio-section">Body Composition</div>';
-    h += '<div class="client-stats" id="bio-metrics">' + bioMetricsCells() + '</div>';
-    h += '<label for="bio-fat">Body fat percentage</label>';
-    h += '<div class="client-measures"><input id="bio-fat" inputmode="numeric" maxlength="2" aria-label="Body fat percentage" value="' + esc(fieldText(row.body_fat)) + '"><span>%</span></div>';
-    h += radioRow('bio-fat-method', 'Method', [['skinfold', 'Skinfold'], ['bia', 'Bioelectrical impedance'], ['hydrostatic', 'Hydrostatic']], row.body_fat_method || '', true, [[0, 1], [2]]);
-    h += '<label for="bio-lean">Lean body mass</label>';
-    h += '<div class="client-measures"><input id="bio-lean" inputmode="numeric" maxlength="3" aria-label="Lean body mass" value="' + esc(fieldText(row.lean_mass)) + '">';
-    h += segHtml('lean', [['lb', 'lb'], ['kg', 'kg']], row.lean_unit || '', true) + '</div>';
-    h += '<label for="bio-goal">Goal to optimal</label>';
-    h += '<div class="client-measures"><input id="bio-goal" inputmode="numeric" maxlength="3" aria-label="Goal to optimal" value="' + esc(fieldText(row.goal_mass)) + '">';
-    h += segHtml('goal', [['lb', 'lb'], ['kg', 'kg']], row.goal_unit || '', true) + '</div>';
-    h += radioRow('bio-goal-dir', 'Reduction or increase', [['reduction', 'Reduction'], ['increase', 'Increase']], row.goal_direction || '', false);
-    h += radioRow('bio-goal-kind', 'Fat or lean mass', [['fat', 'Fat'], ['lean', 'Lean mass']], row.goal_kind || '', false);
-    h += '<span class="client-k">Waist to hip ratio</span><div class="bio-girth"><div class="bio-girth-fields">';
-    h += '<div class="bio-inline"><label for="bio-waist">Waist</label><input id="bio-waist" inputmode="decimal" aria-label="Waist" value="' + esc(fieldText(row.waist)) + '"></div>';
-    h += '<div class="bio-inline"><label for="bio-hip">Hip</label><input id="bio-hip" inputmode="decimal" aria-label="Hip" value="' + esc(fieldText(row.hip)) + '"></div>';
-    h += '</div>' + segHtml('girth', [['in', 'in'], ['cm', 'cm']], row.girth_unit || '', true) + '</div>';
-    h += '<div class="bio-ratio"><span class="client-k">Ratio</span><span id="bio-ratio">' + esc(waistHipRatio(row.waist, row.hip)) + '</span></div>';
     h += '<div class="name bio-section">Cardiovascular</div>';
     h += '<span class="client-k">Blood pressure</span><div class="bio-bp">';
     h += '<div class="bio-bp-col"><input id="bio-sys" inputmode="numeric" maxlength="3" aria-label="Systolic" value="' + esc(fieldText(row.systolic)) + '"><span class="bio-bp-k">Systolic</span></div>';
@@ -5783,6 +5895,16 @@
     var n = Number(v);
     return isFinite(n) ? n : null;
   }
+  function decimalOrNull(id) {
+    var n = parseLooseNumber(textValue(id));
+    if (n == null) return null;
+    return Math.round(n * 10) / 10;
+  }
+  function savedLeanMass() {
+    var lean = leanMassFrom(liveWeightBits().value, decimalOrNull('bio-fat'));
+    if (lean == null) return null;
+    return Math.round(lean * 10) / 10;
+  }
   function snapshotWeight() {
     var lb = '';
     var el = document.getElementById('client-lb');
@@ -5812,14 +5934,16 @@
       vo2: whole('bio-vo2'),
       vo2Unit: segValue('vo2') || null,
       vo2Note: textValue('bio-vo2-note'),
-      bodyFat: whole('bio-fat'),
+      bodyFat: decimalOrNull('bio-fat'),
       bodyFatMethod: radioValue('bio-fat-method') || null,
-      leanMass: whole('bio-lean'),
-      leanUnit: segValue('lean') || null,
-      goalMass: whole('bio-goal'),
-      goalUnit: segValue('goal') || null,
-      goalDirection: radioValue('bio-goal-dir') || null,
-      goalKind: radioValue('bio-goal-kind') || null,
+      leanMass: savedLeanMass(),
+      leanUnit: savedLeanMass() == null ? null : (liveWeightBits().unit || 'lb'),
+      goalBodyFat: decimalOrNull('bio-goal-fat'),
+      goalLeanMass: decimalOrNull('bio-goal-lean'),
+      goalMass: null,
+      goalUnit: null,
+      goalDirection: null,
+      goalKind: null,
       waist: numberValue('bio-waist'),
       hip: numberValue('bio-hip'),
       girthUnit: segValue('girth') || null,
@@ -5867,19 +5991,19 @@
   function bioDraft() {
     if (!document.getElementById('bio-rhr')) return null;
     var values = {};
-    var ids = ['bio-rhr', 'bio-hrr', 'bio-recovery-other', 'bio-hrv', 'bio-lfhf', 'bio-vo2', 'bio-vo2-note', 'bio-fat', 'bio-lean', 'bio-goal', 'bio-waist', 'bio-hip', 'bio-sys', 'bio-dia'];
+    var ids = ['bio-rhr', 'bio-hrr', 'bio-recovery-other', 'bio-hrv', 'bio-lfhf', 'bio-vo2', 'bio-vo2-note', 'bio-fat', 'bio-goal-fat', 'bio-goal-lean', 'bio-waist', 'bio-hip', 'bio-sys', 'bio-dia'];
     for (var i = 0; i < ids.length; i++) {
       var el = document.getElementById(ids[i]);
       if (el) values[ids[i]] = el.value || '';
     }
     var radios = {};
-    var names = ['bio-position', 'bio-fat-method', 'bio-goal-dir', 'bio-goal-kind'];
+    var names = ['bio-position', 'bio-fat-method'];
     for (var r = 0; r < names.length; r++) {
       var on = document.querySelector('#client-biometrics input[name="' + names[r] + '"]:checked');
       radios[names[r]] = on ? on.value : '';
     }
     var segs = {};
-    var segNames = ['recovery', 'hrv', 'vo2', 'lean', 'goal', 'girth'];
+    var segNames = ['recovery', 'hrv', 'vo2', 'girth'];
     for (var s = 0; s < segNames.length; s++) {
       var btn = document.querySelector('#client-biometrics [data-seg="' + segNames[s] + '"] button.on');
       segs[segNames[s]] = btn ? btn.getAttribute('data-value') : '';
@@ -5907,6 +6031,8 @@
       }
     }
     syncRecoveryOther();
+    paintRatio();
+    paintBioCalcs();
   }
   function paintClientInfo(force) {
     var host = document.getElementById('client-info');
@@ -5924,6 +6050,7 @@
     growNote(document.getElementById('bio-vo2-note'));
     paintRatio();
     syncBioGrid();
+    paintBioCalcs();
   }
   function showClientInfoError(message, id) {
     id = id || 'client-info-err';
