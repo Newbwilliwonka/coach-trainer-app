@@ -3053,7 +3053,7 @@
     if (!roster) return '';
     if (roster.error) return '<div class="errs">' + esc(roster.error) + '</div>';
     if (!roster.role) return '';
-    var h = '<div class="card" id="invites"><div class="name">Invites</div>';
+    var h = '<div class="card" id="invites"><div class="name">Free Client Invites</div>';
     h += '<p class="mute">' + roster.clientCount + ' of ' + roster.cap + ' clients</p>';
     h += '<button class="pri" data-invite="create" style="width:100%"' + (roster.canCreate ? '' : ' disabled') + '>Create invite</button>';
     if (!roster.invites.length) h += '<p class="mute">No open invites.</p>';
