@@ -289,13 +289,22 @@ function interiorHits(points, cells) {
 }
 function checkLoop(placed, cells, label) {
   const order = placed.map(function (_, i) { return 's' + i; });
+  const tiles = {};
+  const occupied = {};
+  placed.forEach(function (spot, i) {
+    const box = cells[spot.join(',')];
+    tiles['s' + i] = box;
+    occupied[spot.join(',')] = box;
+  });
   const edges = C.loopEdges(order);
-  edges.forEach(function (edge) {
-    const a = cells[placed[Number(edge.from.slice(1))].join(',')];
-    const b = cells[placed[Number(edge.to.slice(1))].join(',')];
-    const points = C.arrowPoints(a, b, cells, edge.close);
+  const routes = C.arrowRoutes(edges, tiles, cells);
+  assert.strictEqual(routes.length, edges.length, label + ' route count');
+  routes.forEach(function (route) {
+    const edge = route;
+    const b = tiles[edge.to];
+    const points = route.points;
     assert.ok(points.length >= 2, label + ' missing arrow');
-    const hits = interiorHits(points, cells);
+    const hits = interiorHits(points, occupied);
     assert.deepStrictEqual(hits, [], label + ' ' + edge.from + '->' + edge.to + ' crosses ' + hits.join(','));
     if (edge.close) {
       const tip = points[points.length - 1];
@@ -350,6 +359,91 @@ checkLoop([[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1], [0, 2], [1, 2]], pack
   assert.ok(Math.abs(tip[0] - first.left) < 12, 'return arrow misses the left side of station 1');
   assert.ok(Math.abs(tip[1] - first.cy) < 8, 'return arrow misses the side of station 1');
   assert.ok(Math.abs(tip[1] - first.top) > 16 && Math.abs(tip[1] - first.bottom) > 16, 'return arrow meets station 1 at a corner');
+})();
+
+// Five stations on a 3-column grid. Empty cells are pathway. 1 leaves to the
+// right and meets 2 on top. 2 leaves downward and meets 3 on the right.
+// No arrow leaves a side that another arrow enters.
+(function () {
+  var cells = cellGrid(3, 4);
+  // (col, row). Order is station 1 at row 0, then (row 2, col 1), (row 3, col 0), (row 2, col 0), (row 1, col 0).
+  var placed = [[0, 0], [1, 2], [0, 3], [0, 2], [0, 1]];
+  var tiles = {};
+  var occupied = {};
+  placed.forEach(function (spot, i) {
+    tiles['s' + i] = cells[spot.join(',')];
+    occupied[spot.join(',')] = cells[spot.join(',')];
+  });
+  var order = ['s0', 's1', 's2', 's3', 's4'];
+  var routes = C.arrowRoutes(C.loopEdges(order), tiles, cells);
+  function route(from, to) {
+    var found = null;
+    routes.forEach(function (item) { if (item.from === from && item.to === to) found = item; });
+    return found;
+  }
+  function exitSide(points) {
+    var dx = points[1][0] - points[0][0];
+    var dy = points[1][1] - points[0][1];
+    if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? 'right' : 'left';
+    return dy > 0 ? 'bottom' : 'top';
+  }
+  function entrySide(points) {
+    var n = points.length;
+    var dx = points[n - 1][0] - points[n - 2][0];
+    var dy = points[n - 1][1] - points[n - 2][1];
+    if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? 'left' : 'right';
+    return dy > 0 ? 'top' : 'bottom';
+  }
+  function bends(points) {
+    var n = 0;
+    for (var i = 2; i < points.length; i++) {
+      var abx = points[i - 1][0] - points[i - 2][0];
+      var aby = points[i - 1][1] - points[i - 2][1];
+      var bcx = points[i][0] - points[i - 1][0];
+      var bcy = points[i][1] - points[i - 1][1];
+      if (Math.abs(abx) < 0.6 && Math.abs(bcx) > 0.6) n++;
+      else if (Math.abs(aby) < 0.6 && Math.abs(bcy) > 0.6) n++;
+    }
+    return n;
+  }
+  var one = route('s0', 's1');
+  var two = route('s1', 's2');
+  assert.ok(one && one.points.length >= 2, '1 to 2');
+  assert.strictEqual(exitSide(one.points), 'right', '1 leaves to the right');
+  assert.strictEqual(entrySide(one.points), 'top', '2 is entered on top');
+  assert.strictEqual(bends(one.points), 1, '1 to 2 is one right angle');
+  assert.ok(interiorHits(one.points, { a: cells['1,0'] }).length || interiorHits(one.points, { a: cells['1,1'] }).length, '1 to 2 misses the empty cells');
+  assert.deepStrictEqual(interiorHits(one.points, occupied), [], '1 to 2 crosses a station');
+  assert.ok(two && two.points.length >= 2, '2 to 3');
+  assert.strictEqual(exitSide(two.points), 'bottom', '2 leaves downward');
+  assert.strictEqual(entrySide(two.points), 'right', '3 is entered on the right');
+  assert.strictEqual(bends(two.points), 1, '2 to 3 is one right angle');
+  assert.ok(interiorHits(two.points, { a: cells['1,3'] }).length, '2 to 3 misses the empty cell');
+  assert.deepStrictEqual(interiorHits(two.points, occupied), [], '2 to 3 crosses a station');
+  ['s2', 's3', 's4'].forEach(function (from, i) {
+    var to = ['s3', 's4', 's0'][i];
+    var gap = route(from, to);
+    assert.strictEqual(gap.points.length, 2, from + ' to ' + to + ' is not a gap arrow');
+    assert.ok(Math.abs(gap.points[0][0] - gap.points[1][0]) < 0.6, from + ' to ' + to + ' is not vertical');
+  });
+  var ports = {};
+  routes.forEach(function (item) {
+    if (!ports[item.from]) ports[item.from] = {};
+    if (!ports[item.to]) ports[item.to] = {};
+    var out = exitSide(item.points);
+    var inn = entrySide(item.points);
+    assert.ok(!ports[item.from].exit || ports[item.from].exit === out, item.from + ' has two exits');
+    assert.ok(!ports[item.to].entry || ports[item.to].entry === inn, item.to + ' has two entries');
+    ports[item.from].exit = out;
+    ports[item.to].entry = inn;
+  });
+  Object.keys(ports).forEach(function (id) {
+    assert.notStrictEqual(ports[id].exit, ports[id].entry, id + ' leaves the side another arrow enters');
+  });
+  assert.strictEqual(ports.s0.entry, 'bottom');
+  assert.notStrictEqual(ports.s0.exit, 'bottom');
+  assert.strictEqual(ports.s2.exit, 'top');
+  assert.notStrictEqual(ports.s2.entry, 'top');
 })();
 
 (function () {
@@ -584,6 +678,141 @@ function flowBoxes(n) {
   assert.strictEqual(kept.data.stations[12].col, 0);
   var keptOpen = C.fromRow({ id: ROW, name: kept.name, data: kept.data });
   assert.strictEqual(keptOpen.value.stations[12].row, 4);
+})();
+
+// Side helpers shared by the 4x6 and reserved-side arrow checks.
+function arrowExitSide(points) {
+  var dx = points[1][0] - points[0][0];
+  var dy = points[1][1] - points[0][1];
+  if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? 'right' : 'left';
+  return dy > 0 ? 'bottom' : 'top';
+}
+function arrowEntrySide(points) {
+  var n = points.length;
+  var dx = points[n - 1][0] - points[n - 2][0];
+  var dy = points[n - 1][1] - points[n - 2][1];
+  if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? 'left' : 'right';
+  return dy > 0 ? 'top' : 'bottom';
+}
+function assertNoSharedSides(routes, label) {
+  var exits = {};
+  var entries = {};
+  routes.forEach(function (route) {
+    assert.ok(route.points.length >= 2, label + ' missing arrow ' + route.from + '->' + route.to);
+    exits[route.from] = arrowExitSide(route.points);
+    entries[route.to] = arrowEntrySide(route.points);
+  });
+  Object.keys(exits).forEach(function (id) {
+    if (entries[id]) assert.notStrictEqual(exits[id], entries[id], label + ' ' + id + ' leaves the side another arrow enters');
+  });
+}
+function placeTiles(placed, cells) {
+  var tiles = {};
+  var occupied = {};
+  placed.forEach(function (spot, i) {
+    tiles['s' + i] = cells[spot.join(',')];
+    occupied[spot.join(',')] = cells[spot.join(',')];
+  });
+  return { tiles: tiles, occupied: occupied, order: placed.map(function (_, i) { return 's' + i; }) };
+}
+
+// A 4x6 board with stations spread across opposite corners and rows. Every
+// arrow is found, stays orthogonal, crosses no station, and no station has an
+// arrow leaving the side another arrow enters.
+(function () {
+  var cells = cellGrid(4, 6);
+  [
+    [[0, 0], [3, 0], [3, 5], [0, 5]],
+    [[0, 0], [2, 1], [3, 3], [1, 5], [0, 3], [1, 2]],
+    [[3, 0], [0, 1], [3, 2], [0, 4], [2, 5], [1, 3], [2, 2]],
+    [[0, 5], [3, 5], [3, 0], [0, 0], [1, 2], [2, 3]]
+  ].forEach(function (placed, n) {
+    var p = placeTiles(placed, cells);
+    var routes = C.arrowRoutes(C.loopEdges(p.order), p.tiles, cells);
+    assert.strictEqual(routes.length, p.order.length, '4x6 #' + n + ' route count');
+    routes.forEach(function (route) {
+      var hits = interiorHits(route.points, p.occupied);
+      assert.deepStrictEqual(hits, [], '4x6 #' + n + ' ' + route.from + '->' + route.to + ' crosses ' + hits.join(','));
+    });
+    assertNoSharedSides(routes, '4x6 #' + n);
+  });
+})();
+
+// Reserved sides. Adjacent and fixed arrows reserve a side of each station
+// they touch first. The open arrows routed afterwards must never leave a side
+// that is already an entry, or enter a side that is already an exit.
+(function () {
+  var cells = cellGrid(4, 6);
+  [
+    [[0, 0], [1, 0], [3, 2], [2, 4], [0, 5], [0, 3]],
+    [[0, 0], [0, 1], [2, 3], [3, 5], [1, 4], [3, 1]],
+    [[1, 0], [2, 0], [3, 0], [3, 5], [0, 5], [0, 2], [2, 3]]
+  ].forEach(function (placed, n) {
+    var p = placeTiles(placed, cells);
+    var routes = C.arrowRoutes(C.loopEdges(p.order), p.tiles, cells);
+    routes.forEach(function (route) {
+      var hits = interiorHits(route.points, p.occupied);
+      assert.deepStrictEqual(hits, [], 'reserved #' + n + ' ' + route.from + '->' + route.to + ' crosses ' + hits.join(','));
+    });
+    assertNoSharedSides(routes, 'reserved #' + n);
+  });
+})();
+
+// Backup arrow (arrowPerimeterFallback), used only when the mesh search finds
+// no route. It must never cross a station card, even when a station sits
+// between the card and the outer edge, and it must leave and arrive on the
+// sides it is given.
+(function () {
+  var cells = cellGrid(4, 6);
+  var sideOf = function (p, q) {
+    var dx = q[0] - p[0];
+    var dy = q[1] - p[1];
+    if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? 'right' : 'left';
+    return dy > 0 ? 'bottom' : 'top';
+  };
+  [
+    // Station (2,1) sits to the right of (1,1); (2,3) sits below (1,2).
+    { placed: [[1, 1], [1, 2], [2, 1], [2, 3], [0, 4]], from: 0, to: 1 },
+    // Station (3,2) sits to the right of (2,2), between it and the outer edge.
+    { placed: [[2, 2], [0, 0], [3, 2], [1, 5], [3, 0]], from: 0, to: 1 },
+    // Full 4x6 board: every outward ray from an inner card meets a station or the edge.
+    { placed: (function () { var all = []; for (var r = 0; r < 6; r++) for (var c = 0; c < 4; c++) all.push([c, r]); return all; })(), from: 5, to: 9 }
+  ].forEach(function (cfg, n) {
+    var p = placeTiles(cfg.placed, cells);
+    var blocks = cfg.placed.map(function (spot) { return cells[spot.join(',')]; });
+    var a = p.tiles['s' + cfg.from];
+    var b = p.tiles['s' + cfg.to];
+    ['top', 'right', 'bottom', 'left'].forEach(function (exitSide) {
+      ['top', 'right', 'bottom', 'left'].forEach(function (enterSide) {
+        var label = 'fallback #' + n + ' ' + exitSide + '->' + enterSide;
+        var points = C.arrowPerimeterFallback(a, b, exitSide, enterSide, blocks, cells);
+        assert.ok(points && points.length >= 2, label + ' missing backup arrow');
+        var hits = interiorHits(points, p.occupied);
+        assert.deepStrictEqual(hits, [], label + ' crosses ' + hits.join(','));
+        assert.strictEqual(sideOf(points[0], points[1]), exitSide, label + ' leaves the wrong side');
+        var k = points.length;
+        var arrive = sideOf(points[k - 2], points[k - 1]);
+        var enterFrom = { right: 'left', left: 'right', top: 'bottom', bottom: 'top' }[enterSide];
+        // Arrives heading into the chosen side (or, only if impossible, along it).
+        var tip = points[k - 1];
+        var onSide = enterSide === 'left' ? Math.abs(tip[0] - b.left) < 8
+          : enterSide === 'right' ? Math.abs(tip[0] - b.right) < 8
+          : enterSide === 'top' ? Math.abs(tip[1] - b.top) < 8
+          : Math.abs(tip[1] - b.bottom) < 8;
+        assert.ok(onSide, label + ' tip is not on the ' + enterSide + ' side');
+        assert.strictEqual(arrive, enterFrom, label + ' arrives on the wrong side');
+      });
+    });
+  });
+
+  // The case from the review: leaving right from (1,1) with station (2,1)
+  // straight to the right. The old backup line ran through that station.
+  var p = placeTiles([[1, 1], [1, 4], [2, 1]], cells);
+  var blocks = [[1, 1], [1, 4], [2, 1]].map(function (spot) { return cells[spot.join(',')]; });
+  var right = C.arrowPerimeterFallback(p.tiles.s0, p.tiles.s1, 'right', 'right', blocks, cells);
+  assert.ok(right && right.length >= 2, 'fallback right missing');
+  assert.deepStrictEqual(interiorHits(right, p.occupied), [], 'fallback right crosses the station between the card and the edge');
+  assert.strictEqual(sideOf(right[0], right[1]), 'right', 'fallback right leaves the right side');
 })();
 
 console.log('CIRCUITS OK');
