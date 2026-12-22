@@ -460,7 +460,7 @@ async function openPage(browser, membership, payload) {
     return fetch('style.css').then(function (res) { return res.text(); });
   });
   assert.ok(/\.db-sheet\{[^}]*transparent/.test(sheetCss), 'the dashboard sheet is clear');
-  assert.ok(/\.db-sec\{[^}]*background:#fff/.test(sheetCss), 'each dashboard card is white');
+  assert.ok(/body\.r5-page \.db-sec\{[^}]*background:rgba\(243,244,246,\.20\)/.test(sheetCss), 'each dashboard card is 20% light gray');
   assert.strictEqual(shown.sheetBg, 'rgba(0, 0, 0, 0)');
   assert.strictEqual(shown.share, false);
   assert.strictEqual(shown.add, false);
