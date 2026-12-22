@@ -2285,36 +2285,146 @@ button.hub-card .hub-reply-meta{
 }
 button.hub-card .hub-reply-meta .mute{margin-left:0;font-size:12px;font-weight:400;color:#6b7280}
 
-/* Background Sweep Batch 2: Messages list, Conversation, Trainer Hub list.
-   Seamless r5 copy-flip-merge tiles, scoped so other pages stay unchanged. */
-html.wb-app:has(body.r5-page){background:#c5d4e6;min-height:100vh;min-height:100dvh}
-html.wb-app body.r5-page{position:relative;background:transparent;min-height:100vh;min-height:100dvh}
-html.wb-app body.r5-page::before{
-  background-image:none;background-color:transparent;mask-image:none;-webkit-mask-image:none;height:0
-}
-#r5-bg{position:absolute;left:0;right:0;top:0;z-index:-1;pointer-events:none;overflow:hidden}
-#r5-bg .r5-bg-copy{
+/* Tracking History, History Detail, and Dashboard. Seamless r5 mirror
+   tiles, 4px controls, and the v3 tinted History / Dashboard surfaces.
+   Scoped so Landing, Trial, Account, Workouts, Calendar, and Circuits stay put. */
+html.wb-app:has(body.r5-page){background:#c5d4e6;min-height:100dvh}
+html.wb-app body.r5-page{position:relative;background:transparent;min-height:100dvh}
+html.wb-app body.r5-page::before{background:transparent;background-image:none}
+#r5-bg{position:absolute;inset:0;z-index:-1;pointer-events:none;overflow:hidden}
+#r5-bg .r5-tile{
   position:absolute;left:0;right:0;pointer-events:none;
   background-color:#c5d4e6;
   background-image:
     linear-gradient(180deg,rgba(197,212,230,.25) 0%,rgba(197,212,230,.12) 48%,#c5d4e6 100%),
     image-set(url("assets/bg/app-bg-phone.webp") type("image/webp"),url("assets/bg/app-bg-phone.jpg") type("image/jpeg"));
   background-repeat:no-repeat;
-  background-size:100% 1120px,135% auto;
-  background-position:center top,center top;
-  -webkit-mask-image:linear-gradient(to bottom,#000 0%,#000 calc(100% - 160px),transparent 100%);
-  mask-image:linear-gradient(to bottom,#000 0%,#000 calc(100% - 160px),transparent 100%)
+  background-size:100% calc(1120 / 936 * 100%),135% auto;
+  background-position:center top,center top
 }
-#r5-bg .r5-bg-copy.is-flip{transform:scaleY(-1)}
+#r5-bg .r5-tile.flip{transform:scaleY(-1)}
+#r5-bg .r5-tile.fade{
+  -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 var(--r5-o),#000 100%);
+  mask-image:linear-gradient(to bottom,transparent 0,#000 var(--r5-o),#000 100%)
+}
+#r5-bg .r5-tile.flip.fade{
+  -webkit-mask-image:linear-gradient(to bottom,#000 0,#000 calc(100% - var(--r5-o)),transparent 100%);
+  mask-image:linear-gradient(to bottom,#000 0,#000 calc(100% - var(--r5-o)),transparent 100%)
+}
 @media (min-width:900px){
-  #r5-bg .r5-bg-copy{
+  #r5-bg .r5-tile{
     background-image:
       linear-gradient(180deg,rgba(197,212,230,.25) 0%,rgba(197,212,230,.12) 42%,rgba(197,212,230,.2) 100%),
       image-set(url("assets/bg/app-bg-wide.webp") type("image/webp"),url("assets/bg/app-bg-wide.jpg") type("image/jpeg"));
-    background-size:100% 100%,cover
+    background-size:100% 100%,cover;
+    background-position:center top,center top
   }
 }
+body.r5-page .mute,
+body.r5-page .empty,
+body.r5-page label,
+body.r5-page #client-pick-wrap label{color:#374151}
+body.r5-page #tracking-tabs,
+body.r5-page #history-views{
+  border:1px solid #6b7280;border-radius:4px;background:#fff;overflow:hidden;height:36px
+}
+body.r5-page #tracking-tabs button,
+body.r5-page #history-views button{
+  border-radius:0;border-left:1px solid #6b7280;background:#fff;color:#111827;
+  font-size:13px;font-weight:700
+}
+body.r5-page #tracking-tabs button:first-child,
+body.r5-page #history-views button:first-child{border-left:0;border-radius:3px 0 0 3px}
+body.r5-page #tracking-tabs button:last-child,
+body.r5-page #history-views button:last-child{border-radius:0 3px 3px 0}
+body.r5-page #tracking-tabs button.on,
+body.r5-page #history-views button.on{
+  background:#2563eb;color:#fff;border-color:#2563eb;font-weight:700;
+  box-shadow:0 1px 0 rgba(255,255,255,.35) inset,0 -3px 0 rgba(0,0,0,.28) inset,0 2px 4px rgba(17,24,39,.35)
+}
+body.r5-page #history-q,
+body.r5-page #client-pick{
+  border-radius:4px;border:1px solid #6b7280;background:#fff;
+  box-shadow:0 1px 2px rgba(17,24,39,.08) inset,0 1px 0 rgba(255,255,255,.8)
+}
+body.r5-page #history-list{
+  background:rgba(243,244,246,.30);border-radius:0;box-shadow:none;overflow:visible;
+  border-top:1px solid rgba(15,23,42,.14);border-bottom:1px solid rgba(15,23,42,.14);
+  border-left:0;border-right:0
+}
+body.r5-page button.hx-row{
+  background:transparent;border-top:1px solid rgba(15,23,42,.14);border-radius:0
+}
+body.r5-page #history-list button.hx-row:first-child{border-top:0}
+body.r5-page button.hx-row::after{color:#374151}
+body.r5-page button.hx-row .mute{color:#374151}
+body.r5-page .hx-thumb{border-radius:4px}
+body.r5-page .hx-date{color:#374151}
+body.r5-page #app > .hx-date:first-child{margin-top:4px}
+body.r5-page article.card.hx-session{
+  background:rgba(243,244,246,.30);border-radius:0;box-shadow:none;margin:0;
+  padding:11px 14px 12px;
+  border-top:1px solid rgba(15,23,42,.14);border-bottom:1px solid rgba(15,23,42,.14);
+  border-left:0;border-right:0
+}
+body.r5-page article.card.hx-session + article.card.hx-session{
+  border-top:0;padding-top:12px
+}
+body.r5-page .hx-set{padding:10px 0 6px;border-top:0}
+body.r5-page .hx-session .hx-set:first-of-type{border-top:0}
+body.r5-page .hx-set-no{
+  display:inline-block;height:auto;padding:2px 8px;border-radius:4px;
+  font-size:11px;font-weight:800;letter-spacing:.06em;line-height:15.4px;
+  text-transform:uppercase;background:#e5e7eb;color:#374151
+}
+body.r5-page .hx-badge{
+  display:inline-block;background:#eff6ff;color:var(--pri);border-radius:4px;
+  padding:2px 8px;font-size:11px;font-weight:700;line-height:15.4px
+}
+body.r5-page .hx-tag{border-radius:4px}
+body.r5-page .hx-actual{margin-top:6px}
+body.r5-page .hx-plan{color:#374151;margin-top:4px}
+body.r5-page .hx-set.is-skip .hx-actual{color:#374151}
+body.r5-page .hx-lap i,
+body.r5-page .hx-note,
+body.r5-page .hx-cd thead th{color:#374151}
+body.r5-page .db-sheet{gap:12px}
+body.r5-page .db-sec{padding:16px 14px;border:1px solid rgba(15,23,42,.12);border-radius:4px;background:rgba(243,244,246,.30);box-shadow:0 1px 0 rgba(255,255,255,.45) inset}
+body.r5-page .db-sec:last-child{border-bottom:1px solid rgba(15,23,42,.12)}
+body.r5-page .db-label,
+body.r5-page .db-note,
+body.r5-page .db-stat span,
+body.r5-page .db-gain-meta,
+body.r5-page .db-cal-row [role="columnheader"],
+body.r5-page .db-circuit-week,
+body.r5-page .db-cardio-week,
+body.r5-page .db-break-top span:last-child{color:#374151}
+body.r5-page .db-chart text{fill:#374151}
+body.r5-page .db-day{border-radius:4px}
+body.r5-page .db-day:not(.is-train):not(.is-pad){color:#374151}
+body.r5-page #dash-editor.dash-top .dash-actions button,
+body.r5-page #dash-editor .dash-actions button,
+body.r5-page .db-tools button,
+body.r5-page #dash-add button,
+body.r5-page #dash-save{
+  border-radius:4px
+}
+body.r5-page #dash-edit,
+body.r5-page #dash-reset{
+  background:#e5e7eb;color:#111827;border:0;border-radius:4px;
+  box-shadow:0 0 0 1px #6b7280 inset,0 1px 0 rgba(255,255,255,.65) inset,0 1px 2px rgba(17,24,39,.16),0 3px 6px rgba(17,24,39,.10)
+}
+body.r5-page #dash-edit[aria-pressed="true"]{
+  background:#fff;box-shadow:inset 0 0 0 2px var(--pri)
+}
+body.r5-page #dash-share,
+body.r5-page #dash-save{
+  background:#2563eb;color:#fff;
+  box-shadow:0 1px 0 rgba(255,255,255,.35) inset,0 -3px 0 rgba(0,0,0,.28) inset,0 2px 4px rgba(17,24,39,.35)
+}
 
+/* Background Sweep Batch 2: Messages list, Conversation, Trainer Hub list.
+   Reuses main's shared r5 mirror tiles. Scoped so other pages stay unchanged. */
 body.r5-messages #request-heading,
 body.r5-messages .hub-replies-h{color:#374151;margin:6px 2px 4px}
 body.r5-messages #request-list article.card{
