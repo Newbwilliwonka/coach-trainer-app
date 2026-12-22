@@ -1489,7 +1489,31 @@
           return c.from('hub_feed').select(selectCols).order('activity_at', { ascending: false }).limit(200);
         });
       }
-      return load(cols + ',welcome_pinned_at').then(function (res) {
+      // Also fetch the Welcome pin itself, so it still reaches the feed (and
+      // can be pinned with its unread badge) when 200 newer posts push it out
+      // of the recent slice. If this extra read fails, keep the recent feed.
+      function loadPinned(selectCols) {
+        return db().then(function (c) {
+          return c.from('hub_feed').select(selectCols).not('welcome_pinned_at', 'is', null);
+        }).then(function (res) { return res; }, function () { return null; });
+      }
+      function loadRecent(selectCols) {
+        return Promise.all([load(selectCols), loadPinned(selectCols)]).then(function (pair) {
+          var res = pair[0];
+          var pin = pair[1];
+          if (!res || res.error || !pin || pin.error || !Array.isArray(pin.data) || !pin.data.length) return res;
+          var rows = (res.data || []).slice();
+          var seen = {};
+          rows.forEach(function (row) { if (row && row.id != null) seen[String(row.id)] = true; });
+          pin.data.forEach(function (row) {
+            if (!row || row.id == null || seen[String(row.id)]) return;
+            seen[String(row.id)] = true;
+            rows.push(row);
+          });
+          return { data: rows, error: null };
+        });
+      }
+      return loadRecent(cols + ',welcome_pinned_at').then(function (res) {
         if (res.error && /welcome_pinned_at|schema cache|could not find|PGRST204/i.test(String((res.error && (res.error.message || res.error.code)) || ''))) {
           return load(cols);
         }
