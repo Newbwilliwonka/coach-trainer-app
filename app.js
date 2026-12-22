@@ -3298,6 +3298,91 @@
     document.body.classList.toggle('trial-page', on);
     document.body.classList.toggle('trial-signed-out', on && ((!signedInNow && trialPickerWanted()) || (repeatTrialOn && repeatTrialBare())));
     paintTrialBackground(on);
+    syncR5Page();
+  }
+  function r5PageOn() {
+    var page = hashPage();
+    return page === 'tracking' || page === 'history';
+  }
+  var r5Watch = null;
+  var r5PaintQueued = false;
+  function r5TileHeight() {
+    var w = document.documentElement.clientWidth || window.innerWidth || 390;
+    if (window.matchMedia && window.matchMedia('(min-width: 900px)').matches) {
+      return Math.max(window.innerHeight || 800, 720);
+    }
+    return 1280 * (w * 1.35) / 720;
+  }
+  function stopR5Watch() {
+    if (!r5Watch) return;
+    r5Watch.disconnect();
+    r5Watch = null;
+  }
+  function queueR5Paint() {
+    if (r5PaintQueued) return;
+    r5PaintQueued = true;
+    requestAnimationFrame(function () {
+      r5PaintQueued = false;
+      if (r5PageOn()) paintR5Background(true);
+    });
+  }
+  function startR5Watch() {
+    if (r5Watch || typeof ResizeObserver !== 'function') return;
+    r5Watch = new ResizeObserver(function () { queueR5Paint(); });
+    if (app) r5Watch.observe(app);
+  }
+  function paintR5Background(on) {
+    var host = document.getElementById('r5-bg');
+    if (!on) {
+      stopR5Watch();
+      document.body.classList.remove('r5-page');
+      document.documentElement.classList.remove('r5-tiled');
+      document.documentElement.style.removeProperty('--r5-h');
+      document.documentElement.style.removeProperty('--r5-o');
+      if (host && host.parentNode) host.parentNode.removeChild(host);
+      return;
+    }
+    document.body.classList.add('r5-page');
+    if (!host) {
+      host = document.createElement('div');
+      host.id = 'r5-bg';
+      host.setAttribute('aria-hidden', 'true');
+      document.body.insertBefore(host, document.body.firstChild);
+    }
+    var H = r5TileHeight();
+    var O = 160;
+    document.documentElement.style.setProperty('--r5-h', H + 'px');
+    document.documentElement.style.setProperty('--r5-o', O + 'px');
+    var prevDisplay = host.style.display;
+    host.style.display = 'none';
+    var pageH = Math.max(
+      document.body.scrollHeight || 0,
+      document.documentElement.scrollHeight || 0,
+      document.documentElement.clientHeight || 0,
+      window.innerHeight || 0
+    );
+    host.style.display = prevDisplay;
+    var step = Math.max(1, H - O);
+    var need = 0;
+    while (need * step < pageH) need += 1;
+    if (need < 1) need = 1;
+    var stamp = Math.round(H) + 'x' + need;
+    if (host.getAttribute('data-r5') !== stamp) {
+      host.innerHTML = '';
+      for (var k = 0; k < need; k++) {
+        var tile = document.createElement('div');
+        tile.className = 'r5-tile' + (k % 2 ? ' flip' : '') + (k > 0 ? ' fade' : '');
+        tile.style.top = (k * step) + 'px';
+        tile.style.height = H + 'px';
+        host.appendChild(tile);
+      }
+      host.setAttribute('data-r5', stamp);
+    }
+    document.documentElement.classList.add('r5-tiled');
+    startR5Watch();
+  }
+  function syncR5Page() {
+    paintR5Background(r5PageOn());
   }
   function paintTrialBackground(on) {
     var host = document.getElementById('trial-bg');
@@ -8895,6 +8980,7 @@
   window.addEventListener('popstate', function () { closeLibStill(); });
   window.addEventListener('resize', function () {
     if (document.body.classList.contains('trial-page')) paintTrialBackground(true);
+    if (document.body.classList.contains('r5-page')) paintR5Background(true);
   });
 
   // ---------- Exercise history ----------
@@ -9125,6 +9211,7 @@
     app.innerHTML = trackingShell(which, body);
     bindTrackingTabs(!!settle);
     paintDashboardCount(countsShares() ? shareUnread : 0);
+    if (document.body.classList.contains('r5-page')) paintR5Background(true);
     app.onclick = function (e) {
       if (onTrackingClick(e)) return;
       if (onDashboardClick(e)) return;
@@ -9949,7 +10036,9 @@
           list.innerHTML = WBHistory.workoutItemsHtml(WBHistory.filterWorkouts(WBHistory.workouts(sets), box.value));
         }
         bindHistoryImages();
+        if (document.body.classList.contains('r5-page')) paintR5Background(true);
       };
+      if (document.body.classList.contains('r5-page')) paintR5Background(true);
       return;
     }
     if (key.indexOf('session:') === 0) {
@@ -9958,6 +10047,7 @@
       app.innerHTML = WBHistory.sessionHtml(sessionView, opts);
       app.onclick = null;
       app.oninput = null;
+      if (document.body.classList.contains('r5-page')) paintR5Background(true);
       return;
     }
     var view = WBHistory.detail(sets, key);
@@ -9965,6 +10055,7 @@
     app.innerHTML = WBHistory.detailHtml(view, opts);
     app.onclick = null;
     app.oninput = null;
+    if (document.body.classList.contains('r5-page')) paintR5Background(true);
   }
   function renderHistory(token) {
     app.onclick = null;
@@ -9989,6 +10080,7 @@
     else {
       titleEl.textContent = 'History';
       app.innerHTML = '<p class="mute">Loading…</p>';
+      if (document.body.classList.contains('r5-page')) paintR5Background(true);
     }
     var prepare = trainerAccount() ? loadClientShares() : Promise.resolve(null);
     prepare.then(function () {
