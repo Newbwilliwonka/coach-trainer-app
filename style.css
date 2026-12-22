@@ -1688,7 +1688,7 @@ body.field-page #home-tiles .home-link{padding:0 8px}
 body.field-page #home-tiles .home-link svg,
 body.field-page #home-actions .home-link svg{color:#1e40af}
 body.field-page #home-actions .home-bundle,body.field-page #home-actions .home-bundle-rest{display:contents}
-body.field-page #home-actions .home-link{gap:4px;padding:0 6px;margin-left:0;font-size:13px;font-weight:700;letter-spacing:0;border-radius:4px}
+body.field-page #home-actions .home-link{gap:4px;padding:0 6px;margin-left:0;font-size:13px;font-weight:700;letter-spacing:0;border-radius:4px;background:#fff}
 body.field-page #home-actions .home-tile-label{font-size:13px;font-weight:700;letter-spacing:0}
 body.field-page #home-actions svg{width:18px;height:18px}
 body.field-page #saved-workouts-label,
