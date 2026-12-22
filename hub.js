@@ -262,7 +262,7 @@
     var h = muteBannerHtml() + tools + newBtn + '<div id="hub-list">';
     posts.forEach(function (row) {
       var author = authorOf(row);
-      var when = whenParts(row.createdAt || row.activityAt);
+      var when = whenParts(row.activityAt || row.createdAt);
       h += '<button type="button" class="hub-card" data-post="' + esc(row.id) + '">';
       h += '<span class="hub-head">' + faceHtml(author.name, author.avatarPath);
       h += '<span class="grow"><span class="hub-head-line"><b>' + nameHtml(author) + '</b>';
