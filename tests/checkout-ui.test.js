@@ -535,7 +535,7 @@ const paying = {
     { id: 'payer', email: 'ada@example.com', membership: 'trainer', intended_plan: 'trainer', access_approved: true, display_name: 'Ada Coach' },
     null
   );
-  await trainerAccount.waitForFunction(function () { return document.body.innerText.indexOf('Trainer') !== -1; });
+  await trainerAccount.waitForFunction(function () { return document.body.innerText.toUpperCase().indexOf('TRAINER') !== -1; });
   assert.strictEqual(await trainerAccount.$('#redeem'), null);
   assert.strictEqual(await trainerAccount.$('#invite-code'), null);
   await trainerAccount.screenshot({ path: OUT + '/account-trainer.png' });

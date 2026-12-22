@@ -157,6 +157,27 @@
     if (d.toDateString() === y.toDateString()) return 'Yesterday';
     return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
   }
+  function whenParts(value) {
+    if (!value) return { date: '', time: '', today: false };
+    var d = new Date(value);
+    if (isNaN(d.getTime())) return { date: '', time: '', today: false };
+    var now = new Date();
+    if (d.toDateString() === now.toDateString()) {
+      return { date: 'Today', time: d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), today: true };
+    }
+    var y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    if (d.toDateString() === y.toDateString()) return { date: 'Yesterday', time: '', today: false };
+    return { date: d.toLocaleDateString([], { month: 'short', day: 'numeric' }), time: '', today: false };
+  }
+  function knownTier(label) {
+    return label === 'Free Client' || label === 'Enthusiast' || label === 'Trainer' || label === 'Master Trainer';
+  }
+  function profileTierHtml(role) {
+    var label = roleOf(role);
+    if (!knownTier(label)) return '<span class="mute">' + esc(label) + '</span>';
+    var paid = label !== 'Free Client';
+    return '<span class="profile-tier ' + (paid ? 'is-paid' : 'is-free') + '">' + esc(label) + '</span>';
+  }
   function replyLabel(n) {
     n = Number(n) || 0;
     return n === 1 ? '1 reply' : (n + ' replies');
@@ -241,18 +262,22 @@
     var h = muteBannerHtml() + tools + newBtn + '<div id="hub-list">';
     posts.forEach(function (row) {
       var author = authorOf(row);
+      var when = whenParts(row.activityAt || row.createdAt);
       h += '<button type="button" class="hub-card" data-post="' + esc(row.id) + '">';
-      h += '<span class="row hub-line"><span class="name">' + esc(row.title || '') + '</span>';
-      h += '<span class="mute hub-when">' + esc(whenLabel(row.activityAt || row.createdAt)) + '</span></span>';
+      h += '<span class="hub-head">' + faceHtml(author.name, author.avatarPath);
+      h += '<span class="grow"><span class="hub-head-line"><b>' + nameHtml(author) + '</b>';
+      h += '<span class="mute hub-when">' + esc(when.date) + '</span></span>';
+      h += '<span class="hub-head-line hub-tier-line">' + profileTierHtml(author.role);
+      if (when.time) h += '<span class="mute hub-time">' + esc(when.time) + '</span>';
+      h += '</span></span></span>';
+      h += '<span class="row hub-line"><span class="name">' + esc(row.title || '') + '</span></span>';
       h += '<span class="hub-body">' + esc(previewText(row.body)) + '</span>';
-      h += '<span class="hub-by">' + faceHtml(author.name, author.avatarPath);
-      h += '<b>' + nameHtml(author) + '</b>' + badgeHtml(author.role);
       h += '<span class="hub-reply-meta"><span class="mute">' + esc(replyLabel(row.replyCount)) + '</span>';
       var unread = Math.max(0, Number(row.unreadReplies) || 0);
       if (unread) {
         h += '<span class="request-count" aria-label="' + esc(unread === 1 ? '1 unread reply' : (unread + ' unread replies')) + '">' + esc(String(unread)) + '</span>';
       }
-      h += '</span></span></button>';
+      h += '</span></button>';
     });
     h += '</div>';
     return h;
@@ -507,10 +532,9 @@
       var person = personBits(row);
       var note = clean(row.note || '');
       var h = '<article class="card" data-request-card="' + esc(row.id) + '">';
-      h += '<div class="row" style="width:100%;margin:0">' + faceHtml(person.name, person.avatarPath);
-      h += '<div class="grow"><b>' + nameHtml(person) + '</b> ' + badgeHtml(person.role);
-      if (note) h += '<div class="mute">' + esc(note) + '</div>';
-      h += '</div></div>';
+      h += '<div class="request-head">' + faceHtml(person.name, person.avatarPath);
+      h += '<div class="grow"><b>' + nameHtml(person) + '</b>' + profileTierHtml(person.role) + '</div></div>';
+      if (note) h += '<div class="mute request-note">' + esc(note) + '</div>';
       h += '<div class="req-actions">';
       h += '<button type="button" class="pri sm" data-request-approve="' + esc(row.id) + '">Approve</button>';
       h += '<button type="button" class="sm" data-request-decline="' + esc(row.id) + '">Decline</button>';
