@@ -133,8 +133,13 @@
     var t = new Date(value).getTime();
     return isNaN(t) ? 0 : t;
   }
+  function welcomePinned(row) {
+    return !!(row && row.welcomeUnread && (row.welcomePinnedAt || row.welcome_pinned_at));
+  }
   function sortPosts(rows) {
     return (rows || []).slice().sort(function (a, b) {
+      var pin = (welcomePinned(b) ? 1 : 0) - (welcomePinned(a) ? 1 : 0);
+      if (pin) return pin;
       var d = timeValue(b.activityAt || b.createdAt) - timeValue(a.activityAt || a.createdAt);
       if (d) return d;
       return String(b.id).localeCompare(String(a.id));
@@ -726,7 +731,7 @@
       replyDrafts[openCache.id] = draft;
     }
   }
-  function withUnread(rows, counts) {
+  function withUnread(rows, counts, welcome) {
     var map = {};
     (counts || []).forEach(function (row) {
       if (!row) return;
@@ -734,13 +739,17 @@
       if (!id) return;
       map[String(id)] = Math.max(0, Number(row.unread) || 0);
     });
+    var welcomeId = welcome && welcome.unread && welcome.postId ? String(welcome.postId) : '';
     return (rows || []).map(function (row) {
       if (!row) return row;
       var n = map[String(row.id)] || 0;
-      if (!n && !row.unreadReplies) return row;
+      var pinned = !!(welcomeId && String(row.id) === welcomeId && (row.welcomePinnedAt || row.welcome_pinned_at));
+      if (pinned && !n) n = 1;
+      if (!n && !row.unreadReplies && !pinned && !row.welcomeUnread) return row;
       var copy = {};
       Object.keys(row).forEach(function (key) { copy[key] = row[key]; });
       copy.unreadReplies = n;
+      copy.welcomeUnread = pinned;
       return copy;
     });
   }
@@ -756,9 +765,12 @@
     var unreadP = auth.hubUnreadReplies
       ? Promise.resolve().then(function () { return auth.hubUnreadReplies(); }).catch(function () { return []; })
       : Promise.resolve([]);
-    return Promise.all([postsP, profileP, countP, unreadP]).then(function (pair) {
+    var welcomeP = auth.hubWelcomeUnread
+      ? Promise.resolve().then(function () { return auth.hubWelcomeUnread(); }).catch(function () { return null; })
+      : Promise.resolve(null);
+    return Promise.all([postsP, profileP, countP, unreadP, welcomeP]).then(function (pair) {
       return {
-        posts: withUnread(pair[0] || [], pair[3] || []),
+        posts: withUnread(pair[0] || [], pair[3] || [], pair[4] || null),
         viewer: pair[1],
         requests: pair[2]
       };
@@ -804,8 +816,22 @@
   }
   function markPostSeen(id) {
     var auth = root.WBAuth;
-    if (!id || !auth || !auth.hubMarkPostSeen) return;
-    Promise.resolve().then(function () { return auth.hubMarkPostSeen(id); }).then(function () {}, function () {});
+    if (!id || !auth) return;
+    var seenP = auth.hubMarkPostSeen
+      ? Promise.resolve().then(function () { return auth.hubMarkPostSeen(id); })
+      : Promise.resolve(null);
+    var readP = auth.hubMarkPostRead
+      ? Promise.resolve().then(function () { return auth.hubMarkPostRead(id); })
+      : Promise.resolve(null);
+    Promise.all([seenP, readP]).then(function () {
+      if (ctx && typeof ctx.onBadges === 'function') {
+        try { ctx.onBadges(); } catch (e) {}
+      }
+    }, function () {
+      if (ctx && typeof ctx.onBadges === 'function') {
+        try { ctx.onBadges(); } catch (e2) {}
+      }
+    });
   }
   function onFindList() {
     return parts()[1] === 'find' && !parts()[2];
@@ -1375,6 +1401,8 @@
     viewerOf: viewerOf,
     previewText: previewText,
     sortPosts: sortPosts,
+    welcomePinned: welcomePinned,
+    withUnread: withUnread,
     sortReplies: sortReplies,
     listHtml: listHtml,
     distanceLabel: distanceLabel,

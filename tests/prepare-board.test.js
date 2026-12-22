@@ -59,6 +59,8 @@ function stations() {
         });
       };
       api.navBadges = function () { return Promise.resolve({ messages: 0, hub: 0, tracking: 0 }); };
+      api.hubWelcomeUnread = function () { return Promise.resolve(null); };
+      api.hubMarkPostRead = function () { return Promise.resolve(null); };
       api.trainerRequestCount = function () { return Promise.resolve(0); };
       api.roster = function () {
         return Promise.resolve({

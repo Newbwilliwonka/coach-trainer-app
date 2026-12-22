@@ -162,6 +162,8 @@ async function openPage(browser, membership, payload) {
         };
         value.navBadges = function () { return Promise.resolve({ messages: 0, hub: 0, tracking: 0 }); };
         value.navMarkSeen = function () { return Promise.resolve(null); };
+        value.hubWelcomeUnread = function () { return Promise.resolve(null); };
+        value.hubMarkPostRead = function () { return Promise.resolve(null); };
       }
     });
   }, payload || { sets: [], sessions: [], exercises: [], schedule: [] });

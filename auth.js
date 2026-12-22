@@ -1483,8 +1483,17 @@
       }, function (err) { throw accessError(err); });
     },
     hubPosts: function () {
-      return db().then(function (c) {
-        return c.from('hub_feed').select('id,title,body,created_at,updated_at,activity_at,author_name,author_role,author_verified,author_avatar_path,reply_count,reported,mine').order('activity_at', { ascending: false }).limit(200);
+      var cols = 'id,title,body,created_at,updated_at,activity_at,author_name,author_role,author_verified,author_avatar_path,reply_count,reported,mine';
+      function load(selectCols) {
+        return db().then(function (c) {
+          return c.from('hub_feed').select(selectCols).order('activity_at', { ascending: false }).limit(200);
+        });
+      }
+      return load(cols + ',welcome_pinned_at').then(function (res) {
+        if (res.error && /welcome_pinned_at|schema cache|could not find|PGRST204/i.test(String((res.error && (res.error.message || res.error.code)) || ''))) {
+          return load(cols);
+        }
+        return res;
       }).then(function (res) {
         if (res.error) throw hubError(res.error);
         return (res.data || []).map(hubPostRow);
@@ -1492,11 +1501,21 @@
     },
     hubPost: function (id) {
       if (!isUuid(id)) return Promise.reject(new Error('That post is not available.'));
-      return db().then(function (c) {
-        return Promise.all([
-          c.from('hub_feed').select('id,title,body,created_at,updated_at,activity_at,author_name,author_role,author_verified,author_avatar_path,reply_count,reported,mine').eq('id', id).maybeSingle(),
-          c.from('hub_reply_feed').select('id,post_id,body,created_at,updated_at,author_name,author_role,author_verified,author_avatar_path,reported,mine').eq('post_id', id).order('created_at', { ascending: true })
-        ]);
+      var cols = 'id,title,body,created_at,updated_at,activity_at,author_name,author_role,author_verified,author_avatar_path,reply_count,reported,mine';
+      function load(selectCols) {
+        return db().then(function (c) {
+          return Promise.all([
+            c.from('hub_feed').select(selectCols).eq('id', id).maybeSingle(),
+            c.from('hub_reply_feed').select('id,post_id,body,created_at,updated_at,author_name,author_role,author_verified,author_avatar_path,reported,mine').eq('post_id', id).order('created_at', { ascending: true })
+          ]);
+        });
+      }
+      return load(cols + ',welcome_pinned_at').then(function (pair) {
+        var postRes = pair[0];
+        if (postRes && postRes.error && /welcome_pinned_at|schema cache|could not find|PGRST204/i.test(String((postRes.error && (postRes.error.message || postRes.error.code)) || ''))) {
+          return load(cols);
+        }
+        return pair;
       }).then(function (pair) {
         var postRes = pair[0], replyRes = pair[1];
         if (postRes.error) throw hubError(postRes.error);
@@ -2084,6 +2103,26 @@
     hubMarkPostSeen: function (postId) {
       if (!isUuid(postId)) return Promise.resolve(null);
       return db().then(function (c) { return c.rpc('hub_mark_post_seen', { p_post: postId }); }).then(function (res) {
+        if (!res || res.error) return null;
+        return res.data || null;
+      }, function () { return null; });
+    },
+    hubWelcomeUnread: function () {
+      return db().then(function (c) { return c.rpc('hub_welcome_unread'); }).then(function (res) {
+        if (!res || res.error) return null;
+        var unread = res.data === true || res.data === 't' || res.data === 'true';
+        if (!unread) return { unread: false, postId: '' };
+        return db().then(function (c) {
+          return c.from('hub_feed').select('id').not('welcome_pinned_at', 'is', null).limit(1);
+        }).then(function (feed) {
+          var row = feed && !feed.error && feed.data && feed.data[0];
+          return { unread: true, postId: row && row.id ? row.id : '010266e3-597b-4eef-b476-d86c3e547e15' };
+        }, function () { return { unread: true, postId: '' }; });
+      }, function () { return null; });
+    },
+    hubMarkPostRead: function (postId) {
+      if (!isUuid(postId)) return Promise.resolve(null);
+      return db().then(function (c) { return c.rpc('mark_hub_post_read', { p_post_id: postId }); }).then(function (res) {
         if (!res || res.error) return null;
         return res.data || null;
       }, function () { return null; });
@@ -2994,6 +3033,7 @@
       replyCount: row.reply_count || 0,
       reported: !!row.reported,
       mine: !!row.mine,
+      welcomePinnedAt: row.welcome_pinned_at || row.welcomePinnedAt || null,
       author: {
         name: hubText(row.author_name),
         role: hubText(row.author_role),

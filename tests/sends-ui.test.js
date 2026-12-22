@@ -176,7 +176,9 @@ function install(page, who, opts) {
         navMarkSeen: function (section) {
           if (section === 'workouts') window.__workoutsSeen = true;
           return Promise.resolve('2026-12-02T00:00:00.000Z');
-        }
+        },
+        hubWelcomeUnread: function () { return Promise.resolve(null); },
+        hubMarkPostRead: function () { return Promise.resolve(null); }
       };
       Object.defineProperty(window, 'WBAuth', {
         configurable: true, enumerable: true,

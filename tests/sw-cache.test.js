@@ -310,6 +310,8 @@ async function preparePage(browser, url, profile, storageKey, storageValue) {
       api.onAuth = function () {};
       api.navBadges = function () { return Promise.resolve({ messages: 0, hub: 0, tracking: 0 }); };
       api.navMarkSeen = function () { return Promise.resolve(null); };
+      api.hubWelcomeUnread = function () { return Promise.resolve(null); };
+      api.hubMarkPostRead = function () { return Promise.resolve(null); };
       api.workoutCopies = function () { return Promise.resolve([]); };
       api.myConnection = function () { return Promise.resolve(null); };
       api.roster = function () { return Promise.resolve({ role: null, clients: [], invites: [] }); };
