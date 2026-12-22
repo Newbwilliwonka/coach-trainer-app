@@ -79,6 +79,8 @@ function birthdayIso() {
           goal_unit: fields.goalUnit,
           goal_direction: fields.goalDirection,
           goal_kind: fields.goalKind,
+          goal_body_fat: fields.goalBodyFat,
+          goal_lean_mass: fields.goalLeanMass,
           waist: fields.waist,
           hip: fields.hip,
           girth_unit: fields.girthUnit,
@@ -150,12 +152,10 @@ function birthdayIso() {
     vo2_note: 'Treadmill',
     body_fat: 18,
     body_fat_method: 'skinfold',
-    lean_mass: 140,
+    lean_mass: 123,
     lean_unit: 'lb',
-    goal_mass: 8,
-    goal_unit: 'lb',
-    goal_direction: 'reduction',
-    goal_kind: 'fat',
+    goal_body_fat: 10,
+    goal_lean_mass: 130,
     waist: 32,
     hip: 38,
     girth_unit: 'in',
@@ -201,10 +201,17 @@ function birthdayIso() {
   assert.ok(tiles.indexOf('22 BPM · Step test') !== -1);
   assert.ok(tiles.indexOf('48 ms · LF/HF 1.2') !== -1);
   assert.ok(tiles.indexOf('45 ml/kg/min · Treadmill') !== -1);
-  assert.ok(tiles.indexOf('18% · Skinfold') !== -1);
-  assert.ok(tiles.indexOf('140 lb') !== -1);
-  assert.ok(tiles.indexOf('8 lb · Reduction Fat') !== -1);
+  assert.ok(tiles.indexOf('18.0% · Skinfold') !== -1);
+  assert.ok(tiles.indexOf('Goal: 10.0% (12.0 lb fat reduction)') !== -1);
+  assert.ok(tiles.indexOf('123.0 lb') !== -1);
+  assert.ok(tiles.indexOf('Goal: 130.0 lb (7.0 lb lean mass increase)') !== -1);
+  assert.strictEqual(tiles.indexOf('Goal to optimal'), -1);
   assert.ok(tiles.indexOf('0.84') !== -1);
+  const sectionOrder = await page.$eval('#client-biometrics', function (el) {
+    var names = Array.prototype.map.call(el.querySelectorAll('.bio-section'), function (n) { return n.textContent; });
+    return names.join('|');
+  });
+  assert.strictEqual(sectionOrder, 'Body Composition|Cardio metrics|Cardiovascular');
   assert.ok(tiles.indexOf('118 / 76 mmHg') !== -1);
   const gateBefore = await page.$eval('#bio-gate', function (el) {
     var note = document.getElementById('bio-trainer-note');
@@ -244,13 +251,9 @@ function birthdayIso() {
   await page.click('[data-seg="vo2"] [data-value="ml"]');
   await page.type('#bio-vo2-note', 'Treadmill');
   await page.click('#client-biometrics input[value="skinfold"]');
-  await page.type('#bio-fat', '18');
-  await page.type('#bio-lean', '140');
-  await page.click('[data-seg="lean"] [data-value="lb"]');
-  await page.type('#bio-goal', '8');
-  await page.click('[data-seg="goal"] [data-value="lb"]');
-  await page.click('#client-biometrics input[value="reduction"]');
-  await page.click('#client-biometrics input[value="fat"]');
+  await page.type('#bio-fat', '18.0');
+  await page.type('#bio-goal-fat', '10.0');
+  await page.type('#bio-goal-lean', '130.0');
   await page.type('#bio-waist', '32');
   await page.type('#bio-hip', '38');
   await page.click('[data-seg="girth"] [data-value="in"]');
@@ -258,9 +261,13 @@ function birthdayIso() {
   const aligned = await page.$eval('.bio-girth', function (el) {
     var waist = document.getElementById('bio-waist').getBoundingClientRect();
     var hip = document.getElementById('bio-hip').getBoundingClientRect();
-    return Math.abs(waist.left - hip.left) < 1 && Math.abs(waist.width - hip.width) < 1;
+    return Math.abs(waist.top - hip.top) < 2 && waist.right < hip.left && Math.abs(waist.width - 62) < 1 && Math.abs(hip.width - 62) < 1;
   });
   assert.strictEqual(aligned, true);
+  assert.strictEqual(await page.$('#bio-lean input'), null);
+  assert.strictEqual(await page.$eval('#bio-lean', function (el) { return el.textContent; }), '123.0');
+  assert.strictEqual(await page.$('#bio-goal'), null);
+  assert.strictEqual(await page.$('[data-seg="lean"]'), null);
   await page.$eval('#bio-hip', function (el) {
     el.value = '';
     el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -276,7 +283,7 @@ function birthdayIso() {
   });
   await page.waitForFunction(function () {
     var cells = document.querySelectorAll('#bio-metrics .client-stat-v');
-    return cells[3] && cells[3].textContent === '160 lb';
+    return cells[2] && cells[2].textContent === '160 lb';
   });
   await page.click('#client-bio-save');
   await page.waitForFunction(function () {
@@ -302,12 +309,11 @@ function birthdayIso() {
   assert.strictEqual(savedFields.vo2Note, 'Treadmill');
   assert.strictEqual(savedFields.bodyFat, 18);
   assert.strictEqual(savedFields.bodyFatMethod, 'skinfold');
-  assert.strictEqual(savedFields.leanMass, 140);
+  assert.strictEqual(savedFields.leanMass, 131.2);
   assert.strictEqual(savedFields.leanUnit, 'lb');
-  assert.strictEqual(savedFields.goalMass, 8);
-  assert.strictEqual(savedFields.goalUnit, 'lb');
-  assert.strictEqual(savedFields.goalDirection, 'reduction');
-  assert.strictEqual(savedFields.goalKind, 'fat');
+  assert.strictEqual(savedFields.goalBodyFat, 10);
+  assert.strictEqual(savedFields.goalLeanMass, 130);
+  assert.strictEqual(savedFields.goalMass, null);
   assert.strictEqual(savedFields.waist, 32);
   assert.strictEqual(savedFields.hip, 38);
   assert.strictEqual(savedFields.girthUnit, 'in');
