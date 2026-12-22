@@ -3279,6 +3279,82 @@
     document.body.classList.toggle('wp-exercise', exercise);
     document.body.classList.toggle('wp-account', account);
     syncTrialPage();
+    syncR5Page();
+  }
+  function r5PageKind() {
+    var page = hashPage();
+    var parts = hashBody().split('/');
+    var playing = document.body.classList.contains('playing');
+    var bare = document.documentElement.classList.contains('wb-bare') || accessWaitOn;
+    if (playing || bare) return '';
+    if (page === 'messages') return parts[1] ? 'talk' : 'messages';
+    if (page === 'hub' && !parts[1]) return 'hub';
+    return '';
+  }
+  var r5Watch = null;
+  function watchR5Page(on) {
+    if (!on) {
+      if (r5Watch) {
+        r5Watch.disconnect();
+        r5Watch = null;
+      }
+      return;
+    }
+    if (r5Watch || !window.ResizeObserver) return;
+    r5Watch = new ResizeObserver(function () {
+      if (document.body.classList.contains('r5-page')) paintR5Background(true);
+    });
+    r5Watch.observe(document.body);
+    if (app) r5Watch.observe(app);
+  }
+  function syncR5Page() {
+    var kind = r5PageKind();
+    document.body.classList.toggle('r5-page', !!kind);
+    document.body.classList.toggle('r5-messages', kind === 'messages');
+    document.body.classList.toggle('r5-talk', kind === 'talk');
+    document.body.classList.toggle('r5-hub', kind === 'hub');
+    watchR5Page(!!kind);
+    paintR5Background(!!kind);
+  }
+  function paintR5Background(on) {
+    var host = document.getElementById('r5-bg');
+    if (!on) {
+      if (host && host.parentNode) host.parentNode.removeChild(host);
+      return;
+    }
+    if (!host) {
+      host = document.createElement('div');
+      host.id = 'r5-bg';
+      host.setAttribute('aria-hidden', 'true');
+      document.body.insertBefore(host, document.body.firstChild);
+    }
+    var width = document.documentElement.clientWidth || window.innerWidth || 390;
+    var wide = width >= 900;
+    // Phone photo height is 2.4 × width (936px at 390). Wide screens use the
+    // viewport so the wide plate can cover. Overlap stays 160px. Tiles start
+    // at the top and repeat downward; they are never pinned to the bottom.
+    var tile = wide ? Math.max(window.innerHeight || 844, 720) : Math.round(1280 * (width * 1.35) / 720);
+    var overlap = 160;
+    var step = Math.max(1, tile - overlap);
+    var prevHeight = host.style.height;
+    host.style.height = '0px';
+    var height = Math.max(document.documentElement.scrollHeight || 0, document.body.scrollHeight || 0, window.innerHeight || 0);
+    host.style.height = prevHeight;
+    host.style.height = height + 'px';
+    var need = 0;
+    while (need * step < height && need < 24) need++;
+    if (need < 1) need = 1;
+    var sig = width + 'x' + tile + 'x' + need + 'x' + height;
+    if (host.getAttribute('data-sig') === sig && host.childElementCount === need) return;
+    host.setAttribute('data-sig', sig);
+    host.innerHTML = '';
+    for (var i = 0; i < need; i++) {
+      var copy = document.createElement('div');
+      copy.className = 'r5-bg-copy' + (i % 2 === 1 ? ' is-flip' : '');
+      copy.style.top = (i * step) + 'px';
+      copy.style.height = tile + 'px';
+      host.appendChild(copy);
+    }
   }
   function trialPageOn() {
     if (repeatTrialOn || trialPickerWanted()) return true;
@@ -8895,6 +8971,7 @@
   window.addEventListener('popstate', function () { closeLibStill(); });
   window.addEventListener('resize', function () {
     if (document.body.classList.contains('trial-page')) paintTrialBackground(true);
+    if (document.body.classList.contains('r5-page')) paintR5Background(true);
   });
 
   // ---------- Exercise history ----------

@@ -91,7 +91,9 @@ const welcomeUnreadCard = H.listHtml([
 assert.ok(welcomeUnreadCard.indexOf('data-post="welcome"') < welcomeUnreadCard.indexOf('data-post="later"'));
 assert.ok(welcomeUnreadCard.indexOf('class="request-count"') !== -1);
 assert.ok(welcomeUnreadCard.indexOf('>1</span>') !== -1);
-assert.strictEqual(welcomeUnreadCard.indexOf('Pinned'), -1);
+assert.ok(welcomeUnreadCard.indexOf('class="hub-pin"') !== -1);
+assert.ok(welcomeUnreadCard.indexOf('Pinned') !== -1);
+assert.ok(welcomeUnreadCard.indexOf('class="hub-pin"') < welcomeUnreadCard.indexOf('data-post="later"'));
 const welcomePlusReplies = H.listHtml([Object.assign({}, nasty, { unreadReplies: 3, welcomeUnread: true })]);
 assert.ok(welcomePlusReplies.indexOf('>3</span>') !== -1);
 
