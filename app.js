@@ -3302,7 +3302,12 @@
   }
   function r5PageOn() {
     var page = hashPage();
-    return page === 'tracking' || page === 'history';
+    if (page === 'tracking' || page === 'history') return true;
+    if (page !== 'hub') return false;
+    var bits = hashBody().split('/');
+    var id = bits[1] || '';
+    // Hub post, New/Edit post, and Find a trainer. The Hub list and Requests stay on the live field.
+    return !!(id && id !== 'requests');
   }
   var r5Watch = null;
   var r5PaintQueued = false;

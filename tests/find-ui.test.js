@@ -260,17 +260,38 @@ const QUINN = '66666666-6666-4666-8666-666666666666';
   await p.waitForSelector('#find-list');
   const results = await p.evaluate(function () {
     var near = document.getElementById('find-near');
+    var card = document.querySelector('.find-person');
+    var modes = document.getElementById('find-modes');
+    var req = document.querySelector('.find-person .pri');
     return {
       title: document.getElementById('title').textContent,
       text: document.getElementById('app').innerText,
       html: document.getElementById('app').innerHTML,
       nearDisabled: near.disabled,
-      online: document.getElementById('find-online').classList.contains('on')
+      online: document.getElementById('find-online').classList.contains('on'),
+      r5: document.body.classList.contains('r5-page') && !!document.getElementById('r5-bg'),
+      cardBg: card ? getComputedStyle(card).backgroundColor : '',
+      cardRadius: card ? getComputedStyle(card).borderRadius : '',
+      modesRadius: modes ? getComputedStyle(modes).borderRadius : '',
+      modesH: modes ? Math.round(modes.getBoundingClientRect().height) : 0,
+      reqBg: req ? getComputedStyle(req).backgroundColor : '',
+      reqRadius: req ? getComputedStyle(req).borderRadius : '',
+      pill: !!document.querySelector('.find-person .pill.role'),
+      tier: !!(card && card.querySelector('.profile-tier'))
     };
   });
   assert.strictEqual(results.title, 'Find a trainer');
   assert.strictEqual(results.nearDisabled, false);
   assert.strictEqual(results.online, true);
+  assert.strictEqual(results.r5, true);
+  assert.strictEqual(results.cardBg, 'rgba(243, 244, 246, 0.3)');
+  assert.strictEqual(results.cardRadius, '4px');
+  assert.strictEqual(results.modesRadius, '4px');
+  assert.strictEqual(results.modesH, 36);
+  assert.strictEqual(results.reqBg, 'rgb(37, 99, 235)');
+  assert.strictEqual(results.reqRadius, '4px');
+  assert.strictEqual(results.pill, false);
+  assert.strictEqual(results.tier, true);
   assert.ok(results.text.indexOf('Online only') !== -1);
   assert.ok(results.text.indexOf('Near me') !== -1);
   assert.ok(results.text.indexOf('Coming soon') === -1);

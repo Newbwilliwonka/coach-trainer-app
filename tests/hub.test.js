@@ -111,6 +111,10 @@ assert.ok(thread.indexOf('<b>') === -1);
 assert.ok(thread.indexOf('@') === -1);
 assert.ok(thread.indexOf('Jo Park') !== -1);
 assert.ok(thread.indexOf('Enthusiast') !== -1);
+assert.ok(thread.indexOf('profile-tier is-paid') !== -1);
+assert.ok(thread.indexOf('profile-tier is-free') !== -1);
+assert.ok(thread.indexOf('pill blue role') === -1);
+assert.ok(thread.indexOf('hub-head') !== -1);
 assert.ok(thread.indexOf('id="hub-report"') !== -1);
 assert.ok(thread.indexOf('data-reply-report="r1"') !== -1);
 
@@ -196,6 +200,9 @@ assert.ok(found.indexOf('>Requested<') !== -1);
 assert.ok(found.indexOf('In Person and Online') !== -1);
 assert.ok(found.indexOf('>Both<') === -1);
 assert.ok(found.indexOf('Master Trainer') !== -1);
+assert.ok(found.indexOf('profile-tier is-paid') !== -1);
+assert.ok(found.indexOf('pill blue role') === -1);
+assert.ok(found.indexOf('hub-head') !== -1);
 assert.strictEqual(H.distanceLabel({ distanceMiles: 0 }), 'About 1 mi');
 assert.strictEqual(H.distanceLabel({ distanceMiles: 2.4 }), 'About 2 mi');
 assert.strictEqual(H.distanceLabel({}), '');
@@ -280,6 +287,8 @@ const linkedOnly = H.findResultsHtml({
   }]
 });
 assert.ok(linkedOnly.indexOf('>Your trainer<') !== -1);
+assert.ok(linkedOnly.indexOf('profile-tier') !== -1);
+assert.ok(linkedOnly.indexOf('data-message="zara"') !== -1);
 assert.ok(linkedOnly.indexOf('No other trainers are listed yet.') !== -1);
 assert.ok(linkedOnly.indexOf('id="find-none"') !== -1);
 assert.ok(linkedOnly.indexOf('data-message="zara"') !== -1);

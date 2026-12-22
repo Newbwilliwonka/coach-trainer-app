@@ -2285,9 +2285,10 @@ button.hub-card .hub-reply-meta{
 }
 button.hub-card .hub-reply-meta .mute{margin-left:0;font-size:12px;font-weight:400;color:#6b7280}
 
-/* Tracking History, History Detail, and Dashboard. Seamless r5 mirror
-   tiles, 4px controls, and the v3 tinted History / Dashboard surfaces.
-   Scoped so Landing, Trial, Account, Workouts, Calendar, and Circuits stay put. */
+/* Tracking History, History Detail, Dashboard, Hub post, New/Edit post,
+   and Find a trainer. Seamless r5 mirror tiles, 4px controls, and the
+   approved page surfaces. Scoped so Landing, Trial, Account, Workouts,
+   Calendar, Circuits, Hub list, and Requests stay put. */
 html.wb-app:has(body.r5-page){background:#c5d4e6;min-height:100dvh}
 html.wb-app body.r5-page{position:relative;background:transparent;min-height:100dvh}
 html.wb-app body.r5-page::before{background:transparent;background-image:none}
@@ -2421,4 +2422,113 @@ body.r5-page #dash-share,
 body.r5-page #dash-save{
   background:#2563eb;color:#fff;
   box-shadow:0 1px 0 rgba(255,255,255,.35) inset,0 -3px 0 rgba(0,0,0,.28) inset,0 2px 4px rgba(17,24,39,.35)
+}
+
+/* Hub post, replies, New/Edit post, and Find a trainer. */
+body.r5-page:has(#hub-post) .hub-replies-h,
+body.r5-page:has(#hub-post) .hub-when,
+body.r5-page:has(#hub-form) label,
+body.r5-page:has(#find-modes) .find-place,
+body.r5-page:has(#find-modes) .find-near-box .mute,
+body.r5-page:has(#find-modes) .find-near-box label,
+body.r5-page:has(#find-modes) #find-near-pin,
+body.r5-page:has(#find-modes) #find-none{color:#374151}
+body.r5-page #hub-post .hub-head,
+body.r5-page .hub-reply .hub-head,
+body.r5-page .find-person .hub-head{
+  display:flex;align-items:center;gap:8px;width:100%;min-width:0
+}
+body.r5-page #hub-post .hub-head .av{width:28px;height:28px;min-width:28px;font-size:10px}
+body.r5-page .hub-reply .hub-head .av{width:24px;height:24px;min-width:24px;font-size:10px}
+body.r5-page .find-person .hub-head .av{width:38px;height:38px;min-width:38px;font-size:13px}
+body.r5-page #hub-post .hub-head .grow,
+body.r5-page .hub-reply .hub-head .grow,
+body.r5-page .find-person .hub-head .grow{
+  display:flex;flex-direction:column;justify-content:center;gap:2px;min-width:0;flex:1
+}
+body.r5-page #hub-post .hub-head-line,
+body.r5-page .hub-reply .hub-head-line,
+body.r5-page .find-person .hub-head-line{
+  display:flex;align-items:baseline;justify-content:space-between;gap:8px;width:100%
+}
+body.r5-page #hub-post .hub-head .name,
+body.r5-page .hub-reply .hub-head .name,
+body.r5-page .find-person .hub-head .name{
+  font-size:15px;font-weight:700;color:#111827;min-width:0
+}
+body.r5-page #hub-post .hub-when,
+body.r5-page .hub-reply .hub-when{
+  flex:none;margin:0;font-size:12px;font-weight:400;line-height:1.2;color:#374151;white-space:nowrap
+}
+body.r5-page #hub-post .hub-tier-line,
+body.r5-page .hub-reply .hub-tier-line,
+body.r5-page .find-person .hub-tier-line{align-items:center}
+body.r5-page #hub-post .profile-tier,
+body.r5-page .hub-reply .profile-tier,
+body.r5-page .find-person .profile-tier{
+  display:inline;font-size:10px;font-weight:800;letter-spacing:.06em
+}
+body.r5-page article.card#hub-post,
+body.r5-page article.card.hub-reply{
+  background:#ffffff;border:1px solid rgba(15,23,42,.12);border-radius:4px;
+  box-shadow:0 1px 2px rgba(17,24,39,.08);padding:12px 14px
+}
+body.r5-page article.card.hub-reply{margin-bottom:10px}
+body.r5-page article.card#hub-post>.actions>button.sm,
+body.r5-page article.card#hub-post>.actions>button.danger,
+body.r5-page article.card#hub-post>.actions>button.hub-del,
+body.r5-page article.card.hub-reply>.actions>button.sm,
+body.r5-page article.card.hub-reply>.actions>button.danger,
+body.r5-page article.card.hub-reply>.actions>button.hub-del,
+body.r5-page article.card.hub-reply>.actions>button:not(.pri){
+  flex:0 0 auto;width:auto;height:32px;min-height:32px;padding:0 12px;
+  font-size:13px;font-weight:700;border:0;border-radius:4px;
+  background:#e5e7eb;color:#111827;
+  box-shadow:0 0 0 1px #6b7280 inset,0 1px 0 rgba(255,255,255,.65) inset,0 1px 2px rgba(17,24,39,.16),0 3px 6px rgba(17,24,39,.10)
+}
+body.r5-page article.card.hub-reply>.actions>button.pri,
+body.r5-page #hub-save,
+body.r5-page #hub-reply-send,
+body.r5-page #find-locate,
+body.r5-page .find-person .pri{
+  background:#2563eb;color:#fff;border:0;border-radius:4px;
+  box-shadow:0 1px 0 rgba(255,255,255,.35) inset,0 -3px 0 rgba(0,0,0,.28) inset,0 2px 4px rgba(17,24,39,.35)
+}
+body.r5-page .find-person .pri:disabled{border-radius:4px}
+body.r5-page #hub-title,
+body.r5-page #hub-body,
+body.r5-page #hub-reply,
+body.r5-page #hub-reply-edit,
+body.r5-page #find-city{
+  background:#ffffff;border:1px solid #6b7280;border-radius:4px;
+  box-shadow:0 1px 2px rgba(17,24,39,.08) inset,0 1px 0 rgba(255,255,255,.8)
+}
+body.r5-page:has(#hub-reply) .dock{
+  background:rgba(255,255,255,.55);
+  -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);
+  border-top:1px solid rgba(15,23,42,.14)
+}
+body.r5-page #find-modes{
+  border:1px solid #6b7280;border-radius:4px;background:#fff;overflow:hidden;height:36px
+}
+body.r5-page #find-modes button{
+  border-radius:0;border-left:1px solid #6b7280;background:#fff;color:#111827;
+  font-size:13px;font-weight:700
+}
+body.r5-page #find-modes button:first-child{border-left:0;border-radius:3px 0 0 3px}
+body.r5-page #find-modes button:last-child{border-radius:0 3px 3px 0}
+body.r5-page #find-modes button.on{
+  background:#2563eb;color:#fff;border-color:#2563eb;font-weight:700;
+  box-shadow:0 1px 0 rgba(255,255,255,.35) inset,0 -3px 0 rgba(0,0,0,.28) inset,0 2px 4px rgba(17,24,39,.35)
+}
+body.r5-page article.card.find-person,
+body.r5-page button.card.find-person.find-linked,
+body.r5-page form.card.find-near-box{
+  background:rgba(243,244,246,.30);border:1px solid rgba(15,23,42,.12);border-radius:4px;
+  box-shadow:0 1px 0 rgba(255,255,255,.45) inset
+}
+body.r5-page .find-yours{border-radius:4px}
+body.r5-page #find-city-go{
+  background:#e5e7eb;color:#111827;border:0;border-radius:4px;
+  box-shadow:0 0 0 1px #6b7280 inset,0 1px 0 rgba(255,255,255,.65) inset,0 1px 2px rgba(17,24,39,.16),0 3px 6px rgba(17,24,39,.10)
 }

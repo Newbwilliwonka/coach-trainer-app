@@ -224,6 +224,15 @@
     author = author || {};
     return '<span class="hub-by">' + faceHtml(author.name, author.avatarPath) + '<span class="name">' + nameHtml(author) + '</span>' + badgeHtml(author.role) + '</span>';
   }
+  // Settled profile block: tier under the name, avatar centered between the two lines.
+  function profileHeadHtml(author, when) {
+    author = author || {};
+    var h = '<span class="hub-head">' + faceHtml(author.name, author.avatarPath);
+    h += '<span class="grow"><span class="hub-head-line"><span class="name">' + nameHtml(author) + '</span>';
+    if (when) h += '<span class="mute hub-when">' + esc(when) + '</span>';
+    h += '</span><span class="hub-head-line hub-tier-line">' + profileTierHtml(author.role) + '</span></span></span>';
+    return h;
+  }
   function newId() {
     var c = (root && root.crypto) || (typeof crypto !== 'undefined' ? crypto : null);
     if (c && c.randomUUID) return c.randomUUID();
@@ -304,8 +313,7 @@
   function replyCardHtml(reply, editingId) {
     var author = authorOf(reply);
     var h = '<article class="card hub-reply" data-reply="' + esc(reply.id) + '">';
-    h += '<div class="row" style="width:100%;margin:0">' + bylineHtml(author);
-    h += '<span class="mute" style="margin-left:auto">' + esc(whenLabel(reply.createdAt)) + '</span></div>';
+    h += profileHeadHtml(author, whenLabel(reply.createdAt));
     if (editingId && editingId === reply.id) {
       h += '<label for="hub-reply-edit">Reply</label>';
       h += '<textarea id="hub-reply-edit" maxlength="' + REPLY_MAX + '" rows="4">' + esc(reply.body || '') + '</textarea>';
@@ -335,8 +343,7 @@
   function postHtml(post, replies, editingId) {
     var author = authorOf(post);
     var h = '<article class="card" id="hub-post">';
-    h += '<div class="row" style="width:100%;margin:0">' + bylineHtml(author);
-    h += '<span class="mute" style="margin-left:auto">' + esc(whenLabel(post.createdAt)) + '</span></div>';
+    h += profileHeadHtml(author, whenLabel(post.createdAt));
     h += '<h2 class="hub-title">' + esc(post.title || '') + '</h2>';
     h += '<p class="hub-body">' + esc(post.body || '') + '</p><div class="actions">';
     if (post.mine) {
@@ -450,14 +457,14 @@
     if (linked) {
       h += '<button type="button" class="card find-person find-linked" data-message="' + esc(row.id) + '">';
       h += '<span class="tag find-yours">Your trainer</span>';
-    h += bylineHtml(person);
+    h += profileHeadHtml(person);
     h += metaLine(row, near);
       h += '</button>';
       return h;
     }
     var state = row.request || 'none';
     h += '<article class="card find-person" data-trainer="' + esc(row.id) + '">';
-    h += bylineHtml(person);
+    h += profileHeadHtml(person);
     h += metaLine(row, near);
     if (state === 'open') {
       h += '<button type="button" class="pri" disabled>Requested</button>';
