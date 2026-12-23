@@ -193,7 +193,7 @@ async function openTier(browser, tier, existing) {
     assert.strictEqual(pill.text, '1', tier.membership);
     assert.strictEqual(await page.evaluate(function () {
       return document.body.innerText.indexOf('Pinned') !== -1;
-    }), false, tier.membership);
+    }), true, tier.membership);
 
     await page.click('#hub-list .hub-card[data-post="' + WELCOME + '"]');
     await page.waitForSelector('#hub-post');
@@ -211,6 +211,7 @@ async function openTier(browser, tier, existing) {
         && cards[0] === laterId
         && cards[1] === welcomeId
         && !document.querySelector('#hub-list .hub-card[data-post="' + welcomeId + '"] .request-count')
+        && !document.querySelector('#hub-list .hub-pin')
         && !document.querySelector('#hub-nav .request-count');
     }, {}, WELCOME, LATER);
     assert.strictEqual(opened.errors.length, 0, opened.errors.join('\n'));

@@ -3300,9 +3300,20 @@
     paintTrialBackground(on);
     syncR5Page();
   }
+  function r5Batch2Kind() {
+    var page = hashPage();
+    var parts = hashBody().split('/');
+    var playing = document.body.classList.contains('playing');
+    var bare = document.documentElement.classList.contains('wb-bare') || accessWaitOn;
+    if (playing || bare) return '';
+    if (page === 'messages') return parts[1] ? 'talk' : 'messages';
+    if (page === 'hub' && !parts[1]) return 'hub';
+    return '';
+  }
   function r5PageOn() {
     var page = hashPage();
-    return page === 'tracking' || page === 'history';
+    if (page === 'tracking' || page === 'history') return true;
+    return !!r5Batch2Kind();
   }
   var r5Watch = null;
   var r5PaintQueued = false;
@@ -3382,6 +3393,10 @@
     startR5Watch();
   }
   function syncR5Page() {
+    var kind = r5Batch2Kind();
+    document.body.classList.toggle('r5-messages', kind === 'messages');
+    document.body.classList.toggle('r5-talk', kind === 'talk');
+    document.body.classList.toggle('r5-hub', kind === 'hub');
     paintR5Background(r5PageOn());
   }
   function paintTrialBackground(on) {
