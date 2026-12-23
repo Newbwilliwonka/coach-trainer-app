@@ -165,7 +165,7 @@
   }
   var PROFILE_FULL = 'id,email,membership,intended_plan,display_name,city,state,online_only,bio,avatar_path';
   var PROFILE_BASE = 'id,email,membership,intended_plan';
-  var PROFILE_EXTRA = 'verified_until,access_approved,banned_at,listed,service_type,billing_status,stripe_customer_id,complimentary,beta_locked,plan_ended_at,cancel_at,trainer_left_grace_until,trial_ends_at,trial_rejected_at,had_trainer_tier';
+  var PROFILE_EXTRA = 'verified_until,banned_at,listed,service_type,billing_status,stripe_customer_id,complimentary,beta_locked,plan_ended_at,cancel_at,trainer_left_grace_until,trial_ends_at,trial_rejected_at,had_trainer_tier';
   var PROFILE_WIDE = PROFILE_FULL + ',' + PROFILE_EXTRA;
   function userOf(session) { return session && session.user ? session.user : null; }
   function profileColumnMissing(err) {
@@ -201,33 +201,16 @@
   function withAccess(c, userId, row) {
     if (!row || !userId) return Promise.resolve(row);
     var hadBanStatus = Object.prototype.hasOwnProperty.call(row, 'banned_at');
-    function readAccessOnly() {
-      return c.from('profiles').select('access_approved').eq('id', userId).maybeSingle().then(function (v) {
-        if (!v || v.error || !v.data || !Object.prototype.hasOwnProperty.call(v.data, 'access_approved')) {
-          row.access_approved = null;
-          return row;
-        }
-        row.access_approved = v.data.access_approved;
-        return row;
-      }, function () {
-        row.access_approved = null;
-        return row;
-      });
-    }
     // The ban status could not be confirmed. Never clear banned_at here.
     // If the row had no confirmed ban status, mark the check failed so the
     // client holds the account out until a clean read confirms it.
     function banUnconfirmed() {
-      return readAccessOnly().then(function (out) {
-        if (out && !hadBanStatus) out.ban_check_failed = true;
-        return out;
-      });
+      if (!hadBanStatus) row.ban_check_failed = true;
+      return Promise.resolve(row);
     }
-    return c.from('profiles').select('access_approved,banned_at').eq('id', userId).maybeSingle().then(function (v) {
+    return c.from('profiles').select('banned_at').eq('id', userId).maybeSingle().then(function (v) {
       if (!v || v.error || !v.data) return banUnconfirmed();
       if (!Object.prototype.hasOwnProperty.call(v.data, 'banned_at')) return banUnconfirmed();
-      if (!Object.prototype.hasOwnProperty.call(v.data, 'access_approved')) row.access_approved = null;
-      else row.access_approved = v.data.access_approved;
       row.banned_at = v.data.banned_at || null;
       row.ban_check_failed = false;
       return row;
@@ -438,7 +421,6 @@
   }
   function applyWide(data) {
     var row = withReady(data, true);
-    if (!Object.prototype.hasOwnProperty.call(row, 'access_approved')) row.access_approved = null;
     row.listed = !!data.listed;
     row.service_type = data.service_type || null;
     applyBilling(row, data);
@@ -452,25 +434,31 @@
     }
     return row;
   }
-  // The approval switch. While it is off nothing is added to the row, so the
-  // app keeps the access_approved gate. Once approval is removed the row gets
-  // approval_removed true and full_access from the server's rule.
+  // Full access comes from the server: admin, or not banned and a paid plan
+  // (including an active trial), complimentary, or Free Client by invite.
   function readAccessMode(c) {
-    if (!c || typeof c.rpc !== 'function') return Promise.resolve(null);
+    if (!c || typeof c.rpc !== 'function') return Promise.resolve({ failed: true });
     return Promise.resolve().then(function () { return c.rpc('account_access'); }).then(function (res) {
       var data = res && !res.error ? res.data : null;
-      if (!data || data.approval_removed !== true) return null;
-      return { approval_removed: true, full_access: data.full_access === true, can_join_free_client: data.can_join_free_client === true };
-    }, function () { return null; });
+      if (typeof data === 'string') {
+        try { data = JSON.parse(data); } catch (e) { data = null; }
+      }
+      if (!data || typeof data !== 'object') return { failed: true };
+      return { full_access: data.full_access === true, can_join_free_client: data.can_join_free_client === true };
+    }, function () { return { failed: true }; });
   }
   function withAccessMode(c, row) {
     if (!row) return Promise.resolve(row);
     return readAccessMode(c).then(function (mode) {
-      if (mode) {
-        row.approval_removed = true;
-        row.full_access = mode.full_access;
-        row.can_join_free_client = mode.can_join_free_client;
+      if (!mode || mode.failed) {
+        row.full_access = false;
+        row.can_join_free_client = false;
+        row.access_check_failed = true;
+        return row;
       }
+      row.full_access = mode.full_access;
+      row.can_join_free_client = mode.can_join_free_client;
+      row.access_check_failed = false;
       return row;
     });
   }
@@ -1483,7 +1471,10 @@
       });
     },
     accessMode: function () {
-      return db().then(function (c) { return readAccessMode(c); });
+      return db().then(function (c) { return readAccessMode(c); }).then(function (mode) {
+        if (!mode || mode.failed) return { full_access: false, can_join_free_client: false };
+        return mode;
+      });
     },
     // Create account: ask before any account exists. Resolves ok, notFound, used, canceled, expired, or cap.
     // If the live database does not have invite_check yet, or cannot be reached, it resolves ok and sign-up carries on as before.
@@ -1494,22 +1485,6 @@
         if (res.error || typeof res.data !== 'string') return 'ok';
         return res.data;
       }, function () { return 'ok'; });
-    },
-    accessAccounts: function () {
-      return db().then(function (c) {
-        return c.rpc('admin_access_accounts').order('created_at', { ascending: false });
-      }).then(function (res) {
-        if (res.error) throw accessError(res.error);
-        return res.data || [];
-      }, function (err) { throw accessError(err); });
-    },
-    setAccess: function (userId, approved) {
-      return db().then(function (c) {
-        return c.rpc('access_set', { p_user: userId, p_approved: !!approved });
-      }).then(function (res) {
-        if (res.error) throw accessError(res.error);
-        return true;
-      }, function (err) { throw accessError(err); });
     },
     hubPosts: function () {
       var cols = 'id,title,body,created_at,updated_at,activity_at,author_name,author_role,author_verified,author_avatar_path,reply_count,reported,mine';
@@ -2794,7 +2769,7 @@
       'You can only change your own circuit.',
       'You can only delete your own circuit.',
       'That circuit cannot be reassigned.',
-      'Your account is waiting for approval.',
+      'Choose a plan to continue.',
       'Name this circuit.',
       'That name is too long.',
       'Add a station.',
@@ -2833,7 +2808,7 @@
       'You can only change your own drill.',
       'You can only delete your own drill.',
       'That drill cannot be reassigned.',
-      'Your account is waiting for approval.',
+      'Choose a plan to continue.',
       'Name this drill.',
       'That name is too long.',
       'Choose yards and feet, or meters.',
@@ -2975,7 +2950,7 @@
     if (/not open/i.test(msg)) return new Error('That request is not open.');
     if (/already open/i.test(msg)) return new Error('A conversation is already open.');
     if (/no conversation to end/i.test(msg)) return new Error('There is no conversation to end.');
-    if (/waiting for approval/i.test(msg)) return new Error('Your account is waiting for approval.');
+    if (/choose a plan to continue/i.test(msg)) return new Error('Choose a plan to continue.');
     if (/read-only/i.test(msg)) return new Error('This conversation is read-only.');
     if (/choose a location/i.test(msg)) return new Error('Choose a location.');
     if (/only a trainer or master trainer can set a service location/i.test(msg)) return new Error('Only a Trainer or Master Trainer can set a service location.');
@@ -3061,15 +3036,6 @@
       return res.data;
     });
   }
-  function accessError(err) {
-    var msg = String((err && (err.message || err.details || err.hint || err.code)) || '');
-    if (/schema cache|could not find|does not exist|PGRST205|PGRST202|42P01|access_accounts|admin_access_accounts|access_set/i.test(msg)) {
-      return new Error('Access approval is not available yet. Apply the access SQL in the Supabase SQL editor.');
-    }
-    if (/only the admin/i.test(msg)) return new Error('Only the admin can change access.');
-    if (/waiting for approval/i.test(msg)) return new Error('Your account is waiting for approval.');
-    return new Error(msg || 'Could not update access.');
-  }
   function hubText(value) {
     var text = String(value == null ? '' : value);
     return text.indexOf('@') === -1 ? text : '';
@@ -3153,7 +3119,7 @@
     else if (/title is too long/i.test(msg)) friendly = 'That title is too long.';
     else if (/post is too long/i.test(msg)) friendly = 'That post is too long.';
     else if (/reply is too long/i.test(msg)) friendly = 'That reply is too long.';
-    else if (/waiting for approval/i.test(msg)) friendly = 'Your account is waiting for approval.';
+    else if (/choose a plan to continue/i.test(msg)) friendly = 'Choose a plan to continue.';
     else if (/only the admin/i.test(msg)) friendly = 'Only the admin can review a report.';
     else if (/only edit your own|only delete your own|only post as yourself|only reply as yourself|only report as yourself/i.test(msg)) {
       friendly = 'You can only change your own posts.';

@@ -327,7 +327,7 @@
   }
   function isWaiting(err) {
     return walkErrors(err, function (item) {
-      return trimMessage(item) === 'Your account is waiting for approval.';
+      return trimMessage(item) === 'Choose a plan to continue.';
     });
   }
   function outcomeOf(err) {
@@ -352,7 +352,7 @@
   }
   // 'terminal' drops both copies. Anything else, including a 5xx, a dropped
   // network, and an unknown message, is tried again on the next signed-in page.
-  // Waiting for approval keeps the code and is also tried again later.
+  // Choose a plan keeps the code and is also tried again later.
   function inviteFailureKind(err) {
     if (isPermanent(err)) return 'terminal';
     return 'retry';

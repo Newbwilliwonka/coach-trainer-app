@@ -1256,20 +1256,9 @@ assert.ok(privacy.indexOf('private custom exercise image storage') !== -1);
   }, M.STORAGE_KEY);
   await page8.goto(URL + '#/workouts');
   await page8.reload();
-  await page8.waitForSelector('[data-a=new]');
-  await page8.click('[data-a=new]');
-  await page8.waitForSelector('[data-a=add]');
-  await page8.click('[data-a=add]');
-  await page8.waitForSelector('[data-b=name]');
-  await page8.click('[data-seg=source][data-v=custom]');
-  await page8.waitForSelector('#ex-photo');
-  await page8.type('[data-b=name]', 'Intended only');
-  await (await page8.$('#ex-photo')).uploadFile(fileA);
-  await page8.waitForSelector('.media img');
-  await wait(600);
-  await page8.click('[data-a=save]');
-  await page8.waitForSelector('[data-a=add]');
-  await wait(400);
+  await page8.waitForFunction(function () {
+    return location.hash.indexOf('#/subscriptions') === 0 && !document.querySelector('[data-a=new]');
+  });
   assert.strictEqual(await page8.evaluate(function () { return window.__uploads || 0; }), 0, 'intended_plan alone does not upload');
 
   assert.deepStrictEqual(errors, []);

@@ -91,7 +91,7 @@ async function openTier(browser, membership, extra) {
   }, M.STORAGE_KEY, JSON.stringify(seeded));
   await page.goto(URL + '#/workouts');
   await page.waitForFunction(function () {
-    return document.getElementById('saved-workouts-label') || document.getElementById('access-wait') || document.getElementById('level-note');
+    return document.getElementById('saved-workouts-label') || document.getElementById('access-wait') || document.getElementById('level-note') || document.getElementById('level-lock');
   });
   page.__errors = errors;
   return page;
@@ -142,8 +142,8 @@ async function tapYard(page, x, y) {
   await trainer.screenshot({ path: path.join(OUT, 'setup-trainer-upgrade-390.png') });
   await trainer.close();
 
-  const waiting = await openTier(browser, 'master_trainer', { access_approved: false });
-  await waiting.waitForSelector('#access-wait');
+  const waiting = await openTier(browser, 'none', { intended_plan: 'master_trainer', full_access: false });
+  await waiting.waitForFunction(function () { return location.hash.indexOf('#/subscriptions') === 0 && !document.getElementById('access-wait'); });
   assert.strictEqual(await waiting.$('#drill-name'), null);
   assert.strictEqual(await waiting.$('#speed-skills-open'), null);
   await waiting.screenshot({ path: path.join(OUT, 'setup-waiting-390.png') });

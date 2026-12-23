@@ -31,16 +31,10 @@ const authed = withSupabase({ auth: 'user', cors: 'disabled' }, async (req, ctx)
         testMode: env.testMode,
         userId: userId,
         db: {
-          approvalRemoved: async function () {
-            // public.approval_removed() is false until the approval switch is turned on.
-            const { data, error } = await ctx.supabaseAdmin.rpc('approval_removed')
-            if (error) return false
-            return data === true
-          },
           loadProfile: async function (id: string) {
             const { data, error } = await ctx.supabaseAdmin
               .from('profiles')
-              .select('stripe_customer_id, access_approved, banned_at')
+              .select('stripe_customer_id, banned_at')
               .eq('id', id)
               .maybeSingle()
             if (error) throw new BillingError('The billing page could not be opened.', 500)

@@ -587,7 +587,7 @@
   function takeInviteNotice() { var n = pendingInviteNotice; pendingInviteNotice = null; return n; }
   function inviteWaiting(err) {
     var msg = String(err && err.message || '').replace(/^\s+|\s+$/g, '');
-    return msg === 'Your account is waiting for approval.';
+    return msg === 'Choose a plan to continue.';
   }
   function inviteMessage(err) {
     return String(err && err.message || '').replace(/^\s+|\s+$/g, '');
@@ -603,15 +603,11 @@
     var prior = cachedProfile;
     if (prior) Object.keys(prior).forEach(function (key) { next[key] = prior[key]; });
     next.membership = res.membership;
-    // A redeem result has no approval flag. Keep a flag already loaded.
-    // Never write undefined over it. With no loaded flag, the account is not approved.
-    if (prior && Object.prototype.hasOwnProperty.call(prior, 'access_approved')) next.access_approved = prior.access_approved;
-    else next.access_approved = false;
     // Keep a loaded ban flag if the redeem result does not carry one.
     if (prior && Object.prototype.hasOwnProperty.call(prior, 'banned_at') && !Object.prototype.hasOwnProperty.call(next, 'banned_at')) next.banned_at = prior.banned_at;
-    // Approval removed: a valid invite makes a Free Client with full access.
+    // A valid invite makes a Free Client with full access.
     // The next profile read confirms it from the server.
-    if (prior && prior.approval_removed === true && res.membership === 'free_client') next.full_access = true;
+    if (res.membership === 'free_client') next.full_access = true;
     cachedProfile = next;
   }
   var inviteRedeemFlight = null, inviteSettled = '', inviteTriedRoute = -1, inviteTriedCode = '';
@@ -1825,7 +1821,7 @@
       Promise.resolve(profileP).then(function (profile) {
         if (!onAuthPage()) return;
         if (trialPick) {
-          if (profile && (profile.banned_at || profile.ban_check_failed === true || (profile.approval_removed !== true && profile.access_approved !== true))) return go('#/account');
+          if (profile && (profile.banned_at || profile.ban_check_failed === true || profile.access_check_failed === true)) return go('#/account');
           startPickedTrialCheckout(trialPick);
           return;
         }
@@ -1833,7 +1829,7 @@
           clearPlanPick();
           return go('#/subscriptions');
         }
-        if (profile && (profile.banned_at || profile.ban_check_failed === true || (profile.approval_removed !== true && profile.access_approved !== true))) return go('#/account');
+        if (profile && (profile.banned_at || profile.ban_check_failed === true || profile.access_check_failed === true)) return go('#/account');
         startPickedCheckout(pick);
       }, function () {
         if (!onAuthPage()) return;
@@ -2413,13 +2409,32 @@
     // styling; a confirmation return to Sign in picks it up).
     syncChrome();
   }
-  // A plan the person can use. Once approval is removed (approval_removed on
-  // the profile), someone without full access is treated like an account with
-  // no plan: Subscriptions and Sign out only. While approval is on, this is
-  // exactly WBMembership.hasDesignated.
+  // A plan the person can use. Someone without full access is treated like an
+  // account with no plan: Subscriptions and Sign out only.
+  function trialStillOpen(profile) {
+    if (!profile || profile.billing_status !== 'trialing') return false;
+    if (!profile.trial_ends_at) return true;
+    var ends = Date.parse(profile.trial_ends_at);
+    return isFinite(ends) && ends > Date.now();
+  }
+  function clientFullAccess(profile) {
+    if (!profile) return false;
+    if (profile.complimentary === true) return true;
+    if (profile.membership === 'free_client') return true;
+    var t = window.WBMembership && WBMembership.tier(profile.membership);
+    if (!t || !t.paysInApp) return false;
+    if (profile.billing_status === 'past_due' || profile.billing_status === 'unpaid' || profile.billing_status === 'canceled') return false;
+    if (profile.billing_status === 'trialing') return trialStillOpen(profile);
+    return true;
+  }
   function designated(profile) {
-    if (!WBMembership.hasDesignated(profile)) return false;
-    return !(profile && profile.approval_removed === true && profile.full_access !== true);
+    if (!profile) return false;
+    var email = profile.email;
+    if (window.WBProfile && WBProfile.isAdminEmail(email)) return true;
+    if (profile.banned_at) return false;
+    if (profile.full_access === true) return true;
+    if (profile.full_access === false) return false;
+    return clientFullAccess(profile);
   }
   function accessApproved(profile, session) {
     var email = session && session.user && session.user.email;
@@ -2427,33 +2442,22 @@
     if (window.WBProfile && WBProfile.isAdminEmail(email)) return true;
     // No profile yet: the gate still sends them to Subscriptions.
     if (!profile) return true;
-    // A banned account is held out even when approved or approval is removed.
+    // A banned account is held out.
     if (profile.banned_at) return false;
-    // Ban status could not be confirmed: hold out until a clean read.
-    if (profile.ban_check_failed === true) return false;
-    // Approval removed: nobody waits for approval. designated() decides.
-    if (profile.approval_removed === true) return true;
-    if (profile.access_approved === false) return false;
-    if (profile.access_approved === true) return true;
-    // A redeem cache is only a plan. A missing flag there is not approval.
-    // A loaded profile with an explicit null still means the access column
-    // is not on this database, so people are not locked out before that SQL.
-    if (profile.access_approved == null && !profile.id && !profile.email && !Object.prototype.hasOwnProperty.call(profile, 'intended_plan')) return false;
+    // Ban or access status could not be confirmed: hold out until a clean read.
+    if (profile.ban_check_failed === true || profile.access_check_failed === true) return false;
     return true;
   }
   function renderAccessWait(profile) {
     accessWaitOn = true;
     var banned = !!(profile && profile.banned_at);
-    var unverified = !banned && !!(profile && profile.ban_check_failed === true);
-    titleEl.textContent = banned ? 'Account banned' : (unverified ? 'Could not verify account status' : 'Waiting for access');
+    titleEl.textContent = banned ? 'Account banned' : 'Could not verify account status';
     backBtn.hidden = true;
     showHeaderSignIn(false);
     if (banned) {
       app.innerHTML = '<div class="gate" id="access-wait"><h2>Account banned</h2><p class="lede">This account has been permanently banned from Coach Trainer App. If you believe this was a mistake, email <a href="mailto:support@coachtrainerapp.com">support@coachtrainerapp.com</a>.</p><button type="button" class="pri" id="access-signout" style="width:100%">Sign out</button></div>';
-    } else if (unverified) {
-      app.innerHTML = '<div class="gate" id="access-wait"><h2>Could not verify account status</h2><p class="lede">Please refresh the page or sign out and sign back in.</p><button type="button" class="pri" id="access-signout" style="width:100%">Sign out</button></div>';
     } else {
-      app.innerHTML = '<div class="gate" id="access-wait"><h2>Waiting for access</h2><p class="lede">Your account is waiting for approval.</p><button type="button" class="pri" id="access-signout" style="width:100%">Sign out</button></div>';
+      app.innerHTML = '<div class="gate" id="access-wait"><h2>Could not verify account status</h2><p class="lede">Please refresh the page or sign out and sign back in.</p><button type="button" class="pri" id="access-signout" style="width:100%">Sign out</button></div>';
     }
     syncChrome();
     app.onclick = function (e) {
@@ -4846,7 +4850,7 @@
       releaseInvite(code);
       return WBAuth.profile();
     }).then(function (fresh) {
-      if (fresh && fresh.approval_removed === true && fresh.membership === 'none' && fresh.can_join_free_client === true && WBAuth.joinAsFreeClient) {
+      if (fresh && fresh.membership === 'none' && fresh.can_join_free_client === true && WBAuth.joinAsFreeClient) {
         return Promise.resolve(WBAuth.joinAsFreeClient()).then(function () { return WBAuth.profile(); });
       }
       return fresh;
@@ -7321,31 +7325,17 @@
     badge.textContent = String(count);
     badge.setAttribute('aria-label', count === 1 ? '1 pending' : (count + ' pending'));
   }
-  // null while approval is on (or the switch cannot be read).
-  function adminAccessMode() {
-    if (!WBAuth.accessMode) return Promise.resolve(null);
-    return Promise.resolve().then(function () { return WBAuth.accessMode(); }).then(function (mode) { return mode; }, function () { return null; });
-  }
-  function pendingTotal(queue, accounts) {
-    var n = Array.isArray(queue) ? queue.length : 0;
-    (Array.isArray(accounts) ? accounts : []).forEach(function (row) {
-      if (row && row.approved === false) n += 1;
-    });
-    return n;
+  function pendingTotal(queue) {
+    return Array.isArray(queue) ? queue.length : 0;
   }
   function loadPendingCount() {
     var token = routeToken;
     var queueP = WBAuth.verificationQueue ? Promise.resolve().then(function () { return WBAuth.verificationQueue(); }) : Promise.resolve([]);
-    var accessP = WBAuth.accessAccounts ? Promise.resolve().then(function () { return WBAuth.accessAccounts(); }) : Promise.resolve([]);
     Promise.all([
-      queueP.then(function (rows) { return rows; }, function () { return []; }),
-      accessP.then(function (rows) { return rows; }, function () { return []; }),
-      adminAccessMode()
+      queueP.then(function (rows) { return rows; }, function () { return []; })
     ]).then(function (pair) {
-      // Approval removed: no one is waiting, so no approval count.
-      if (pair[2] && pair[2].approval_removed === true) pair[1] = [];
       if (token !== routeToken || hashPage() !== 'account') return;
-      var base = pendingTotal(pair[0], pair[1]);
+      var base = pendingTotal(pair[0]);
       paintPendingCount(base);
       if (!WBAuth.hubReports) return;
       Promise.resolve().then(function () { return WBAuth.hubReports(); }).then(function (rows) {
@@ -7972,17 +7962,11 @@
       var queueP = WBAuth.verificationQueue
         ? Promise.resolve().then(function () { return WBAuth.verificationQueue(); })
         : Promise.resolve(null);
-      var accessP = WBAuth.accessAccounts
-        ? Promise.resolve().then(function () { return WBAuth.accessAccounts(); })
-        : Promise.resolve(null);
       Promise.all([
-        queueP.then(function (rows) { return rows; }, function (err) { return { __err: err }; }),
-        accessP.then(function (rows) { return rows; }, function (err) { return { __err: err }; }),
-        adminAccessMode()
+        queueP.then(function (rows) { return rows; }, function (err) { return { __err: err }; })
       ]).then(function (pair) {
         if (hashPage() !== 'admin' || location.hash !== requested) return;
-        // Approval removed: the approval list and tool are hidden.
-        drawAdmin(pair[0], pair[2] && pair[2].approval_removed === true ? { __removed: true } : pair[1]);
+        drawAdmin(pair[0]);
         if (window.WBFeedback) WBFeedback.loadAdmin();
         if (!WBAuth.hubReports) return paintHubReports(null);
         Promise.resolve().then(function () { return WBAuth.hubReports(); }).then(function (rows) {
@@ -7996,28 +7980,6 @@
     }).catch(function () {
       if (hashPage() === 'admin') go('#/signin');
     });
-  }
-  function accessCards(rows, waiting) {
-    var list = byNewest(rows).filter(function (row) {
-      return waiting ? row && row.approved === false : row && row.approved !== false;
-    });
-    if (!list.length) {
-      return '<div class="empty" id="' + (waiting ? 'access-waiting-empty' : 'access-approved-empty') + '">' +
-        (waiting ? 'No accounts are waiting.' : 'No approved accounts.') + '</div>';
-    }
-    var h = '';
-    list.forEach(function (row) {
-      var id = row.id;
-      var name = row.display_name || 'No name yet';
-      h += '<article class="card" data-account="' + esc(id) + '">';
-      h += '<div class="name">' + esc(name) + '</div>';
-      h += '<p class="mute">' + esc(row.email || '') + '</p>';
-      h += '<div class="actions admin-halves">';
-      if (waiting) h += '<button type="button" class="pri sm" data-access="approve" data-id="' + esc(id) + '">Approve</button>';
-      h += '<button type="button" class="sm danger" data-access="remove" data-id="' + esc(id) + '">Remove access</button>';
-      h += '</div></article>';
-    });
-    return h;
   }
   function verificationCards(rows) {
     var h = '<div id="verify-queue">';
@@ -8041,24 +8003,10 @@
     h += '</div>';
     return h;
   }
-  function drawAdmin(queue, accounts) {
+  function drawAdmin(queue) {
     var queueRows = Array.isArray(queue) ? queue : [];
-    var accountRows = Array.isArray(accounts) ? accounts : [];
     var h = '<div class="admin-page">';
     h += '<section id="beta-pricing-section"><div class="sec">Beta pricing</div><div id="beta-pricing-body"><p class="mute" id="beta-pricing-loading">Loading…</p></div></section>';
-    // Approval removed: no approval list and no approve or remove buttons.
-    if (!(accounts && accounts.__removed)) {
-      h += '<section id="access-section">';
-      if (accounts && accounts.__err) {
-        h += '<div class="errs" id="access-admin-error">' + esc((accounts.__err && accounts.__err.message) || 'Could not load accounts.') + '</div>';
-      } else if (accounts == null) {
-        h += '<div class="card" id="access-unavailable"><div class="name">Not available yet</div><p class="mute">Access approval is not available yet. Apply the access SQL in the Supabase SQL editor.</p></div>';
-      } else {
-        h += '<div class="sec">Access · Waiting for approval</div><div id="access-waiting">' + accessCards(accountRows, true) + '</div>';
-        h += '<div class="sec">Access · Approved</div><div id="access-approved">' + accessCards(accountRows, false) + '</div>';
-      }
-      h += '</section>';
-    }
     h += '<section id="verifications-section"><div class="sec">Verifications</div>';
     if (!WBAuth.verificationQueue || queue == null) {
       h += '<div class="card" id="verify-wait"><div class="name">Not available yet</div><p class="mute">Verification is not available yet. Apply the verification SQL in the Supabase SQL editor.</p></div>';
@@ -8081,12 +8029,6 @@
       if (betaBtn && !betaBtn.disabled) return onBetaClick(betaBtn);
       if (window.WBFeedback && WBFeedback.onAdminClick(e)) return;
       if (onModerationClick(e)) return;
-      var accessBtn = e.target.closest('[data-access]');
-      if (accessBtn && !accessBtn.disabled) {
-        var accessId = accessBtn.getAttribute('data-id');
-        var turnOn = accessBtn.getAttribute('data-access') === 'approve';
-        return setAccountAccess(accessId, turnOn);
-      }
       var btn = e.target.closest('[data-verify]');
       if (btn && !btn.disabled) {
         var id = btn.getAttribute('data-id');
@@ -8297,17 +8239,6 @@
         app.insertAdjacentHTML('afterbegin', '<div class="errs">' + esc((err && err.message) || 'Could not delete that.') + '</div>');
       });
     }
-  }
-  function setAccountAccess(id, approved) {
-    if (!WBAuth.setAccess || !id) return;
-    var buttons = app.querySelectorAll('[data-access]');
-    Array.prototype.forEach.call(buttons, function (b) { b.disabled = true; });
-    WBAuth.setAccess(id, approved).then(function () {
-      renderAdmin();
-    }, function (err) {
-      Array.prototype.forEach.call(buttons, function (b) { b.disabled = false; });
-      app.insertAdjacentHTML('afterbegin', '<div class="errs">' + esc((err && err.message) || 'Could not update access.') + '</div>');
-    });
   }
   function reviewVerification(id, status, note) {
     if (!WBAuth.reviewVerification) return;

@@ -167,7 +167,7 @@ const ART = '/opt/cursor/artifacts';
       };
       api.redeemInvite = function (code) {
         window.__redeemed = (window.__redeemed || 0) + 1;
-        window.__profile = Object.assign({}, window.__profile, { membership: 'free_client', access_approved: false });
+        window.__profile = Object.assign({}, window.__profile, { membership: 'free_client', full_access: true });
         return Promise.resolve({ membership: 'free_client', message: 'You are connected as a Free Client.' });
       };
       api.forgetInviteCode = function () {
@@ -211,11 +211,13 @@ const ART = '/opt/cursor/artifacts';
     window.__profile.display_name = 'Late';
     location.hash = '#/?named=1';
   });
-  await waiting.waitForSelector('#access-wait');
-  assert.strictEqual(await waiting.evaluate(function () { return document.getElementById('title').textContent; }), 'Waiting for access');
+  await waiting.waitForFunction(function () {
+    return location.hash.indexOf('#/account') === 0 && !document.getElementById('access-wait');
+  });
+  assert.strictEqual(await waiting.evaluate(function () { return document.body.innerText.indexOf('Waiting for access') !== -1; }), false);
   assert.strictEqual(await waiting.$('#profile-sheet'), null);
   await waiting.evaluate(function () {
-    window.__profile.access_approved = true;
+    window.__profile.full_access = true;
     location.hash = '#/account?approved=1';
   });
   await waiting.waitForFunction(function () {
@@ -438,7 +440,7 @@ const ART = '/opt/cursor/artifacts';
     });
   });
   await kept.goto(URL + '#/workouts', { waitUntil: 'networkidle0' });
-  await kept.waitForSelector('#access-wait');
+  await kept.waitForFunction(function () { return location.hash.indexOf('#/subscriptions') === 0 && !document.getElementById('access-wait'); });
   await kept.evaluate(function () {
     window.__failProfile = true;
     sessionStorage.setItem('wb.invite', 'ABCD2345');
@@ -446,11 +448,11 @@ const ART = '/opt/cursor/artifacts';
     location.hash = '#/?keep-flag=1';
   });
   await kept.waitForFunction(function () {
-    return window.__redeemed === 1 && document.getElementById('access-wait') && !document.querySelector('[data-a=new]');
+    return window.__redeemed === 1 && !document.getElementById('access-wait') && !document.querySelector('[data-a=new]');
   });
   await kept.evaluate(function () {
     window.__failProfile = false;
-    window.__profile.access_approved = true;
+    window.__profile.full_access = true;
     window.__profile.membership = 'free_client';
     sessionStorage.removeItem('wb.invite');
     location.hash = '#/workouts?approved-flag=1';
@@ -587,7 +589,7 @@ const ART = '/opt/cursor/artifacts';
       api.roster = function () { return Promise.resolve({ role: null, clients: [], invites: [] }); };
       api.redeemInvite = function () {
         window.__redeemed = (window.__redeemed || 0) + 1;
-        return Promise.reject(new Error('Your account is waiting for approval.'));
+        return Promise.reject(new Error('Choose a plan to continue.'));
       };
       api.forgetInviteCode = function () { return Promise.resolve(false); };
       api.signOut = function () {
@@ -603,7 +605,7 @@ const ART = '/opt/cursor/artifacts';
     });
   });
   await heldOut.goto(URL + '#/workouts', { waitUntil: 'networkidle0' });
-  await heldOut.waitForSelector('#access-wait');
+  await heldOut.waitForFunction(function () { return location.hash.indexOf('#/subscriptions') === 0 && !document.getElementById('access-wait'); });
   await heldOut.evaluate(function () {
     sessionStorage.setItem('wb.invite', 'ABCD2345');
     sessionStorage.setItem('wb.inviteUser', 'first-user');
@@ -611,11 +613,12 @@ const ART = '/opt/cursor/artifacts';
     location.hash = '#/account?held=1';
   });
   await heldOut.waitForFunction(function () {
-    return document.getElementById('access-wait')
+    return location.hash.indexOf('#/subscriptions') === 0
+      && !document.getElementById('access-wait')
       && window.__redeemed === 1
       && sessionStorage.getItem('wb.invite') === 'ABCD2345';
   });
-  await heldOut.click('#access-signout');
+  await heldOut.click('#level-signout');
   await heldOut.waitForFunction(function () {
     return location.hash === '#/signin'
       && sessionStorage.getItem('wb.testSignedOut') === '1'

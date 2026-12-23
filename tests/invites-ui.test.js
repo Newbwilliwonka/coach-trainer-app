@@ -43,10 +43,10 @@ const URL = process.argv[2] || 'http://127.0.0.1:8787/';
         var book = window.WBInvites.createBook(saved || {
           me: 't1', signedIn: true,
           users: {
-            t1: { id: 't1', email: 'coach@example.com', membership: 'none', intended_plan: 'trainer' },
-            n1: { id: 'n1', email: 'new@example.com', membership: 'none', intended_plan: null },
-            e1: { id: 'e1', email: 'fan@example.com', membership: 'none', intended_plan: 'enthusiast' },
-            t2: { id: 't2', email: 'other@example.com', membership: 'none', intended_plan: 'master_trainer' }
+            t1: { id: 't1', email: 'coach@example.com', membership: 'trainer', intended_plan: 'trainer', display_name: 'Coach' },
+            n1: { id: 'n1', email: 'new@example.com', membership: 'none', intended_plan: null, display_name: 'New' },
+            e1: { id: 'e1', email: 'fan@example.com', membership: 'enthusiast', intended_plan: 'enthusiast', display_name: 'Fan' },
+            t2: { id: 't2', email: 'other@example.com', membership: 'master_trainer', intended_plan: 'master_trainer', display_name: 'Master' }
           }
         });
         if (saved && saved.now != null) book.setNow(saved.now);
@@ -142,7 +142,7 @@ const URL = process.argv[2] || 'http://127.0.0.1:8787/';
   await p.click('[data-invite=redeem]');
   await p.waitForFunction(() => document.body.innerText.includes('Your Enthusiast plan is unchanged'));
   assert.strictEqual(await p.evaluate(() => window.__inviteBook.state.users.e1.intended_plan), 'enthusiast');
-  assert.strictEqual(await p.evaluate(() => window.__inviteBook.state.users.e1.membership), 'none');
+  assert.strictEqual(await p.evaluate(() => window.__inviteBook.state.users.e1.membership), 'enthusiast');
 
   await p.evaluate(() => {
     var d = JSON.parse(localStorage.getItem('wb.data.v1'));

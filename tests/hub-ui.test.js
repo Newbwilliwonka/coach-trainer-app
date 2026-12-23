@@ -81,7 +81,7 @@ const ART = '/opt/cursor/artifacts';
     people[A] = { name: 'Kinisi', role: 'Trainer', verified: false };
     function me() {
       if (window.__mode === 'client') return { id: C, email: 'ada@example.com', membership: 'free_client', name: 'Ada Lee' };
-      if (window.__mode === 'waiting') return { id: '55555555-5555-4555-8555-555555555555', email: 'pat@example.com', membership: 'none', name: 'Pat Lee', approved: false };
+      if (window.__mode === 'waiting') return { id: '55555555-5555-4555-8555-555555555555', email: 'pat@example.com', membership: 'none', name: 'Pat Lee', approved: false, full_access: false };
       if (window.__mode === 'admin') return { id: A, email: 'kinisiathletics@gmail.com', membership: 'trainer', name: 'Kinisi' };
       return { id: T, email: 'coach@example.com', membership: 'master_trainer', name: 'Coach Kim' };
     }
@@ -156,7 +156,7 @@ const ART = '/opt/cursor/artifacts';
           membership: who.membership,
           intended_plan: who.membership === 'none' ? null : who.membership,
           display_name: who.name,
-          access_approved: who.approved !== false,
+          full_access: who.full_access !== false && who.membership !== 'none',
           profileReady: true,
           online_only: true
         });
@@ -546,25 +546,19 @@ const ART = '/opt/cursor/artifacts';
   assert.ok(client.text.indexOf('Saturday strength block') !== -1);
 
   await p.evaluate(function () { window.__mode = 'waiting'; location.hash = '#/subscriptions'; });
-  await p.waitForSelector('#access-wait');
+  await p.waitForFunction(function () { return location.hash.indexOf('#/subscriptions') === 0 && document.getElementById('level-lock') && !document.getElementById('access-wait'); });
   await p.evaluate(function () { location.hash = '#/hub'; });
-  await p.waitForSelector('#access-wait');
+  await p.waitForFunction(function () { return location.hash.indexOf('#/subscriptions') === 0 && document.getElementById('level-lock'); });
   assert.strictEqual(await p.$('#hub-list'), null);
   assert.strictEqual(await p.$eval('#nav-links', function (el) { return el.hidden; }), true);
   await p.evaluate(function () { location.hash = '#/hub/new'; });
   await p.waitForFunction(function () {
-    return location.hash === '#/hub/new' && document.getElementById('access-wait');
+    return location.hash.indexOf('#/subscriptions') === 0 && document.getElementById('level-lock') && !document.getElementById('access-wait');
   });
-  assert.strictEqual(await p.evaluate(function () {
-    return document.body.classList.contains('r5-page') && document.body.classList.contains('r5-wait') && !!document.getElementById('r5-bg');
-  }), true);
   await p.evaluate(function () { location.hash = '#/hub/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2'; });
   await p.waitForFunction(function () {
-    return location.hash === '#/hub/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2' && document.getElementById('access-wait');
+    return location.hash.indexOf('#/subscriptions') === 0 && document.getElementById('level-lock') && !document.getElementById('access-wait');
   });
-  assert.strictEqual(await p.evaluate(function () {
-    return document.body.classList.contains('r5-page') && document.body.classList.contains('r5-wait') && !!document.getElementById('r5-bg');
-  }), true);
 
   await p.evaluate(function () {
     var toast = document.getElementById('toast');

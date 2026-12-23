@@ -26,7 +26,7 @@ const URL = process.argv[2] || 'http://127.0.0.1:8787/';
     var gate = {};
     gate.p = new Promise(function (resolve, reject) { gate.resolve = resolve; gate.reject = reject; });
     window.WBAuth.signIn = function () { return gate.p; };
-    window.WBAuth.profile = function () { return Promise.resolve({ membership: 'none', intended_plan: 'enthusiast' }); };
+    window.WBAuth.profile = function () { return Promise.resolve({ membership: 'trainer', intended_plan: 'trainer' }); };
     window.__gate = gate;
   });
   await p.type('#acct-email', 'ada@example.com');
@@ -70,7 +70,7 @@ const URL = process.argv[2] || 'http://127.0.0.1:8787/';
   await p.click('[data-plan=enthusiast]');
   await p.evaluate(() => {
     window.WBAuth.session = function () { return Promise.resolve({ user: { id: 'u', email: 'HempleD@gmail.com' } }); };
-    window.WBAuth.profile = function () { return Promise.resolve({ membership: 'none', intended_plan: 'trainer' }); };
+    window.WBAuth.profile = function () { return Promise.resolve({ membership: 'trainer', intended_plan: 'trainer' }); };
     location.hash = '#/workouts';
   });
   await p.waitForSelector('[data-a=new]');
@@ -143,7 +143,7 @@ const URL = process.argv[2] || 'http://127.0.0.1:8787/';
   p.on('dialog', d => d.accept('Lane'));
   await p.evaluate(() => {
     window.WBAuth.signIn = function () { return Promise.resolve({}); };
-    window.WBAuth.profile = function () { return Promise.resolve({ membership: 'none', intended_plan: 'trainer' }); };
+    window.WBAuth.profile = function () { return Promise.resolve({ membership: 'trainer', intended_plan: 'trainer', display_name: 'Lane' }); };
     window.WBAuth.session = function () { return Promise.resolve({ user: { id: 'u', email: '  Hempled@gmail.com ' } }); };
     location.hash = '#/signin';
   });
