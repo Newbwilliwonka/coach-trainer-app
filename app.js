@@ -224,7 +224,6 @@
   }
   function rememberTrialPick(id) {
     if (id !== 'trainer' && id !== 'master_trainer') return;
-    rememberPlanPick(id);
     trialStoreSet(TRIAL_PICK_KEY, id);
     rememberTrialFlow();
   }
@@ -328,7 +327,9 @@
   function planPick() {
     var fromHash = hashParam('plan');
     if (fromHash && window.WBMembership && WBMembership.canSelectIntended(fromHash)) {
-      rememberPlanPick(fromHash);
+      // Trial URLs keep the plan on wb.trial.pick. A later regular sign-in
+      // must not treat that leftover as a paid checkout selection.
+      if (!trialUrlOn() && trialStoreGet(TRIAL_FLOW_KEY) !== '1') rememberPlanPick(fromHash);
       return fromHash;
     }
     var stored = '';
@@ -390,8 +391,41 @@
   var pendingTrialSuccess = false;
   var trialWatchTimer = 0;
   var repeatTrialOn = false;
+  var TRIAL_RETURN_KEY = 'wb.trial.return';
+  function rememberTrialReturn() {
+    pendingTrialSuccess = true;
+    try { sessionStorage.setItem(TRIAL_RETURN_KEY, '1'); } catch (e) {}
+  }
+  function clearTrialReturn() {
+    pendingTrialSuccess = false;
+    try { sessionStorage.removeItem(TRIAL_RETURN_KEY); } catch (e) {}
+  }
+  function restoreTrialReturn() {
+    if (pendingTrialSuccess) return;
+    try {
+      if (sessionStorage.getItem(TRIAL_RETURN_KEY) === '1') pendingTrialSuccess = true;
+    } catch (e) {}
+  }
   function trialReturnWanted() {
+    restoreTrialReturn();
     return hashParam('trial') === '1' || pendingTrialSuccess;
+  }
+  function trialActivationPending(profile) {
+    restoreTrialReturn();
+    var returning = pendingTrialSuccess || (hashParam('checkout') === 'success' && hashParam('trial') === '1');
+    if (!returning) return false;
+    if (profile && trialReturnSettled(profile)) {
+      clearTrialReturn();
+      return false;
+    }
+    return true;
+  }
+  function trialUpgradeHidden() {
+    if (trialPickerWanted()) return true;
+    if (trialActivationPending(cachedProfile)) return true;
+    if (!signedInNow) return false;
+    if (cachedProfile && trialMembershipSettled(cachedProfile)) return false;
+    return trialUrlOn() || trialStoreGet(TRIAL_FLOW_KEY) === '1';
   }
   function trialReturnSettled(profile) {
     if (!profile) return false;
@@ -410,10 +444,10 @@
       pendingCheckoutSuccess = false;
       if (page === 'account' && trialReturnWanted()) {
         if (trialReturnSettled(profile)) {
-          pendingTrialSuccess = false;
+          clearTrialReturn();
           return '';
         }
-        pendingTrialSuccess = true;
+        rememberTrialReturn();
         return 'Your 2-week free trial is activating.';
       }
       return 'Payment received, your plan is activating.';
@@ -1898,6 +1932,7 @@
       if (!session) return goSignedOutHome();
       WBAuth.profile().then(function (profile) {
         if (hashPage() !== from) return;
+        if (trialActivationPending(profile)) return go('#/account');
         if (shouldOpenTrialPicker(session, profile)) return goTrialPicker();
         go(designated(profile) ? '#/account' : '#/subscriptions');
       }).catch(function () { if (hashPage() === from) go('#/subscriptions'); });
@@ -1982,7 +2017,7 @@
       if (!checkoutStillHere()) return;
       if (out && out.started === true) {
         clearTrialPick();
-        pendingTrialSuccess = true;
+        rememberTrialReturn();
         var read = WBAuth.profile ? WBAuth.profile() : Promise.resolve(null);
         return Promise.resolve(read).then(function (fresh) {
           if (fresh) noteProfile(fresh);
@@ -2632,8 +2667,13 @@
         var adminMail = (session && session.user && session.user.email) || (profile && profile.email);
         if (page === 'admin' && window.WBProfile && WBProfile.isAdminEmail(adminMail)) return renderAdmin();
         var checkoutReturn = hashParam('checkout') === 'success' && (page === 'account' || page === 'subscriptions');
-        if (!checkoutReturn && shouldOpenTrialPicker(session, profile)) return goTrialPicker();
-        if (gate.known && !designated(profile) && !checkoutReturn) return go('#/subscriptions');
+        var trialActivating = trialActivationPending(profile);
+        if (trialActivating) {
+          if (!ownAccountPage()) return go('#/account');
+        } else {
+          if (!checkoutReturn && shouldOpenTrialPicker(session, profile)) return goTrialPicker();
+          if (gate.known && !designated(profile) && !checkoutReturn) return go('#/subscriptions');
+        }
         if (page === 'admin') return renderAdmin();
         syncHeaderSignOut();
         levelNoteOn = false;
@@ -3353,7 +3393,7 @@
       paintAccountMe(cachedProfile);
     }
     var upgradeItem = document.querySelector('#account-menu [data-menu="upgrade"]');
-    if (upgradeItem) upgradeItem.hidden = !!trialPickerWanted();
+    if (upgradeItem) upgradeItem.hidden = trialUpgradeHidden();
     var nameLocked = !!(profileSheetRequired && document.getElementById('profile-sheet'));
     document.documentElement.classList.toggle('name-locked', nameLocked);
     function lockControl(el) {
@@ -4665,7 +4705,7 @@
   }
   function showRepeatTrialNotice() {
     repeatTrialOn = true;
-    pendingTrialSuccess = false;
+    clearTrialReturn();
     if (trialWatchTimer) { clearTimeout(trialWatchTimer); trialWatchTimer = 0; }
     hideLanding();
     var bareNotice = repeatTrialBare();
@@ -4817,12 +4857,12 @@
         var shown = fresh || profile;
         if (fresh) noteProfile(fresh);
         if (shown && shown.trial_rejected_at) {
-          pendingTrialSuccess = false;
+          clearTrialReturn();
           showRepeatTrialNotice();
           return;
         }
         if (shown && shown.billing_status === 'trialing') {
-          pendingTrialSuccess = false;
+          clearTrialReturn();
           clearTrialPick();
           drawAccount(session, shown, roster, conn);
           return;
@@ -4841,7 +4881,7 @@
       return;
     }
     if (profile && profile.billing_status === 'trialing') {
-      pendingTrialSuccess = false;
+      clearTrialReturn();
       return;
     }
     trialWatchTimer = setTimeout(tick, 750);
@@ -4880,6 +4920,7 @@
         var shown = profile || cachedProfile;
         if (window.WBProfile && WBProfile.needsName(shown)) { stopLoadTimer(); return go(nameGateHash()); }
         if (!accessApproved(profile, session)) { stopLoadTimer(); return renderAccessWait(profile); }
+        if (trialActivationPending(shown)) { stopLoadTimer(); return go('#/account'); }
         if (shouldOpenTrialPicker(session, shown)) { stopLoadTimer(); return goTrialPicker(); }
         var locked = !designated(shown);
         backBtn.hidden = locked;
@@ -9113,8 +9154,9 @@
     // A bare visit with no invite keeps the public landing.
     // Any other signed-out visit, including #/subscriptions, opens the landing page.
     // Recovery links are claimed above. A failed session check still opens sign-in.
+    restoreTrialReturn();
     if (hashParam('checkout') === 'success') pendingCheckoutSuccess = true;
-    if (hashParam('trial') === '1' && hashParam('checkout') === 'success') pendingTrialSuccess = true;
+    if (hashParam('trial') === '1' && hashParam('checkout') === 'success') rememberTrialReturn();
     // Any route change leaves the repeat-trial notice, so drop its flag.
     repeatTrialOn = false;
     if (!trialPickerWanted()) trialPickerNotice = '';
