@@ -293,6 +293,42 @@ function armSlow() {
   assert.strictEqual(sendLook.btnH, '48px');
   assert.strictEqual(sendLook.sec, 'rgb(55, 65, 81)');
   assert.strictEqual(sendLook.preview, 'rgb(55, 65, 81)');
+  const clientRows = await trainer.evaluate(function () {
+    return Array.prototype.map.call(document.querySelectorAll('[data-pick-client]'), function (row) {
+      var face = row.querySelector('.av');
+      var name = row.querySelector('.name');
+      var tier = row.querySelector('.profile-tier');
+      var faceBox = face ? face.getBoundingClientRect() : null;
+      var nameBox = name ? name.getBoundingClientRect() : null;
+      var tierBox = tier ? tier.getBoundingClientRect() : null;
+      var faceMid = faceBox ? (faceBox.top + faceBox.bottom) / 2 : 0;
+      var textMid = nameBox && tierBox ? (nameBox.top + tierBox.bottom) / 2 : 0;
+      var tierStyle = tier ? getComputedStyle(tier) : null;
+      return {
+        text: row.innerText,
+        preview: !!row.querySelector('.preview'),
+        paid: !!(tier && tier.classList.contains('is-paid')),
+        free: !!(tier && tier.classList.contains('is-free')),
+        tierText: tier ? tier.textContent : '',
+        transform: tierStyle ? tierStyle.textTransform : '',
+        color: tierStyle ? tierStyle.color : '',
+        bg: tierStyle ? tierStyle.backgroundColor : '',
+        radius: tierStyle ? tierStyle.borderRadius : '',
+        centered: Math.abs(faceMid - textMid) <= 2
+      };
+    });
+  });
+  assert.strictEqual(clientRows.length, 2);
+  assert.ok(clientRows.every(function (row) { return row.text.indexOf('· client') === -1 && row.text.indexOf('·client') === -1; }));
+  assert.ok(clientRows.every(function (row) { return !row.preview && row.transform === 'uppercase' && row.centered; }));
+  assert.ok(clientRows.every(function (row) { return row.bg === 'rgba(0, 0, 0, 0)' || row.bg === 'transparent'; }));
+  assert.ok(clientRows.every(function (row) { return row.radius === '0px'; }));
+  const enthusiastRow = clientRows.filter(function (row) { return row.tierText === 'Enthusiast'; })[0];
+  const freeRow = clientRows.filter(function (row) { return row.tierText === 'Free Client'; })[0];
+  assert.ok(enthusiastRow && enthusiastRow.paid && !enthusiastRow.free);
+  assert.strictEqual(enthusiastRow.color, 'rgb(30, 64, 175)');
+  assert.ok(freeRow && freeRow.free && !freeRow.paid);
+  assert.strictEqual(freeRow.color, 'rgb(17, 24, 39)');
   const intro = await trainer.evaluate(function () { return document.body.innerText; });
   assert.ok(intro.indexOf('Pick one or more of your workouts and the clients who should get a copy. A linked Enthusiast counts as a client.') !== -1);
   assert.ok(intro.indexOf('Each person gets their own copy. An Enthusiast can edit it. A Free Client can run it. Your workout stays as it is.') !== -1);
@@ -843,6 +879,87 @@ function armSlow() {
   assert.strictEqual(emptyClientList.display, 'none');
   assert.strictEqual(emptyClientList.borderTop, '0px');
   assert.strictEqual(emptyClientList.borderBottom, '0px');
+
+  const gateCtx = await browser.createBrowserContext();
+  const gateTrainer = await gateCtx.newPage();
+  gateTrainer.on('pageerror', function (e) { errs.push('gate ' + e); });
+  await gateTrainer.setViewport({ width: 412, height: 915, isMobile: true, deviceScaleFactor: 2 });
+  await install(gateTrainer, { id: T, email: 'coach@example.com', membership: 'trainer' });
+  await seed(gateTrainer, dataWith([friday]));
+  await gateTrainer.goto(URL + '#/workouts');
+  await gateTrainer.waitForSelector('[data-a=new]');
+  await gateTrainer.goto(URL + '#/circuits');
+  await gateTrainer.waitForSelector('#level-note');
+  assert.strictEqual(await gateTrainer.evaluate(function () { return !!document.getElementById('level-note'); }), true);
+  await gateTrainer.evaluate(function () { location.hash = '#/send'; });
+  await gateTrainer.waitForSelector('#send-go');
+  const afterGate = await gateTrainer.evaluate(function () {
+    return {
+      note: !!document.getElementById('level-note'),
+      send: !!document.getElementById('send-go'),
+      r5Page: document.body.classList.contains('r5-page'),
+      r5Send: document.body.classList.contains('r5-send'),
+      r5Bg: !!document.getElementById('r5-bg'),
+      paid: !!document.querySelector('[data-pick-client] .profile-tier.is-paid'),
+      free: !!document.querySelector('[data-pick-client] .profile-tier.is-free'),
+      suffix: document.body.innerText.indexOf('· client') !== -1
+    };
+  });
+  assert.strictEqual(afterGate.note, false);
+  assert.strictEqual(afterGate.send, true);
+  assert.strictEqual(afterGate.r5Page, true);
+  assert.strictEqual(afterGate.r5Send, true);
+  assert.strictEqual(afterGate.r5Bg, true);
+  assert.strictEqual(afterGate.paid, true);
+  assert.strictEqual(afterGate.free, true);
+  assert.strictEqual(afterGate.suffix, false);
+
+  const masterCtx = await browser.createBrowserContext();
+  const master = await masterCtx.newPage();
+  master.on('pageerror', function (e) { errs.push('master ' + e); });
+  await master.setViewport({ width: 412, height: 915, isMobile: true, deviceScaleFactor: 2 });
+  await install(master, { id: T, email: 'master@example.com', membership: 'master_trainer' });
+  await seed(master, dataWith([friday]));
+  await master.goto(URL + '#/workouts');
+  await master.waitForSelector('[data-a=new]');
+  await master.evaluate(function () {
+    var note = document.createElement('div');
+    note.id = 'level-note';
+    document.getElementById('app').appendChild(note);
+    location.hash = '#/send';
+  });
+  await master.waitForSelector('#send-go');
+  const masterSend = await master.evaluate(function () {
+    return {
+      r5Page: document.body.classList.contains('r5-page'),
+      r5Send: document.body.classList.contains('r5-send'),
+      r5Bg: !!document.getElementById('r5-bg')
+    };
+  });
+  assert.strictEqual(masterSend.r5Page, true);
+  assert.strictEqual(masterSend.r5Send, true);
+  assert.strictEqual(masterSend.r5Bg, true);
+
+  const freeCtx = await browser.createBrowserContext();
+  const freeSend = await freeCtx.newPage();
+  freeSend.on('pageerror', function (e) { errs.push('free ' + e); });
+  await freeSend.setViewport({ width: 412, height: 915, isMobile: true, deviceScaleFactor: 2 });
+  await install(freeSend, { id: C, email: 'ada@example.com', membership: 'free_client' });
+  await seed(freeSend, dataWith([]));
+  await freeSend.goto(URL + '#/send');
+  await freeSend.waitForSelector('#level-note');
+  const freeGate = await freeSend.evaluate(function () {
+    return {
+      level: !!document.getElementById('level-note'),
+      r5Page: document.body.classList.contains('r5-page'),
+      r5Send: document.body.classList.contains('r5-send'),
+      r5Bg: !!document.getElementById('r5-bg')
+    };
+  });
+  assert.strictEqual(freeGate.level, true);
+  assert.strictEqual(freeGate.r5Page, false);
+  assert.strictEqual(freeGate.r5Send, false);
+  assert.strictEqual(freeGate.r5Bg, false);
 
   assert.deepStrictEqual(errs, []);
   console.log('SENDS UI OK');

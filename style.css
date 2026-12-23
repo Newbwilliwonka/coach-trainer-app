@@ -2581,6 +2581,9 @@ body.r5-send .pick-list button.pick:first-child{
   border-top:1px solid rgba(15,23,42,0.14)
 }
 body.r5-send .pick-list button.pick:first-child{border-top:0}
+body.r5-send .pick-list button.pick{align-items:center}
+body.r5-send .pick-list button.pick .grow{display:flex;flex-direction:column;justify-content:center;gap:1px;min-width:0}
+body.r5-send .pick-list .profile-tier{font-size:12px;font-weight:400;letter-spacing:-.04em}
 body.r5-send .pick-list .empty{background:transparent}
 body.r5-send .mark{
   width:22px;height:22px;border-radius:4px;border:2px solid #6b7280;background:#fff

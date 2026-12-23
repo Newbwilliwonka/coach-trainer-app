@@ -127,8 +127,14 @@ const fs = require('fs');
 const path = require('path');
 const appSrc = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
 const cssSrc = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
-assert.ok(/if \(page === 'send'\) \{[\s\S]*level-note[\s\S]*levelCan\(cachedProfile, 'send'\)/.test(appSrc), 'plan gate on #/send does not take the Send workout r5 background');
+assert.ok(/if \(page === 'send'\) \{[\s\S]*wp-plan[\s\S]*levelCan\(cachedProfile, 'send'\)/.test(appSrc), 'plan gate on #/send does not take the Send workout r5 background');
+assert.ok(/hashPage\(\) === 'send'[\s\S]*level-note[\s\S]*syncFieldPage\(\)/.test(appSrc), 'route clears a leftover plan note before Send workout chrome sync');
 assert.ok(/body\.r5-send \.pick-list:empty\{[^}]*display:none/.test(cssSrc), 'empty client pick-list is hidden');
 assert.ok(/body\.r5-send \.pick-list:not\(:has\(button\.pick\)\)\{[^}]*border-top:0;border-bottom:0/.test(cssSrc), 'empty Send workout pick-list has no stray borders');
+const sendsSrc = fs.readFileSync(path.join(__dirname, '..', 'sends.js'), 'utf8');
+assert.ok(sendsSrc.indexOf('profile-tier') !== -1, 'Send workout client rows use the profile-tier label');
+assert.ok(sendsSrc.indexOf(' · client') === -1, 'Send workout client rows drop the extra client suffix');
+assert.ok(/profile-tier ' \+ \(paid \? 'is-paid' : 'is-free'\)/.test(sendsSrc), 'paid and free client tiers use is-paid and is-free');
+assert.ok(/body\.r5-send \.pick-list \.profile-tier\{[^}]*font-size:12px/.test(cssSrc), 'Send workout client tiers match the profile-row size');
 
 console.log('SENDS UNIT OK');

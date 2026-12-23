@@ -3318,7 +3318,9 @@
     if (playing || bare) return '';
     if (page === 'send') {
       // Plan gate on #/send is not the Send workout view.
-      if (document.body.classList.contains('wp-plan') || document.getElementById('level-note')) return '';
+      // route() drops wp-plan before the previous page is cleared, so a leftover
+      // Circuits / Speed Skills #level-note must not hide the real Send view.
+      if (document.body.classList.contains('wp-plan')) return '';
       if (cachedProfile && !levelCan(cachedProfile, 'send')) return '';
       return 'send';
     }
@@ -8876,6 +8878,9 @@
     window.WBDrills && WBDrills.stop();
     window.WBPreview && WBPreview.unmount();
     document.body.classList.remove('playing', 'wp-plan');
+    // Previous page is still mounted. Drop a leftover plan note before chrome
+    // sync so #/send is not mistaken for a Circuits / Speed Skills plan gate.
+    if (hashPage() === 'send' && app && document.getElementById('level-note')) app.innerHTML = '';
     syncFieldPage();
     var need = pageNeeds();
     if (!assetsReady(need)) {
