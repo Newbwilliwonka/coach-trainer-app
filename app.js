@@ -204,7 +204,6 @@
   var PLAN_PICK_KEY = 'wb.plan.pick';
   var TRIAL_PICK_KEY = 'wb.trial.pick';
   var TRIAL_FLOW_KEY = 'wb.trial.flow';
-  var TRIAL_RETURN_ABANDONED_KEY = 'wb.trial.return.abandoned';
   function trialStoreGet(key) {
     var value = '';
     try { value = sessionStorage.getItem(key) || ''; } catch (e) {}
@@ -252,25 +251,6 @@
   function trialUrlOn() {
     return searchParam('trial') === '1' || hashParam('trial') === '1';
   }
-  function trialCheckoutReturnUrl() {
-    return hashParam('checkout') === 'success' && hashParam('trial') === '1';
-  }
-  function freshTrialVisit() {
-    return trialUrlOn() && !trialCheckoutReturnUrl();
-  }
-  function stripSignOutQuery() {
-    try {
-      // Account deletion keeps ?wbout=1&wbd=... so the reload is a new document.
-      if (searchParam('wbd')) return;
-      var u = new URL(location.href);
-      if (!u.searchParams.has('wbout')) return;
-      u.searchParams.delete('wbout');
-      var search = u.searchParams.toString();
-      var path = u.pathname || '/';
-      if (path === '//' || path === '') path = '/';
-      history.replaceState(null, '', path + (search ? '?' + search : '') + (u.hash || ''));
-    } catch (e) {}
-  }
   function regularNonTrialVisit() {
     if (trialUrlOn()) return false;
     var hash = '';
@@ -314,18 +294,7 @@
     if (!window.WBAuth || !WBAuth.forgetTrialOffer) return Promise.resolve();
     return Promise.resolve().then(function () { return WBAuth.forgetTrialOffer(); }).then(function () {}, function () {});
   }
-  function trialReturnAbandoned() {
-    return trialStoreGet(TRIAL_RETURN_ABANDONED_KEY) === '1';
-  }
-  function rememberTrialReturnAbandoned() {
-    trialStoreSet(TRIAL_RETURN_ABANDONED_KEY, '1');
-  }
-  function clearTrialReturnAbandoned() {
-    trialStoreRemove(TRIAL_RETURN_ABANDONED_KEY);
-  }
   function trialIntentPending(session) {
-    if (freshTrialVisit()) clearTrialReturnAbandoned();
-    if (trialReturnAbandoned() && !freshTrialVisit()) return false;
     if (trialFlowOn()) return true;
     if (!trialOfferFromSession(session)) return false;
     rememberTrialFlow();
@@ -344,10 +313,8 @@
   function shouldOpenTrialPicker(session, profile) {
     if (trialMembershipSettled(profile)) {
       settleTrialIntent(session, profile);
-      clearTrialReturnAbandoned();
       return false;
     }
-    if (trialReturnAbandoned() && !freshTrialVisit()) return false;
     return trialIntentPending(session);
   }
   function rememberPlanPick(id) {
@@ -424,156 +391,43 @@
   var pendingTrialSuccess = false;
   var trialWatchTimer = 0;
   var repeatTrialOn = false;
-  var TRIAL_RETURN_KEY = 'wb.trial.return';
-  var TRIAL_RETURN_MS = 45000;
-  var trialReturnUid = '';
-  var authSessionReady = false;
   function stopTrialWatch() {
     if (!trialWatchTimer) return;
     clearTimeout(trialWatchTimer);
     trialWatchTimer = 0;
   }
-  function readTrialReturn() {
-    var raw = '';
-    try { raw = sessionStorage.getItem(TRIAL_RETURN_KEY) || ''; } catch (e) { raw = ''; }
-    if (!raw) return null;
-    if (raw === '1') return { at: 0, uid: '' };
-    try {
-      var parsed = JSON.parse(raw);
-      if (!parsed || typeof parsed !== 'object') return null;
-      return { at: Number(parsed.at) || 0, uid: parsed.uid ? String(parsed.uid) : '' };
-    } catch (e2) {
-      return null;
-    }
-  }
-  function writeTrialReturn(rec) {
-    try {
-      sessionStorage.setItem(TRIAL_RETURN_KEY, JSON.stringify({
-        at: rec && rec.at ? rec.at : Date.now(),
-        uid: rec && rec.uid ? String(rec.uid) : ''
-      }));
-    } catch (e) {}
-  }
-  function knownTrialReturnUser(session) {
-    if (session && session.user && session.user.id) return String(session.user.id);
-    if (trialReturnUid) return String(trialReturnUid);
-    if (cachedProfile && cachedProfile.id) return String(cachedProfile.id);
-    return '';
-  }
-  function trialReturnExpired(rec) {
-    return !!(rec && rec.at && (Date.now() - rec.at > TRIAL_RETURN_MS));
-  }
   function dropTrialReturnHash() {
     if (hashParam('checkout') === 'success') clearHashParam('checkout');
     if (hashParam('trial') === '1') clearHashParam('trial');
   }
-  function rememberTrialReturn(session) {
+  function rememberTrialReturn() {
     pendingTrialSuccess = true;
-    clearTrialReturnAbandoned();
-    stripSignOutQuery();
-    var existing = readTrialReturn();
-    var uid = (existing && existing.uid) || knownTrialReturnUser(session) || '';
-    var at = existing && existing.at && !trialReturnExpired(existing) ? existing.at : Date.now();
-    writeTrialReturn({ at: at, uid: uid });
-    if (uid) trialReturnUid = uid;
   }
   function clearTrialReturn() {
     pendingTrialSuccess = false;
-    trialReturnUid = '';
     stopTrialWatch();
-    try { sessionStorage.removeItem(TRIAL_RETURN_KEY); } catch (e) {}
   }
-  function abandonTrialReturn(opts) {
-    var pending = pendingTrialSuccess || !!readTrialReturn() || (hashParam('checkout') === 'success' && hashParam('trial') === '1');
-    pendingCheckoutSuccess = false;
+  function finishTrialReturn() {
     clearTrialReturn();
-    if (pending) {
-      dropTrialReturnHash();
-      // Checkout already stored trial flow, and sign-up can leave trial_offer.
-      // After the current user's own expired or timed-out return, keep
-      // #/subscriptions on Change subscription instead of bouncing back to
-      // the trial picker. Sign-out, a missing session, and another account's
-      // leftover return must not mutate the signed-in user's trial_offer.
-      if (opts && opts.clearTrialOffer) {
-        clearTrialPick();
-        rememberTrialReturnAbandoned();
-        forgetServerTrial();
-      }
-    }
-  }
-  function trialReturnOwnedBy(session, rec) {
-    var uid = knownTrialReturnUser(session);
-    if (!uid) return false;
-    if (rec && rec.uid && String(rec.uid) !== String(uid)) return false;
-    return true;
+    dropTrialReturnHash();
   }
   function clearAccountSessionFlags() {
-    abandonTrialReturn();
+    finishTrialReturn();
     clearTrialPick();
-    clearTrialReturnAbandoned();
     clearPlanPick();
     pendingCheckoutSuccess = false;
   }
-  function trialReturnDroppedForSignOut(session) {
-    if (signingOut) return true;
-    if (searchParam('wbout') !== '1') return false;
-    if (session && session.user) return false;
-    if (signedInNow) return false;
-    // signedInNow stays false until the session check finishes. A leftover
-    // ?wbout=1 must not drop a pending trial return during that boot window.
-    if (!authSessionReady) return false;
-    return !session;
-  }
-  function restoreTrialReturn(session) {
-    if (trialReturnDroppedForSignOut(session)) {
-      abandonTrialReturn();
-      return;
-    }
-    var rec = readTrialReturn();
-    if (!rec && !pendingTrialSuccess) return;
-    var uid = knownTrialReturnUser(session);
-    if (rec && rec.uid && uid && String(rec.uid) !== String(uid)) {
-      pendingCheckoutSuccess = false;
-      clearTrialReturn();
-      if (hashParam('checkout') === 'success' || hashParam('trial') === '1') dropTrialReturnHash();
-      return;
-    }
-    if (trialReturnExpired(rec)) {
-      // After a reload the session is not known yet, and authSessionReady
-      // can flip true before the signed-in user is bound. Keep an expired
-      // return until ownership can be checked.
-      if (!uid && (!authSessionReady || signedInNow)) {
-        pendingTrialSuccess = false;
-        return;
-      }
-      abandonTrialReturn(trialReturnOwnedBy(session, rec) ? { clearTrialOffer: true } : null);
-      return;
-    }
-    pendingTrialSuccess = true;
-    var next = {
-      at: rec && rec.at ? rec.at : Date.now(),
-      uid: (rec && rec.uid) || uid || ''
-    };
-    writeTrialReturn(next);
-    if (next.uid) trialReturnUid = next.uid;
-  }
-  function bindTrialReturnSession(session) {
-    if (session && session.user && session.user.id) trialReturnUid = String(session.user.id);
-    restoreTrialReturn(session);
-  }
   function trialReturnWanted() {
-    restoreTrialReturn();
     return hashParam('trial') === '1' || pendingTrialSuccess;
   }
   function trialActivationPending(profile) {
-    restoreTrialReturn();
-    // An already-expired return is not activating, even while boot still
-    // holds wb.trial.return until the session check finishes.
-    if (trialReturnExpired(readTrialReturn())) return false;
     var returning = pendingTrialSuccess || (hashParam('checkout') === 'success' && hashParam('trial') === '1');
     if (!returning) return false;
     if (profile && trialReturnSettled(profile)) {
-      clearTrialReturn();
+      // A rejected trial still needs the checkout hash so Account can show
+      // the repeat-trial notice. Successful activation can drop it now.
+      if (profile.trial_rejected_at) clearTrialReturn();
+      else finishTrialReturn();
       return false;
     }
     return true;
@@ -602,7 +456,8 @@
       pendingCheckoutSuccess = false;
       if (page === 'account' && trialReturnWanted()) {
         if (trialReturnSettled(profile)) {
-          clearTrialReturn();
+          if (profile && profile.trial_rejected_at) clearTrialReturn();
+          else finishTrialReturn();
           return '';
         }
         rememberTrialReturn();
@@ -2098,8 +1953,6 @@
   }
   function afterSignIn() {
     signedInNow = true;
-    authSessionReady = true;
-    stripSignOutQuery();
     if (!onAuthPage()) return;
     var pending;
     try { pending = WBAuth.session(); } catch (e) { return go('#/subscriptions'); }
@@ -2140,7 +1993,6 @@
     return page === 'signin' || page === 'join' || page === 'reset' || page === 'subscriptions' || trialPickerWanted();
   }
   function startPickedCheckout(plan) {
-    stripSignOutQuery();
     var run = WBAuth.startCheckout ? WBAuth.startCheckout(plan) : Promise.reject(new Error('Checkout could not be started.'));
     Promise.resolve(run).then(function (url) {
       if (!checkoutStillHere()) return;
@@ -2173,8 +2025,6 @@
     else route();
   }
   function startPickedTrialCheckout(plan) {
-    stripSignOutQuery();
-    clearTrialReturnAbandoned();
     var run = WBAuth.startTrialCheckout ? WBAuth.startTrialCheckout(plan) : Promise.reject(new Error('Checkout could not be started.'));
     Promise.resolve(run).then(function (out) {
       if (!checkoutStillHere()) return;
@@ -2814,7 +2664,6 @@
     }).then(function (session) {
       return loadGateProfile().then(function (gate) {
         if (token !== routeToken || location.hash !== requested) return;
-        bindTrialReturnSession(session);
         setNavGateReady();
         var profile = cachedProfile || gate.profile;
         // A missing name is locked before approval, plan choice, and checkout return.
@@ -3910,10 +3759,8 @@
       keys.forEach(function (key) { localStorage.removeItem(key); });
     } catch (e) {}
     try {
-      sessionStorage.removeItem(TRIAL_RETURN_KEY);
       sessionStorage.removeItem(TRIAL_FLOW_KEY);
       sessionStorage.removeItem(TRIAL_PICK_KEY);
-      sessionStorage.removeItem(TRIAL_RETURN_ABANDONED_KEY);
       sessionStorage.removeItem(PLAN_PICK_KEY);
     } catch (e3) {}
     var jobs = [];
@@ -4878,8 +4725,7 @@
   }
   function showRepeatTrialNotice() {
     repeatTrialOn = true;
-    clearTrialReturn();
-    if (trialWatchTimer) { clearTimeout(trialWatchTimer); trialWatchTimer = 0; }
+    finishTrialReturn();
     hideLanding();
     var bareNotice = repeatTrialBare();
     titleEl.textContent = bareNotice ? '' : 'Free trial';
@@ -5020,40 +4866,49 @@
     });
   }
   function watchTrialActivation(session, profile, roster, conn) {
-    if (trialWatchTimer) { clearTimeout(trialWatchTimer); trialWatchTimer = 0; }
+    stopTrialWatch();
     var tries = 0;
     function tick() {
-      if (!ownAccountPage() || !trialReturnWanted()) return;
+      if (signingOut || !signedInNow || !ownAccountPage() || !trialReturnWanted()) {
+        stopTrialWatch();
+        return;
+      }
       var read = WBAuth.profile ? WBAuth.profile() : Promise.resolve(profile);
       Promise.resolve(read).then(function (fresh) {
-        if (!ownAccountPage()) return;
+        if (signingOut || !signedInNow || !ownAccountPage()) {
+          stopTrialWatch();
+          return;
+        }
         var shown = fresh || profile;
         if (fresh) noteProfile(fresh);
         if (shown && shown.trial_rejected_at) {
-          clearTrialReturn();
+          finishTrialReturn();
           showRepeatTrialNotice();
           return;
         }
         if (shown && shown.billing_status === 'trialing') {
-          clearTrialReturn();
+          finishTrialReturn();
           clearTrialPick();
+          forgetServerTrial();
           drawAccount(session, shown, roster, conn);
           return;
         }
         tries += 1;
         if (tries > 40) {
-          abandonTrialReturn(trialReturnOwnedBy(session, readTrialReturn()) ? { clearTrialOffer: true } : null);
-          stopTrialWatch();
+          finishTrialReturn();
           syncChrome();
           if (ownAccountPage()) route();
           return;
         }
         trialWatchTimer = setTimeout(tick, 750);
       }, function () {
+        if (signingOut || !signedInNow || !ownAccountPage()) {
+          stopTrialWatch();
+          return;
+        }
         tries += 1;
         if (tries > 40) {
-          abandonTrialReturn(trialReturnOwnedBy(session, readTrialReturn()) ? { clearTrialOffer: true } : null);
-          stopTrialWatch();
+          finishTrialReturn();
           syncChrome();
           if (ownAccountPage()) route();
           return;
@@ -5066,7 +4921,9 @@
       return;
     }
     if (profile && profile.billing_status === 'trialing') {
-      clearTrialReturn();
+      finishTrialReturn();
+      clearTrialPick();
+      forgetServerTrial();
       return;
     }
     trialWatchTimer = setTimeout(tick, 750);
@@ -5491,7 +5348,6 @@
         buttons[i].disabled = true;
         if (buttons[i].getAttribute('data-plan') === plan) buttons[i].textContent = 'Starting checkout…';
       }
-      stripSignOutQuery();
       var run = WBAuth.startCheckout ? WBAuth.startCheckout(plan) : Promise.reject(new Error('Checkout could not be started.'));
       Promise.resolve(run).then(function (url) {
         if (!paidStepOpen()) return;
@@ -9341,12 +9197,9 @@
     // A bare visit with no invite keeps the public landing.
     // Any other signed-out visit, including #/subscriptions, opens the landing page.
     // Recovery links are claimed above. A failed session check still opens sign-in.
-    restoreTrialReturn();
-    if (hashParam('checkout') === 'success') {
-      pendingCheckoutSuccess = true;
-      stripSignOutQuery();
-    }
-    if (hashParam('trial') === '1' && hashParam('checkout') === 'success') rememberTrialReturn();
+    if (hashParam('checkout') === 'success') pendingCheckoutSuccess = true;
+    if (hashParam('trial') === '1' && hashParam('checkout') === 'success') pendingTrialSuccess = true;
+    if (!ownAccountPage()) stopTrialWatch();
     // Any route change leaves the repeat-trial notice, so drop its flag.
     repeatTrialOn = false;
     if (!trialPickerWanted()) trialPickerNotice = '';
@@ -9363,8 +9216,8 @@
     // page is open, a later hash without ?invite= can show Subscriptions.
     if (page === 'signin' && inviteArrival) return go('#/join');
     if (page === 'signin' || page === 'join') inviteArrival = '';
-    if (page === 'signin') { settleSignOutQuery(); renderSign('in'); noteInviteVisitSession(); return; }
-    if (page === 'join') { settleSignOutQuery(); renderSign('up'); noteInviteVisitSession(); return; }
+    if (page === 'signin') { renderSign('in'); noteInviteVisitSession(); return; }
+    if (page === 'join') { renderSign('up'); noteInviteVisitSession(); return; }
     if (page === 'forgot') return renderForgot();
     if (page === 'reset') {
       recoveryPhase = 'invalid';
@@ -9376,19 +9229,16 @@
     app.onclick = null; app.oninput = null; app.onchange = null;
     var pending;
     try { pending = WBAuth.session(); } catch (e) {
-      authSessionReady = true;
       if (!inviteVisitReading && !inviteVisitChecked && inviteVisit && pendingCode() === inviteVisit) rememberCode('');
       hideLanding();
       return go('#/signin');
     }
-    if (!pending || !pending.then) { authSessionReady = true; hideLanding(); return go('#/signin'); }
+    if (!pending || !pending.then) { hideLanding(); return go('#/signin'); }
     pending.then(function (session) {
       if (token !== routeToken || location.hash !== requested) return;
-      authSessionReady = true;
       if (!session) {
         signedInNow = false;
-        abandonTrialReturn();
-        stripSignOutQuery();
+        finishTrialReturn();
         if (!inviteVisitReading) finishInviteVisitCheck(null);
         if (trialPickerWanted()) {
           hideLanding();
@@ -9399,9 +9249,7 @@
         return goSignedOutHome();
       }
       signedInNow = true;
-      stripSignOutQuery();
       hideLanding();
-      bindTrialReturnSession(session);
       // A visit read still running must not bind this account.
       if (!inviteVisitReading) finishInviteVisitCheck(session);
       dropForeignInvite(session);
@@ -9410,31 +9258,10 @@
       openSignedIn(token, requested, page);
     }).catch(function (err) {
       if (token !== routeToken || location.hash !== requested) return;
-      authSessionReady = true;
       if (!inviteVisitReading && !inviteVisitChecked && inviteVisit && pendingCode() === inviteVisit) rememberCode('');
       hideLanding();
       if (page === 'subscriptions') return showSignInNotice((err && err.message) || 'Could not reach sign-in', true);
       go('#/signin');
-    });
-  }
-  function settleSignOutQuery() {
-    if (searchParam('wbout') !== '1') return;
-    var pending;
-    try { pending = WBAuth.session ? WBAuth.session() : Promise.resolve(null); }
-    catch (e) { pending = Promise.resolve(null); }
-    Promise.resolve(pending).then(function (session) {
-      authSessionReady = true;
-      if (session) {
-        signedInNow = true;
-        stripSignOutQuery();
-        restoreTrialReturn(session);
-        return;
-      }
-      signedInNow = false;
-      abandonTrialReturn();
-      stripSignOutQuery();
-    }, function () {
-      authSessionReady = true;
     });
   }
   function releasePendingImage() {
