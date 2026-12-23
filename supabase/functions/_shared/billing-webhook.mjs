@@ -147,7 +147,7 @@ async function cancelRepeatTrial(stripe, subId) {
   }
 }
 
-async function handleTrialStart(stripe, db, log, row, subscription, eventType, checkoutSession) {
+export async function handleTrialStart(stripe, db, log, row, subscription, eventType, checkoutSession) {
   if (!row || !subscription || subscription.status !== 'trialing') return { handled: false }
   const parsed = await parsedPrice(stripe, subscriptionPrice(subscription))
   const metaPlan = subscription.metadata && String(subscription.metadata.plan || '').trim().toLowerCase()
@@ -803,7 +803,7 @@ async function recordRefundedSubscription(db, profileId, subId, duplicateCleanup
 
 // A recorded duplicate must never be granted or settled. If its refund is
 // still unfinished, finish cancelAndRefund and stop.
-async function handleRecordedSubscription(stripe, db, log, profileId, subId, customerId, eventType) {
+export async function handleRecordedSubscription(stripe, db, log, profileId, subId, customerId, eventType) {
   const state = await subscriptionRefundState(db, subId)
   if (!state.recorded) return false
   if (state.duplicate_cleanup && !state.refund_completed) {
@@ -815,7 +815,7 @@ async function handleRecordedSubscription(stripe, db, log, profileId, subId, cus
 // A subscription Stripe already canceled or expired must not be granted or
 // settled. A duplicate this webhook canceled is already recorded, so
 // handleRecordedSubscription finishes that refund on retry.
-async function rejectCanceledIncoming(stripe, db, log, row, subId, customerId, eventType) {
+export async function rejectCanceledIncoming(stripe, db, log, row, subId, customerId, eventType) {
   if (!subId || !stripe || !stripe.subscriptions || !stripe.subscriptions.retrieve) return false
   const status = await subscriptionStatus(stripe, subId)
   if (status !== 'canceled' && status !== 'incomplete_expired') return false

@@ -179,7 +179,9 @@
     return parts[0] === 'account' && parts[1] === 'settings' && !parts[2];
   }
   function ownAccountPage() {
-    return hashPage() === 'account' && !accountClientId() && !accountSettingsPage();
+    var on = hashPage() === 'account' && !accountClientId() && !accountSettingsPage();
+    if (on) restorePendingTrialReturnHash();
+    return on;
   }
   function onWorkoutList() { return hashPage() === 'workouts'; }
   function goWorkouts() { go('#/workouts'); }
@@ -203,26 +205,119 @@
   }
   var PLAN_PICK_KEY = 'wb.plan.pick';
   var TRIAL_PICK_KEY = 'wb.trial.pick';
+  var TRIAL_FLOW_KEY = 'wb.trial.flow';
+  function trialStoreGet(key) {
+    var value = '';
+    try { value = sessionStorage.getItem(key) || ''; } catch (e) {}
+    if (value) return value;
+    try { value = localStorage.getItem(key) || ''; } catch (e2) {}
+    return value || '';
+  }
+  function trialStoreSet(key, value) {
+    try { sessionStorage.setItem(key, value); } catch (e) {}
+    try { localStorage.setItem(key, value); } catch (e2) {}
+  }
+  function trialStoreRemove(key) {
+    try { sessionStorage.removeItem(key); } catch (e) {}
+    try { localStorage.removeItem(key); } catch (e2) {}
+  }
+  function rememberTrialFlow() {
+    trialStoreSet(TRIAL_FLOW_KEY, '1');
+  }
   function rememberTrialPick(id) {
     if (id !== 'trainer' && id !== 'master_trainer') return;
-    rememberPlanPick(id);
-    try { sessionStorage.setItem(TRIAL_PICK_KEY, id); } catch (e) {}
-    try { sessionStorage.setItem('wb.trial.flow', '1'); } catch (e2) {}
+    trialStoreSet(TRIAL_PICK_KEY, id);
+    rememberTrialFlow();
   }
   function clearTrialPick() {
-    try { sessionStorage.removeItem(TRIAL_PICK_KEY); } catch (e) {}
-    try { sessionStorage.removeItem('wb.trial.flow'); } catch (e2) {}
+    trialStoreRemove(TRIAL_PICK_KEY);
+    trialStoreRemove(TRIAL_FLOW_KEY);
+  }
+  function userMeta(session) {
+    var user = session && session.user;
+    return (user && (user.user_metadata || user.raw_user_meta_data)) || null;
+  }
+  function trialOfferFromSession(session) {
+    var meta = userMeta(session);
+    return !!(meta && (meta.trial_offer === true || meta.trial_offer === 'true'));
+  }
+  function trialPlanFromSession(session) {
+    var meta = userMeta(session);
+    var plan = meta && meta.trial_plan;
+    return plan === 'trainer' || plan === 'master_trainer' ? plan : '';
+  }
+  function trialUrlPlan() {
+    var plan = searchParam('plan') || hashParam('plan');
+    return plan === 'trainer' || plan === 'master_trainer' ? plan : '';
+  }
+  function trialUrlOn() {
+    return searchParam('trial') === '1' || hashParam('trial') === '1';
+  }
+  function regularNonTrialVisit() {
+    if (trialUrlOn()) return false;
+    var hash = '';
+    try { hash = location.hash || ''; } catch (e) { hash = ''; }
+    if (hash === '' || hash === '#') return true;
+    var page = hashPage();
+    return page === 'join' || page === 'signin';
+  }
+  function clearStaleTrialFlags() {
+    if (!regularNonTrialVisit()) return;
+    clearTrialPick();
   }
   function trialFlowOn() {
-    if (searchParam('trial') === '1' || hashParam('trial') === '1') return true;
-    try { return sessionStorage.getItem('wb.trial.flow') === '1'; } catch (e) { return false; }
+    if (trialUrlOn()) {
+      rememberTrialFlow();
+      var urlPlan = trialUrlPlan();
+      if (urlPlan) rememberTrialPick(urlPlan);
+      return true;
+    }
+    return trialStoreGet(TRIAL_FLOW_KEY) === '1';
   }
   function trialPlanPick() {
-    var stored = '';
-    try { stored = sessionStorage.getItem(TRIAL_PICK_KEY) || ''; } catch (e) {}
+    var stored = trialStoreGet(TRIAL_PICK_KEY);
     if (stored === 'trainer' || stored === 'master_trainer') return stored;
+    var urlPlan = trialUrlPlan();
+    if (urlPlan) return urlPlan;
     var pick = planPick();
     return pick === 'trainer' || pick === 'master_trainer' ? pick : '';
+  }
+  function trialMembershipSettled(profile) {
+    if (!profile) return false;
+    if (profile.complimentary === true) return true;
+    if (profile.trial_rejected_at) return true;
+    var membership = profile.membership;
+    if (membership === 'free_client' || membership === 'enthusiast') return true;
+    if (membership === 'trainer' || membership === 'master_trainer') return true;
+    if (profile.billing_status === 'trialing' || profile.billing_status === 'active') return true;
+    return false;
+  }
+  function forgetServerTrial() {
+    if (!window.WBAuth || !WBAuth.forgetTrialOffer) return Promise.resolve();
+    return Promise.resolve().then(function () { return WBAuth.forgetTrialOffer(); }).then(function () {}, function () {});
+  }
+  function trialIntentPending(session) {
+    if (trialFlowOn()) return true;
+    if (!trialOfferFromSession(session)) return false;
+    rememberTrialFlow();
+    var plan = trialPlanFromSession(session);
+    if (plan) rememberTrialPick(plan);
+    return true;
+  }
+  function settleTrialIntent(session, profile) {
+    if (!trialMembershipSettled(profile)) return false;
+    if (trialStoreGet(TRIAL_FLOW_KEY) === '1' || trialOfferFromSession(session)) {
+      clearTrialPick();
+      forgetServerTrial();
+    }
+    return true;
+  }
+  function shouldOpenTrialPicker(session, profile) {
+    if (trialMembershipSettled(profile)) {
+      settleTrialIntent(session, profile);
+      return false;
+    }
+    return trialIntentPending(session);
   }
   function rememberPlanPick(id) {
     if (!window.WBMembership || !WBMembership.canSelectIntended(id)) return;
@@ -234,7 +329,9 @@
   function planPick() {
     var fromHash = hashParam('plan');
     if (fromHash && window.WBMembership && WBMembership.canSelectIntended(fromHash)) {
-      rememberPlanPick(fromHash);
+      // Trial URLs keep the plan on wb.trial.pick. A later regular sign-in
+      // must not treat that leftover as a paid checkout selection.
+      if (!trialUrlOn() && trialStoreGet(TRIAL_FLOW_KEY) !== '1') rememberPlanPick(fromHash);
       return fromHash;
     }
     var stored = '';
@@ -294,10 +391,76 @@
   }
   var pendingCheckoutSuccess = false;
   var pendingTrialSuccess = false;
+  var pendingTrialSessionId = '';
   var trialWatchTimer = 0;
+  var trialReturnHold = '';
   var repeatTrialOn = false;
+  function stopTrialWatch() {
+    if (!trialWatchTimer) return;
+    clearTimeout(trialWatchTimer);
+    trialWatchTimer = 0;
+  }
+  function dropTrialReturnHash() {
+    if (hashParam('checkout') === 'success') clearHashParam('checkout');
+    if (hashParam('trial') === '1') clearHashParam('trial');
+    if (hashParam('session_id')) clearHashParam('session_id');
+  }
+  function rememberTrialReturn() {
+    pendingTrialSuccess = true;
+    var sid = hashParam('session_id');
+    if (sid) pendingTrialSessionId = sid;
+  }
+  function clearTrialReturn() {
+    pendingTrialSuccess = false;
+    pendingTrialSessionId = '';
+    trialReturnHold = '';
+    stopTrialWatch();
+  }
+  function trialReturnAccountHash() {
+    return '#/account?checkout=success&trial=1' + (pendingTrialSessionId ? '&session_id=' + encodeURIComponent(pendingTrialSessionId) : '');
+  }
+  function restorePendingTrialReturnHash() {
+    if (!pendingTrialSuccess) return;
+    if (hashPage() !== 'account' || accountClientId() || accountSettingsPage()) return;
+    var missingCheckout = hashParam('checkout') !== 'success' || hashParam('trial') !== '1';
+    var missingSession = !!pendingTrialSessionId && hashParam('session_id') !== pendingTrialSessionId;
+    if (!missingCheckout && !missingSession) return;
+    try {
+      var u = new URL(location.href);
+      history.replaceState(null, '', u.pathname + u.search + trialReturnAccountHash());
+    } catch (e) {}
+  }
+  function finishTrialReturn() {
+    clearTrialReturn();
+    dropTrialReturnHash();
+  }
+  function clearAccountSessionFlags() {
+    finishTrialReturn();
+    clearTrialPick();
+    clearPlanPick();
+    pendingCheckoutSuccess = false;
+  }
   function trialReturnWanted() {
     return hashParam('trial') === '1' || pendingTrialSuccess;
+  }
+  function trialActivationPending(profile) {
+    var returning = pendingTrialSuccess || (hashParam('checkout') === 'success' && hashParam('trial') === '1') || (hashParam('trial') === '1' && !!hashParam('session_id'));
+    if (!returning) return false;
+    if (profile && trialReturnSettled(profile)) {
+      // A rejected trial still needs the checkout hash so Account can show
+      // the repeat-trial notice. Successful activation can drop it now.
+      if (profile.trial_rejected_at) clearTrialReturn();
+      else finishTrialReturn();
+      return false;
+    }
+    return true;
+  }
+  function trialUpgradeHidden() {
+    if (trialPickerWanted()) return true;
+    if (trialActivationPending(cachedProfile)) return true;
+    if (!signedInNow) return false;
+    if (cachedProfile && trialMembershipSettled(cachedProfile)) return false;
+    return trialUrlOn() || trialStoreGet(TRIAL_FLOW_KEY) === '1';
   }
   function trialReturnSettled(profile) {
     if (!profile) return false;
@@ -316,11 +479,12 @@
       pendingCheckoutSuccess = false;
       if (page === 'account' && trialReturnWanted()) {
         if (trialReturnSettled(profile)) {
-          pendingTrialSuccess = false;
+          if (profile && profile.trial_rejected_at) clearTrialReturn();
+          else finishTrialReturn();
           return '';
         }
-        pendingTrialSuccess = true;
-        return 'Your 2-week free trial is activating.';
+        rememberTrialReturn();
+        return trialReturnHold || 'Your 2-week free trial is activating.';
       }
       return 'Payment received, your plan is activating.';
     }
@@ -378,10 +542,10 @@
     if (page === 'drills') return goWorkouts();
     if (page === 'send') return goWorkouts();
     if (page === 'received') return go(hashBody().split('/')[1] ? '#/received' : '#/workouts');
-    if (page === 'client') return go('#/account');
-    if (accountSettingsPage()) return go('#/account');
-    if (accountClientId()) return go('#/account');
-    if (page === 'admin') return go('#/account');
+    if (page === 'client') return go(pendingTrialSuccess ? trialReturnAccountHash() : '#/account');
+    if (accountSettingsPage()) return go(pendingTrialSuccess ? trialReturnAccountHash() : '#/account');
+    if (accountClientId()) return go(pendingTrialSuccess ? trialReturnAccountHash() : '#/account');
+    if (page === 'admin') return go(pendingTrialSuccess ? trialReturnAccountHash() : '#/account');
     if (page === 'w') {
       var segs = hashBody().split('/');
       if (segs.length > 2) return go('#/w/' + segs[1]);
@@ -1804,6 +1968,8 @@
       if (!session) return goSignedOutHome();
       WBAuth.profile().then(function (profile) {
         if (hashPage() !== from) return;
+        if (trialActivationPending(profile)) return go(trialReturnAccountHash());
+        if (shouldOpenTrialPicker(session, profile)) return goTrialPicker();
         go(designated(profile) ? '#/account' : '#/subscriptions');
       }).catch(function () { if (hashPage() === from) go('#/subscriptions'); });
     }).catch(function () { if (hashPage() === from) go('#/signin'); });
@@ -1818,17 +1984,14 @@
     pending.then(function (session) {
       if (!onAuthPage()) return;
       if (!session) return goSignedOutHome();
-      var trialPick = trialFlowOn() ? trialPlanPick() : '';
-      var pick = trialPick || planPick();
-      if (!pick) return go('#/account');
+      var trialPending = trialIntentPending(session);
+      var pick = trialPending ? '' : planPick();
+      if (!trialPending && !pick) return go('#/account');
       var profileP = WBAuth.profile ? WBAuth.profile() : Promise.resolve(null);
       Promise.resolve(profileP).then(function (profile) {
         if (!onAuthPage()) return;
-        if (trialPick) {
-          if (profile && (profile.banned_at || profile.ban_check_failed === true || (profile.approval_removed !== true && profile.access_approved !== true))) return go('#/account');
-          startPickedTrialCheckout(trialPick);
-          return;
-        }
+        if (shouldOpenTrialPicker(session, profile)) return goTrialPicker();
+        if (trialPending) return go('#/account');
         if (profile && WBMembership.activePaidPlan(profile)) {
           clearPlanPick();
           return go('#/subscriptions');
@@ -1837,10 +2000,14 @@
         startPickedCheckout(pick);
       }, function () {
         if (!onAuthPage()) return;
-        if (trialPick) startPickedTrialCheckout(trialPick);
-        else startPickedCheckout(pick);
+        if (trialPending) return goTrialPicker();
+        startPickedCheckout(pick);
       });
-    }).catch(function () { if (onAuthPage()) go('#/subscriptions'); });
+    }).catch(function () {
+      if (!onAuthPage()) return;
+      if (trialFlowOn()) return goTrialPicker();
+      go('#/subscriptions');
+    });
   }
   var pendingCheckoutNotice = '';
   var trialPickerNotice = '';
@@ -1886,7 +2053,7 @@
       if (!checkoutStillHere()) return;
       if (out && out.started === true) {
         clearTrialPick();
-        pendingTrialSuccess = true;
+        rememberTrialReturn();
         var read = WBAuth.profile ? WBAuth.profile() : Promise.resolve(null);
         return Promise.resolve(read).then(function (fresh) {
           if (fresh) noteProfile(fresh);
@@ -2114,18 +2281,25 @@
     if (create) pendingSignNotice = null;
     else if (message != null) pendingSignNotice = { text: message, isError: !!isError };
     if (!create && pendingSignNotice) { message = pendingSignNotice.text; isError = pendingSignNotice.isError; }
-    titleEl.textContent = create ? 'Create account' : 'Sign in';
+    var trialAuth = trialFlowOn();
+    titleEl.textContent = trialAuth ? '2-week free trial' : (create ? 'Create account' : 'Sign in');
     backBtn.hidden = true;
     var h = '<div class="gate">';
     if (message) h += '<div id="auth-error" class="' + (isError ? 'errs' : 'card') + '">' + esc(message) + '</div>';
     h += '<h2>' + (create ? 'Create your account' : 'Sign in') + '</h2>';
-    h += '<p class="lede">Built for trainers and the people they coach.</p>';
-    var pickedTier = planPickTier();
+    if (trialAuth) {
+      h += '<p class="lede">' + (create
+        ? 'Create your account for your 2-week free trial. $0 today.'
+        : 'Sign in to continue your 2-week free trial. $0 today.') + '</p>';
+    } else {
+      h += '<p class="lede">Built for trainers and the people they coach.</p>';
+    }
+    var pickedTier = trialAuth ? null : planPickTier();
     if (pickedTier) h += '<p class="note" id="plan-pick">' + esc(planPickLine(pickedTier)) + '</p>';
     h += '<label for="acct-email">Email</label><input id="acct-email" type="email" autocomplete="username">';
     h += '<label for="acct-pass">Password</label><input id="acct-pass" type="password" autocomplete="' + (create ? 'new-password' : 'current-password') + '">';
     if (create) h += '<label for="confirm-pass">Confirm password</label><input id="confirm-pass" type="password" autocomplete="new-password">';
-    if (create) h += '<label for="invite-code">Invite code</label><input id="invite-code" autocomplete="off" value="' + esc(WBInvites.formatCode(inviteCodeForForm())) + '">';
+    if (create && !trialAuth) h += '<label for="invite-code">Invite code</label><input id="invite-code" autocomplete="off" value="' + esc(WBInvites.formatCode(inviteCodeForForm())) + '">';
     h += captchaHtml();
     h += '<div class="actions"><button class="pri" data-auth="' + (create ? 'up' : 'in') + '" style="width:100%"' + (authBusy || captchaBlocksSubmit() ? ' disabled' : '') + '>' + (create ? 'Create account' : 'Sign in') + '</button></div>';
     if (!create) h += '<button class="linkish" data-auth="forgot">Forgot password?</button>';
@@ -2148,7 +2322,7 @@
       var enteredCode = '';
       // Sign-in has no code box. A code saved for one sign-up stays for that
       // sign-up. An empty create-account field must not wipe it.
-      if (create && codeEl) {
+      if (create && codeEl && !trialAuth) {
         enteredCode = WBInvites.normalizeCode(codeEl.value);
         if (enteredCode) rememberCode(enteredCode);
         else if (!inviteOwnerId() && !inviteOwnerEmail()) rememberCode('');
@@ -2192,9 +2366,11 @@
           bad.inviteChecked = true;
           throw bad;
         }
-        return b.dataset.auth === 'up'
-          ? WBAuth.signUp(email, password, captchaOn() ? captchaToken : '', enteredCode)
-          : (captchaOn() ? WBAuth.signIn(email, password, captchaToken) : WBAuth.signIn(email, password));
+        if (b.dataset.auth === 'up') {
+          if (trialAuth) return WBAuth.signUp(email, password, captchaOn() ? captchaToken : '', '', { trial: true, trialPlan: trialPlanPick() });
+          return WBAuth.signUp(email, password, captchaOn() ? captchaToken : '', enteredCode);
+        }
+        return captchaOn() ? WBAuth.signIn(email, password, captchaToken) : WBAuth.signIn(email, password);
       });
       op.then(function (result) {
         if (!finishAuthAttempt(startedOn)) return;
@@ -2464,7 +2640,10 @@
   }
   function nameGateHash() {
     if (hashParam('checkout') === 'success' || pendingCheckoutSuccess) {
-      if (trialReturnWanted()) return '#/account?checkout=success&trial=1';
+      if (trialReturnWanted()) {
+        var sid = hashParam('session_id') || pendingTrialSessionId;
+        return '#/account?checkout=success&trial=1' + (sid ? '&session_id=' + encodeURIComponent(sid) : '');
+      }
       return '#/account?checkout=success';
     }
     return '#/account';
@@ -2527,7 +2706,13 @@
         var adminMail = (session && session.user && session.user.email) || (profile && profile.email);
         if (page === 'admin' && window.WBProfile && WBProfile.isAdminEmail(adminMail)) return renderAdmin();
         var checkoutReturn = hashParam('checkout') === 'success' && (page === 'account' || page === 'subscriptions');
-        if (gate.known && !designated(profile) && !checkoutReturn) return go('#/subscriptions');
+        var trialActivating = trialActivationPending(profile);
+        if (trialActivating) {
+          if (!designated(profile) && !ownAccountPage()) return go(trialReturnAccountHash());
+        } else {
+          if (!checkoutReturn && shouldOpenTrialPicker(session, profile)) return goTrialPicker();
+          if (gate.known && !designated(profile) && !checkoutReturn) return go('#/subscriptions');
+        }
         if (page === 'admin') return renderAdmin();
         syncHeaderSignOut();
         levelNoteOn = false;
@@ -2569,7 +2754,7 @@
           if (!(opened && opened.sourceTrainerId)) return renderLevelNote(profile);
         }
         if (page === 'workouts') return showBuilder();
-        if (!page) return go('#/account');
+        if (!page) return go(pendingTrialSuccess ? trialReturnAccountHash() : '#/account');
         showBuilder();
       });
     });
@@ -3246,6 +3431,8 @@
       me.classList.toggle('on', ownAccountPage() || accountSettingsPage());
       paintAccountMe(cachedProfile);
     }
+    var upgradeItem = document.querySelector('#account-menu [data-menu="upgrade"]');
+    if (upgradeItem) upgradeItem.hidden = trialUpgradeHidden();
     var nameLocked = !!(profileSheetRequired && document.getElementById('profile-sheet'));
     document.documentElement.classList.toggle('name-locked', nameLocked);
     function lockControl(el) {
@@ -3588,6 +3775,7 @@
     if (window.WBCircuitSession && WBCircuitSession.stop) WBCircuitSession.stop();
     if (window.WBPreview && WBPreview.unmount) WBPreview.unmount();
     syncHeaderSignOut();
+    clearAccountSessionFlags();
     try {
       var keys = [];
       for (var i = 0; i < localStorage.length; i++) {
@@ -3596,6 +3784,11 @@
       }
       keys.forEach(function (key) { localStorage.removeItem(key); });
     } catch (e) {}
+    try {
+      sessionStorage.removeItem(TRIAL_FLOW_KEY);
+      sessionStorage.removeItem(TRIAL_PICK_KEY);
+      sessionStorage.removeItem(PLAN_PICK_KEY);
+    } catch (e3) {}
     var jobs = [];
     if (window.WBMedia && WBMedia.clear) jobs.push(Promise.resolve().then(function () { return WBMedia.clear(); }));
     if (window.caches && caches.keys) {
@@ -3612,6 +3805,7 @@
     signingOut = true;
     signedInNow = false;
     signOutBusy = true;
+    clearAccountSessionFlags();
     rememberCode('');
     holdUnsentForSignOut();
     libraryAgain = false;
@@ -3741,7 +3935,7 @@
   }
   function chooseAccountMenu(action) {
     closeAccountMenu();
-    if (action === 'account') return go('#/account');
+    if (action === 'account') return go(pendingTrialSuccess ? trialReturnAccountHash() : '#/account');
     if (action === 'settings') return go('#/account/settings');
     if (action === 'upgrade') return go('#/subscriptions');
     if (action === 'signout') return signOutFromAccount();
@@ -4487,11 +4681,15 @@
     landingEl.setAttribute('data-plan-clicks', '1');
     landingEl.addEventListener('click', function (e) {
       var joinBtn = e.target.closest && e.target.closest('[data-landing-join]');
-      if (joinBtn) return go('#/join');
+      if (joinBtn) {
+        clearTrialPick();
+        return go('#/join');
+      }
       var b = e.target.closest && e.target.closest('[data-landing-plan]');
       if (!b || !window.WBMembership) return;
       var id = b.getAttribute('data-landing-plan') || '';
       if (!WBMembership.canSelectIntended(id)) return;
+      clearTrialPick();
       rememberPlanPick(id);
       go('#/join');
     });
@@ -4553,8 +4751,7 @@
   }
   function showRepeatTrialNotice() {
     repeatTrialOn = true;
-    pendingTrialSuccess = false;
-    if (trialWatchTimer) { clearTimeout(trialWatchTimer); trialWatchTimer = 0; }
+    finishTrialReturn();
     hideLanding();
     var bareNotice = repeatTrialBare();
     titleEl.textContent = bareNotice ? '' : 'Free trial';
@@ -4588,7 +4785,7 @@
       }
       if (e.target && e.target.closest && e.target.closest('#trial-repeat-back')) {
         repeatTrialOn = false;
-        if (signedInNow) return go('#/account');
+        if (signedInNow) return go(pendingTrialSuccess ? trialReturnAccountHash() : '#/account');
         return go('#/signin');
       }
     };
@@ -4606,10 +4803,10 @@
     repeatTrialOn = false;
     checkoutGen++;
     hideLanding();
-    try { sessionStorage.setItem('wb.trial.flow', '1'); } catch (e) {}
+    rememberTrialFlow();
     var signedIn = !!(session && session.user);
     signedInNow = signedIn;
-    titleEl.textContent = signedIn ? 'Change subscription' : '';
+    titleEl.textContent = '2-week free trial';
     backBtn.hidden = true;
     showHeaderSignIn(false);
     function paint(profile) {
@@ -4624,7 +4821,7 @@
       }
       if (trialPickerNotice) h += '<div class="errs" id="plan-note">' + esc(trialPickerNotice) + '</div>';
       h += '<h2>Choose how you want to train</h2>';
-      h += '<p class="lede">Free 2-week trial. A card is required. Cancel anytime before the trial ends, otherwise your card will be charged automatically.</p>';
+      h += '<p class="lede">2-week free trial. $0 today. Nothing charged today — cancel anytime before your 2-week trial ends.</p>';
       h += '<p class="beta-note">' + esc(betaNoteText()) + '</p>';
       WBMembership.TIERS.forEach(function (t) {
         if (t.id !== 'trainer' && t.id !== 'master_trainer') return;
@@ -4695,32 +4892,56 @@
     });
   }
   function watchTrialActivation(session, profile, roster, conn) {
-    if (trialWatchTimer) { clearTimeout(trialWatchTimer); trialWatchTimer = 0; }
+    stopTrialWatch();
+    trialReturnHold = '';
     var tries = 0;
+    function holdUnsettled(shown) {
+      stopTrialWatch();
+      rememberTrialReturn();
+      trialReturnHold = 'Your trial is still activating. Refresh this page in a moment to check again — no need to check out again.';
+      if (ownAccountPage()) drawAccount(session, shown || profile, roster, conn);
+    }
     function tick() {
-      if (!ownAccountPage() || !trialReturnWanted()) return;
+      if (signingOut || !signedInNow || !ownAccountPage() || !trialReturnWanted()) {
+        stopTrialWatch();
+        return;
+      }
       var read = WBAuth.profile ? WBAuth.profile() : Promise.resolve(profile);
       Promise.resolve(read).then(function (fresh) {
-        if (!ownAccountPage()) return;
+        if (signingOut || !signedInNow || !ownAccountPage()) {
+          stopTrialWatch();
+          return;
+        }
         var shown = fresh || profile;
         if (fresh) noteProfile(fresh);
         if (shown && shown.trial_rejected_at) {
-          pendingTrialSuccess = false;
+          finishTrialReturn();
           showRepeatTrialNotice();
           return;
         }
         if (shown && shown.billing_status === 'trialing') {
-          pendingTrialSuccess = false;
+          finishTrialReturn();
           clearTrialPick();
+          forgetServerTrial();
           drawAccount(session, shown, roster, conn);
           return;
         }
         tries += 1;
-        if (tries > 40) return;
+        if (tries > 40) {
+          holdUnsettled(shown);
+          return;
+        }
         trialWatchTimer = setTimeout(tick, 750);
       }, function () {
+        if (signingOut || !signedInNow || !ownAccountPage()) {
+          stopTrialWatch();
+          return;
+        }
         tries += 1;
-        if (tries > 40) return;
+        if (tries > 40) {
+          holdUnsettled(cachedProfile || profile);
+          return;
+        }
         trialWatchTimer = setTimeout(tick, 750);
       });
     }
@@ -4729,10 +4950,147 @@
       return;
     }
     if (profile && profile.billing_status === 'trialing') {
-      pendingTrialSuccess = false;
+      finishTrialReturn();
+      clearTrialPick();
+      forgetServerTrial();
       return;
     }
     trialWatchTimer = setTimeout(tick, 750);
+  }
+  function confirmTrialCheckoutReturn(session, profile, roster, conn, sessionId, watchGen) {
+    stopTrialWatch();
+    trialReturnHold = '';
+    var retries = 0;
+    var retryDelays = [1000, 2000, 3000, 4000, 5000];
+    function stillHere() {
+      return !signingOut && signedInNow && ownAccountPage() && watchGen === checkoutWatchGen;
+    }
+    function httpOf(out, err) {
+      if (out && out.httpStatus) return Number(out.httpStatus);
+      if (err && err.status) return Number(err.status);
+      return 0;
+    }
+    function terminalHttp(http) {
+      return http === 400 || http === 401 || http === 403 || http === 404;
+    }
+    function holdUnsettled(shown) {
+      stopTrialWatch();
+      rememberTrialReturn();
+      trialReturnHold = 'Your trial is still confirming. Refresh this page in a moment to check again — no need to check out again.';
+      if (ownAccountPage()) drawAccount(session, shown || profile, roster, conn);
+    }
+    function settleFromProfile(shown) {
+      if (shown && shown.trial_rejected_at) {
+        finishTrialReturn();
+        clearTrialPick();
+        forgetServerTrial();
+        showRepeatTrialNotice();
+        return true;
+      }
+      if (shown && (shown.billing_status === 'trialing' || trialReturnSettled(shown))) {
+        finishTrialReturn();
+        clearTrialPick();
+        forgetServerTrial();
+        if (ownAccountPage()) drawAccount(session, shown, roster, conn);
+        return true;
+      }
+      return false;
+    }
+    function finalProfileCheck() {
+      if (!stillHere()) return;
+      var read = WBAuth.profile ? WBAuth.profile() : Promise.resolve(profile);
+      Promise.resolve(read).then(function (fresh) {
+        if (!stillHere()) return;
+        var shown = fresh || profile;
+        if (fresh) noteProfile(fresh);
+        if (settleFromProfile(shown)) return;
+        holdUnsettled(shown);
+      }, function () {
+        if (!stillHere()) return;
+        holdUnsettled(profile);
+      });
+    }
+    function retryOrHold() {
+      if (!stillHere()) return;
+      if (retries < retryDelays.length) {
+        var wait = retryDelays[retries];
+        retries += 1;
+        trialWatchTimer = setTimeout(function () {
+          if (!stillHere()) return;
+          run();
+        }, wait);
+        return;
+      }
+      finalProfileCheck();
+    }
+    function run() {
+      if (!stillHere()) return;
+      var call = WBAuth.confirmTrialCheckout ? WBAuth.confirmTrialCheckout(sessionId) : Promise.reject(new Error('Checkout could not be confirmed.'));
+      Promise.resolve(call).then(function (out) {
+        if (!stillHere()) return;
+        var status = out && out.status;
+        var http = httpOf(out);
+        if (status === 'activated' || status === 'active') {
+          clearTrialPick();
+          forgetServerTrial();
+          var read = WBAuth.profile ? WBAuth.profile() : Promise.resolve(profile);
+          return Promise.resolve(read).then(function (fresh) {
+            if (!stillHere()) return;
+            var shown = fresh || profile;
+            if (fresh) noteProfile(fresh);
+            finishTrialReturn();
+            drawAccount(session, shown, roster, conn);
+          }, function () {
+            if (!stillHere()) return;
+            var shown = Object.assign({}, profile, {
+              membership: (out && out.membership) || (profile && profile.membership),
+              billing_status: (out && out.billing_status) || (status === 'activated' ? 'trialing' : 'active'),
+              trial_ends_at: (out && out.trial_ends_at) || (profile && profile.trial_ends_at)
+            });
+            noteProfile(shown);
+            finishTrialReturn();
+            drawAccount(session, shown, roster, conn);
+          });
+        }
+        if (status === 'rejected') {
+          finishTrialReturn();
+          clearTrialPick();
+          forgetServerTrial();
+          if (out && out.code === 'trial_already_used') showRepeatTrialNotice();
+          else drawAccount(session, profile, roster, conn);
+          return;
+        }
+        if (status === 'ended') {
+          finishTrialReturn();
+          var endedRead = WBAuth.profile ? WBAuth.profile() : Promise.resolve(profile);
+          return Promise.resolve(endedRead).then(function (fresh) {
+            if (!stillHere()) return;
+            var shown = fresh || profile;
+            if (fresh) noteProfile(fresh);
+            drawAccount(session, shown, roster, conn);
+          }, function () {
+            if (!stillHere()) return;
+            drawAccount(session, profile, roster, conn);
+          });
+        }
+        if (terminalHttp(http)) {
+          finishTrialReturn();
+          drawAccount(session, profile, roster, conn);
+          return;
+        }
+        retryOrHold();
+      }, function (err) {
+        if (!stillHere()) return;
+        var http = httpOf(null, err);
+        if (terminalHttp(http)) {
+          finishTrialReturn();
+          drawAccount(session, profile, roster, conn);
+          return;
+        }
+        retryOrHold();
+      });
+    }
+    run();
   }
   function renderSubscriptions(message, isError) {
     checkoutGen++;
@@ -4768,6 +5126,8 @@
         var shown = profile || cachedProfile;
         if (window.WBProfile && WBProfile.needsName(shown)) { stopLoadTimer(); return go(nameGateHash()); }
         if (!accessApproved(profile, session)) { stopLoadTimer(); return renderAccessWait(profile); }
+        if (trialActivationPending(shown)) { stopLoadTimer(); return go(trialReturnAccountHash()); }
+        if (shouldOpenTrialPicker(session, shown)) { stopLoadTimer(); return goTrialPicker(); }
         var locked = !designated(shown);
         backBtn.hidden = locked;
         var connP = WBAuth.myConnection ? WBAuth.myConnection() : Promise.resolve(null);
@@ -5246,8 +5606,13 @@
           var warm = window.WBProfile && WBProfile.warmAvatars ? WBProfile.warmAvatars(paths) : Promise.resolve();
           return warm.then(function () {
             if (watchGen !== checkoutWatchGen || !ownAccountPage()) return;
+            var confirmSessionId = hashParam('session_id');
             drawAccount(session, profile, roster, conn);
-            if (trialReturnWanted()) watchTrialActivation(session, profile, roster, conn);
+            if (confirmSessionId && trialReturnWanted()) {
+              confirmTrialCheckoutReturn(session, profile, roster, conn, confirmSessionId, watchGen);
+            } else if (trialReturnWanted()) {
+              watchTrialActivation(session, profile, roster, conn);
+            }
             if (window.WBProfile) WBProfile.fillAvatars(app);
           });
         });
@@ -6930,6 +7295,7 @@
     // until the reload, so an in-flight account pull cannot save over the wipe.
     signingOut = true;
     signedInNow = false;
+    clearAccountSessionFlags();
     rememberCode('');
     deleteBusy = false;
     libraryAgain = false;
@@ -7024,10 +7390,10 @@
     }
     var pinMiss = takePinMiss();
     if (returned) {
-      var trialNote = returned === 'Your 2-week free trial is activating.';
+      var trialNote = returned === 'Your 2-week free trial is activating.' || returned === trialReturnHold;
       h += '<div class="' + (trialNote ? 'trial-activating' : 'card') + '" id="checkout-note">' + esc(returned) + '</div>';
     } else if (trialReturnWanted() && pendingTrialSuccess && !trialReturnSettled(profile)) {
-      h += '<div class="trial-activating" id="checkout-note">Your 2-week free trial is activating.</div>';
+      h += '<div class="trial-activating" id="checkout-note">' + esc(trialReturnHold || 'Your 2-week free trial is activating.') + '</div>';
     }
     if (pinMiss) h += '<div class="errs" id="pin-save-note">' + esc(pinMiss) + '</div>';
     if (note) h += '<div class="' + (note.isError ? 'errs' : 'card') + '">' + esc(note.text) + '</div>';
@@ -7049,7 +7415,7 @@
     h += trainerSection(roster);
     h += '</div>';
     app.innerHTML = h;
-    if (returned) clearHashParam('checkout');
+    if (returned && !trialActivationPending(profile)) clearHashParam('checkout');
     watchClientInfo();
     paintAccountAvatar(profile);
     paintTrainerAvatar(conn);
@@ -8924,6 +9290,7 @@
   window.WBEnsureScripts = function (files) { return loadFiles(files); };
   window.WBPageScripts = pageNeeds;
   function route() {
+    clearStaleTrialFlags();
     profileOpenGen++;
     closeAccountMenu();
     navGateReady = false;
@@ -9001,6 +9368,13 @@
     // Recovery links are claimed above. A failed session check still opens sign-in.
     if (hashParam('checkout') === 'success') pendingCheckoutSuccess = true;
     if (hashParam('trial') === '1' && hashParam('checkout') === 'success') pendingTrialSuccess = true;
+    if (hashParam('trial') === '1' && hashParam('session_id')) {
+      pendingTrialSuccess = true;
+      pendingTrialSessionId = hashParam('session_id');
+    } else if (pendingTrialSuccess && hashParam('session_id')) {
+      pendingTrialSessionId = hashParam('session_id');
+    }
+    if (!ownAccountPage()) stopTrialWatch();
     // Any route change leaves the repeat-trial notice, so drop its flag.
     repeatTrialOn = false;
     if (!trialPickerWanted()) trialPickerNotice = '';
@@ -9039,6 +9413,7 @@
       if (token !== routeToken || location.hash !== requested) return;
       if (!session) {
         signedInNow = false;
+        finishTrialReturn();
         if (!inviteVisitReading) finishInviteVisitCheck(null);
         if (trialPickerWanted()) {
           hideLanding();

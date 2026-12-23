@@ -10,6 +10,7 @@ import { waitingForApproval } from '../supabase/functions/_shared/billing-access
 import { createCheckoutSession } from '../supabase/functions/_shared/billing-checkout.mjs'
 import { changeSubscription } from '../supabase/functions/_shared/billing-change.mjs'
 import { handleWebhook } from '../supabase/functions/_shared/billing-webhook.mjs'
+import { confirmCheckoutSession } from '../supabase/functions/_shared/billing-confirm.mjs'
 import { SUCCESS_URL, TRIAL_SUCCESS_URL } from '../supabase/functions/_shared/billing-plans.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -84,6 +85,8 @@ function makeStripe(overrides = {}) {
         },
         retrieve: async (id) => {
           calls.push(['checkout.sessions.retrieve', id])
+          if (typeof overrides.onSessionRetrieve === 'function') return overrides.onSessionRetrieve(id)
+          if (overrides.checkoutSessions && overrides.checkoutSessions[id]) return overrides.checkoutSessions[id]
           return (overrides.openSessions || []).find((s) => s.id === id) || null
         },
         expire: async (id) => {
@@ -1204,4 +1207,284 @@ test('R3-1 ambiguous failure where retrieve shows an unclear changed state keeps
   const db = enthusiastDb()
   await assert.rejects(() => enthusiastTrial(stripe, db), (e) => e.status === 502)
   assert.equal(db.calls.some((c) => c[0] === 'trial_claim_release'), false)
+})
+
+const CONFIRM_SESSION_ID = 'cs_test_trialconfirm001'
+
+function trialConfirmSub(extra) {
+  return Object.assign({
+    id: 'sub_trial_confirm',
+    customer: 'cus_001',
+    status: 'trialing',
+    trial_end: TRIAL_END_UNIX,
+    current_period_end: TRIAL_END_UNIX,
+    default_payment_method: 'pm_ok',
+    items: { data: [{ id: 'si_1', price: PRICES.trainer_beta_monthly }] },
+    metadata: { supabase_user_id: USER_ID, user_id: USER_ID, plan: 'trainer', tier: 'beta', trial_flow: '1' }
+  }, extra || {})
+}
+
+function trialConfirmSession(extra) {
+  return Object.assign({
+    id: CONFIRM_SESSION_ID,
+    status: 'complete',
+    customer: 'cus_001',
+    client_reference_id: USER_ID,
+    subscription: 'sub_trial_confirm',
+    setup_intent: 'seti_confirm',
+    payment_status: 'no_payment_required',
+    mode: 'subscription',
+    metadata: { user_id: USER_ID, plan: 'trainer', trial_flow: '1' }
+  }, extra || {})
+}
+
+function makeConfirmDb(overrides = {}) {
+  const state = {
+    profile: Object.assign({
+      id: USER_ID,
+      email: 'coach.jane@gmail.com',
+      display_name: 'Jane Smith',
+      membership: 'none',
+      access_approved: true,
+      banned_at: null,
+      beta_locked: false,
+      plan_ended_at: null,
+      stripe_customer_id: 'cus_001',
+      complimentary: false,
+      stripe_subscription_id: null,
+      billing_status: null,
+      had_trainer_tier: false,
+      trial_ends_at: null,
+      trial_rejected_at: null
+    }, overrides.profile || {})
+  }
+  const db = makeDb(overrides)
+  db.state = state
+  db.loadProfile = async (id) => {
+    db.calls.push(['loadProfile', id])
+    if (overrides.profile === null) return null
+    return Object.assign({}, state.profile)
+  }
+  db.findProfile = async (customerId, userId) => {
+    db.calls.push(['findProfile', customerId, userId])
+    if (overrides.profile === null) return null
+    return Object.assign({}, state.profile)
+  }
+  const baseRpc = db.rpc
+  db.rpc = async (name, args) => {
+    const result = await baseRpc(name, args)
+    if (name === 'billing_write' && args && args.p_action === 'grant' && args.p_billing_status === 'trialing') {
+      state.profile.membership = args.p_plan
+      state.profile.billing_status = 'trialing'
+      state.profile.trial_ends_at = args.p_trial_ends_at || TRIAL_END_ISO
+      state.profile.stripe_subscription_id = args.p_subscription_id
+      state.profile.stripe_customer_id = args.p_customer_id || state.profile.stripe_customer_id
+    }
+    if (name === 'billing_write' && args && args.p_action === 'grant' && args.p_billing_status !== 'trialing') {
+      state.profile.membership = args.p_plan
+      state.profile.billing_status = 'active'
+      state.profile.stripe_subscription_id = args.p_subscription_id
+    }
+    if (name === 'trial_mark_rejected') {
+      state.profile.trial_rejected_at = '2026-12-21T14:00:00.000Z'
+    }
+    if (name === 'apply_stripe_membership' && args && args.p_action === 'end') {
+      state.profile.membership = 'none'
+      state.profile.billing_status = 'canceled'
+    }
+    return result
+  }
+  return db
+}
+
+function confirmInput(stripe, db, body) {
+  return {
+    stripe,
+    db,
+    userId: USER_ID,
+    body: body || { session_id: CONFIRM_SESSION_ID },
+    log: function () {}
+  }
+}
+
+test('confirmCheckoutSession rejects missing or invalid session_id with 400', async () => {
+  const stripe = makeStripe()
+  const db = makeConfirmDb()
+  await assert.rejects(() => confirmCheckoutSession(confirmInput(stripe, db, {})), (e) => e.status === 400)
+  await assert.rejects(() => confirmCheckoutSession(confirmInput(stripe, db, { session_id: 'not-a-session' })), (e) => e.status === 400)
+  await assert.rejects(() => confirmCheckoutSession(confirmInput(stripe, db, { session_id: 'cs_test_' })), (e) => e.status === 400)
+})
+
+test('confirmCheckoutSession returns 404 when Stripe reports resource_missing', async () => {
+  const stripe = makeStripe({
+    onSessionRetrieve: async () => {
+      const err = new Error('No such checkout.session')
+      err.code = 'resource_missing'
+      throw err
+    }
+  })
+  await assert.rejects(
+    () => confirmCheckoutSession(confirmInput(stripe, makeConfirmDb())),
+    (e) => e.status === 404
+  )
+})
+
+test('confirmCheckoutSession returns 403 for the wrong user or customer', async () => {
+  const otherUser = '22222222-2222-4222-8222-222222222222'
+  const stripeWrongUser = makeStripe({
+    checkoutSessions: { [CONFIRM_SESSION_ID]: trialConfirmSession({ client_reference_id: otherUser, metadata: { user_id: otherUser, trial_flow: '1' } }) },
+    subscriptionById: { sub_trial_confirm: trialConfirmSub() }
+  })
+  await assert.rejects(
+    () => confirmCheckoutSession(confirmInput(stripeWrongUser, makeConfirmDb())),
+    (e) => e.status === 403
+  )
+
+  const stripeWrongCustomer = makeStripe({
+    checkoutSessions: { [CONFIRM_SESSION_ID]: trialConfirmSession({ customer: 'cus_other' }) },
+    subscriptionById: { sub_trial_confirm: trialConfirmSub() }
+  })
+  await assert.rejects(
+    () => confirmCheckoutSession(confirmInput(stripeWrongCustomer, makeConfirmDb())),
+    (e) => e.status === 403
+  )
+})
+
+test('confirmCheckoutSession returns 400 when the Checkout Session is not a subscription', async () => {
+  const stripe = makeStripe({
+    checkoutSessions: { [CONFIRM_SESSION_ID]: trialConfirmSession({ mode: 'setup' }) },
+    subscriptionById: { sub_trial_confirm: trialConfirmSub() }
+  })
+  await assert.rejects(
+    () => confirmCheckoutSession(confirmInput(stripe, makeConfirmDb())),
+    (e) => e.status === 400
+  )
+})
+
+test('confirmCheckoutSession returns pending while the Checkout Session is still open', async () => {
+  const stripe = makeStripe({
+    checkoutSessions: { [CONFIRM_SESSION_ID]: trialConfirmSession({ status: 'open', subscription: null }) }
+  })
+  const res = await confirmCheckoutSession(confirmInput(stripe, makeConfirmDb()))
+  assert.deepEqual(res, { status: 200, body: { status: 'pending' } })
+})
+
+test('confirmCheckoutSession activates a completed trial and grants trialing', async () => {
+  const sub = trialConfirmSub()
+  const stripe = makeStripe({
+    checkoutSessions: { [CONFIRM_SESSION_ID]: trialConfirmSession() },
+    subscriptionById: { sub_trial_confirm: sub },
+    paymentMethods: { pm_ok: { id: 'pm_ok', card: { fingerprint: 'fp_confirm' } } }
+  })
+  const db = makeConfirmDb()
+  const res = await confirmCheckoutSession(confirmInput(stripe, db))
+  assert.equal(res.status, 200)
+  assert.equal(res.body.status, 'activated')
+  assert.equal(res.body.membership, 'trainer')
+  assert.equal(res.body.trial_ends_at, TRIAL_END_ISO)
+  assert.equal(db.calls.some((c) => c[0] === 'trial_claim_record'), true)
+  assert.equal(db.calls.some((c) => c[0] === 'billing_write'), true)
+})
+
+test('confirmCheckoutSession returns active when the trial already converted to paid', async () => {
+  const sub = trialConfirmSub({ status: 'active', trial_end: null })
+  const stripe = makeStripe({
+    checkoutSessions: { [CONFIRM_SESSION_ID]: trialConfirmSession() },
+    subscriptionById: { sub_trial_confirm: sub }
+  })
+  const db = makeConfirmDb({
+    profile: { membership: 'trainer', billing_status: 'active', stripe_subscription_id: 'sub_trial_confirm' }
+  })
+  const res = await confirmCheckoutSession(confirmInput(stripe, db))
+  assert.equal(res.status, 200)
+  assert.deepEqual(res.body, { status: 'active', membership: 'trainer' })
+})
+
+test('confirmCheckoutSession returns rejected when a repeat email or card is refused', async () => {
+  const sub = trialConfirmSub({ default_payment_method: null })
+  const stripe = makeStripe({
+    checkoutSessions: { [CONFIRM_SESSION_ID]: trialConfirmSession() },
+    subscriptionById: { sub_trial_confirm: sub },
+    setupIntents: { seti_confirm: { id: 'seti_confirm', payment_method: 'pm_dup' } },
+    paymentMethods: { pm_dup: { id: 'pm_dup', card: { fingerprint: 'fp_already_used' } } }
+  })
+  const db = makeConfirmDb({ trialClaimRecord: { claimed: false, reason: 'card' } })
+  const res = await confirmCheckoutSession(confirmInput(stripe, db))
+  assert.equal(res.status, 200)
+  assert.equal(res.body.status, 'rejected')
+  assert.equal(res.body.code, 'trial_already_used')
+  assert.equal(db.calls.some((c) => c[0] === 'trial_mark_rejected'), true)
+  assert.equal(db.calls.some((c) => c[0] === 'billing_write'), false)
+})
+
+test('confirmCheckoutSession returns ended when the trial subscription was canceled', async () => {
+  const sub = trialConfirmSub({ status: 'canceled' })
+  const stripe = makeStripe({
+    checkoutSessions: { [CONFIRM_SESSION_ID]: trialConfirmSession() },
+    subscriptionById: { sub_trial_confirm: sub }
+  })
+  const db = makeConfirmDb({
+    profile: { membership: 'none', billing_status: 'canceled', stripe_subscription_id: 'sub_trial_confirm' }
+  })
+  const res = await confirmCheckoutSession(confirmInput(stripe, db))
+  assert.equal(res.status, 200)
+  assert.deepEqual(res.body, { status: 'ended' })
+})
+
+test('confirmCheckoutSession webhook-then-confirm race still answers activated', async () => {
+  const sub = trialConfirmSub()
+  const stripe = makeStripe({
+    checkoutSessions: { [CONFIRM_SESSION_ID]: trialConfirmSession() },
+    subscriptionById: { sub_trial_confirm: sub },
+    paymentMethods: { pm_ok: { id: 'pm_ok', card: { fingerprint: 'fp_race' } } }
+  })
+  const db = makeConfirmDb()
+  const webhook = await handleWebhook({
+    stripe,
+    db,
+    secretKey: 'sk_test_1',
+    testMode: true,
+    webhookSecret: 'whsec_1',
+    rawBody: '{}',
+    signature: 'sig',
+    constructEvent: async () => ({
+      id: 'evt_race_webhook_first',
+      type: 'checkout.session.completed',
+      data: { object: trialConfirmSession() }
+    })
+  })
+  assert.equal(webhook.status, 200)
+  assert.equal(db.state.profile.billing_status, 'trialing')
+  const res = await confirmCheckoutSession(confirmInput(stripe, db))
+  assert.equal(res.status, 200)
+  assert.equal(res.body.status, 'activated')
+  assert.equal(res.body.membership, 'trainer')
+})
+
+test('confirmCheckoutSession confirm-then-webhook race still answers activated', async () => {
+  const sub = trialConfirmSub()
+  const stripe = makeStripe({
+    checkoutSessions: { [CONFIRM_SESSION_ID]: trialConfirmSession() },
+    subscriptionById: { sub_trial_confirm: sub },
+    paymentMethods: { pm_ok: { id: 'pm_ok', card: { fingerprint: 'fp_race2' } } }
+  })
+  const db = makeConfirmDb()
+  const res = await confirmCheckoutSession(confirmInput(stripe, db))
+  assert.equal(res.body.status, 'activated')
+  const webhook = await handleWebhook({
+    stripe,
+    db,
+    secretKey: 'sk_test_1',
+    testMode: true,
+    webhookSecret: 'whsec_1',
+    rawBody: '{}',
+    signature: 'sig',
+    constructEvent: async () => ({
+      id: 'evt_race_confirm_first',
+      type: 'checkout.session.completed',
+      data: { object: trialConfirmSession() }
+    })
+  })
+  assert.equal(webhook.status, 200)
+  assert.equal(db.state.profile.billing_status, 'trialing')
 })

@@ -821,16 +821,31 @@
     onAuth: function (fn) {
       if (typeof fn === 'function') authWatchers.push(fn);
     },
-    signUp: function (email, password, captchaToken, inviteCode) {
+    signUp: function (email, password, captchaToken, inviteCode, trial) {
       return db().then(function (c) {
         // type=signup survives the verify redirect, so a confirm link is not
         // read as a password reset. The reset email keeps REDIRECT unchanged.
+        var trialOn = !!(trial && (trial === true || trial.trial === true));
+        var trialPlan = trial && (trial.trialPlan || trial.plan);
+        if (trialPlan !== 'trainer' && trialPlan !== 'master_trainer') trialPlan = '';
         var options = { emailRedirectTo: REDIRECT + '?type=signup' };
+        if (trialOn) {
+          options.emailRedirectTo += '&trial=1';
+          if (trialPlan) options.emailRedirectTo += '&plan=' + trialPlan;
+        }
         if (captchaToken) options.captchaToken = captchaToken;
-        // The code is stored on the new auth user so a database trigger can
-        // link the trainer before email confirmation or admin approval.
-        var code = root.WBInvites ? root.WBInvites.normalizeCode(inviteCode) : '';
-        if (root.WBInvites && root.WBInvites.codeIsWellFormed(code)) options.data = { invite_code: code };
+        // Trial sign-up stores the offer on the auth user so a confirm link
+        // opened on another tab or device still returns to the trial picker.
+        // Invite codes stay on the non-trial path only.
+        if (trialOn) {
+          options.data = { trial_offer: true };
+          if (trialPlan) options.data.trial_plan = trialPlan;
+        } else {
+          // The code is stored on the new auth user so a database trigger can
+          // link the trainer before email confirmation or admin approval.
+          var code = root.WBInvites ? root.WBInvites.normalizeCode(inviteCode) : '';
+          if (root.WBInvites && root.WBInvites.codeIsWellFormed(code)) options.data = { invite_code: code };
+        }
         return c.auth.signUp({ email: email, password: password, options: options });
       }).then(function (res) {
         if (res.error) throw res.error;
@@ -849,6 +864,27 @@
         }).then(function (res) {
           if (res.error) throw res.error;
           try { if (user.user_metadata) user.user_metadata.invite_code = ''; } catch (e) {}
+          return true;
+        });
+      });
+    },
+    // Drop the trial offer once a plan is active, so a later visit is not
+    // sent back to the trial picker. No metadata means tests skip the network.
+    forgetTrialOffer: function () {
+      return api.session().then(function (session) {
+        var user = session && session.user;
+        var meta = user && (user.user_metadata || user.raw_user_meta_data);
+        if (!meta || (meta.trial_offer !== true && meta.trial_offer !== 'true' && !meta.trial_plan)) return false;
+        return db().then(function (c) {
+          return c.auth.updateUser({ data: { trial_offer: false, trial_plan: '' } });
+        }).then(function (res) {
+          if (res.error) throw res.error;
+          try {
+            if (user.user_metadata) {
+              user.user_metadata.trial_offer = false;
+              user.user_metadata.trial_plan = '';
+            }
+          } catch (e) {}
           return true;
         });
       });
@@ -1726,6 +1762,34 @@
       }
       promise.then(clear, clear);
       return promise;
+    },
+    confirmTrialCheckout: function (sessionId) {
+      var fallback = 'Checkout could not be confirmed.';
+      return db().then(function (c) {
+        if (!c.functions || !c.functions.invoke) throw new Error(fallback);
+        return c.functions.invoke('confirm-checkout-session', { body: { session_id: sessionId }, timeout: 20000 });
+      }).then(function (res) {
+        function withHttp(body, httpStatus) {
+          var out = body && typeof body === 'object' ? body : { error: fallback };
+          out.httpStatus = httpStatus;
+          return out;
+        }
+        if (res && !res.error) return withHttp(res.data, 200);
+        var response = res && (res.response || (res.error && res.error.context));
+        var status = response && response.status ? Number(response.status) : 0;
+        if (!response || typeof response.clone !== 'function' || typeof response.json !== 'function') {
+          return withHttp(res && res.data, status || 502);
+        }
+        return response.clone().json().then(function (body) {
+          return withHttp(body, status || 502);
+        }, function () {
+          return withHttp(null, status || 502);
+        });
+      }, function () {
+        var err = new Error(fallback);
+        err.status = 0;
+        throw err;
+      });
     },
     startTrialCheckout: function (planId) {
       var fallback = 'Checkout could not be started.';
