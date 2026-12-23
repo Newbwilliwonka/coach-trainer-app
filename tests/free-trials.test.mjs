@@ -92,6 +92,7 @@ function makeStripe(overrides = {}) {
         },
         create: async (params) => {
           calls.push(['checkout.sessions.create', params])
+          if (typeof overrides.onCreate === 'function') return overrides.onCreate(params)
           return { id: 'cs_trial_001', status: 'open', url: 'https://checkout.stripe.com/c/pay/cs_trial_001', metadata: params.metadata }
         }
       }
@@ -361,7 +362,8 @@ test('createCheckoutSession trial for new/Free Client creates card-only 14-day t
   assert.equal(res.body.url, 'https://checkout.stripe.com/c/pay/cs_trial_001')
   const createCall = stripe.calls.find((c) => c[0] === 'checkout.sessions.create')
   const params = createCall[1]
-  assert.deepEqual(params.payment_method_types, ['card'])
+  assert.deepEqual(params.allowed_payment_method_types, ['card'])
+  assert.equal(Object.prototype.hasOwnProperty.call(params, 'payment_method_types'), false)
   assert.equal(params.payment_method_collection, 'always')
   assert.equal(params.subscription_data.trial_period_days, 14)
   assert.equal(params.subscription_data.metadata.trial_flow, '1')
@@ -468,6 +470,110 @@ test('createCheckoutSession non-trial paid checkout remains unchanged', async ()
   assert.equal(params.success_url, SUCCESS_URL)
   assert.equal(params.metadata.lock_eligible, 'true')
   assert.equal(params.subscription_data.trial_period_days, undefined)
+  assert.equal(Object.prototype.hasOwnProperty.call(params, 'payment_method_types'), false)
+  assert.equal(Object.prototype.hasOwnProperty.call(params, 'allowed_payment_method_types'), false)
+})
+
+function stripeCheckoutError(fields) {
+  const err = new Error(fields.message)
+  err.type = fields.type
+  err.code = fields.code
+  err.statusCode = fields.statusCode
+  err.raw = { headers: { authorization: 'Bearer sk_test_should_not_log' }, request: { email: 'payer@example.com' } }
+  return err
+}
+
+async function withCapturedErrors(run) {
+  const logged = []
+  const original = console.error
+  console.error = (...args) => { logged.push(args) }
+  try {
+    await run(logged)
+  } finally {
+    console.error = original
+  }
+  return logged
+}
+
+test('trial Checkout create failure logs Stripe type, code, statusCode, and message without secrets', async () => {
+  const stripe = makeStripe({
+    onCreate: async () => {
+      throw stripeCheckoutError({
+        type: 'StripeInvalidRequestError',
+        code: 'parameter_unknown',
+        statusCode: 400,
+        message: 'Received unknown parameter: payment_method_types. Key sk_test_secret123 for coach@example.com'
+      })
+    }
+  })
+  const db = makeDb()
+  await withCapturedErrors(async (logged) => {
+    await assert.rejects(
+      () => createCheckoutSession({
+        stripe,
+        db,
+        secretKey: 'sk_test_1',
+        testMode: true,
+        userId: USER_ID,
+        plan: 'trainer',
+        trial: true,
+        now: () => NOW_MS
+      }),
+      (e) => e.status === 502 && e.message === 'Checkout could not be started.'
+    )
+    assert.equal(logged.length, 1)
+    const payload = logged[0][0]
+    assert.equal(payload.event, 'checkout_start_failed')
+    assert.equal(payload.type, 'StripeInvalidRequestError')
+    assert.equal(payload.code, 'parameter_unknown')
+    assert.equal(payload.statusCode, 400)
+    assert.equal(payload.message, 'Received unknown parameter: payment_method_types. Key [redacted] for [redacted]')
+    const dumped = JSON.stringify(logged)
+    assert.equal(dumped.indexOf('sk_test_secret123'), -1)
+    assert.equal(dumped.indexOf('sk_test_should_not_log'), -1)
+    assert.equal(dumped.indexOf('coach@example.com'), -1)
+    assert.equal(dumped.indexOf('payer@example.com'), -1)
+    assert.equal(dumped.indexOf('Bearer'), -1)
+  })
+})
+
+test('paid Checkout create failure logs Stripe type, code, statusCode, and message without secrets', async () => {
+  const stripe = makeStripe({
+    onCreate: async () => {
+      throw stripeCheckoutError({
+        type: 'StripeAPIError',
+        code: 'api_error',
+        statusCode: 500,
+        message: 'Stripe unavailable for payer@example.com with token whsec_live_abc123'
+      })
+    }
+  })
+  const db = makeDb({ betaEnabled: true, betaPaidCount: 5 })
+  await withCapturedErrors(async (logged) => {
+    await assert.rejects(
+      () => createCheckoutSession({
+        stripe,
+        db,
+        secretKey: 'sk_test_1',
+        testMode: true,
+        userId: USER_ID,
+        plan: 'trainer',
+        now: () => NOW_MS
+      }),
+      (e) => e.status === 502 && e.message === 'Checkout could not be started.'
+    )
+    assert.equal(logged.length, 1)
+    const payload = logged[0][0]
+    assert.equal(payload.event, 'checkout_start_failed')
+    assert.equal(payload.type, 'StripeAPIError')
+    assert.equal(payload.code, 'api_error')
+    assert.equal(payload.statusCode, 500)
+    assert.equal(payload.message, 'Stripe unavailable for [redacted] with token [redacted]')
+    const dumped = JSON.stringify(logged)
+    assert.equal(dumped.indexOf('payer@example.com'), -1)
+    assert.equal(dumped.indexOf('whsec_live_abc123'), -1)
+    assert.equal(dumped.indexOf('sk_test_should_not_log'), -1)
+  })
 })
 
 // 5. stripe-webhook trial start, repeat-card rejection, $0 vs paid invoice, trial_will_end

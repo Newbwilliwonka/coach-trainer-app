@@ -230,6 +230,7 @@ async function main() {
   assert.deepStrictEqual(params.managed_payments, { enabled: false });
   assert.strictEqual(Object.prototype.hasOwnProperty.call(params, 'automatic_tax'), false);
   assert.strictEqual(Object.prototype.hasOwnProperty.call(params, 'payment_method_types'), false);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(params, 'allowed_payment_method_types'), false);
   assert.strictEqual(Object.prototype.hasOwnProperty.call(params, 'expires_at'), false);
   assert.strictEqual(sessionCall[2], undefined);
   assert.ok(names(held.calls).indexOf('beta_paid_count') !== -1);
@@ -351,22 +352,39 @@ async function main() {
   });
   const failingStripe = stripeMock();
   failingStripe.checkout.sessions.create = async function () {
-    throw new Error('Stripe said sk_test_secret in the body');
+    const err = new Error('Stripe said sk_test_secret in the body');
+    err.type = 'StripeInvalidRequestError';
+    err.code = 'parameter_unknown';
+    err.statusCode = 400;
+    throw err;
   };
-  await assert.rejects(function () {
-    return checkout.createCheckoutSession({
-      stripe: failingStripe,
-      db: failing,
-      userId: USER,
-      plan: 'enthusiast',
-      secretKey: TEST_KEY,
-      testMode: 'true'
+  const failingLogs = [];
+  const failingError = console.error;
+  console.error = function () { failingLogs.push(Array.prototype.slice.call(arguments)); };
+  try {
+    await assert.rejects(function () {
+      return checkout.createCheckoutSession({
+        stripe: failingStripe,
+        db: failing,
+        userId: USER,
+        plan: 'enthusiast',
+        secretKey: TEST_KEY,
+        testMode: 'true'
+      });
+    }, function (err) {
+      assert.strictEqual(err.message, 'Checkout could not be started.');
+      assert.ok(err.message.indexOf('secret') === -1);
+      return true;
     });
-  }, function (err) {
-    assert.strictEqual(err.message, 'Checkout could not be started.');
-    assert.ok(err.message.indexOf('secret') === -1);
-    return true;
-  });
+  } finally {
+    console.error = failingError;
+  }
+  assert.strictEqual(failingLogs.length, 1);
+  assert.strictEqual(failingLogs[0][0].type, 'StripeInvalidRequestError');
+  assert.strictEqual(failingLogs[0][0].code, 'parameter_unknown');
+  assert.strictEqual(failingLogs[0][0].statusCode, 400);
+  assert.ok(String(failingLogs[0][0].message).indexOf('sk_test_secret') === -1);
+  assert.ok(JSON.stringify(failingLogs).indexOf('sk_test_secret') === -1);
   assert.ok(names(failing.calls).indexOf('beta_reservation_release') === -1);
 
   function eventDb(extra) {

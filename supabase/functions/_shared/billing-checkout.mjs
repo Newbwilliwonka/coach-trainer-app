@@ -192,6 +192,40 @@ function sleep(ms) {
   return new Promise(function (resolve) { setTimeout(resolve, ms) })
 }
 
+// Keep Checkout failure logs to Stripe's type, code, status, and message.
+// Drop keys, tokens, and email addresses if they appear in those fields.
+function redactCheckoutLogText(value) {
+  if (value == null || value === '') return null
+  let text = String(value)
+  text = text.replace(/\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9_]+/g, '[redacted]')
+  text = text.replace(/\bwhsec_[A-Za-z0-9_+\/=-]+/g, '[redacted]')
+  text = text.replace(/\bBearer\s+\S+/gi, 'Bearer [redacted]')
+  text = text.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[redacted]')
+  return text
+}
+
+function checkoutErrorField(err, key) {
+  if (!err || typeof err !== 'object') return null
+  const value = err[key]
+  if (value == null || value === '') return null
+  if (key === 'statusCode') {
+    const n = Number(value)
+    return isFinite(n) ? n : null
+  }
+  if (typeof value === 'number' && isFinite(value)) return value
+  return redactCheckoutLogText(value)
+}
+
+function logCheckoutStartFailure(err) {
+  console.error({
+    event: 'checkout_start_failed',
+    type: checkoutErrorField(err, 'type') || checkoutErrorField(err, 'rawType'),
+    code: checkoutErrorField(err, 'code'),
+    statusCode: checkoutErrorField(err, 'statusCode'),
+    message: checkoutErrorField(err, 'message')
+  })
+}
+
 async function waitForOffer(stripe, customerId, plan, tier, lockEligible, step, limit, discounted, isTrial) {
   const started = Date.now()
   do {
@@ -512,7 +546,7 @@ async function startTrialFlow(input, profile, plan, now) {
   }
 
   // Path B: New / Free Client / no active subscription -> Hosted Stripe Checkout
-  // with card-only payment_method_types and 14-day trial_period_days.
+  // with card-only allowed_payment_method_types and 14-day trial_period_days.
   if (OPEN_SUBSCRIPTION[profile.billing_status]) {
     throw new BillingError(ALREADY, 409)
   }
@@ -579,7 +613,7 @@ async function startTrialFlow(input, profile, plan, now) {
       mode: 'subscription',
       customer: customer,
       client_reference_id: userId,
-      payment_method_types: ['card'],
+      allowed_payment_method_types: ['card'],
       payment_method_collection: 'always',
       line_items: [{ price: price, quantity: 1 }],
       success_url: TRIAL_SUCCESS_URL,
@@ -608,6 +642,7 @@ async function startTrialFlow(input, profile, plan, now) {
     return { status: 200, body: { url: url } }
   } catch (err) {
     if (err instanceof BillingError) throw err
+    logCheckoutStartFailure(err)
     throw new BillingError('Checkout could not be started.', 502)
   } finally {
     if (ownClaim) {
@@ -753,6 +788,7 @@ export async function createCheckoutSession(input) {
     return { status: 200, body: { url: url } }
   } catch (err) {
     if (err instanceof BillingError) throw err
+    logCheckoutStartFailure(err)
     throw new BillingError('Checkout could not be started.', 502)
   } finally {
     if (ownClaim) {
