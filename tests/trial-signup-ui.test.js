@@ -23,6 +23,9 @@ assert.ok(appSrc.indexOf('function rememberTrialPick(id) {\n    if (id !== \'tra
 assert.ok(appSrc.indexOf('function clearAccountSessionFlags()') !== -1, 'sign-out clears trial session flags');
 assert.ok(appSrc.indexOf('TRIAL_RETURN_MS = 45000') !== -1, 'trial return expires after a bounded window');
 assert.ok(appSrc.indexOf('if (!designated(profile) && !ownAccountPage()) return go(\'#/account\');') !== -1, 'only undesignated members are held on account during trial activation');
+assert.ok(appSrc.indexOf('wb.trial.return.abandoned') !== -1, 'abandoned trial returns suppress the picker');
+assert.ok(appSrc.indexOf('if (!authSessionReady) return false;') !== -1, 'wbout does not drop trial return before the session check finishes');
+assert.ok(appSrc.indexOf('function stripSignOutQuery()') !== -1, 'wbout is stripped from the URL once handled');
 
 function noneProfile(extra) {
   return Object.assign({
@@ -69,7 +72,9 @@ function trialSession(extraUser) {
           sessionStorage.clear();
           localStorage.removeItem('wb.trial.flow');
           localStorage.removeItem('wb.trial.pick');
+          localStorage.removeItem('wb.trial.return.abandoned');
           sessionStorage.removeItem('wb.trial.return');
+          sessionStorage.removeItem('wb.trial.return.abandoned');
           sessionStorage.removeItem('wb.plan.pick');
         } catch (e) {}
       });
@@ -605,7 +610,10 @@ function trialSession(extraUser) {
   await signOutHold.waitForSelector('#menu-signout');
   await signOutHold.click('#menu-signout');
   await signOutHold.waitForFunction(function () {
-    return location.search.indexOf('wbout=1') !== -1 && document.querySelector('[data-auth="in"]');
+    return document.querySelector('[data-auth="in"]');
+  });
+  await signOutHold.waitForFunction(function () {
+    return location.search.indexOf('wbout=1') === -1;
   });
   assert.strictEqual(await signOutHold.evaluate(function () { return sessionStorage.getItem('wb.trial.return'); }), null);
   assert.strictEqual(await signOutHold.evaluate(function () { return sessionStorage.getItem('wb.trial.flow'); }), null);
@@ -708,6 +716,342 @@ function trialSession(extraUser) {
   assert.strictEqual(timedOutView.subscribe, true);
   assert.strictEqual(timedOutView.activating, false);
   await timedOut.close();
+
+  // Expired trial return must not bounce #/subscriptions back to the picker
+  // when checkout stored wb.trial.flow or sign-up left trial_offer.
+  const expiredOffer = await open({
+    clearStorage: true,
+    session: trialSession(),
+    profile: noneProfile(),
+    url: URL + '#/account?checkout=success&trial=1'
+  });
+  await expiredOffer.waitForSelector('#checkout-note');
+  await expiredOffer.evaluate(function () {
+    sessionStorage.setItem('wb.trial.flow', '1');
+    localStorage.setItem('wb.trial.flow', '1');
+    sessionStorage.setItem('wb.trial.pick', 'trainer');
+    localStorage.setItem('wb.trial.pick', 'trainer');
+    location.hash = '#/account';
+  });
+  await expiredOffer.waitForFunction(function () {
+    var note = document.getElementById('checkout-note');
+    return note && note.textContent === 'Your 2-week free trial is activating.';
+  });
+  await expiredOffer.evaluate(function () {
+    var raw = sessionStorage.getItem('wb.trial.return');
+    var rec = raw === '1' ? { uid: 'payer' } : JSON.parse(raw);
+    rec.at = Date.now() - 46000;
+    sessionStorage.setItem('wb.trial.return', JSON.stringify(rec));
+    location.hash = '#/subscriptions';
+  });
+  await expiredOffer.waitForFunction(function () {
+    return location.hash.indexOf('#/subscriptions') === 0
+      && document.getElementById('title').textContent === 'Change subscription'
+      && !document.getElementById('trial-picker')
+      && !sessionStorage.getItem('wb.trial.return');
+  });
+  const expiredOfferView = await expiredOffer.evaluate(function () {
+    return {
+      hash: location.hash,
+      title: document.getElementById('title').textContent,
+      picker: !!document.getElementById('trial-picker'),
+      subscribe: !!document.querySelector('[data-plan]'),
+      flow: localStorage.getItem('wb.trial.flow') || sessionStorage.getItem('wb.trial.flow'),
+      abandoned: localStorage.getItem('wb.trial.return.abandoned') || sessionStorage.getItem('wb.trial.return.abandoned')
+    };
+  });
+  assert.strictEqual(expiredOfferView.picker, false, 'expired return with trial_offer does not reopen the picker');
+  assert.strictEqual(expiredOfferView.title, 'Change subscription');
+  assert.strictEqual(expiredOfferView.subscribe, true);
+  assert.strictEqual(expiredOfferView.flow, null);
+  assert.strictEqual(expiredOfferView.abandoned, '1');
+  await expiredOffer.evaluate(function () { location.hash = '#/subscriptions'; });
+  await expiredOffer.waitForFunction(function () {
+    return location.hash.indexOf('#/subscriptions') === 0
+      && document.getElementById('title').textContent === 'Change subscription'
+      && !document.getElementById('trial-picker');
+  });
+  await expiredOffer.close();
+
+  // Polling timeout with leftover trial intent also stays on Change subscription.
+  const timedOutOffer = await open({
+    clearStorage: true,
+    session: trialSession(),
+    profile: noneProfile(),
+    url: URL + '#/account?checkout=success&trial=1'
+  });
+  await timedOutOffer.waitForSelector('#checkout-note');
+  await timedOutOffer.evaluate(function () {
+    sessionStorage.setItem('wb.trial.flow', '1');
+    localStorage.setItem('wb.trial.flow', '1');
+    location.hash = '#/account';
+  });
+  await timedOutOffer.waitForFunction(function () {
+    var note = document.getElementById('checkout-note');
+    return note && note.textContent === 'Your 2-week free trial is activating.' && !!sessionStorage.getItem('wb.trial.return');
+  });
+  await timedOutOffer.waitForFunction(function () {
+    return !sessionStorage.getItem('wb.trial.return');
+  }, { timeout: 45000 });
+  await timedOutOffer.evaluate(function () { location.hash = '#/subscriptions'; });
+  await timedOutOffer.waitForFunction(function () {
+    return location.hash.indexOf('#/subscriptions') === 0
+      && document.getElementById('title').textContent === 'Change subscription'
+      && !document.getElementById('trial-picker');
+  });
+  const timedOutOfferView = await timedOutOffer.evaluate(function () {
+    return {
+      title: document.getElementById('title').textContent,
+      picker: !!document.getElementById('trial-picker'),
+      subscribe: !!document.querySelector('[data-plan]'),
+      flow: localStorage.getItem('wb.trial.flow') || sessionStorage.getItem('wb.trial.flow')
+    };
+  });
+  assert.strictEqual(timedOutOfferView.picker, false, 'timed-out return with trial_offer does not reopen the picker');
+  assert.strictEqual(timedOutOfferView.title, 'Change subscription');
+  assert.strictEqual(timedOutOfferView.subscribe, true);
+  assert.strictEqual(timedOutOfferView.flow, null);
+  await timedOutOffer.close();
+
+  // Fresh trial sign-in still lands on the picker before checkout.
+  const freshTrial = await open({
+    clearStorage: true,
+    session: trialSession(),
+    profile: noneProfile(),
+    url: URL + '#/account'
+  });
+  await freshTrial.waitForSelector('#trial-picker');
+  assertTrialPicker(await freshTrial.evaluate(pickerState), 'fresh trial before checkout');
+  await freshTrial.close();
+
+  // Leftover ?wbout=1 must not drop a pending trial return while the session is still restoring.
+  const wboutReload = await browser.newPage();
+  wboutReload.on('pageerror', function (e) { errs.push(String(e)); });
+  await wboutReload.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
+  await wboutReload.evaluateOnNewDocument(function () {
+    var session = {
+      user: { id: 'payer', email: 'ada@example.com', user_metadata: { trial_offer: true, trial_plan: 'trainer' } }
+    };
+    var profile = {
+      id: 'payer', email: 'ada@example.com', membership: 'none', intended_plan: null,
+      access_approved: true, display_name: 'Ada Coach', billing_status: null,
+      stripe_customer_id: null, complimentary: false
+    };
+    function patch(api) {
+      if (!api || api.__sessionStub) return api;
+      api.__sessionStub = true;
+      api.TURNSTILE_SITE_KEY = '';
+      api.session = function () {
+        return new Promise(function (resolve) {
+          setTimeout(function () { resolve(session); }, 700);
+        });
+      };
+      api.profile = function () { return Promise.resolve(profile); };
+      api.trainerRequestCount = function () { return Promise.resolve(0); };
+      api.navBadges = function () { return Promise.resolve({ messages: 0, hub: 0, tracking: 0 }); };
+      api.navMarkSeen = function () { return Promise.resolve(null); };
+      api.hubWelcomeUnread = function () { return Promise.resolve(null); };
+      api.hubMarkPostRead = function () { return Promise.resolve(null); };
+      api.circuits = function () { return Promise.resolve([]); };
+      api.drills = function () { return Promise.resolve([]); };
+      api.reorderDrills = function () { return Promise.resolve(true); };
+      api.deleteDrill = function () { return Promise.resolve(true); };
+      api.circuitGuestPlacements = function () { return Promise.resolve([]); };
+      api.googleCalendarStatus = function () {
+        return Promise.resolve({ connected: false, calendar_summary: 'Coach Trainer', needs_reconnect: false });
+      };
+      api.forgetTrialOffer = function () { return Promise.resolve(false); };
+      return api;
+    }
+    var currentApi;
+    Object.defineProperty(window, 'WBAuth', {
+      configurable: true,
+      enumerable: true,
+      get: function () { return currentApi; },
+      set: function (v) { currentApi = patch(v); }
+    });
+  });
+  await wboutReload.goto(URL + '#/account?checkout=success&trial=1', { waitUntil: 'domcontentloaded' });
+  await wboutReload.waitForSelector('#checkout-note', { timeout: 10000 });
+  assert.ok(await wboutReload.evaluate(function () { return !!sessionStorage.getItem('wb.trial.return'); }));
+  await wboutReload.evaluate(function () {
+    history.replaceState(null, '', location.pathname + '?wbout=1#/account?checkout=success&trial=1');
+  });
+  await wboutReload.reload({ waitUntil: 'domcontentloaded' });
+  await new Promise(function (resolve) { setTimeout(resolve, 250); });
+  const wboutBoot = await wboutReload.evaluate(function () {
+    return {
+      search: location.search,
+      hash: location.hash,
+      trialReturn: sessionStorage.getItem('wb.trial.return')
+    };
+  });
+  assert.ok(wboutBoot.trialReturn, 'pending trial return survives reload before session restore');
+  assert.ok(wboutBoot.hash.indexOf('checkout=success') !== -1, 'checkout hash is not stripped before session restore');
+  await wboutReload.waitForSelector('#checkout-note', { timeout: 10000 });
+  const wboutRestored = await wboutReload.evaluate(function () {
+    var note = document.getElementById('checkout-note');
+    return {
+      search: location.search,
+      hash: location.hash,
+      trialReturn: sessionStorage.getItem('wb.trial.return'),
+      activating: !!(note && note.textContent === 'Your 2-week free trial is activating.'),
+      picker: !!document.getElementById('trial-picker')
+    };
+  });
+  assert.ok(wboutRestored.trialReturn, 'pending trial return remains after session restore');
+  assert.strictEqual(wboutRestored.activating, true);
+  assert.strictEqual(wboutRestored.picker, false);
+  assert.strictEqual(wboutRestored.search.indexOf('wbout=1'), -1, 'checkout return strips leftover wbout');
+  await wboutReload.close();
+
+  // Signing in strips leftover ?wbout=1.
+  const wboutSignin = await open({ signedOut: true, clearStorage: true, url: URL + '?wbout=1#/signin' });
+  await wboutSignin.waitForSelector('[data-auth="in"]');
+  await wboutSignin.waitForFunction(function () { return location.search.indexOf('wbout=1') === -1; });
+  await wboutSignin.evaluate(function () {
+    history.replaceState(null, '', location.pathname + '?wbout=1' + (location.hash || '#/signin'));
+    window.WBAuth.signIn = function () {
+      return Promise.resolve({ user: { id: 'payer', email: 'ada@example.com' } });
+    };
+    window.WBAuth.session = function () {
+      return Promise.resolve({ user: { id: 'payer', email: 'ada@example.com' } });
+    };
+    window.WBAuth.profile = function () {
+      return Promise.resolve({
+        id: 'payer', email: 'ada@example.com', membership: 'none', intended_plan: null,
+        access_approved: true, display_name: 'Ada Coach', billing_status: null
+      });
+    };
+  });
+  await wboutSignin.type('#acct-email', 'ada@example.com');
+  await wboutSignin.type('#acct-pass', 'correct horse battery');
+  await wboutSignin.click('[data-auth="in"]');
+  await wboutSignin.waitForFunction(function () {
+    return location.search.indexOf('wbout=1') === -1
+      && (location.hash.indexOf('#/account') === 0 || location.hash.indexOf('#/subscriptions') === 0);
+  });
+  await wboutSignin.close();
+
+  // Starting checkout strips leftover ?wbout=1.
+  const wboutCheckout = await open({
+    clearStorage: true,
+    session: trialSession(),
+    profile: noneProfile(),
+    url: URL + '?trial=1'
+  });
+  await wboutCheckout.waitForSelector('#trial-picker');
+  await wboutCheckout.evaluate(function () {
+    history.replaceState(null, '', location.pathname + '?trial=1&wbout=1');
+    window.WBAuth.startTrialCheckout = function () { return new Promise(function () {}); };
+  });
+  await wboutCheckout.click('[data-trial-plan=trainer]');
+  await wboutCheckout.waitForFunction(function () { return location.search.indexOf('wbout=1') === -1; });
+  assert.ok((await wboutCheckout.evaluate(function () { return location.search; })).indexOf('trial=1') !== -1);
+  await wboutCheckout.close();
+
+  // Sign out, sign back in, start a trial return, then reload with leftover wbout.
+  const wboutRoundTrip = await browser.newPage();
+  wboutRoundTrip.on('pageerror', function (e) { errs.push(String(e)); });
+  await wboutRoundTrip.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
+  await wboutRoundTrip.evaluateOnNewDocument(function () {
+    function current() {
+      var signedOut = false;
+      try { signedOut = sessionStorage.getItem('wb.testSignedOut') === '1'; } catch (e) {}
+      if (signedOut) return { session: null, profile: null };
+      return {
+        session: { user: { id: 'payer', email: 'ada@example.com', user_metadata: { trial_offer: true, trial_plan: 'trainer' } } },
+        profile: {
+          id: 'payer', email: 'ada@example.com', membership: 'none', intended_plan: null,
+          access_approved: true, display_name: 'Ada Coach', billing_status: null,
+          stripe_customer_id: null, complimentary: false
+        }
+      };
+    }
+    function patch(api) {
+      if (!api || api.__sessionStub) return api;
+      api.__sessionStub = true;
+      api.TURNSTILE_SITE_KEY = '';
+      api.session = function () {
+        var snap = current();
+        return new Promise(function (resolve) {
+          setTimeout(function () { resolve(snap.session); }, 400);
+        });
+      };
+      api.profile = function () { return Promise.resolve(current().profile); };
+      api.signOut = function () {
+        try { sessionStorage.setItem('wb.testSignedOut', '1'); } catch (e) {}
+        return Promise.resolve();
+      };
+      api.signIn = function () {
+        try { sessionStorage.setItem('wb.testSignedOut', '0'); } catch (e) {}
+        return Promise.resolve(current().session);
+      };
+      api.startTrialCheckout = function () { return new Promise(function () {}); };
+      api.trainerRequestCount = function () { return Promise.resolve(0); };
+      api.navBadges = function () { return Promise.resolve({ messages: 0, hub: 0, tracking: 0 }); };
+      api.navMarkSeen = function () { return Promise.resolve(null); };
+      api.hubWelcomeUnread = function () { return Promise.resolve(null); };
+      api.hubMarkPostRead = function () { return Promise.resolve(null); };
+      api.circuits = function () { return Promise.resolve([]); };
+      api.drills = function () { return Promise.resolve([]); };
+      api.reorderDrills = function () { return Promise.resolve(true); };
+      api.deleteDrill = function () { return Promise.resolve(true); };
+      api.circuitGuestPlacements = function () { return Promise.resolve([]); };
+      api.googleCalendarStatus = function () {
+        return Promise.resolve({ connected: false, calendar_summary: 'Coach Trainer', needs_reconnect: false });
+      };
+      api.forgetTrialOffer = function () { return Promise.resolve(false); };
+      api.myConnection = function () { return Promise.resolve(null); };
+      api.roster = function () { return Promise.resolve({ role: null, clients: [] }); };
+      api.clientInfo = function () { return Promise.resolve(null); };
+      api.betaPricing = function () { return Promise.resolve(true); };
+      return api;
+    }
+    var currentApi;
+    Object.defineProperty(window, 'WBAuth', {
+      configurable: true,
+      enumerable: true,
+      get: function () { return currentApi; },
+      set: function (v) { currentApi = patch(v); }
+    });
+  });
+  await wboutRoundTrip.goto(URL + '#/account', { waitUntil: 'domcontentloaded' });
+  await wboutRoundTrip.waitForSelector('#trial-picker', { timeout: 10000 });
+  await wboutRoundTrip.waitForSelector('#account-me');
+  await wboutRoundTrip.click('#account-me');
+  await wboutRoundTrip.waitForSelector('#menu-signout');
+  await wboutRoundTrip.click('#menu-signout');
+  await wboutRoundTrip.waitForFunction(function () {
+    return document.querySelector('[data-auth="in"]');
+  });
+  await wboutRoundTrip.waitForFunction(function () {
+    return location.search.indexOf('wbout=1') === -1;
+  });
+  await wboutRoundTrip.type('#acct-email', 'ada@example.com');
+  await wboutRoundTrip.type('#acct-pass', 'correct horse battery');
+  await wboutRoundTrip.click('[data-auth="in"]');
+  await wboutRoundTrip.waitForSelector('#trial-picker', { timeout: 10000 });
+  await wboutRoundTrip.goto(URL + '#/account?checkout=success&trial=1', { waitUntil: 'domcontentloaded' });
+  await wboutRoundTrip.waitForSelector('#checkout-note', { timeout: 10000 });
+  await wboutRoundTrip.evaluate(function () {
+    history.replaceState(null, '', location.pathname + '?wbout=1#/account?checkout=success&trial=1');
+  });
+  await wboutRoundTrip.reload({ waitUntil: 'domcontentloaded' });
+  await wboutRoundTrip.waitForSelector('#checkout-note', { timeout: 10000 });
+  const roundTripView = await wboutRoundTrip.evaluate(function () {
+    var note = document.getElementById('checkout-note');
+    return {
+      activating: !!(note && note.textContent === 'Your 2-week free trial is activating.'),
+      trialReturn: sessionStorage.getItem('wb.trial.return'),
+      picker: !!document.getElementById('trial-picker'),
+      hash: location.hash
+    };
+  });
+  assert.strictEqual(roundTripView.activating, true, 'reload after sign-in keeps pending trial activation');
+  assert.ok(roundTripView.trialReturn, 'reload after sign-in keeps wb.trial.return');
+  assert.strictEqual(roundTripView.picker, false);
+  await wboutRoundTrip.close();
 
   assert.deepStrictEqual(errs, []);
   console.log('TRIAL SIGNUP UI OK');
