@@ -26,6 +26,7 @@ assert.ok(appSrc.indexOf('if (!designated(profile) && !ownAccountPage()) return 
 assert.ok(appSrc.indexOf('wb.trial.return.abandoned') !== -1, 'abandoned trial returns suppress the picker');
 assert.ok(appSrc.indexOf('if (!authSessionReady) return false;') !== -1, 'wbout does not drop trial return before the session check finishes');
 assert.ok(appSrc.indexOf('function stripSignOutQuery()') !== -1, 'wbout is stripped from the URL once handled');
+assert.ok(appSrc.indexOf('if (opts && opts.clearTrialOffer)') !== -1, 'only the current user expiry or timeout clears trial_offer');
 
 function noneProfile(extra) {
   return Object.assign({
@@ -812,6 +813,95 @@ function trialSession(extraUser) {
   assert.strictEqual(timedOutOfferView.subscribe, true);
   assert.strictEqual(timedOutOfferView.flow, null);
   await timedOutOffer.close();
+
+  // A leftover wb.trial.return from User A must not wipe User B's trial_offer.
+  const mismatch = await browser.newPage();
+  mismatch.on('pageerror', function (e) { errs.push(String(e)); });
+  await mismatch.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
+  await mismatch.evaluateOnNewDocument(function () {
+    try {
+      sessionStorage.clear();
+      localStorage.removeItem('wb.trial.flow');
+      localStorage.removeItem('wb.trial.pick');
+      localStorage.removeItem('wb.trial.return.abandoned');
+      sessionStorage.setItem('wb.trial.return', JSON.stringify({ at: Date.now(), uid: 'user-a' }));
+    } catch (e) {}
+    var session = {
+      user: { id: 'user-b', email: 'bea@example.com', user_metadata: { trial_offer: true, trial_plan: 'trainer' } }
+    };
+    var profile = {
+      id: 'user-b', email: 'bea@example.com', membership: 'none', intended_plan: null,
+      access_approved: true, display_name: 'Bea Coach', billing_status: null,
+      stripe_customer_id: null, complimentary: false
+    };
+    window.__forgetTrialOfferCalls = 0;
+    function patch(api) {
+      if (!api || api.__sessionStub) return api;
+      api.__sessionStub = true;
+      api.TURNSTILE_SITE_KEY = '';
+      api.session = function () { return Promise.resolve(session); };
+      api.profile = function () { return Promise.resolve(profile); };
+      api.forgetTrialOffer = function () {
+        window.__forgetTrialOfferCalls += 1;
+        if (session.user.user_metadata) {
+          session.user.user_metadata.trial_offer = false;
+          session.user.user_metadata.trial_plan = '';
+        }
+        return Promise.resolve(true);
+      };
+      api.trainerRequestCount = function () { return Promise.resolve(0); };
+      api.navBadges = function () { return Promise.resolve({ messages: 0, hub: 0, tracking: 0 }); };
+      api.navMarkSeen = function () { return Promise.resolve(null); };
+      api.hubWelcomeUnread = function () { return Promise.resolve(null); };
+      api.hubMarkPostRead = function () { return Promise.resolve(null); };
+      api.circuits = function () { return Promise.resolve([]); };
+      api.drills = function () { return Promise.resolve([]); };
+      api.reorderDrills = function () { return Promise.resolve(true); };
+      api.deleteDrill = function () { return Promise.resolve(true); };
+      api.circuitGuestPlacements = function () { return Promise.resolve([]); };
+      api.googleCalendarStatus = function () {
+        return Promise.resolve({ connected: false, calendar_summary: 'Coach Trainer', needs_reconnect: false });
+      };
+      api.myConnection = function () { return Promise.resolve(null); };
+      api.roster = function () { return Promise.resolve({ role: null, clients: [] }); };
+      api.clientInfo = function () { return Promise.resolve(null); };
+      api.betaPricing = function () { return Promise.resolve(true); };
+      return api;
+    }
+    var currentApi;
+    Object.defineProperty(window, 'WBAuth', {
+      configurable: true,
+      enumerable: true,
+      get: function () { return currentApi; },
+      set: function (v) { currentApi = patch(v); }
+    });
+  });
+  await mismatch.goto(URL + '#/account', { waitUntil: 'domcontentloaded' });
+  await mismatch.waitForSelector('#trial-picker', { timeout: 10000 });
+  await new Promise(function (resolve) { setTimeout(resolve, 400); });
+  assertTrialPicker(await mismatch.evaluate(pickerState), 'user B after user A leftover return');
+  const mismatchView = await mismatch.evaluate(function () {
+    var rec = null;
+    try { rec = sessionStorage.getItem('wb.trial.return'); } catch (e) {}
+    return window.WBAuth.session().then(function (session) {
+      var meta = session && session.user && session.user.user_metadata;
+      return {
+        forgetCalls: window.__forgetTrialOfferCalls || 0,
+        trialOffer: !!(meta && meta.trial_offer),
+        trialPlan: meta && meta.trial_plan,
+        trialReturn: rec,
+        abandoned: localStorage.getItem('wb.trial.return.abandoned') || sessionStorage.getItem('wb.trial.return.abandoned'),
+        picker: !!document.getElementById('trial-picker')
+      };
+    });
+  });
+  assert.strictEqual(mismatchView.forgetCalls, 0, 'account mismatch does not call forgetTrialOffer');
+  assert.strictEqual(mismatchView.trialOffer, true, 'user B keeps trial_offer');
+  assert.strictEqual(mismatchView.trialPlan, 'trainer');
+  assert.strictEqual(mismatchView.trialReturn, null, 'user A leftover wb.trial.return is cleared');
+  assert.strictEqual(mismatchView.abandoned, null, 'account mismatch does not mark the return abandoned');
+  assert.strictEqual(mismatchView.picker, true);
+  await mismatch.close();
 
   // Fresh trial sign-in still lands on the picker before checkout.
   const freshTrial = await open({

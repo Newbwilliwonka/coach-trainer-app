@@ -483,19 +483,29 @@
     stopTrialWatch();
     try { sessionStorage.removeItem(TRIAL_RETURN_KEY); } catch (e) {}
   }
-  function abandonTrialReturn() {
+  function abandonTrialReturn(opts) {
     var pending = pendingTrialSuccess || !!readTrialReturn() || (hashParam('checkout') === 'success' && hashParam('trial') === '1');
     pendingCheckoutSuccess = false;
     clearTrialReturn();
     if (pending) {
       dropTrialReturnHash();
       // Checkout already stored trial flow, and sign-up can leave trial_offer.
-      // After an abandoned return, keep #/subscriptions on Change subscription
-      // instead of bouncing back to the trial picker.
-      clearTrialPick();
-      rememberTrialReturnAbandoned();
-      forgetServerTrial();
+      // After the current user's own expired or timed-out return, keep
+      // #/subscriptions on Change subscription instead of bouncing back to
+      // the trial picker. Sign-out, a missing session, and another account's
+      // leftover return must not mutate the signed-in user's trial_offer.
+      if (opts && opts.clearTrialOffer) {
+        clearTrialPick();
+        rememberTrialReturnAbandoned();
+        forgetServerTrial();
+      }
     }
+  }
+  function trialReturnOwnedBy(session, rec) {
+    var uid = knownTrialReturnUser(session);
+    if (!uid) return false;
+    if (rec && rec.uid && String(rec.uid) !== String(uid)) return false;
+    return true;
   }
   function clearAccountSessionFlags() {
     abandonTrialReturn();
@@ -521,13 +531,15 @@
     }
     var rec = readTrialReturn();
     if (!rec && !pendingTrialSuccess) return;
-    if (trialReturnExpired(rec)) {
-      abandonTrialReturn();
-      return;
-    }
     var uid = knownTrialReturnUser(session);
     if (rec && rec.uid && uid && String(rec.uid) !== String(uid)) {
-      abandonTrialReturn();
+      pendingCheckoutSuccess = false;
+      clearTrialReturn();
+      if (hashParam('checkout') === 'success' || hashParam('trial') === '1') dropTrialReturnHash();
+      return;
+    }
+    if (trialReturnExpired(rec)) {
+      abandonTrialReturn(trialReturnOwnedBy(session, rec) ? { clearTrialOffer: true } : null);
       return;
     }
     pendingTrialSuccess = true;
@@ -5020,7 +5032,7 @@
         }
         tries += 1;
         if (tries > 40) {
-          abandonTrialReturn();
+          abandonTrialReturn(trialReturnOwnedBy(session, readTrialReturn()) ? { clearTrialOffer: true } : null);
           stopTrialWatch();
           syncChrome();
           if (ownAccountPage()) route();
@@ -5030,7 +5042,7 @@
       }, function () {
         tries += 1;
         if (tries > 40) {
-          abandonTrialReturn();
+          abandonTrialReturn(trialReturnOwnedBy(session, readTrialReturn()) ? { clearTrialOffer: true } : null);
           stopTrialWatch();
           syncChrome();
           if (ownAccountPage()) route();
