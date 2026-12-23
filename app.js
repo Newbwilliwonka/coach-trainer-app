@@ -203,26 +203,105 @@
   }
   var PLAN_PICK_KEY = 'wb.plan.pick';
   var TRIAL_PICK_KEY = 'wb.trial.pick';
+  var TRIAL_FLOW_KEY = 'wb.trial.flow';
+  function trialStoreGet(key) {
+    var value = '';
+    try { value = sessionStorage.getItem(key) || ''; } catch (e) {}
+    if (value) return value;
+    try { value = localStorage.getItem(key) || ''; } catch (e2) {}
+    return value || '';
+  }
+  function trialStoreSet(key, value) {
+    try { sessionStorage.setItem(key, value); } catch (e) {}
+    try { localStorage.setItem(key, value); } catch (e2) {}
+  }
+  function trialStoreRemove(key) {
+    try { sessionStorage.removeItem(key); } catch (e) {}
+    try { localStorage.removeItem(key); } catch (e2) {}
+  }
+  function rememberTrialFlow() {
+    trialStoreSet(TRIAL_FLOW_KEY, '1');
+  }
   function rememberTrialPick(id) {
     if (id !== 'trainer' && id !== 'master_trainer') return;
     rememberPlanPick(id);
-    try { sessionStorage.setItem(TRIAL_PICK_KEY, id); } catch (e) {}
-    try { sessionStorage.setItem('wb.trial.flow', '1'); } catch (e2) {}
+    trialStoreSet(TRIAL_PICK_KEY, id);
+    rememberTrialFlow();
   }
   function clearTrialPick() {
-    try { sessionStorage.removeItem(TRIAL_PICK_KEY); } catch (e) {}
-    try { sessionStorage.removeItem('wb.trial.flow'); } catch (e2) {}
+    trialStoreRemove(TRIAL_PICK_KEY);
+    trialStoreRemove(TRIAL_FLOW_KEY);
+  }
+  function userMeta(session) {
+    var user = session && session.user;
+    return (user && (user.user_metadata || user.raw_user_meta_data)) || null;
+  }
+  function trialOfferFromSession(session) {
+    var meta = userMeta(session);
+    return !!(meta && (meta.trial_offer === true || meta.trial_offer === 'true'));
+  }
+  function trialPlanFromSession(session) {
+    var meta = userMeta(session);
+    var plan = meta && meta.trial_plan;
+    return plan === 'trainer' || plan === 'master_trainer' ? plan : '';
+  }
+  function trialUrlPlan() {
+    var plan = searchParam('plan') || hashParam('plan');
+    return plan === 'trainer' || plan === 'master_trainer' ? plan : '';
   }
   function trialFlowOn() {
-    if (searchParam('trial') === '1' || hashParam('trial') === '1') return true;
-    try { return sessionStorage.getItem('wb.trial.flow') === '1'; } catch (e) { return false; }
+    if (searchParam('trial') === '1' || hashParam('trial') === '1') {
+      rememberTrialFlow();
+      var urlPlan = trialUrlPlan();
+      if (urlPlan) rememberTrialPick(urlPlan);
+      return true;
+    }
+    return trialStoreGet(TRIAL_FLOW_KEY) === '1';
   }
   function trialPlanPick() {
-    var stored = '';
-    try { stored = sessionStorage.getItem(TRIAL_PICK_KEY) || ''; } catch (e) {}
+    var stored = trialStoreGet(TRIAL_PICK_KEY);
     if (stored === 'trainer' || stored === 'master_trainer') return stored;
+    var urlPlan = trialUrlPlan();
+    if (urlPlan) return urlPlan;
     var pick = planPick();
     return pick === 'trainer' || pick === 'master_trainer' ? pick : '';
+  }
+  function trialMembershipSettled(profile) {
+    if (!profile) return false;
+    if (profile.complimentary === true) return true;
+    if (profile.trial_rejected_at) return true;
+    var membership = profile.membership;
+    if (membership === 'free_client' || membership === 'enthusiast') return true;
+    if (membership === 'trainer' || membership === 'master_trainer') return true;
+    if (profile.billing_status === 'trialing' || profile.billing_status === 'active') return true;
+    return false;
+  }
+  function forgetServerTrial() {
+    if (!window.WBAuth || !WBAuth.forgetTrialOffer) return Promise.resolve();
+    return Promise.resolve().then(function () { return WBAuth.forgetTrialOffer(); }).then(function () {}, function () {});
+  }
+  function trialIntentPending(session) {
+    if (trialFlowOn()) return true;
+    if (!trialOfferFromSession(session)) return false;
+    rememberTrialFlow();
+    var plan = trialPlanFromSession(session);
+    if (plan) rememberTrialPick(plan);
+    return true;
+  }
+  function settleTrialIntent(session, profile) {
+    if (!trialMembershipSettled(profile)) return false;
+    if (trialStoreGet(TRIAL_FLOW_KEY) === '1' || trialOfferFromSession(session)) {
+      clearTrialPick();
+      forgetServerTrial();
+    }
+    return true;
+  }
+  function shouldOpenTrialPicker(session, profile) {
+    if (trialMembershipSettled(profile)) {
+      settleTrialIntent(session, profile);
+      return false;
+    }
+    return trialIntentPending(session);
   }
   function rememberPlanPick(id) {
     if (!window.WBMembership || !WBMembership.canSelectIntended(id)) return;
@@ -1804,6 +1883,7 @@
       if (!session) return goSignedOutHome();
       WBAuth.profile().then(function (profile) {
         if (hashPage() !== from) return;
+        if (shouldOpenTrialPicker(session, profile)) return goTrialPicker();
         go(designated(profile) ? '#/account' : '#/subscriptions');
       }).catch(function () { if (hashPage() === from) go('#/subscriptions'); });
     }).catch(function () { if (hashPage() === from) go('#/signin'); });
@@ -1818,17 +1898,14 @@
     pending.then(function (session) {
       if (!onAuthPage()) return;
       if (!session) return goSignedOutHome();
-      var trialPick = trialFlowOn() ? trialPlanPick() : '';
-      var pick = trialPick || planPick();
-      if (!pick) return go('#/account');
+      var trialPending = trialIntentPending(session);
+      var pick = trialPending ? '' : planPick();
+      if (!trialPending && !pick) return go('#/account');
       var profileP = WBAuth.profile ? WBAuth.profile() : Promise.resolve(null);
       Promise.resolve(profileP).then(function (profile) {
         if (!onAuthPage()) return;
-        if (trialPick) {
-          if (profile && (profile.banned_at || profile.ban_check_failed === true || (profile.approval_removed !== true && profile.access_approved !== true))) return go('#/account');
-          startPickedTrialCheckout(trialPick);
-          return;
-        }
+        if (shouldOpenTrialPicker(session, profile)) return goTrialPicker();
+        if (trialPending) return go('#/account');
         if (profile && WBMembership.activePaidPlan(profile)) {
           clearPlanPick();
           return go('#/subscriptions');
@@ -1837,10 +1914,14 @@
         startPickedCheckout(pick);
       }, function () {
         if (!onAuthPage()) return;
-        if (trialPick) startPickedTrialCheckout(trialPick);
-        else startPickedCheckout(pick);
+        if (trialPending) return goTrialPicker();
+        startPickedCheckout(pick);
       });
-    }).catch(function () { if (onAuthPage()) go('#/subscriptions'); });
+    }).catch(function () {
+      if (!onAuthPage()) return;
+      if (trialFlowOn()) return goTrialPicker();
+      go('#/subscriptions');
+    });
   }
   var pendingCheckoutNotice = '';
   var trialPickerNotice = '';
@@ -2114,18 +2195,25 @@
     if (create) pendingSignNotice = null;
     else if (message != null) pendingSignNotice = { text: message, isError: !!isError };
     if (!create && pendingSignNotice) { message = pendingSignNotice.text; isError = pendingSignNotice.isError; }
-    titleEl.textContent = create ? 'Create account' : 'Sign in';
+    var trialAuth = trialFlowOn();
+    titleEl.textContent = trialAuth ? '2-week free trial' : (create ? 'Create account' : 'Sign in');
     backBtn.hidden = true;
     var h = '<div class="gate">';
     if (message) h += '<div id="auth-error" class="' + (isError ? 'errs' : 'card') + '">' + esc(message) + '</div>';
     h += '<h2>' + (create ? 'Create your account' : 'Sign in') + '</h2>';
-    h += '<p class="lede">Built for trainers and the people they coach.</p>';
-    var pickedTier = planPickTier();
+    if (trialAuth) {
+      h += '<p class="lede">' + (create
+        ? 'Create your account for your 2-week free trial. $0 today.'
+        : 'Sign in to continue your 2-week free trial. $0 today.') + '</p>';
+    } else {
+      h += '<p class="lede">Built for trainers and the people they coach.</p>';
+    }
+    var pickedTier = trialAuth ? null : planPickTier();
     if (pickedTier) h += '<p class="note" id="plan-pick">' + esc(planPickLine(pickedTier)) + '</p>';
     h += '<label for="acct-email">Email</label><input id="acct-email" type="email" autocomplete="username">';
     h += '<label for="acct-pass">Password</label><input id="acct-pass" type="password" autocomplete="' + (create ? 'new-password' : 'current-password') + '">';
     if (create) h += '<label for="confirm-pass">Confirm password</label><input id="confirm-pass" type="password" autocomplete="new-password">';
-    if (create) h += '<label for="invite-code">Invite code</label><input id="invite-code" autocomplete="off" value="' + esc(WBInvites.formatCode(inviteCodeForForm())) + '">';
+    if (create && !trialAuth) h += '<label for="invite-code">Invite code</label><input id="invite-code" autocomplete="off" value="' + esc(WBInvites.formatCode(inviteCodeForForm())) + '">';
     h += captchaHtml();
     h += '<div class="actions"><button class="pri" data-auth="' + (create ? 'up' : 'in') + '" style="width:100%"' + (authBusy || captchaBlocksSubmit() ? ' disabled' : '') + '>' + (create ? 'Create account' : 'Sign in') + '</button></div>';
     if (!create) h += '<button class="linkish" data-auth="forgot">Forgot password?</button>';
@@ -2148,7 +2236,7 @@
       var enteredCode = '';
       // Sign-in has no code box. A code saved for one sign-up stays for that
       // sign-up. An empty create-account field must not wipe it.
-      if (create && codeEl) {
+      if (create && codeEl && !trialAuth) {
         enteredCode = WBInvites.normalizeCode(codeEl.value);
         if (enteredCode) rememberCode(enteredCode);
         else if (!inviteOwnerId() && !inviteOwnerEmail()) rememberCode('');
@@ -2192,9 +2280,11 @@
           bad.inviteChecked = true;
           throw bad;
         }
-        return b.dataset.auth === 'up'
-          ? WBAuth.signUp(email, password, captchaOn() ? captchaToken : '', enteredCode)
-          : (captchaOn() ? WBAuth.signIn(email, password, captchaToken) : WBAuth.signIn(email, password));
+        if (b.dataset.auth === 'up') {
+          if (trialAuth) return WBAuth.signUp(email, password, captchaOn() ? captchaToken : '', '', { trial: true, trialPlan: trialPlanPick() });
+          return WBAuth.signUp(email, password, captchaOn() ? captchaToken : '', enteredCode);
+        }
+        return captchaOn() ? WBAuth.signIn(email, password, captchaToken) : WBAuth.signIn(email, password);
       });
       op.then(function (result) {
         if (!finishAuthAttempt(startedOn)) return;
@@ -2527,6 +2617,7 @@
         var adminMail = (session && session.user && session.user.email) || (profile && profile.email);
         if (page === 'admin' && window.WBProfile && WBProfile.isAdminEmail(adminMail)) return renderAdmin();
         var checkoutReturn = hashParam('checkout') === 'success' && (page === 'account' || page === 'subscriptions');
+        if (!checkoutReturn && shouldOpenTrialPicker(session, profile)) return goTrialPicker();
         if (gate.known && !designated(profile) && !checkoutReturn) return go('#/subscriptions');
         if (page === 'admin') return renderAdmin();
         syncHeaderSignOut();
@@ -3246,6 +3337,8 @@
       me.classList.toggle('on', ownAccountPage() || accountSettingsPage());
       paintAccountMe(cachedProfile);
     }
+    var upgradeItem = document.querySelector('#account-menu [data-menu="upgrade"]');
+    if (upgradeItem) upgradeItem.hidden = !!trialPickerWanted();
     var nameLocked = !!(profileSheetRequired && document.getElementById('profile-sheet'));
     document.documentElement.classList.toggle('name-locked', nameLocked);
     function lockControl(el) {
@@ -4487,11 +4580,15 @@
     landingEl.setAttribute('data-plan-clicks', '1');
     landingEl.addEventListener('click', function (e) {
       var joinBtn = e.target.closest && e.target.closest('[data-landing-join]');
-      if (joinBtn) return go('#/join');
+      if (joinBtn) {
+        clearTrialPick();
+        return go('#/join');
+      }
       var b = e.target.closest && e.target.closest('[data-landing-plan]');
       if (!b || !window.WBMembership) return;
       var id = b.getAttribute('data-landing-plan') || '';
       if (!WBMembership.canSelectIntended(id)) return;
+      clearTrialPick();
       rememberPlanPick(id);
       go('#/join');
     });
@@ -4606,10 +4703,10 @@
     repeatTrialOn = false;
     checkoutGen++;
     hideLanding();
-    try { sessionStorage.setItem('wb.trial.flow', '1'); } catch (e) {}
+    rememberTrialFlow();
     var signedIn = !!(session && session.user);
     signedInNow = signedIn;
-    titleEl.textContent = signedIn ? 'Change subscription' : '';
+    titleEl.textContent = '2-week free trial';
     backBtn.hidden = true;
     showHeaderSignIn(false);
     function paint(profile) {
@@ -4624,7 +4721,7 @@
       }
       if (trialPickerNotice) h += '<div class="errs" id="plan-note">' + esc(trialPickerNotice) + '</div>';
       h += '<h2>Choose how you want to train</h2>';
-      h += '<p class="lede">Free 2-week trial. A card is required. Cancel anytime before the trial ends, otherwise your card will be charged automatically.</p>';
+      h += '<p class="lede">2-week free trial. $0 today. Nothing charged today — cancel anytime before your 2-week trial ends.</p>';
       h += '<p class="beta-note">' + esc(betaNoteText()) + '</p>';
       WBMembership.TIERS.forEach(function (t) {
         if (t.id !== 'trainer' && t.id !== 'master_trainer') return;
@@ -4768,6 +4865,7 @@
         var shown = profile || cachedProfile;
         if (window.WBProfile && WBProfile.needsName(shown)) { stopLoadTimer(); return go(nameGateHash()); }
         if (!accessApproved(profile, session)) { stopLoadTimer(); return renderAccessWait(profile); }
+        if (shouldOpenTrialPicker(session, shown)) { stopLoadTimer(); return goTrialPicker(); }
         var locked = !designated(shown);
         backBtn.hidden = locked;
         var connP = WBAuth.myConnection ? WBAuth.myConnection() : Promise.resolve(null);

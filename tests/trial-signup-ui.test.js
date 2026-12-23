@@ -1,0 +1,352 @@
+// 2-week trial sign-up must survive email confirmation on a fresh tab.
+// node tests/trial-signup-ui.test.js [url]
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const pp = require('puppeteer-core');
+const stubAuth = require('./allow.js').stubAuth;
+
+const URL = process.argv[2] || 'http://127.0.0.1:8787/';
+const chrome = process.env.CHROME || (fs.existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : '/usr/local/bin/google-chrome');
+const authSrc = fs.readFileSync(path.join(__dirname, '../auth.js'), 'utf8');
+const appSrc = fs.readFileSync(path.join(__dirname, '../app.js'), 'utf8');
+
+assert.ok(authSrc.indexOf("emailRedirectTo: REDIRECT + '?type=signup'") !== -1, 'non-trial confirm link keeps type=signup');
+assert.ok(authSrc.indexOf("options.emailRedirectTo += '&trial=1'") !== -1, 'trial confirm link keeps trial=1');
+assert.ok(authSrc.indexOf('trial_offer: true') !== -1, 'trial sign-up stores trial_offer');
+assert.ok(authSrc.indexOf('invite_code: code') !== -1, 'non-trial sign-up still stores invite_code');
+assert.ok(authSrc.indexOf('forgetTrialOffer') !== -1, 'trial offer can be cleared');
+assert.ok(appSrc.indexOf("localStorage.setItem(key, value)") !== -1, 'trial flags also persist in localStorage');
+assert.ok(appSrc.indexOf("trial: true, trialPlan: trialPlanPick()") !== -1, 'trial create-account passes trial context');
+assert.ok(authSrc.indexOf("{ plan: planId, trial: true }") !== -1, 'trial checkout still sends trial: true');
+
+function noneProfile(extra) {
+  return Object.assign({
+    id: 'payer',
+    email: 'ada@example.com',
+    membership: 'none',
+    intended_plan: null,
+    access_approved: true,
+    display_name: 'Ada Coach',
+    billing_status: null,
+    stripe_customer_id: null,
+    complimentary: false
+  }, extra || {});
+}
+
+function trialSession(extraUser) {
+  return {
+    user: Object.assign({
+      id: 'payer',
+      email: 'ada@example.com',
+      user_metadata: { trial_offer: true, trial_plan: 'trainer' }
+    }, extraUser || {})
+  };
+}
+
+(async () => {
+  const browser = await pp.launch({ executablePath: chrome, args: ['--no-sandbox', '--hide-scrollbars'] });
+  const errs = [];
+
+  async function open(opts) {
+    const page = await browser.newPage();
+    page.on('pageerror', function (e) { errs.push(String(e)); });
+    await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
+    if (opts.keepStorage) {
+      await page.evaluateOnNewDocument(function (saved) {
+        try {
+          sessionStorage.clear();
+          Object.keys(saved || {}).forEach(function (key) { localStorage.setItem(key, saved[key]); });
+        } catch (e) {}
+      }, opts.keepStorage);
+    } else if (opts.clearStorage) {
+      await page.evaluateOnNewDocument(function () {
+        try { sessionStorage.clear(); localStorage.removeItem('wb.trial.flow'); localStorage.removeItem('wb.trial.pick'); } catch (e) {}
+      });
+    }
+    await stubAuth(page, {
+      session: opts.session === undefined ? (opts.signedOut ? null : trialSession()) : opts.session,
+      profile: opts.signedOut ? null : (opts.profile || noneProfile())
+    });
+    await page.goto(opts.url || URL, { waitUntil: 'domcontentloaded' });
+    await page.evaluate(function () {
+      if (!window.WBAuth) return;
+      window.WBAuth.myConnection = function () { return Promise.resolve(null); };
+      window.WBAuth.roster = function () { return Promise.resolve({ role: null, clients: [] }); };
+      window.WBAuth.clientInfo = function () { return Promise.resolve(null); };
+      window.WBAuth.betaPricing = function () { return Promise.resolve(true); };
+      window.WBAuth.forgetTrialOffer = function () { return Promise.resolve(false); };
+    });
+    return page;
+  }
+
+  function pickerState() {
+    var picker = document.querySelector('#trial-picker');
+    var text = document.body.innerText;
+    return {
+      picker: !!picker,
+      title: document.getElementById('title').textContent,
+      lede: picker && picker.querySelector('.lede') ? picker.querySelector('.lede').textContent : '',
+      names: Array.prototype.map.call(document.querySelectorAll('#trial-picker article.plan h3'), function (el) { return el.textContent; }),
+      buttons: Array.prototype.map.call(document.querySelectorAll('#trial-picker [data-trial-plan]'), function (el) {
+        return el.getAttribute('data-trial-plan') + ':' + el.textContent;
+      }),
+      invite: !!document.getElementById('invite-code'),
+      subscribe: !!document.querySelector('[data-plan]'),
+      text: text,
+      hash: location.hash,
+      search: location.search
+    };
+  }
+
+  function assertTrialPicker(view, label) {
+    assert.strictEqual(view.picker, true, label + ' shows the trial picker');
+    assert.strictEqual(view.title, '2-week free trial', label + ' header');
+    assert.ok(view.lede.indexOf('$0 today') !== -1, label + ' $0 today');
+    assert.ok(view.lede.indexOf('Nothing charged today — cancel anytime before your 2-week trial ends') !== -1, label + ' cancel copy');
+    assert.deepStrictEqual(view.names, ['Trainer', 'Master Trainer'], label + ' plans');
+    assert.deepStrictEqual(view.buttons, ['trainer:Start 2-week free trial', 'master_trainer:Start 2-week free trial'], label + ' buttons');
+    assert.strictEqual(view.invite, false, label + ' no invite field');
+    assert.strictEqual(view.subscribe, false, label + ' no Subscribe buttons');
+    assert.strictEqual(view.text.indexOf('Free Client'), -1, label + ' no Free Client');
+    assert.strictEqual(view.text.indexOf('Change subscription'), -1, label + ' no Change subscription');
+    assert.strictEqual(view.text.indexOf('Manage subscription'), -1, label + ' no Manage subscription');
+    assert.strictEqual(view.text.indexOf('Subscribe'), -1, label + ' no Subscribe');
+  }
+
+  const join = await open({ signedOut: true, url: URL + '?trial=1#/join' });
+  await join.waitForSelector('[data-auth="up"]');
+  const joinView = await join.evaluate(function () {
+    return {
+      heading: document.querySelector('h2').textContent,
+      lede: document.querySelector('.lede').textContent,
+      invite: !!document.getElementById('invite-code'),
+      title: document.getElementById('title').textContent
+    };
+  });
+  assert.strictEqual(joinView.heading, 'Create your account');
+  assert.ok(joinView.lede.indexOf('2-week free trial') !== -1);
+  assert.ok(joinView.lede.indexOf('$0 today') !== -1);
+  assert.strictEqual(joinView.invite, false);
+  assert.strictEqual(joinView.title, '2-week free trial');
+  await join.evaluate(function () {
+    window.__signUp = null;
+    window.WBAuth.signUp = function () {
+      window.__signUp = Array.prototype.slice.call(arguments);
+      return Promise.resolve({ needsConfirmation: true });
+    };
+  });
+  await join.type('#acct-email', 'ada@example.com');
+  await join.type('#acct-pass', 'correct horse battery');
+  await join.type('#confirm-pass', 'correct horse battery');
+  await join.click('[data-auth="up"]');
+  await join.waitForFunction(function () {
+    return location.hash === '#/signin' && document.body.innerText.indexOf('Check your email to confirm the account') !== -1;
+  });
+  const signUpArgs = await join.evaluate(function () { return window.__signUp; });
+  assert.strictEqual(signUpArgs[0], 'ada@example.com');
+  assert.strictEqual(signUpArgs[3], '');
+  assert.deepStrictEqual(signUpArgs[4], { trial: true, trialPlan: '' });
+  const stored = await join.evaluate(function () {
+    return {
+      sessionFlow: sessionStorage.getItem('wb.trial.flow'),
+      localFlow: localStorage.getItem('wb.trial.flow')
+    };
+  });
+  assert.strictEqual(stored.sessionFlow, '1');
+  assert.strictEqual(stored.localFlow, '1');
+  await join.close();
+
+  const signin = await open({ signedOut: true, url: URL + '?trial=1#/signin' });
+  await signin.waitForSelector('[data-auth="in"]');
+  const signinView = await signin.evaluate(function () {
+    return {
+      heading: document.querySelector('h2').textContent,
+      lede: document.querySelector('.lede').textContent,
+      invite: !!document.getElementById('invite-code'),
+      title: document.getElementById('title').textContent
+    };
+  });
+  assert.strictEqual(signinView.heading, 'Sign in');
+  assert.ok(signinView.lede.indexOf('2-week free trial') !== -1);
+  assert.ok(signinView.lede.indexOf('$0 today') !== -1);
+  assert.strictEqual(signinView.invite, false);
+  assert.strictEqual(signinView.title, '2-week free trial');
+  await signin.close();
+
+  // Fresh tab: confirmation link keeps trial=1, sessionStorage is empty, localStorage is empty.
+  const confirm = await open({
+    clearStorage: true,
+    session: trialSession(),
+    profile: noneProfile(),
+    url: URL + '?type=signup&trial=1&code=confirm-code'
+  });
+  await confirm.waitForSelector('#trial-picker');
+  assertTrialPicker(await confirm.evaluate(pickerState), 'confirm link');
+  await confirm.evaluate(function () {
+    window.__trialCheckout = [];
+    window.__paidCheckout = [];
+    window.WBAuth.startTrialCheckout = function (plan) {
+      window.__trialCheckout.push(plan);
+      return new Promise(function () {});
+    };
+    window.WBAuth.startCheckout = function (plan) {
+      window.__paidCheckout.push(plan);
+      return new Promise(function () {});
+    };
+  });
+  await confirm.click('[data-trial-plan=trainer]');
+  await confirm.waitForFunction(function () { return window.__trialCheckout[0] === 'trainer'; });
+  assert.deepStrictEqual(await confirm.evaluate(function () { return window.__paidCheckout; }), []);
+  await confirm.close();
+
+  // Fresh tab after confirmation that only asks the person to sign in.
+  const confirmSignin = await open({
+    clearStorage: true,
+    signedOut: true,
+    url: URL + '?type=signup&trial=1&code=confirm-code'
+  });
+  await confirmSignin.waitForSelector('[data-auth="in"]');
+  const confirmSigninView = await confirmSignin.evaluate(function () {
+    return {
+      lede: document.querySelector('.lede').textContent,
+      invite: !!document.getElementById('invite-code'),
+      search: location.search
+    };
+  });
+  assert.ok(confirmSigninView.search.indexOf('trial=1') !== -1);
+  assert.ok(confirmSigninView.lede.indexOf('$0 today') !== -1);
+  assert.strictEqual(confirmSigninView.invite, false);
+  await confirmSignin.evaluate(function () {
+    window.WBAuth.signIn = function () {
+      return Promise.resolve({ user: { id: 'payer', email: 'ada@example.com', user_metadata: { trial_offer: true } } });
+    };
+    window.WBAuth.session = function () {
+      return Promise.resolve({ user: { id: 'payer', email: 'ada@example.com', user_metadata: { trial_offer: true } } });
+    };
+    window.WBAuth.profile = function () {
+      return Promise.resolve({
+        id: 'payer', email: 'ada@example.com', membership: 'none', intended_plan: null,
+        access_approved: true, display_name: 'Ada Coach', billing_status: null
+      });
+    };
+  });
+  await confirmSignin.type('#acct-email', 'ada@example.com');
+  await confirmSignin.type('#acct-pass', 'correct horse battery');
+  await confirmSignin.click('[data-auth="in"]');
+  await confirmSignin.waitForSelector('#trial-picker');
+  assertTrialPicker(await confirmSignin.evaluate(pickerState), 'confirm then sign in');
+  await confirmSignin.close();
+
+  // Other device: no URL flag, no stored flags, only user_metadata.trial_offer.
+  const otherDevice = await open({
+    clearStorage: true,
+    session: trialSession(),
+    profile: noneProfile(),
+    url: URL + '#/account'
+  });
+  await otherDevice.waitForSelector('#trial-picker');
+  assertTrialPicker(await otherDevice.evaluate(pickerState), 'other device metadata');
+  await otherDevice.close();
+
+  // Same browser, new tab: sessionStorage cleared, localStorage still has the trial flag.
+  const sameBrowser = await open({
+    keepStorage: { 'wb.trial.flow': '1', 'wb.trial.pick': 'master_trainer' },
+    session: { user: { id: 'payer', email: 'ada@example.com' } },
+    profile: noneProfile(),
+    url: URL + '#/signin'
+  });
+  await sameBrowser.evaluate(function () {
+    window.WBAuth.signIn = function () { return Promise.resolve({ user: { id: 'payer', email: 'ada@example.com' } }); };
+    window.WBAuth.session = function () { return Promise.resolve({ user: { id: 'payer', email: 'ada@example.com' } }); };
+    window.WBAuth.profile = function () {
+      return Promise.resolve({
+        id: 'payer', email: 'ada@example.com', membership: 'none', intended_plan: null,
+        access_approved: true, display_name: 'Ada Coach', billing_status: null
+      });
+    };
+  });
+  await sameBrowser.waitForSelector('[data-auth="in"]');
+  assert.strictEqual(await sameBrowser.$('#invite-code'), null);
+  await sameBrowser.type('#acct-email', 'ada@example.com');
+  await sameBrowser.type('#acct-pass', 'correct horse battery');
+  await sameBrowser.click('[data-auth="in"]');
+  await sameBrowser.waitForSelector('#trial-picker');
+  assertTrialPicker(await sameBrowser.evaluate(pickerState), 'same browser localStorage');
+  await sameBrowser.close();
+
+  // Returning member with leftover trial metadata is not trapped on the picker.
+  const settled = await open({
+    session: trialSession(),
+    profile: noneProfile({ membership: 'trainer', billing_status: 'trialing', stripe_customer_id: 'cus_t', trial_ends_at: '2027-01-04T12:00:00.000Z' }),
+    url: URL + '#/account'
+  });
+  await settled.waitForSelector('#account-card');
+  assert.strictEqual(await settled.$('#trial-picker'), null);
+  await settled.close();
+
+  // Regular non-trial create account, sign in, and Change subscription stay the same.
+  const regularJoin = await open({ signedOut: true, url: URL + '#/join' });
+  await regularJoin.waitForSelector('#invite-code');
+  const regularJoinView = await regularJoin.evaluate(function () {
+    return {
+      heading: document.querySelector('h2').textContent,
+      lede: document.querySelector('.lede').textContent,
+      invite: !!document.getElementById('invite-code'),
+      title: document.getElementById('title').textContent
+    };
+  });
+  assert.strictEqual(regularJoinView.heading, 'Create your account');
+  assert.strictEqual(regularJoinView.lede, 'Built for trainers and the people they coach.');
+  assert.strictEqual(regularJoinView.invite, true);
+  assert.strictEqual(regularJoinView.title, 'Create account');
+  await regularJoin.evaluate(function () {
+    window.__signUp = null;
+    window.WBAuth.signUp = function () {
+      window.__signUp = Array.prototype.slice.call(arguments);
+      return Promise.resolve({ needsConfirmation: true });
+    };
+  });
+  await regularJoin.type('#acct-email', 'ada@example.com');
+  await regularJoin.type('#acct-pass', 'correct horse battery');
+  await regularJoin.type('#confirm-pass', 'correct horse battery');
+  await regularJoin.click('[data-auth="up"]');
+  await regularJoin.waitForFunction(function () {
+    return location.hash === '#/signin' && document.body.innerText.indexOf('Check your email to confirm the account') !== -1;
+  });
+  assert.deepStrictEqual(await regularJoin.evaluate(function () { return window.__signUp; }), ['ada@example.com', 'correct horse battery', '', '']);
+  await regularJoin.close();
+
+  const regularSignin = await open({ signedOut: true, url: URL + '#/signin' });
+  await regularSignin.waitForSelector('[data-auth="in"]');
+  assert.strictEqual(await regularSignin.$eval('.lede', function (el) { return el.textContent; }), 'Built for trainers and the people they coach.');
+  assert.strictEqual(await regularSignin.$('#invite-code'), null);
+  await regularSignin.close();
+
+  const paid = await open({
+    session: { user: { id: 'payer', email: 'ada@example.com' } },
+    profile: noneProfile(),
+    url: URL + '#/subscriptions'
+  });
+  await paid.waitForSelector('[data-plan=enthusiast]');
+  const paidView = await paid.evaluate(function () {
+    return {
+      title: document.getElementById('title').textContent,
+      names: Array.prototype.map.call(document.querySelectorAll('#app article.plan h3'), function (el) { return el.textContent; }),
+      buttons: Array.prototype.map.call(document.querySelectorAll('[data-plan]'), function (el) { return el.textContent; }),
+      trialBtn: !!document.querySelector('[data-trial-plan]')
+    };
+  });
+  assert.strictEqual(paidView.title, 'Change subscription');
+  assert.deepStrictEqual(paidView.names, ['Free Client', 'Enthusiast', 'Trainer', 'Master Trainer']);
+  assert.deepStrictEqual(paidView.buttons, ['Subscribe', 'Subscribe', 'Subscribe']);
+  assert.strictEqual(paidView.trialBtn, false);
+  await paid.close();
+
+  assert.deepStrictEqual(errs, []);
+  console.log('TRIAL SIGNUP UI OK');
+  await browser.close();
+})().catch(function (err) {
+  console.error(err);
+  process.exit(1);
+});

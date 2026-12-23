@@ -50,6 +50,15 @@ function baseProfile(extra) {
       session: opts.signedOut ? null : { user: { id: 'payer', email: 'ada@example.com' } },
       profile: opts.signedOut ? null : (opts.profile || baseProfile())
     });
+    await page.evaluateOnNewDocument(function (keepTrial) {
+      if (keepTrial) return;
+      try {
+        sessionStorage.removeItem('wb.trial.flow');
+        sessionStorage.removeItem('wb.trial.pick');
+        localStorage.removeItem('wb.trial.flow');
+        localStorage.removeItem('wb.trial.pick');
+      } catch (e) {}
+    }, String(opts.url || URL).indexOf('trial=1') !== -1);
     await page.goto(opts.url || URL, { waitUntil: 'domcontentloaded' });
     await page.evaluate(function () {
       if (!window.WBAuth) return;
@@ -96,7 +105,7 @@ function baseProfile(extra) {
     };
   });
   assert.strictEqual(pickerView.heading, 'Choose how you want to train');
-  assert.strictEqual(pickerView.lede, 'Free 2-week trial. A card is required. Cancel anytime before the trial ends, otherwise your card will be charged automatically.');
+  assert.strictEqual(pickerView.lede, '2-week free trial. $0 today. Nothing charged today — cancel anytime before your 2-week trial ends.');
   assert.strictEqual(pickerView.beta, 'Lifetime beta pricing for the first 100 subscribers');
   assert.deepStrictEqual(pickerView.names, ['Trainer', 'Master Trainer']);
   assert.deepStrictEqual(pickerView.after, ['After your 2-week free trial', 'After your 2-week free trial']);
@@ -140,6 +149,31 @@ function baseProfile(extra) {
   await picker.$eval('#acct-email', function (el) { el.value = 'ada@example.com'; });
   await picker.$eval('#acct-pass', function (el) { el.value = 'correct horse battery'; });
   await picker.click('[data-auth="in"]');
+  await picker.waitForSelector('#trial-picker');
+  const afterTrialSignIn = await picker.evaluate(function () {
+    return {
+      hash: location.hash,
+      search: location.search,
+      title: document.getElementById('title').textContent,
+      text: document.body.innerText,
+      invite: !!document.getElementById('invite-code'),
+      buttons: Array.prototype.map.call(document.querySelectorAll('#trial-picker [data-trial-plan]'), function (el) {
+        return el.getAttribute('data-trial-plan') + ':' + el.textContent;
+      }),
+      checkout: window.__trialCheckout.slice()
+    };
+  });
+  assert.strictEqual(afterTrialSignIn.search.indexOf('trial=1') !== -1, true);
+  assert.ok(afterTrialSignIn.hash === '' || afterTrialSignIn.hash === '#');
+  assert.strictEqual(afterTrialSignIn.title, '2-week free trial');
+  assert.strictEqual(afterTrialSignIn.invite, false);
+  assert.deepStrictEqual(afterTrialSignIn.buttons, ['trainer:Start 2-week free trial', 'master_trainer:Start 2-week free trial']);
+  assert.strictEqual(afterTrialSignIn.text.indexOf('Free Client'), -1);
+  assert.strictEqual(afterTrialSignIn.text.indexOf('Change subscription'), -1);
+  assert.strictEqual(afterTrialSignIn.text.indexOf('Manage subscription'), -1);
+  assert.ok(afterTrialSignIn.text.indexOf('$0 today') !== -1);
+  assert.deepStrictEqual(afterTrialSignIn.checkout, []);
+  await picker.click('[data-trial-plan=trainer]');
   await picker.waitForFunction(function () { return window.__trialCheckout && window.__trialCheckout[0] === 'trainer'; });
   await picker.close();
 
@@ -159,13 +193,19 @@ function baseProfile(extra) {
       signin: !!document.getElementById('trial-signin'),
       nav: !document.getElementById('nav-links').hidden,
       bar: getComputedStyle(document.getElementById('app-bar')).display !== 'none',
-      names: Array.prototype.map.call(document.querySelectorAll('#trial-picker article.plan h3'), function (el) { return el.textContent; })
+      names: Array.prototype.map.call(document.querySelectorAll('#trial-picker article.plan h3'), function (el) { return el.textContent; }),
+      title: document.getElementById('title').textContent,
+      text: document.body.innerText
     };
   });
   assert.strictEqual(signedView.signin, false);
   assert.strictEqual(signedView.nav, true);
   assert.strictEqual(signedView.bar, true);
   assert.deepStrictEqual(signedView.names, ['Trainer', 'Master Trainer']);
+  assert.strictEqual(signedView.title, '2-week free trial');
+  assert.strictEqual(signedView.text.indexOf('Change subscription'), -1);
+  assert.strictEqual(signedView.text.indexOf('Manage subscription'), -1);
+  assert.strictEqual(signedView.text.indexOf('Free Client'), -1);
   await signedPicker.evaluate(function () {
     window.__started = [];
     window.WBAuth.startTrialCheckout = function (plan) {
