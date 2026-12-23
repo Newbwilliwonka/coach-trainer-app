@@ -2408,6 +2408,10 @@
     } catch (e) {
       if (location.hash !== hash) location.hash = hash;
     }
+    // replaceState fires no hashchange, so route() does not rerun. Re-sync the
+    // chrome and r5 background from the new hash (reset drops Batch 6 auth
+    // styling; a confirmation return to Sign in picks it up).
+    syncChrome();
   }
   // A plan the person can use. Once approval is removed (approval_removed on
   // the profile), someone without full access is treated like an account with
@@ -3340,10 +3344,17 @@
     if (page === 'account' && sheet && sheet.getAttribute('data-required') === '1') return 'namegate';
     return '';
   }
+  function r5Batch6Kind() {
+    var page = hashPage();
+    // Signed-out auth screens hide the app bar (wb-bare). Reset, waiting for
+    // access, and the name-required sheet stay on the live field for Batch 7.
+    if (page === 'signin' || page === 'join' || page === 'forgot') return 'auth';
+    return '';
+  }
   function r5PageOn() {
     var page = hashPage();
     if (page === 'tracking' || page === 'history') return true;
-    if (r5Batch2Kind() || r5Batch4Kind() || r5Batch7Kind()) return true;
+    if (r5Batch2Kind() || r5Batch4Kind() || r5Batch6Kind() || r5Batch7Kind()) return true;
     if (page !== 'hub') return false;
     var playing = document.body.classList.contains('playing');
     var bare = document.documentElement.classList.contains('wb-bare') || accessWaitOn;
@@ -3459,6 +3470,7 @@
     document.body.classList.toggle('r5-reset', batch7 === 'reset');
     document.body.classList.toggle('r5-wait', batch7 === 'wait');
     document.body.classList.toggle('r5-namegate', batch7 === 'namegate');
+    document.body.classList.toggle('r5-auth', r5Batch6Kind() === 'auth');
     paintR5Background(r5PageOn());
   }
   function paintTrialBackground(on) {
