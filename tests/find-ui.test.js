@@ -318,13 +318,17 @@ const QUINN = '66666666-6666-4666-8666-666666666666';
       title: document.getElementById('title').textContent,
       count: document.getElementById('find-count').textContent,
       name: document.querySelector('#find-request .name').textContent,
-      html: document.getElementById('app').innerHTML
+      html: document.getElementById('app').innerHTML,
+      hash: location.hash,
+      r5: document.body.classList.contains('r5-page') || !!document.getElementById('r5-bg')
     };
   });
   assert.strictEqual(form.title, 'Request to message');
   assert.strictEqual(form.count, '30/300');
   assert.ok(form.name.indexOf('Amy Coach') !== -1);
   assert.ok(form.html.indexOf('@') === -1);
+  assert.ok(form.hash.indexOf('#/hub/find/') === 0);
+  assert.strictEqual(form.r5, false);
   await p.screenshot({ path: ART + '/find-trainer-request.png' });
   await p.click('#find-send');
   await p.waitForSelector('#find-list');

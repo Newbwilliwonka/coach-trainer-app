@@ -3315,10 +3315,15 @@
     if (page === 'tracking' || page === 'history') return true;
     if (r5Batch2Kind()) return true;
     if (page !== 'hub') return false;
+    var playing = document.body.classList.contains('playing');
+    var bare = document.documentElement.classList.contains('wb-bare') || accessWaitOn;
+    if (playing || bare) return false;
     var bits = hashBody().split('/');
     var id = bits[1] || '';
-    // Hub post, New/Edit post, and Find a trainer. Requests stay on the live field.
-    return !!(id && id !== 'requests');
+    // Hub post, New/Edit post, and Find a trainer. Requests and Request to message stay on the live field.
+    if (!id || id === 'requests') return false;
+    if (id === 'find' && bits[2]) return false;
+    return true;
   }
   var r5Watch = null;
   var r5PaintQueued = false;

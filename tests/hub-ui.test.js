@@ -504,6 +504,17 @@ const ART = '/opt/cursor/artifacts';
   await p.waitForFunction(function () { return document.body.innerText.indexOf('Count this as a reply.') !== -1; });
   await p.click('[data-reply-edit]');
   await p.waitForSelector('#hub-reply-edit');
+  const editActions = await p.evaluate(function () {
+    var save = document.querySelector('[data-reply-save]');
+    var cancel = document.querySelector('[data-reply-cancel]');
+    return {
+      saveH: save ? Math.round(save.getBoundingClientRect().height) : 0,
+      cancelH: cancel ? Math.round(cancel.getBoundingClientRect().height) : 0
+    };
+  });
+  assert.strictEqual(editActions.saveH, 32);
+  assert.strictEqual(editActions.cancelH, 32);
+  assert.strictEqual(editActions.saveH, editActions.cancelH);
   await p.evaluate(function () {
     var box = document.getElementById('hub-reply-edit');
     box.value = 'Count this edited reply.';
@@ -540,6 +551,20 @@ const ART = '/opt/cursor/artifacts';
   await p.waitForSelector('#access-wait');
   assert.strictEqual(await p.$('#hub-list'), null);
   assert.strictEqual(await p.$eval('#nav-links', function (el) { return el.hidden; }), true);
+  await p.evaluate(function () { location.hash = '#/hub/new'; });
+  await p.waitForFunction(function () {
+    return location.hash === '#/hub/new' && document.getElementById('access-wait');
+  });
+  assert.strictEqual(await p.evaluate(function () {
+    return document.body.classList.contains('r5-page') || !!document.getElementById('r5-bg');
+  }), false);
+  await p.evaluate(function () { location.hash = '#/hub/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2'; });
+  await p.waitForFunction(function () {
+    return location.hash === '#/hub/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2' && document.getElementById('access-wait');
+  });
+  assert.strictEqual(await p.evaluate(function () {
+    return document.body.classList.contains('r5-page') || !!document.getElementById('r5-bg');
+  }), false);
 
   await p.evaluate(function () {
     var toast = document.getElementById('toast');

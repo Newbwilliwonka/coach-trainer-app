@@ -1,5 +1,7 @@
 // Trainer Hub text, order, and privacy. No browser and no database.
 const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
 global.WBProfile = require('../profile.js');
 const H = require('../hub.js');
 
@@ -453,5 +455,11 @@ assert.ok(incoming.indexOf('class="av ') !== -1);
 assert.strictEqual(H.viewerOf({ membership: 'free_client' }).finder, true);
 assert.strictEqual(H.viewerOf({ membership: 'trainer' }).inbox, true);
 assert.strictEqual(H.viewerOf({ membership: 'trainer' }).finder, false);
+
+const appSrc = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+const cssSrc = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
+assert.ok(/function r5PageOn\(\) \{[\s\S]*if \(page !== 'hub'\) return false;[\s\S]*if \(playing \|\| bare\) return false;/.test(appSrc), 'Hub subpages skip playing and bare holding screens');
+assert.ok(/if \(id === 'find' && bits\[2\]\) return false;/.test(appSrc), '#/hub/find/<id> stays on the live field');
+assert.ok(/body\.r5-page article\.card\.hub-reply>\.actions>button\.pri\{[^}]*height:32px;min-height:32px/.test(cssSrc), 'reply-edit Save matches Cancel at 32px');
 
 console.log('hub rules ok');
