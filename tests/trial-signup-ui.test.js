@@ -20,6 +20,9 @@ assert.ok(appSrc.indexOf("localStorage.setItem(key, value)") !== -1, 'trial flag
 assert.ok(appSrc.indexOf("trial: true, trialPlan: trialPlanPick()") !== -1, 'trial create-account passes trial context');
 assert.ok(authSrc.indexOf("{ plan: planId, trial: true }") !== -1, 'trial checkout still sends trial: true');
 assert.ok(appSrc.indexOf('function rememberTrialPick(id) {\n    if (id !== \'trainer\' && id !== \'master_trainer\') return;\n    trialStoreSet(TRIAL_PICK_KEY, id);') !== -1, 'trial picks stay off wb.plan.pick');
+assert.ok(appSrc.indexOf('function clearAccountSessionFlags()') !== -1, 'sign-out clears trial session flags');
+assert.ok(appSrc.indexOf('TRIAL_RETURN_MS = 45000') !== -1, 'trial return expires after a bounded window');
+assert.ok(appSrc.indexOf('if (!designated(profile) && !ownAccountPage()) return go(\'#/account\');') !== -1, 'only undesignated members are held on account during trial activation');
 
 function noneProfile(extra) {
   return Object.assign({
@@ -503,6 +506,208 @@ function trialSession(extraUser) {
     return location.hash === '#/account' && note && note.textContent === 'Your 2-week free trial is activating.' && !document.getElementById('trial-picker');
   });
   await activating.close();
+
+  // Signing out while trial activation is pending must not trap the next account.
+  const signOutHold = await browser.newPage();
+  signOutHold.on('pageerror', function (e) { errs.push(String(e)); });
+  await signOutHold.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
+  await signOutHold.evaluateOnNewDocument(function () {
+    try {
+      localStorage.removeItem('wb.trial.flow');
+      localStorage.removeItem('wb.trial.pick');
+    } catch (e0) {}
+    function current() {
+      var signedOut = false;
+      var who = 'payer';
+      try { signedOut = sessionStorage.getItem('wb.testSignedOut') === '1'; } catch (e) {}
+      try { who = sessionStorage.getItem('wb.testWho') || 'payer'; } catch (e2) {}
+      if (signedOut) return { session: null, profile: null };
+      var email = who + '@example.com';
+      return {
+        session: {
+          user: {
+            id: who,
+            email: email,
+            user_metadata: who === 'payer' ? { trial_offer: true, trial_plan: 'trainer' } : {}
+          }
+        },
+        profile: {
+          id: who,
+          email: email,
+          membership: 'none',
+          intended_plan: null,
+          access_approved: true,
+          display_name: who === 'payer' ? 'Ada Coach' : 'Bea Coach',
+          billing_status: null,
+          stripe_customer_id: null,
+          complimentary: false
+        }
+      };
+    }
+    function patch(api) {
+      if (!api || api.__sessionStub) return api;
+      api.__sessionStub = true;
+      api.TURNSTILE_SITE_KEY = '';
+      api.session = function () { return Promise.resolve(current().session); };
+      api.profile = function () { return Promise.resolve(current().profile); };
+      api.signOut = function () {
+        try { sessionStorage.setItem('wb.testSignedOut', '1'); } catch (e) {}
+        return Promise.resolve();
+      };
+      api.signIn = function () {
+        try {
+          sessionStorage.setItem('wb.testSignedOut', '0');
+          sessionStorage.setItem('wb.testWho', 'other');
+        } catch (e) {}
+        return Promise.resolve(current().session);
+      };
+      api.trainerRequestCount = function () { return Promise.resolve(0); };
+      api.navBadges = function () { return Promise.resolve({ messages: 0, hub: 0, tracking: 0 }); };
+      api.navMarkSeen = function () { return Promise.resolve(null); };
+      api.hubWelcomeUnread = function () { return Promise.resolve(null); };
+      api.hubMarkPostRead = function () { return Promise.resolve(null); };
+      api.circuits = function () { return Promise.resolve([]); };
+      api.drills = function () { return Promise.resolve([]); };
+      api.reorderDrills = function () { return Promise.resolve(true); };
+      api.deleteDrill = function () { return Promise.resolve(true); };
+      api.circuitGuestPlacements = function () { return Promise.resolve([]); };
+      api.googleCalendarStatus = function () {
+        return Promise.resolve({ connected: false, calendar_summary: 'Coach Trainer', needs_reconnect: false });
+      };
+      return api;
+    }
+    var currentApi;
+    Object.defineProperty(window, 'WBAuth', {
+      configurable: true,
+      enumerable: true,
+      get: function () { return currentApi; },
+      set: function (v) { currentApi = patch(v); }
+    });
+  });
+  await signOutHold.goto(URL + '#/account?checkout=success&trial=1', { waitUntil: 'domcontentloaded' });
+  await signOutHold.evaluate(function () {
+    if (!window.WBAuth) return;
+    window.WBAuth.myConnection = function () { return Promise.resolve(null); };
+    window.WBAuth.roster = function () { return Promise.resolve({ role: null, clients: [] }); };
+    window.WBAuth.clientInfo = function () { return Promise.resolve(null); };
+    window.WBAuth.betaPricing = function () { return Promise.resolve(true); };
+    window.WBAuth.forgetTrialOffer = function () { return Promise.resolve(false); };
+  });
+  await signOutHold.waitForSelector('#checkout-note');
+  assert.ok(await signOutHold.evaluate(function () { return !!sessionStorage.getItem('wb.trial.return'); }), 'checkout return stores wb.trial.return');
+  await signOutHold.evaluate(function () { location.hash = '#/account'; });
+  await signOutHold.waitForFunction(function () {
+    var note = document.getElementById('checkout-note');
+    return note && note.textContent === 'Your 2-week free trial is activating.';
+  });
+  await signOutHold.waitForSelector('#account-me');
+  await signOutHold.click('#account-me');
+  await signOutHold.waitForSelector('#menu-signout');
+  await signOutHold.click('#menu-signout');
+  await signOutHold.waitForFunction(function () {
+    return location.search.indexOf('wbout=1') !== -1 && document.querySelector('[data-auth="in"]');
+  });
+  assert.strictEqual(await signOutHold.evaluate(function () { return sessionStorage.getItem('wb.trial.return'); }), null);
+  assert.strictEqual(await signOutHold.evaluate(function () { return sessionStorage.getItem('wb.trial.flow'); }), null);
+  assert.strictEqual(await signOutHold.evaluate(function () { return sessionStorage.getItem('wb.trial.pick'); }), null);
+  assert.strictEqual(await signOutHold.evaluate(function () { return sessionStorage.getItem('wb.plan.pick'); }), null);
+  await signOutHold.type('#acct-email', 'other@example.com');
+  await signOutHold.type('#acct-pass', 'correct horse battery');
+  await signOutHold.click('[data-auth="in"]');
+  await signOutHold.waitForFunction(function () {
+    return location.hash.indexOf('#/subscriptions') === 0 || location.hash.indexOf('#/account') === 0;
+  });
+  await new Promise(function (resolve) { setTimeout(resolve, 800); });
+  const nextAccount = await signOutHold.evaluate(function () {
+    var note = document.getElementById('checkout-note');
+    return {
+      hash: location.hash,
+      activating: !!(note && note.textContent === 'Your 2-week free trial is activating.'),
+      picker: !!document.getElementById('trial-picker'),
+      trialReturn: sessionStorage.getItem('wb.trial.return'),
+      title: document.getElementById('title').textContent
+    };
+  });
+  assert.strictEqual(nextAccount.activating, false, 'next account is not held on trial activation');
+  assert.strictEqual(nextAccount.picker, false);
+  assert.strictEqual(nextAccount.trialReturn, null);
+  assert.ok(nextAccount.hash.indexOf('#/subscriptions') === 0 || nextAccount.title === 'Change subscription' || nextAccount.hash.indexOf('#/account') === 0);
+  await signOutHold.close();
+
+  // An expired trial return must release #/account and restore Change subscription.
+  const expired = await open({
+    clearStorage: true,
+    session: { user: { id: 'payer', email: 'ada@example.com' } },
+    profile: noneProfile(),
+    url: URL + '#/account?checkout=success&trial=1'
+  });
+  await expired.waitForSelector('#checkout-note');
+  await expired.evaluate(function () { location.hash = '#/account'; });
+  await expired.waitForFunction(function () {
+    var note = document.getElementById('checkout-note');
+    return note && note.textContent === 'Your 2-week free trial is activating.';
+  });
+  await expired.evaluate(function () {
+    var raw = sessionStorage.getItem('wb.trial.return');
+    var rec = raw === '1' ? { uid: 'payer' } : JSON.parse(raw);
+    rec.at = Date.now() - 46000;
+    sessionStorage.setItem('wb.trial.return', JSON.stringify(rec));
+    location.hash = '#/subscriptions';
+  });
+  await expired.waitForFunction(function () {
+    return location.hash.indexOf('#/subscriptions') === 0 && document.getElementById('title').textContent === 'Change subscription' && !sessionStorage.getItem('wb.trial.return');
+  });
+  const expiredView = await expired.evaluate(function () {
+    return {
+      hash: location.hash,
+      title: document.getElementById('title').textContent,
+      trialReturn: sessionStorage.getItem('wb.trial.return'),
+      subscribe: !!document.querySelector('[data-plan]'),
+      activating: !!document.getElementById('checkout-note')
+    };
+  });
+  assert.strictEqual(expiredView.trialReturn, null);
+  assert.strictEqual(expiredView.title, 'Change subscription');
+  assert.strictEqual(expiredView.subscribe, true);
+  assert.strictEqual(expiredView.activating, false);
+  await expired.close();
+
+  // Polling timeout clears the pending return so navigation is no longer trapped.
+  const timedOut = await open({
+    clearStorage: true,
+    session: { user: { id: 'payer', email: 'ada@example.com' } },
+    profile: noneProfile(),
+    url: URL + '#/account?checkout=success&trial=1'
+  });
+  await timedOut.waitForSelector('#checkout-note');
+  await timedOut.evaluate(function () { location.hash = '#/account'; });
+  await timedOut.waitForFunction(function () {
+    var note = document.getElementById('checkout-note');
+    return note && note.textContent === 'Your 2-week free trial is activating.' && !!sessionStorage.getItem('wb.trial.return');
+  });
+  await timedOut.waitForFunction(function () {
+    return !sessionStorage.getItem('wb.trial.return');
+  }, { timeout: 45000 });
+  await timedOut.evaluate(function () { location.hash = '#/subscriptions'; });
+  await timedOut.waitForFunction(function () {
+    return location.hash.indexOf('#/subscriptions') === 0 && document.getElementById('title').textContent === 'Change subscription';
+  });
+  const timedOutView = await timedOut.evaluate(function () {
+    var upgrade = document.querySelector('#account-menu [data-menu="upgrade"]');
+    return {
+      hash: location.hash,
+      title: document.getElementById('title').textContent,
+      trialReturn: sessionStorage.getItem('wb.trial.return'),
+      subscribe: !!document.querySelector('[data-plan]'),
+      activating: !!document.getElementById('checkout-note'),
+      upgradeHidden: upgrade ? upgrade.hidden : null
+    };
+  });
+  assert.strictEqual(timedOutView.trialReturn, null);
+  assert.strictEqual(timedOutView.title, 'Change subscription');
+  assert.strictEqual(timedOutView.subscribe, true);
+  assert.strictEqual(timedOutView.activating, false);
+  await timedOut.close();
 
   assert.deepStrictEqual(errs, []);
   console.log('TRIAL SIGNUP UI OK');
