@@ -3328,10 +3328,30 @@
     if (page === 'hub' && parts[1] === 'find' && parts[2]) return 'find-request';
     return '';
   }
+  function r5Batch5Kind() {
+    var page = hashPage();
+    var parts = hashBody().split('/');
+    var playing = document.body.classList.contains('playing');
+    var bare = document.documentElement.classList.contains('wb-bare') || accessWaitOn;
+    if (playing || bare) return '';
+    // Trial settings keep the trial-page background. Paid and free tiers use r5.
+    if (trialPageOn()) return '';
+    if (accountSettingsPage()) return 'settings';
+    if (page === 'subscriptions') return 'subs';
+    if (page === 'circuits' && !parts[1]) {
+      // Plan gate on #/circuits is not the Circuits list.
+      // route() drops wp-plan before the previous page is cleared, so a leftover
+      // #level-note must not hide the real list, and a gated tier must not leak r5.
+      if (document.body.classList.contains('wp-plan')) return '';
+      if (cachedProfile && !circuitsAllowed(cachedProfile)) return '';
+      return 'circuits';
+    }
+    return '';
+  }
   function r5PageOn() {
     var page = hashPage();
     if (page === 'tracking' || page === 'history') return true;
-    if (r5Batch2Kind() || r5Batch4Kind()) return true;
+    if (r5Batch2Kind() || r5Batch4Kind() || r5Batch5Kind()) return true;
     if (page !== 'hub') return false;
     var playing = document.body.classList.contains('playing');
     var bare = document.documentElement.classList.contains('wb-bare') || accessWaitOn;
@@ -3423,12 +3443,16 @@
   function syncR5Page() {
     var kind = r5Batch2Kind();
     var batch4 = r5Batch4Kind();
+    var batch5 = r5Batch5Kind();
     document.body.classList.toggle('r5-messages', kind === 'messages');
     document.body.classList.toggle('r5-talk', kind === 'talk');
     document.body.classList.toggle('r5-hub', kind === 'hub');
     document.body.classList.toggle('r5-find-request', batch4 === 'find-request');
     document.body.classList.toggle('r5-requests', batch4 === 'requests');
     document.body.classList.toggle('r5-send', batch4 === 'send');
+    document.body.classList.toggle('r5-settings', batch5 === 'settings');
+    document.body.classList.toggle('r5-subs', batch5 === 'subs');
+    document.body.classList.toggle('r5-circuits', batch5 === 'circuits');
     paintR5Background(r5PageOn());
   }
   function paintTrialBackground(on) {
@@ -6409,7 +6433,7 @@
   function settingsIcon(kind) {
     if (kind === 'book') return '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M12 6.2C10.4 5 8.4 4.4 6 4.4H4.5v13.2H6c2.4 0 4.4.6 6 1.8 1.6-1.2 3.6-1.8 6-1.8h1.5V4.4H18c-2.4 0-4.4.6-6 1.8z"/><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M12 6.2v13.2"/></svg>';
     if (kind === 'sun') return '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M12 3.4v2.2M12 18.4v2.2M3.4 12h2.2M18.4 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M18 6l-1.6 1.6M7.6 16.4 6 18"/></svg>';
-    if (kind === 'money') return '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M12 4.2v15.6M16.2 8c0-1.5-1.9-2.6-4.2-2.6S7.8 6.5 7.8 8s1.9 2.3 4.2 2.7 4.2 1.2 4.2 2.7-1.9 2.6-4.2 2.6-4.2-1.1-4.2-2.6"/></svg>';
+    if (kind === 'card') return '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><rect x="3.2" y="6.2" width="17.6" height="11.6" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/><path fill="none" stroke="currentColor" stroke-width="1.6" d="M3.2 10.2h17.6"/><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M6.4 14.8h4.4"/></svg>';
     if (kind === 'down') return '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M12 4.2v10.2M8 10.6l4 4 4-4M5 19.2h14"/></svg>';
     if (kind === 'trash') return '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M5 7.4h14M9.4 7.4V5.4h5.2v2M7.8 7.4l.7 11.4h7l.7-11.4"/></svg>';
     if (kind === 'shield') return '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M12 3.2 5.4 6v5.3c0 4.2 2.7 7.3 6.6 8.5 3.9-1.2 6.6-4.3 6.6-8.5V6L12 3.2z"/><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="m8.7 12.1 2.2 2.2 4.5-4.6"/></svg>';
@@ -6440,7 +6464,7 @@
     if (profile && profile.billing_status === 'trialing' && !trialEndedLocally) h += trialPromptHtml();
     h += settingsRow('settings-appearance', 'sun', 'Appearance', 'Switch between light and dark mode', soonPill(), 'div');
     if (stripePaid(profile)) {
-      h += settingsRow('account-billing', 'money', 'Manage billing', 'Payment method, invoices, and plan billing',
+      h += settingsRow('account-billing', 'card', 'Manage billing', 'Payment method, invoices, and plan billing',
         '<span class="settings-ext" aria-hidden="true">' + settingsIcon('ext') + '</span>', 'button');
     }
     h += '<a class="settings-row" id="settings-rules" href="guidelines.html">' +
@@ -8879,8 +8903,8 @@
     window.WBPreview && WBPreview.unmount();
     document.body.classList.remove('playing', 'wp-plan');
     // Previous page is still mounted. Drop a leftover plan note before chrome
-    // sync so #/send is not mistaken for a Circuits / Speed Skills plan gate.
-    if (hashPage() === 'send' && app && document.getElementById('level-note')) app.innerHTML = '';
+    // sync so #/send and the Circuits list are not mistaken for a plan gate.
+    if ((hashPage() === 'send' || (hashPage() === 'circuits' && !hashBody().split('/')[1])) && app && document.getElementById('level-note')) app.innerHTML = '';
     syncFieldPage();
     var need = pageNeeds();
     if (!assetsReady(need)) {

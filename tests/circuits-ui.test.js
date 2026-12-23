@@ -197,6 +197,18 @@ async function shot(page, name) {
   assert.ok(trainerNote.indexOf('Upgrade to Master Trainer to unlock the tools marked Master Trainer below.') !== -1, trainerNote);
   assert.strictEqual(trainerNote.indexOf('Your plan can:'), -1);
   assert.strictEqual(await trainerOnly.$('#circuit-new'), null);
+  const trainerGate = await trainerOnly.evaluate(function () {
+    return {
+      level: !!document.getElementById('level-note'),
+      r5Page: document.body.classList.contains('r5-page'),
+      r5Circuits: document.body.classList.contains('r5-circuits'),
+      r5Bg: !!document.getElementById('r5-bg')
+    };
+  });
+  assert.strictEqual(trainerGate.level, true);
+  assert.strictEqual(trainerGate.r5Page, false);
+  assert.strictEqual(trainerGate.r5Circuits, false);
+  assert.strictEqual(trainerGate.r5Bg, false);
   await trainerOnly.click('#level-upgrade');
   await trainerOnly.waitForFunction(function () { return location.hash === '#/subscriptions'; });
   await trainerOnly.goto(URL + '#/circuits/new');
@@ -605,11 +617,70 @@ async function shot(page, name) {
   assert.strictEqual(cardActions[5].danger, true);
   assert.strictEqual(cardActions[3].disabled, false);
   assert.strictEqual(cardActions[4].disabled, false);
+  const listLook = await page.evaluate(function () {
+    var card = document.querySelector('main > .card[data-circuit]');
+    var buttons = Array.prototype.slice.call(card.querySelectorAll('.actions button'));
+    var gaps = [];
+    for (var i = 1; i < buttons.length; i++) {
+      gaps.push(Math.round(buttons[i].getBoundingClientRect().left - buttons[i - 1].getBoundingClientRect().right));
+    }
+    var styleOf = function (el) {
+      var s = getComputedStyle(el);
+      return { bg: s.backgroundColor, color: s.color, radius: s.borderRadius, shadow: s.boxShadow };
+    };
+    return {
+      r5: document.body.classList.contains('r5-page') && document.body.classList.contains('r5-circuits') && !!document.getElementById('r5-bg'),
+      mainBg: getComputedStyle(document.querySelector('main')).backgroundColor,
+      beforeBg: getComputedStyle(document.body, '::before').backgroundColor,
+      cardRadius: getComputedStyle(card).borderRadius,
+      cardBg: getComputedStyle(card).backgroundColor,
+      mute: getComputedStyle(card.querySelector('.mute')).color,
+      neu: styleOf(document.getElementById('circuit-new')),
+      up: styleOf(card.querySelector('[data-act=up]')),
+      edit: styleOf(card.querySelector('[data-act=open].pri')),
+      del: styleOf(card.querySelector('[data-act=del]')),
+      gaps: gaps
+    };
+  });
+  assert.strictEqual(listLook.r5, true);
+  assert.ok(listLook.mainBg === 'rgba(0, 0, 0, 0)' || listLook.mainBg === 'transparent');
+  assert.ok(listLook.beforeBg === 'rgba(0, 0, 0, 0)' || listLook.beforeBg === 'transparent');
+  assert.strictEqual(listLook.cardRadius, '4px');
+  assert.ok(listLook.cardBg.indexOf('243, 244, 246') !== -1);
+  assert.strictEqual(listLook.mute, 'rgb(55, 65, 81)');
+  assert.strictEqual(listLook.neu.radius, '4px');
+  assert.strictEqual(listLook.neu.bg, 'rgb(37, 99, 235)');
+  assert.ok(listLook.neu.shadow.indexOf('inset') !== -1);
+  assert.strictEqual(listLook.up.bg, 'rgb(229, 231, 235)');
+  assert.strictEqual(listLook.up.color, 'rgb(156, 163, 175)');
+  assert.strictEqual(listLook.up.radius, '4px');
+  assert.strictEqual(listLook.edit.bg, 'rgb(37, 99, 235)');
+  assert.strictEqual(listLook.edit.radius, '4px');
+  assert.strictEqual(listLook.del.bg, 'rgb(229, 231, 235)');
+  assert.strictEqual(listLook.del.color, 'rgb(17, 24, 39)');
+  assert.deepStrictEqual(listLook.gaps, [6, 6, 6, 6, 6]);
   await page.click('[data-circuit] .name');
   await page.waitForSelector('#circuit-name');
   assert.strictEqual(await page.evaluate(function () { return location.hash; }), '#/circuits/11111111-1111-4111-8111-111111111111');
+  const setupLook = await page.evaluate(function () {
+    return {
+      r5Page: document.body.classList.contains('r5-page'),
+      r5Circuits: document.body.classList.contains('r5-circuits'),
+      r5Bg: !!document.getElementById('r5-bg'),
+      circuitOn: document.body.classList.contains('circuit-on'),
+      circuitEdit: document.body.classList.contains('circuit-edit')
+    };
+  });
+  assert.strictEqual(setupLook.r5Page, false);
+  assert.strictEqual(setupLook.r5Circuits, false);
+  assert.strictEqual(setupLook.r5Bg, false);
+  assert.strictEqual(setupLook.circuitOn, true);
+  assert.strictEqual(setupLook.circuitEdit, true);
   await page.click('#back');
   await page.waitForSelector('#circuit-new');
+  assert.strictEqual(await page.evaluate(function () {
+    return document.body.classList.contains('r5-page') && document.body.classList.contains('r5-circuits') && !!document.getElementById('r5-bg');
+  }), true);
   await page.click('[data-act=view]');
   await page.waitForFunction(function () { return /\/view\?from=list$/.test(location.hash); });
   await page.waitForSelector('#circuit-clients h2');
@@ -1277,6 +1348,16 @@ async function shot(page, name) {
   await enthusiast.goto(URL + '#/circuits');
   await enthusiast.waitForSelector('#level-note');
   assert.strictEqual(await enthusiast.$('#circuit-new'), null);
+  const enthusiastGate = await enthusiast.evaluate(function () {
+    return {
+      r5Page: document.body.classList.contains('r5-page'),
+      r5Circuits: document.body.classList.contains('r5-circuits'),
+      r5Bg: !!document.getElementById('r5-bg')
+    };
+  });
+  assert.strictEqual(enthusiastGate.r5Page, false);
+  assert.strictEqual(enthusiastGate.r5Circuits, false);
+  assert.strictEqual(enthusiastGate.r5Bg, false);
 
   assert.deepStrictEqual(errors, []);
   console.log('CIRCUITS UI OK');

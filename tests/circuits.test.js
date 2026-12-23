@@ -815,4 +815,16 @@ function placeTiles(placed, cells) {
   assert.strictEqual(sideOf(right[0], right[1]), 'right', 'fallback right leaves the right side');
 })();
 
+const fs = require('fs');
+const path = require('path');
+const appSrc = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+const cssSrc = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
+assert.ok(/if \(page === 'circuits' && !parts\[1\]\) \{[\s\S]*wp-plan[\s\S]*circuitsAllowed\(cachedProfile\)/.test(appSrc), 'plan gate on #/circuits does not take the Circuits list r5 background');
+assert.ok(/hashPage\(\) === 'circuits' && !hashBody\(\)\.split\('\/'\)\[1\][\s\S]*level-note[\s\S]*syncFieldPage\(\)/.test(appSrc), 'route clears a leftover plan note before Circuits list chrome sync');
+assert.ok(/body\.r5-circuits\.circuit-on main\{background:transparent\}/.test(cssSrc), 'Circuits list lets the r5 background show through');
+assert.ok(/body\.circuit-on main\{background:#f3f4f6/.test(cssSrc), 'other circuit views keep the live flat background');
+assert.ok(/body\.r5-circuits main > \.card\[data-circuit\]\{[^}]*background:rgba\(243,244,246,0\.30\)/.test(cssSrc), 'circuit cards are 30% light gray');
+assert.ok(/body\.r5-circuits main > \.card\[data-circuit\] > \.actions > button\.sm:not\(\.pri\)\{[^}]*background:#e5e7eb/.test(cssSrc), 'circuit list gray actions include Delete');
+assert.ok(/body\.r5-circuits main > \.card\[data-circuit\] > \.actions > button\.sm:disabled\{color:#9ca3af\}/.test(cssSrc), 'disabled circuit arrows use #9ca3af');
+
 console.log('CIRCUITS OK');

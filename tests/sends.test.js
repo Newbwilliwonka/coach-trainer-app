@@ -129,6 +129,7 @@ const appSrc = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
 const cssSrc = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
 assert.ok(/if \(page === 'send'\) \{[\s\S]*wp-plan[\s\S]*levelCan\(cachedProfile, 'send'\)/.test(appSrc), 'plan gate on #/send does not take the Send workout r5 background');
 assert.ok(/hashPage\(\) === 'send'[\s\S]*level-note[\s\S]*syncFieldPage\(\)/.test(appSrc), 'route clears a leftover plan note before Send workout chrome sync');
+assert.ok(/hashPage\(\) === 'circuits' && !hashBody\(\)\.split\('\/'\)\[1\]/.test(appSrc), 'route also clears a leftover plan note before the Circuits list');
 assert.ok(/body\.r5-send \.pick-list:empty\{[^}]*display:none/.test(cssSrc), 'empty client pick-list is hidden');
 assert.ok(/body\.r5-send \.pick-list:not\(:has\(button\.pick\)\)\{[^}]*border-top:0;border-bottom:0/.test(cssSrc), 'empty Send workout pick-list has no stray borders');
 const sendsSrc = fs.readFileSync(path.join(__dirname, '..', 'sends.js'), 'utf8');

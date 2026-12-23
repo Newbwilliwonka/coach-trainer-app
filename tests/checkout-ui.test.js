@@ -269,6 +269,55 @@ const paying = {
   assert.strictEqual(subscribed.was, 3);
   assert.strictEqual(subscribed.invite, false);
   assert.strictEqual(subscribed.foot, '');
+  const subsLook = await current.evaluate(function () {
+    var cards = Array.prototype.map.call(document.querySelectorAll('#app .sales article.card.plan'), function (card) {
+      var style = getComputedStyle(card);
+      return {
+        radius: style.borderRadius,
+        bg: style.backgroundColor,
+        border: style.borderTopWidth + ' ' + style.borderTopColor,
+        recommended: card.classList.contains('recommended')
+      };
+    });
+    var pill = document.querySelector('#app .sales .pill');
+    var hub = document.querySelector('#app .sales .hub');
+    var badge = document.querySelector('#app .sales .hub-badge');
+    var lede = document.querySelector('#app .sales .lede');
+    var soon = document.querySelector('#app .sales .plan .soon');
+    var was = document.querySelector('#app .sales .plan .price .was');
+    var per = document.querySelector('#app .sales .plan .price .per');
+    var pri = document.querySelector('#app .sales button.pri');
+    return {
+      r5: document.body.classList.contains('r5-page') && document.body.classList.contains('r5-subs') && !!document.getElementById('r5-bg'),
+      cards: cards,
+      pillRadius: pill ? getComputedStyle(pill).borderRadius : '',
+      hubRadius: hub ? getComputedStyle(hub).borderRadius : '',
+      badgeRadius: badge ? getComputedStyle(badge).borderRadius : '',
+      lede: lede ? getComputedStyle(lede).color : '',
+      soon: soon ? getComputedStyle(soon).color : '',
+      was: was ? getComputedStyle(was).color : '',
+      per: per ? getComputedStyle(per).color : '',
+      priRadius: pri ? getComputedStyle(pri).borderRadius : '',
+      priShadow: pri ? getComputedStyle(pri).boxShadow : ''
+    };
+  });
+  assert.strictEqual(subsLook.r5, true);
+  assert.strictEqual(subsLook.cards.length, 4);
+  subsLook.cards.forEach(function (card) {
+    assert.strictEqual(card.radius, '4px');
+    assert.ok(card.bg.indexOf('243, 244, 246') !== -1);
+    if (card.recommended) assert.strictEqual(card.border, '2px rgb(37, 99, 235)');
+    else assert.ok(card.border.indexOf('1px') === 0);
+  });
+  assert.strictEqual(subsLook.pillRadius, '4px');
+  assert.strictEqual(subsLook.hubRadius, '4px');
+  assert.strictEqual(subsLook.badgeRadius, '4px');
+  assert.strictEqual(subsLook.lede, 'rgb(55, 65, 81)');
+  assert.strictEqual(subsLook.soon, 'rgb(55, 65, 81)');
+  assert.strictEqual(subsLook.was, 'rgb(55, 65, 81)');
+  assert.strictEqual(subsLook.per, 'rgb(55, 65, 81)');
+  assert.strictEqual(subsLook.priRadius, '4px');
+  assert.ok(subsLook.priShadow.indexOf('inset') !== -1);
   await current.screenshot({ path: OUT + '/subscriptions-current.png' });
 
   await current.evaluate(function () {

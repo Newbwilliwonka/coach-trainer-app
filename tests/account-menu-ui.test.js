@@ -225,6 +225,10 @@ const names = { free_client: 'Free Client', enthusiast: 'Enthusiast', trainer: '
   assert.deepStrictEqual(await menuPage.$$eval('#app article.plan h3', function (els) {
     return els.map(function (el) { return el.textContent; });
   }), ['Free Client', 'Enthusiast', 'Trainer', 'Master Trainer']);
+  assert.strictEqual(await menuPage.evaluate(function () {
+    return document.body.classList.contains('r5-page') && document.body.classList.contains('r5-subs') && !!document.getElementById('r5-bg')
+      && !document.body.classList.contains('r5-settings');
+  }), true);
   await menuPage.click('#account-me');
   await menuPage.click('#menu-signout');
   await menuPage.waitForFunction(function () {
@@ -293,6 +297,30 @@ const names = { free_client: 'Free Client', enthusiast: 'Enthusiast', trainer: '
     if (row.id !== 'settings-delete') assert.strictEqual(row.icoColor, 'rgb(100, 116, 139)');
   });
   assert.strictEqual(freeView.rows[4].icoColor, 'rgb(248, 113, 113)');
+  const freeLook = await free.evaluate(function () {
+    var row = document.getElementById('settings-plan');
+    var soon = document.querySelector('.settings-soon');
+    var mute = row.querySelector('.mute');
+    var style = getComputedStyle(row);
+    return {
+      r5: document.body.classList.contains('r5-page') && document.body.classList.contains('r5-settings') && !!document.getElementById('r5-bg'),
+      radius: style.borderRadius,
+      bg: style.backgroundColor,
+      shadow: style.boxShadow,
+      mute: getComputedStyle(mute).color,
+      soon: soon ? getComputedStyle(soon).color : '',
+      soonRadius: soon ? getComputedStyle(soon).borderRadius : '',
+      billing: !!document.getElementById('account-billing')
+    };
+  });
+  assert.strictEqual(freeLook.r5, true);
+  assert.strictEqual(freeLook.radius, '4px');
+  assert.ok(freeLook.bg.indexOf('243, 244, 246') !== -1);
+  assert.ok(freeLook.shadow.indexOf('inset') !== -1);
+  assert.strictEqual(freeLook.mute, 'rgb(55, 65, 81)');
+  assert.strictEqual(freeLook.soon, 'rgb(55, 65, 81)');
+  assert.strictEqual(freeLook.soonRadius, '4px');
+  assert.strictEqual(freeLook.billing, false);
   assert.strictEqual(freeView.rows[1].soonTag, 'SPAN');
   assert.strictEqual(freeView.rows[2].tag, 'A');
   assert.strictEqual(freeView.rows[2].title, 'Community Rules');
@@ -329,6 +357,24 @@ const names = { free_client: 'Free Client', enthusiast: 'Enthusiast', trainer: '
     assert.strictEqual(await bill.$eval('#settings-plan-line', function (el) { return el.textContent; }), names[id] + ' · ' + prices[id]);
     assert.strictEqual(await bill.$eval('#settings-upgrade', function (el) { return el.textContent.trim(); }), 'Change subscription');
     assert.strictEqual(await bill.$eval('#account-billing .mute', function (el) { return el.textContent; }), 'Payment method, invoices, and plan billing');
+    const billingIco = await bill.$eval('#account-billing', function (el) {
+      var svg = el.querySelector('.settings-ico svg');
+      var ext = el.querySelector('.settings-ext svg');
+      return {
+        r5: document.body.classList.contains('r5-page') && document.body.classList.contains('r5-settings') && !!document.getElementById('r5-bg'),
+        card: !!(svg && svg.querySelector('rect')),
+        dollar: svg ? svg.innerHTML.indexOf('M12 4.2v15.6') !== -1 : true,
+        svgW: svg ? Number(svg.getAttribute('width')) : 0,
+        ext: !!(ext && ext.getAttribute('width') === '16'),
+        icoW: Math.round(el.querySelector('.settings-ico').getBoundingClientRect().width)
+      };
+    });
+    assert.strictEqual(billingIco.r5, true, id);
+    assert.strictEqual(billingIco.card, true, id);
+    assert.strictEqual(billingIco.dollar, false, id);
+    assert.strictEqual(billingIco.svgW, 22, id);
+    assert.strictEqual(billingIco.ext, true, id);
+    assert.strictEqual(billingIco.icoW, 22, id);
     await bill.close();
   }
 

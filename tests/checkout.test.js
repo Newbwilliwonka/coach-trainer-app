@@ -144,4 +144,15 @@ assert.ok(auth.indexOf("var base = 'billing_status,stripe_customer_id,compliment
 assert.ok(app.indexOf('id="plan-ended-hold"') !== -1);
 assert.ok(app.indexOf('Your plan has ended. Rejoin within 2 weeks to keep your clients, workouts and history.') === -1);
 
+const css = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
+assert.ok(app.indexOf("settingsRow('account-billing', 'card'") !== -1, 'Manage billing uses the credit card icon');
+assert.ok(app.indexOf("if (kind === 'card')") !== -1, 'settings icons include a credit card');
+assert.ok(app.indexOf("kind === 'money'") === -1, 'Manage billing no longer uses the dollar icon');
+assert.ok(/function r5Batch5Kind\(\) \{[\s\S]*accountSettingsPage\(\)[\s\S]*page === 'subscriptions'/.test(app), 'Account settings and Change subscription take the r5 background');
+assert.ok(/body\.r5-settings \.settings-page \.settings-row,[\s\S]*background:rgba\(243,244,246,0\.30\)/.test(css), 'settings rows are 30% light gray');
+assert.ok(/body\.r5-settings \.settings-soon\{border-radius:4px\}/.test(css), 'Coming soon tag uses 4px corners');
+assert.ok(/body\.r5-subs \.sales article\.card\.plan\{[^}]*background:rgba\(243,244,246,0\.30\)/.test(css), 'subscription cards are 30% light gray');
+assert.ok(/body\.r5-subs \.sales article\.card\.plan\.recommended\{border:2px solid #2563eb;border-radius:4px\}/.test(css), 'Recommended Trainer card keeps the blue border with 4px corners');
+assert.ok(/body\.r5-subs \.sales \.pill,[\s\S]*body\.r5-subs \.sales \.hub-badge\{border-radius:4px\}/.test(css), 'subscription pills and Trainer Hub badges use 4px corners');
+
 console.log('CHECKOUT OK');
