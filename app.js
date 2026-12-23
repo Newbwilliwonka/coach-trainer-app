@@ -179,7 +179,9 @@
     return parts[0] === 'account' && parts[1] === 'settings' && !parts[2];
   }
   function ownAccountPage() {
-    return hashPage() === 'account' && !accountClientId() && !accountSettingsPage();
+    var on = hashPage() === 'account' && !accountClientId() && !accountSettingsPage();
+    if (on) restorePendingTrialReturnHash();
+    return on;
   }
   function onWorkoutList() { return hashPage() === 'workouts'; }
   function goWorkouts() { go('#/workouts'); }
@@ -389,6 +391,7 @@
   }
   var pendingCheckoutSuccess = false;
   var pendingTrialSuccess = false;
+  var pendingTrialSessionId = '';
   var trialWatchTimer = 0;
   var trialReturnHold = '';
   var repeatTrialOn = false;
@@ -404,11 +407,28 @@
   }
   function rememberTrialReturn() {
     pendingTrialSuccess = true;
+    var sid = hashParam('session_id');
+    if (sid) pendingTrialSessionId = sid;
   }
   function clearTrialReturn() {
     pendingTrialSuccess = false;
+    pendingTrialSessionId = '';
     trialReturnHold = '';
     stopTrialWatch();
+  }
+  function trialReturnAccountHash() {
+    return '#/account?checkout=success&trial=1' + (pendingTrialSessionId ? '&session_id=' + encodeURIComponent(pendingTrialSessionId) : '');
+  }
+  function restorePendingTrialReturnHash() {
+    if (!pendingTrialSuccess) return;
+    if (hashPage() !== 'account' || accountClientId() || accountSettingsPage()) return;
+    var missingCheckout = hashParam('checkout') !== 'success' || hashParam('trial') !== '1';
+    var missingSession = !!pendingTrialSessionId && hashParam('session_id') !== pendingTrialSessionId;
+    if (!missingCheckout && !missingSession) return;
+    try {
+      var u = new URL(location.href);
+      history.replaceState(null, '', u.pathname + u.search + trialReturnAccountHash());
+    } catch (e) {}
   }
   function finishTrialReturn() {
     clearTrialReturn();
@@ -424,7 +444,7 @@
     return hashParam('trial') === '1' || pendingTrialSuccess;
   }
   function trialActivationPending(profile) {
-    var returning = pendingTrialSuccess || (hashParam('checkout') === 'success' && hashParam('trial') === '1');
+    var returning = pendingTrialSuccess || (hashParam('checkout') === 'success' && hashParam('trial') === '1') || (hashParam('trial') === '1' && !!hashParam('session_id'));
     if (!returning) return false;
     if (profile && trialReturnSettled(profile)) {
       // A rejected trial still needs the checkout hash so Account can show
@@ -522,10 +542,10 @@
     if (page === 'drills') return goWorkouts();
     if (page === 'send') return goWorkouts();
     if (page === 'received') return go(hashBody().split('/')[1] ? '#/received' : '#/workouts');
-    if (page === 'client') return go('#/account');
-    if (accountSettingsPage()) return go('#/account');
-    if (accountClientId()) return go('#/account');
-    if (page === 'admin') return go('#/account');
+    if (page === 'client') return go(pendingTrialSuccess ? trialReturnAccountHash() : '#/account');
+    if (accountSettingsPage()) return go(pendingTrialSuccess ? trialReturnAccountHash() : '#/account');
+    if (accountClientId()) return go(pendingTrialSuccess ? trialReturnAccountHash() : '#/account');
+    if (page === 'admin') return go(pendingTrialSuccess ? trialReturnAccountHash() : '#/account');
     if (page === 'w') {
       var segs = hashBody().split('/');
       if (segs.length > 2) return go('#/w/' + segs[1]);
@@ -1948,7 +1968,7 @@
       if (!session) return goSignedOutHome();
       WBAuth.profile().then(function (profile) {
         if (hashPage() !== from) return;
-        if (trialActivationPending(profile)) return go('#/account');
+        if (trialActivationPending(profile)) return go(trialReturnAccountHash());
         if (shouldOpenTrialPicker(session, profile)) return goTrialPicker();
         go(designated(profile) ? '#/account' : '#/subscriptions');
       }).catch(function () { if (hashPage() === from) go('#/subscriptions'); });
@@ -2621,7 +2641,7 @@
   function nameGateHash() {
     if (hashParam('checkout') === 'success' || pendingCheckoutSuccess) {
       if (trialReturnWanted()) {
-        var sid = hashParam('session_id');
+        var sid = hashParam('session_id') || pendingTrialSessionId;
         return '#/account?checkout=success&trial=1' + (sid ? '&session_id=' + encodeURIComponent(sid) : '');
       }
       return '#/account?checkout=success';
@@ -2688,7 +2708,7 @@
         var checkoutReturn = hashParam('checkout') === 'success' && (page === 'account' || page === 'subscriptions');
         var trialActivating = trialActivationPending(profile);
         if (trialActivating) {
-          if (!designated(profile) && !ownAccountPage()) return go('#/account');
+          if (!designated(profile) && !ownAccountPage()) return go(trialReturnAccountHash());
         } else {
           if (!checkoutReturn && shouldOpenTrialPicker(session, profile)) return goTrialPicker();
           if (gate.known && !designated(profile) && !checkoutReturn) return go('#/subscriptions');
@@ -2734,7 +2754,7 @@
           if (!(opened && opened.sourceTrainerId)) return renderLevelNote(profile);
         }
         if (page === 'workouts') return showBuilder();
-        if (!page) return go('#/account');
+        if (!page) return go(pendingTrialSuccess ? trialReturnAccountHash() : '#/account');
         showBuilder();
       });
     });
@@ -3915,7 +3935,7 @@
   }
   function chooseAccountMenu(action) {
     closeAccountMenu();
-    if (action === 'account') return go('#/account');
+    if (action === 'account') return go(pendingTrialSuccess ? trialReturnAccountHash() : '#/account');
     if (action === 'settings') return go('#/account/settings');
     if (action === 'upgrade') return go('#/subscriptions');
     if (action === 'signout') return signOutFromAccount();
@@ -4765,7 +4785,7 @@
       }
       if (e.target && e.target.closest && e.target.closest('#trial-repeat-back')) {
         repeatTrialOn = false;
-        if (signedInNow) return go('#/account');
+        if (signedInNow) return go(pendingTrialSuccess ? trialReturnAccountHash() : '#/account');
         return go('#/signin');
       }
     };
@@ -5106,7 +5126,7 @@
         var shown = profile || cachedProfile;
         if (window.WBProfile && WBProfile.needsName(shown)) { stopLoadTimer(); return go(nameGateHash()); }
         if (!accessApproved(profile, session)) { stopLoadTimer(); return renderAccessWait(profile); }
-        if (trialActivationPending(shown)) { stopLoadTimer(); return go('#/account'); }
+        if (trialActivationPending(shown)) { stopLoadTimer(); return go(trialReturnAccountHash()); }
         if (shouldOpenTrialPicker(session, shown)) { stopLoadTimer(); return goTrialPicker(); }
         var locked = !designated(shown);
         backBtn.hidden = locked;
@@ -7395,7 +7415,7 @@
     h += trainerSection(roster);
     h += '</div>';
     app.innerHTML = h;
-    if (returned) clearHashParam('checkout');
+    if (returned && !trialActivationPending(profile)) clearHashParam('checkout');
     watchClientInfo();
     paintAccountAvatar(profile);
     paintTrainerAvatar(conn);
@@ -9348,6 +9368,12 @@
     // Recovery links are claimed above. A failed session check still opens sign-in.
     if (hashParam('checkout') === 'success') pendingCheckoutSuccess = true;
     if (hashParam('trial') === '1' && hashParam('checkout') === 'success') pendingTrialSuccess = true;
+    if (hashParam('trial') === '1' && hashParam('session_id')) {
+      pendingTrialSuccess = true;
+      pendingTrialSessionId = hashParam('session_id');
+    } else if (pendingTrialSuccess && hashParam('session_id')) {
+      pendingTrialSessionId = hashParam('session_id');
+    }
     if (!ownAccountPage()) stopTrialWatch();
     // Any route change leaves the repeat-trial notice, so drop its flag.
     repeatTrialOn = false;

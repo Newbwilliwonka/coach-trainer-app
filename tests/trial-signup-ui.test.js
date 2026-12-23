@@ -25,8 +25,12 @@ assert.ok(appSrc.indexOf('WBAuth.confirmTrialCheckout(sessionId)') !== -1, 'acco
 assert.ok(appSrc.indexOf('function rememberTrialPick(id) {\n    if (id !== \'trainer\' && id !== \'master_trainer\') return;\n    trialStoreSet(TRIAL_PICK_KEY, id);') !== -1, 'trial picks stay off wb.plan.pick');
 assert.ok(appSrc.indexOf('function clearAccountSessionFlags()') !== -1, 'sign-out clears trial session flags');
 assert.ok(appSrc.indexOf('wb.trial.return') === -1, 'trial checkout return stays in memory');
-assert.ok(appSrc.indexOf('if (!designated(profile) && !ownAccountPage()) return go(\'#/account\');') !== -1, 'only undesignated members are held on account during trial activation');
+assert.ok(appSrc.indexOf('if (!designated(profile) && !ownAccountPage()) return go(trialReturnAccountHash());') !== -1, 'only undesignated members are held on account during trial activation');
 assert.ok(appSrc.indexOf("if (hashParam('trial') === '1' && hashParam('checkout') === 'success') pendingTrialSuccess = true;") !== -1, 'checkout return sets pending trial success in memory');
+assert.ok(appSrc.indexOf('var pendingTrialSessionId = \'\'') !== -1, 'trial return keeps the Checkout session_id in memory');
+assert.ok(appSrc.indexOf('function trialReturnAccountHash()') !== -1, 'trial return rebuilds the Account hash with checkout params');
+assert.ok(appSrc.indexOf('if (returned && !trialActivationPending(profile)) clearHashParam(\'checkout\');') !== -1, 'unsettled trial return keeps checkout=success on the first Account paint');
+assert.ok(appSrc.indexOf("(hashParam('trial') === '1' && !!hashParam('session_id'))") !== -1, 'trial=1 with session_id still counts as a pending trial return');
 assert.ok(appSrc.indexOf('if (tries > 40)') !== -1, 'trial activation watch stays bounded');
 assert.ok(appSrc.indexOf('var retryDelays = [1000, 2000, 3000, 4000, 5000];') !== -1, 'pending confirm retries use the in-memory backoff');
 assert.ok(appSrc.indexOf('Your trial is still confirming. Refresh this page in a moment to check again — no need to check out again.') !== -1, 'unsettled confirm keeps a calm Account message');
@@ -552,16 +556,18 @@ function trialSession(extraUser) {
   await activating.waitForSelector('#checkout-note');
   assert.strictEqual(await activating.$eval('#checkout-note', function (el) { return el.textContent; }), 'Your 2-week free trial is activating.');
   assert.strictEqual(await activating.$('#trial-picker'), null);
+  await activating.waitForFunction(function () {
+    return location.hash.indexOf('checkout=success') !== -1 && location.hash.indexOf('trial=1') !== -1;
+  });
   await activating.evaluate(function () { location.hash = '#/account'; });
   await activating.waitForFunction(function () {
     var note = document.getElementById('checkout-note');
-    return note && note.textContent === 'Your 2-week free trial is activating.' && !document.getElementById('trial-picker');
+    return note && note.textContent === 'Your 2-week free trial is activating.' && !document.getElementById('trial-picker') && location.hash.indexOf('checkout=success') !== -1 && location.hash.indexOf('trial=1') !== -1;
   });
-  assert.strictEqual(await activating.evaluate(function () { return location.hash; }), '#/account');
   await activating.evaluate(function () { location.hash = '#/subscriptions'; });
   await activating.waitForFunction(function () {
     var note = document.getElementById('checkout-note');
-    return location.hash === '#/account' && note && note.textContent === 'Your 2-week free trial is activating.' && !document.getElementById('trial-picker');
+    return location.hash.indexOf('#/account') === 0 && location.hash.indexOf('checkout=success') !== -1 && location.hash.indexOf('trial=1') !== -1 && note && note.textContent === 'Your 2-week free trial is activating.' && !document.getElementById('trial-picker');
   });
   await activating.waitForSelector('#account-me');
   await activating.click('#account-me');
@@ -583,7 +589,7 @@ function trialSession(extraUser) {
   await activating.click('#account-menu [data-menu="account"]');
   await activating.waitForFunction(function () {
     var note = document.getElementById('checkout-note');
-    return location.hash === '#/account' && note && note.textContent === 'Your 2-week free trial is activating.' && !document.getElementById('trial-picker');
+    return location.hash.indexOf('#/account') === 0 && location.hash.indexOf('checkout=success') !== -1 && location.hash.indexOf('trial=1') !== -1 && note && note.textContent === 'Your 2-week free trial is activating.' && !document.getElementById('trial-picker');
   });
   await activating.close();
 
@@ -705,6 +711,8 @@ function trialSession(extraUser) {
     });
     assert.strictEqual(view.calls, 6, label + ' retries confirm 5 times after the first attempt');
     assert.ok(view.hash.indexOf('session_id=cs_test_trialconfirm001') !== -1, label + ' keeps session_id');
+    assert.ok(view.hash.indexOf('checkout=success') !== -1, label + ' keeps checkout=success');
+    assert.ok(view.hash.indexOf('trial=1') !== -1, label + ' keeps trial=1');
     assert.ok(view.hash.indexOf('#/account') === 0, label + ' stays on Account');
     assert.strictEqual(view.picker, false, label + ' does not reopen the trial picker');
     assert.strictEqual(view.note, 'Your trial is still confirming. Refresh this page in a moment to check again — no need to check out again.');
@@ -746,6 +754,112 @@ function trialSession(extraUser) {
     url: URL + '#/account?checkout=success&trial=1&session_id=cs_test_trialconfirm001'
   });
   await assertUnsettledConfirm(confirmNetwork, 'network confirm');
+
+  function trialReturnHashKept(hash) {
+    return hash.indexOf('#/account') === 0 &&
+      hash.indexOf('checkout=success') !== -1 &&
+      hash.indexOf('trial=1') !== -1 &&
+      hash.indexOf('session_id=cs_test_trialconfirm001') !== -1;
+  }
+
+  async function resumeConfirmAfterRefresh(page, label) {
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.evaluate(function () {
+      if (!window.WBAuth) return;
+      window.WBAuth.myConnection = function () { return Promise.resolve(null); };
+      window.WBAuth.roster = function () { return Promise.resolve({ role: null, clients: [] }); };
+      window.WBAuth.clientInfo = function () { return Promise.resolve(null); };
+      window.WBAuth.betaPricing = function () { return Promise.resolve(true); };
+      window.WBAuth.forgetTrialOffer = function () { return Promise.resolve(false); };
+    });
+    await page.waitForFunction(function () {
+      return window.__confirmCalls && window.__confirmCalls[0] === 'cs_test_trialconfirm001' && !document.getElementById('trial-picker');
+    }, { timeout: 8000 });
+    const view = await page.evaluate(function () {
+      return {
+        hash: location.hash,
+        calls: (window.__confirmCalls || []).slice(),
+        picker: !!document.getElementById('trial-picker'),
+        title: document.getElementById('title') ? document.getElementById('title').textContent : ''
+      };
+    });
+    assert.ok(trialReturnHashKept(view.hash), label + ' keeps checkout=success&trial=1&session_id after refresh');
+    assert.deepStrictEqual(view.calls[0], 'cs_test_trialconfirm001', label + ' re-runs confirmTrialCheckoutReturn');
+    assert.strictEqual(view.picker, false, label + ' does not open the trial picker');
+    assert.strictEqual(view.title, 'Account');
+  }
+
+  // First Account paint keeps the trial return hash, and refresh re-confirms instead of opening the picker.
+  const refreshKeepsConfirm = await open({
+    clearStorage: true,
+    session: trialSession(),
+    profile: noneProfile(),
+    confirmResult: { httpStatus: 200, status: 'pending' },
+    confirmDelay: 50,
+    url: URL + '#/account?checkout=success&trial=1&session_id=cs_test_trialconfirm001'
+  });
+  await refreshKeepsConfirm.waitForSelector('#checkout-note');
+  await refreshKeepsConfirm.waitForFunction(function () {
+    return window.__confirmCalls && window.__confirmCalls[0] === 'cs_test_trialconfirm001' && document.getElementById('account-card');
+  });
+  const firstPaint = await refreshKeepsConfirm.evaluate(function () {
+    return {
+      hash: location.hash,
+      picker: !!document.getElementById('trial-picker'),
+      note: document.getElementById('checkout-note') ? document.getElementById('checkout-note').textContent : ''
+    };
+  });
+  assert.ok(trialReturnHashKept(firstPaint.hash), 'first Account paint keeps checkout=success&trial=1&session_id');
+  assert.strictEqual(firstPaint.picker, false, 'first Account paint does not open the trial picker');
+  assert.ok(firstPaint.note.indexOf('trial') !== -1, 'first Account paint stays on the confirming trial state');
+  await resumeConfirmAfterRefresh(refreshKeepsConfirm, 'refresh after first Account paint');
+  await refreshKeepsConfirm.close();
+
+  // Leaving Account and coming back while unsettled restores the trial return hash.
+  const navKeepsConfirm = await open({
+    clearStorage: true,
+    session: trialSession(),
+    profile: noneProfile(),
+    confirmResult: { httpStatus: 200, status: 'pending' },
+    confirmDelay: 50,
+    url: URL + '#/account?checkout=success&trial=1&session_id=cs_test_trialconfirm001'
+  });
+  await navKeepsConfirm.waitForSelector('#checkout-note');
+  await navKeepsConfirm.waitForFunction(function () {
+    return window.__confirmCalls && window.__confirmCalls[0] === 'cs_test_trialconfirm001' && document.getElementById('account-card');
+  });
+  await navKeepsConfirm.evaluate(function () { location.hash = '#/subscriptions'; });
+  await navKeepsConfirm.waitForFunction(function () {
+    var note = document.getElementById('checkout-note');
+    return location.hash.indexOf('#/account') === 0 && note && !document.getElementById('trial-picker') && document.getElementById('account-card');
+  });
+  const afterLeave = await navKeepsConfirm.evaluate(function () {
+    return {
+      hash: location.hash,
+      picker: !!document.getElementById('trial-picker'),
+      note: document.getElementById('checkout-note') ? document.getElementById('checkout-note').textContent : ''
+    };
+  });
+  assert.ok(trialReturnHashKept(afterLeave.hash), 'returning to Account while unsettled restores checkout=success&trial=1&session_id');
+  assert.strictEqual(afterLeave.picker, false, 'returning to Account while unsettled does not open the trial picker');
+  await navKeepsConfirm.evaluate(function () { location.hash = '#/account'; });
+  await navKeepsConfirm.waitForFunction(function () {
+    return location.hash.indexOf('checkout=success') !== -1 && location.hash.indexOf('session_id=cs_test_trialconfirm001') !== -1 && document.getElementById('account-card') && !document.getElementById('trial-picker');
+  });
+  assert.ok(trialReturnHashKept(await navKeepsConfirm.evaluate(function () { return location.hash; })), 'bare #/account while unsettled restores the trial return hash');
+  await navKeepsConfirm.waitForSelector('#account-me');
+  await navKeepsConfirm.click('#account-me');
+  await navKeepsConfirm.waitForFunction(function () {
+    var accountMenu = document.getElementById('account-menu');
+    return accountMenu && !accountMenu.hidden;
+  });
+  await navKeepsConfirm.click('#account-menu [data-menu="account"]');
+  await navKeepsConfirm.waitForFunction(function () {
+    return location.hash.indexOf('session_id=cs_test_trialconfirm001') !== -1 && document.getElementById('account-card') && !document.getElementById('trial-picker');
+  });
+  assert.ok(trialReturnHashKept(await navKeepsConfirm.evaluate(function () { return location.hash; })), 'Account menu while unsettled keeps checkout=success&trial=1&session_id');
+  await resumeConfirmAfterRefresh(navKeepsConfirm, 'refresh after returning to Account');
+  await navKeepsConfirm.close();
 
   // Older checkout returns without session_id still use the in-memory profile read.
   const legacyReturn = await open({
