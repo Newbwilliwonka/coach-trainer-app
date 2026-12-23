@@ -20,4 +20,8 @@ assert.ok(/body\.r5-auth \.gate label,\s*body\.r5-auth \.gate \.lede\{color:#374
 assert.ok(!/body\.r5-auth \.gate \.linkish/.test(cssSrc), 'auth text links keep their live size and color');
 assert.ok(/\.switch\{[^}]*border-radius:999px/.test(cssSrc), 'on/off switches stay rounded pills');
 
+const replaceSrc = appSrc.slice(appSrc.indexOf('function replaceAuthHash'), appSrc.indexOf('// A plan the person can use'));
+assert.ok(/syncChrome\(\);\s*\}\s*$/.test(replaceSrc.trimEnd()), 'replaceAuthHash re-syncs chrome and r5 styling after rewriting the hash');
+assert.ok(/function syncChrome\(\) \{[\s\S]*?syncFieldPage\(\);\s*\}/.test(appSrc) && /function syncFieldPage\(\) \{[\s\S]*?syncTrialPage\(\);/.test(appSrc) && /function syncTrialPage\(\) \{[\s\S]*?syncR5Page\(\);/.test(appSrc), 'syncChrome reaches syncR5Page');
+
 console.log('auth bg rules ok');

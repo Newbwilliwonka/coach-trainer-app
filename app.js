@@ -2407,6 +2407,10 @@
     } catch (e) {
       if (location.hash !== hash) location.hash = hash;
     }
+    // replaceState fires no hashchange, so route() does not rerun. Re-sync the
+    // chrome and r5 background from the new hash (reset drops Batch 6 auth
+    // styling; a confirmation return to Sign in picks it up).
+    syncChrome();
   }
   // A plan the person can use. Once approval is removed (approval_removed on
   // the profile), someone without full access is treated like an account with
