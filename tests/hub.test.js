@@ -434,6 +434,9 @@ assert.ok(requestForm.indexOf('@') === -1);
 assert.ok(requestForm.indexOf('id="find-note"') !== -1);
 assert.ok(requestForm.indexOf('maxlength="300"') !== -1);
 assert.ok(requestForm.indexOf('Send request') !== -1);
+assert.ok(requestForm.indexOf('class="profile-tier is-paid"') !== -1);
+assert.ok(requestForm.indexOf('pill role') === -1);
+assert.ok(requestForm.indexOf('>Trainer<') !== -1);
 
 const incoming = H.requestCardsHtml([{
   id: 'r1',
@@ -459,7 +462,9 @@ assert.strictEqual(H.viewerOf({ membership: 'trainer' }).finder, false);
 const appSrc = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
 const cssSrc = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
 assert.ok(/function r5PageOn\(\) \{[\s\S]*if \(page !== 'hub'\) return false;[\s\S]*if \(playing \|\| bare\) return false;/.test(appSrc), 'Hub subpages skip playing and bare holding screens');
-assert.ok(/if \(id === 'find' && bits\[2\]\) return false;/.test(appSrc), '#/hub/find/<id> stays on the live field');
+assert.ok(/if \(page === 'hub' && parts\[1\] === 'find' && parts\[2\]\) return 'find-request';/.test(appSrc), '#/hub/find/<id> uses the Batch 4 r5 background');
+assert.ok(/if \(page === 'send'\) \{[\s\S]*levelCan\(cachedProfile, 'send'\)/.test(appSrc), 'Send workout r5 waits for an account that can send');
+assert.ok(/body\.r5-send \.pick-list:empty\{[^}]*display:none/.test(cssSrc), 'empty Send workout pick-list is hidden');
 assert.ok(/body\.r5-page article\.card\.hub-reply>\.actions>button\.pri\{[^}]*height:32px;min-height:32px/.test(cssSrc), 'reply-edit Save matches Cancel at 32px');
 
 console.log('hub rules ok');

@@ -322,6 +322,15 @@
     btn.textContent = state.label;
     btn.classList.toggle('pri', !state.sent);
   }
+  function knownTier(label) {
+    return label === 'Free Client' || label === 'Enthusiast' || label === 'Trainer' || label === 'Master Trainer';
+  }
+  function profileTierHtml(label) {
+    var text = String(label || '');
+    if (!knownTier(text)) return '<span class="mute">' + esc(text) + '</span>';
+    var paid = text !== 'Free Client';
+    return '<span class="profile-tier ' + (paid ? 'is-paid' : 'is-free') + '">' + esc(text) + '</span>';
+  }
   function clientFace(c) {
     var name = personName(c);
     var path = (c && (c.avatarPath || c.avatar_path)) || '';
@@ -380,7 +389,7 @@
       var on = !!picked[c.id];
       h += '<button type="button" class="pick' + (on ? ' on' : '') + '" data-pick-client="' + esc(c.id) + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
         clientFace(c) +
-        '<span class="grow"><span class="name">' + esc(personName(c)) + '</span><span class="preview">' + esc(c.plan || 'Client') + ' · client</span></span>' +
+        '<span class="grow"><span class="name">' + esc(personName(c)) + '</span>' + profileTierHtml(c.plan || 'Client') + '</span>' +
         '<span class="mark" aria-hidden="true">' + (on ? '✓' : '') + '</span></button>';
     });
     h += '</div>';

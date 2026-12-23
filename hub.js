@@ -528,7 +528,8 @@
     var person = personBits(trainer);
     var service = serviceLabel(trainer.serviceType || trainer.service_type);
     var h = '<form id="find-request" data-trainer="' + esc(trainer.id || '') + '">';
-    h += '<div class="card">' + bylineHtml(person);
+    h += '<div class="card find-ask"><div class="find-ask-head">' + faceHtml(person.name, person.avatarPath);
+    h += '<div class="grow"><span class="name">' + nameHtml(person) + '</span>' + profileTierHtml(person.role) + '</div></div>';
     if (service) h += '<p class="mute">' + esc(service) + '</p>';
     h += placeLine(trainer, false);
     h += '</div>';

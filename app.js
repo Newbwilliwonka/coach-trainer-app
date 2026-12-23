@@ -3310,17 +3310,35 @@
     if (page === 'hub' && !parts[1]) return 'hub';
     return '';
   }
+  function r5Batch4Kind() {
+    var page = hashPage();
+    var parts = hashBody().split('/');
+    var playing = document.body.classList.contains('playing');
+    var bare = document.documentElement.classList.contains('wb-bare') || accessWaitOn;
+    if (playing || bare) return '';
+    if (page === 'send') {
+      // Plan gate on #/send is not the Send workout view.
+      // route() drops wp-plan before the previous page is cleared, so a leftover
+      // Circuits / Speed Skills #level-note must not hide the real Send view.
+      if (document.body.classList.contains('wp-plan')) return '';
+      if (cachedProfile && !levelCan(cachedProfile, 'send')) return '';
+      return 'send';
+    }
+    if (page === 'hub' && parts[1] === 'requests') return 'requests';
+    if (page === 'hub' && parts[1] === 'find' && parts[2]) return 'find-request';
+    return '';
+  }
   function r5PageOn() {
     var page = hashPage();
     if (page === 'tracking' || page === 'history') return true;
-    if (r5Batch2Kind()) return true;
+    if (r5Batch2Kind() || r5Batch4Kind()) return true;
     if (page !== 'hub') return false;
     var playing = document.body.classList.contains('playing');
     var bare = document.documentElement.classList.contains('wb-bare') || accessWaitOn;
     if (playing || bare) return false;
     var bits = hashBody().split('/');
     var id = bits[1] || '';
-    // Hub post, New/Edit post, and Find a trainer. Requests and Request to message stay on the live field.
+    // Hub post, New/Edit post, and Find a trainer. Requests and Request to message are Batch 4.
     if (!id || id === 'requests') return false;
     if (id === 'find' && bits[2]) return false;
     return true;
@@ -3404,9 +3422,13 @@
   }
   function syncR5Page() {
     var kind = r5Batch2Kind();
+    var batch4 = r5Batch4Kind();
     document.body.classList.toggle('r5-messages', kind === 'messages');
     document.body.classList.toggle('r5-talk', kind === 'talk');
     document.body.classList.toggle('r5-hub', kind === 'hub');
+    document.body.classList.toggle('r5-find-request', batch4 === 'find-request');
+    document.body.classList.toggle('r5-requests', batch4 === 'requests');
+    document.body.classList.toggle('r5-send', batch4 === 'send');
     paintR5Background(r5PageOn());
   }
   function paintTrialBackground(on) {
@@ -8856,6 +8878,9 @@
     window.WBDrills && WBDrills.stop();
     window.WBPreview && WBPreview.unmount();
     document.body.classList.remove('playing', 'wp-plan');
+    // Previous page is still mounted. Drop a leftover plan note before chrome
+    // sync so #/send is not mistaken for a Circuits / Speed Skills plan gate.
+    if (hashPage() === 'send' && app && document.getElementById('level-note')) app.innerHTML = '';
     syncFieldPage();
     var need = pageNeeds();
     if (!assetsReady(need)) {

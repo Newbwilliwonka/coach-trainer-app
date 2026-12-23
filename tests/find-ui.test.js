@@ -314,13 +314,35 @@ const QUINN = '66666666-6666-4666-8666-666666666666';
   await p.waitForSelector('#find-note');
   await p.type('#find-note', 'I would like help with squats.');
   const form = await p.evaluate(function () {
+    var card = document.querySelector('#find-request .card');
+    var note = document.getElementById('find-note');
+    var send = document.getElementById('find-send');
+    var tier = document.querySelector('#find-request .profile-tier');
+    var name = document.querySelector('#find-request .name');
+    var av = document.querySelector('#find-request .av');
+    var nr = name.getBoundingClientRect();
+    var tr = tier.getBoundingClientRect();
+    var ar = av.getBoundingClientRect();
     return {
       title: document.getElementById('title').textContent,
       count: document.getElementById('find-count').textContent,
-      name: document.querySelector('#find-request .name').textContent,
+      name: name.textContent,
       html: document.getElementById('app').innerHTML,
       hash: location.hash,
-      r5: document.body.classList.contains('r5-page') || !!document.getElementById('r5-bg')
+      r5: document.body.classList.contains('r5-page') && document.body.classList.contains('r5-find-request') && !!document.getElementById('r5-bg'),
+      tiles: document.querySelectorAll('#r5-bg .r5-tile').length,
+      cardBg: getComputedStyle(card).backgroundColor,
+      cardRadius: getComputedStyle(card).borderRadius,
+      noteBg: getComputedStyle(note).backgroundColor,
+      noteRadius: getComputedStyle(note).borderRadius,
+      sendRadius: getComputedStyle(send).borderRadius,
+      sendH: Math.round(send.getBoundingClientRect().height),
+      countColor: getComputedStyle(document.getElementById('find-count')).color,
+      tierColor: getComputedStyle(tier).color,
+      tierSize: getComputedStyle(tier).fontSize,
+      pill: !!document.querySelector('#find-request .pill.role'),
+      tierBelow: tr.top >= nr.bottom - 1,
+      avCentered: Math.abs((ar.top + ar.bottom) / 2 - (nr.top + tr.bottom) / 2) < 4
     };
   });
   assert.strictEqual(form.title, 'Request to message');
@@ -328,16 +350,34 @@ const QUINN = '66666666-6666-4666-8666-666666666666';
   assert.ok(form.name.indexOf('Amy Coach') !== -1);
   assert.ok(form.html.indexOf('@') === -1);
   assert.ok(form.hash.indexOf('#/hub/find/') === 0);
-  assert.strictEqual(form.r5, false);
+  assert.strictEqual(form.r5, true);
+  assert.ok(form.tiles >= 1);
+  assert.strictEqual(form.cardBg, 'rgba(243, 244, 246, 0.3)');
+  assert.strictEqual(form.cardRadius, '4px');
+  assert.strictEqual(form.noteBg, 'rgb(255, 255, 255)');
+  assert.strictEqual(form.noteRadius, '4px');
+  assert.strictEqual(form.sendRadius, '4px');
+  assert.strictEqual(form.sendH, 40);
+  assert.strictEqual(form.countColor, 'rgb(55, 65, 81)');
+  assert.strictEqual(form.tierColor, 'rgb(30, 64, 175)');
+  assert.strictEqual(form.tierSize, '10px');
+  assert.strictEqual(form.pill, false);
+  assert.strictEqual(form.tierBelow, true);
+  assert.strictEqual(form.avCentered, true);
   await p.screenshot({ path: ART + '/find-trainer-request.png' });
   await p.click('#find-send');
   await p.waitForSelector('#find-list');
   const after = await p.evaluate(function (id) {
     var card = document.querySelector('[data-trainer="' + id + '"]');
-    return { text: card.innerText, sent: window.__lastNote };
+    return {
+      text: card.innerText,
+      sent: window.__lastNote,
+      r5: document.body.classList.contains('r5-page') || !!document.getElementById('r5-bg')
+    };
   }, AMY);
   assert.ok(after.text.indexOf('Requested') !== -1);
   assert.strictEqual(after.sent, 'I would like help with squats.');
+  assert.strictEqual(after.r5, true);
 
   await p.click('#find-near');
   await p.waitForSelector('#find-city');
@@ -460,12 +500,27 @@ const QUINN = '66666666-6666-4666-8666-666666666666';
   await p.click('#hub-requests');
   await p.waitForSelector('[data-request-approve]');
   const inbox = await p.evaluate(function () {
+    var card = document.querySelector('#request-list article.card');
+    var approve = document.querySelector('[data-request-approve]');
+    var decline = document.querySelector('[data-request-decline]');
+    var note = document.querySelector('#request-list .request-note');
+    var tier = document.querySelector('#request-list .profile-tier');
     return {
       title: document.getElementById('title').textContent,
       text: document.getElementById('app').innerText,
       html: document.getElementById('app').innerHTML,
-      approve: document.querySelector('[data-request-approve]').textContent,
-      decline: document.querySelector('[data-request-decline]').textContent
+      approve: approve.textContent,
+      decline: decline.textContent,
+      r5: document.body.classList.contains('r5-page') && document.body.classList.contains('r5-requests') && !!document.getElementById('r5-bg'),
+      cardBg: card ? getComputedStyle(card).backgroundColor : '',
+      cardRadius: card ? getComputedStyle(card).borderRadius : '',
+      noteColor: note ? getComputedStyle(note).color : '',
+      tierColor: tier ? getComputedStyle(tier).color : '',
+      approveH: approve ? Math.round(approve.getBoundingClientRect().height) : 0,
+      declineH: decline ? Math.round(decline.getBoundingClientRect().height) : 0,
+      approveRadius: approve ? getComputedStyle(approve).borderRadius : '',
+      declineRadius: decline ? getComputedStyle(decline).borderRadius : '',
+      declineBg: decline ? getComputedStyle(decline).backgroundColor : ''
     };
   });
   assert.strictEqual(inbox.title, 'Requests');
@@ -474,6 +529,16 @@ const QUINN = '66666666-6666-4666-8666-666666666666';
   assert.ok(inbox.text.indexOf('Hello <script>alert(1)</script>') !== -1);
   assert.strictEqual(inbox.approve, 'Approve');
   assert.strictEqual(inbox.decline, 'Decline');
+  assert.strictEqual(inbox.r5, true);
+  assert.strictEqual(inbox.cardBg, 'rgba(243, 244, 246, 0.3)');
+  assert.strictEqual(inbox.cardRadius, '4px');
+  assert.strictEqual(inbox.noteColor, 'rgb(55, 65, 81)');
+  assert.strictEqual(inbox.tierColor, 'rgb(17, 24, 39)');
+  assert.strictEqual(inbox.approveH, 32);
+  assert.strictEqual(inbox.declineH, 32);
+  assert.strictEqual(inbox.approveRadius, '4px');
+  assert.strictEqual(inbox.declineRadius, '4px');
+  assert.strictEqual(inbox.declineBg, 'rgb(229, 231, 235)');
   assert.ok(inbox.html.indexOf('<script>') === -1);
   assert.ok(inbox.html.indexOf('ada@example.com') === -1);
   assert.ok(inbox.text.indexOf('@') === -1);
