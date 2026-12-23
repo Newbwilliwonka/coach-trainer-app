@@ -123,4 +123,12 @@ assert.strictEqual(S.selectionKey(['b', 'a'], ['d', 'c']), S.selectionKey(['a', 
 assert.strictEqual(S.isUnavailable(new Error('Sending workouts is not available yet.')), true);
 assert.strictEqual(S.isUnavailable(new Error('Failed to fetch')), false);
 
+const fs = require('fs');
+const path = require('path');
+const appSrc = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+const cssSrc = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
+assert.ok(/if \(page === 'send'\) \{[\s\S]*level-note[\s\S]*levelCan\(cachedProfile, 'send'\)/.test(appSrc), 'plan gate on #/send does not take the Send workout r5 background');
+assert.ok(/body\.r5-send \.pick-list:empty\{[^}]*display:none/.test(cssSrc), 'empty client pick-list is hidden');
+assert.ok(/body\.r5-send \.pick-list:not\(:has\(button\.pick\)\)\{[^}]*border-top:0;border-bottom:0/.test(cssSrc), 'empty Send workout pick-list has no stray borders');
+
 console.log('SENDS UNIT OK');

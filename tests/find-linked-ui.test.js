@@ -166,12 +166,14 @@ const ADA = '12121212-1212-4121-8121-121212121212';
       html: document.getElementById('app').innerHTML,
       first: list && list.firstElementChild && list.firstElementChild.getAttribute('data-message'),
       request: card ? card.innerText.indexOf('Request to message') : -1,
-      label: card ? card.querySelector('.find-yours').textContent : ''
+      label: card ? card.querySelector('.find-yours').textContent : '',
+      tagRadius: card ? getComputedStyle(card.querySelector('.find-yours')).borderRadius : ''
     };
   }, RILEY);
   assert.strictEqual(only.title, 'Find a trainer');
   assert.strictEqual(only.first, RILEY);
   assert.strictEqual(only.label, 'Your trainer');
+  assert.strictEqual(only.tagRadius, '4px');
   assert.strictEqual(only.request, -1);
   assert.ok(only.text.indexOf('Riley Coach') !== -1);
   assert.ok(only.text.indexOf('No other trainers are listed yet.') !== -1);

@@ -137,6 +137,11 @@ function install(page, who, opts) {
         },
         roster: function () {
           if (who.membership !== 'trainer' && who.membership !== 'master_trainer') return Promise.resolve({ role: null });
+          if (opts.emptyRoster) {
+            return Promise.resolve({
+              role: 'trainer', cap: 15, clientCount: 0, canCreate: true, invites: [], clients: []
+            });
+          }
           return Promise.resolve({
             role: 'trainer', cap: 15, clientCount: 2, canCreate: true, invites: [],
             clients: [
@@ -656,6 +661,18 @@ function armSlow() {
     return !document.getElementById('send-go') && (document.getElementById('level-note') || document.getElementById('send-locked'))
       && !document.querySelector('#workouts-nav .request-count');
   });
+  const planGate = await enthusiast.evaluate(function () {
+    return {
+      level: !!document.getElementById('level-note'),
+      r5Page: document.body.classList.contains('r5-page'),
+      r5Send: document.body.classList.contains('r5-send'),
+      r5Bg: !!document.getElementById('r5-bg')
+    };
+  });
+  assert.strictEqual(planGate.level, true);
+  assert.strictEqual(planGate.r5Page, false);
+  assert.strictEqual(planGate.r5Send, false);
+  assert.strictEqual(planGate.r5Bg, false);
   await enthusiast.goto(URL + '#/workouts');
   await enthusiast.waitForFunction(function () {
     return document.body.innerText.indexOf('From Trainer') === -1 &&
@@ -786,6 +803,46 @@ function armSlow() {
   assert.ok(box.saves.length > beforeRetry);
   assert.ok(box.saves.every(function (s) { return s.id === PENDING && s.name === 'Pending edit'; }));
   box.saveMode = 'ok';
+
+  const emptyCtx = await browser.createBrowserContext();
+  const emptyTrainer = await emptyCtx.newPage();
+  emptyTrainer.on('pageerror', function (e) { errs.push('empty ' + e); });
+  await emptyTrainer.setViewport({ width: 412, height: 915, isMobile: true, deviceScaleFactor: 2 });
+  await install(emptyTrainer, { id: T, email: 'kinisiathletics@gmail.com', membership: 'trainer' }, { emptyRoster: true });
+  await seed(emptyTrainer, dataWith([]));
+  await emptyTrainer.goto(URL + '#/send');
+  await emptyTrainer.waitForFunction(function () {
+    return document.body.innerText.indexOf('No linked clients yet.') !== -1 &&
+      document.body.innerText.indexOf('No workouts yet.') !== -1;
+  });
+  const emptyLook = await emptyTrainer.evaluate(function () {
+    var lists = Array.prototype.slice.call(document.querySelectorAll('.pick-list'));
+    return {
+      r5: document.body.classList.contains('r5-page') && document.body.classList.contains('r5-send') && !!document.getElementById('r5-bg'),
+      lists: lists.map(function (list) {
+        var s = getComputedStyle(list);
+        return {
+          empty: list.childElementCount === 0,
+          display: s.display,
+          bg: s.backgroundColor,
+          borderTop: s.borderTopWidth,
+          borderBottom: s.borderBottomWidth,
+          picks: list.querySelectorAll('button.pick').length
+        };
+      })
+    };
+  });
+  assert.strictEqual(emptyLook.r5, true);
+  assert.ok(emptyLook.lists.length >= 1);
+  emptyLook.lists.forEach(function (list) {
+    assert.strictEqual(list.picks, 0);
+    assert.ok(list.display === 'none' || (list.borderTop === '0px' && list.borderBottom === '0px' && (list.bg === 'rgba(0, 0, 0, 0)' || list.bg === 'transparent')));
+  });
+  const emptyClientList = emptyLook.lists.filter(function (list) { return list.empty; })[0];
+  assert.ok(emptyClientList);
+  assert.strictEqual(emptyClientList.display, 'none');
+  assert.strictEqual(emptyClientList.borderTop, '0px');
+  assert.strictEqual(emptyClientList.borderBottom, '0px');
 
   assert.deepStrictEqual(errs, []);
   console.log('SENDS UI OK');

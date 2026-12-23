@@ -3316,7 +3316,12 @@
     var playing = document.body.classList.contains('playing');
     var bare = document.documentElement.classList.contains('wb-bare') || accessWaitOn;
     if (playing || bare) return '';
-    if (page === 'send') return 'send';
+    if (page === 'send') {
+      // Plan gate on #/send is not the Send workout view.
+      if (document.body.classList.contains('wp-plan') || document.getElementById('level-note')) return '';
+      if (cachedProfile && !levelCan(cachedProfile, 'send')) return '';
+      return 'send';
+    }
     if (page === 'hub' && parts[1] === 'requests') return 'requests';
     if (page === 'hub' && parts[1] === 'find' && parts[2]) return 'find-request';
     return '';
@@ -3324,7 +3329,17 @@
   function r5PageOn() {
     var page = hashPage();
     if (page === 'tracking' || page === 'history') return true;
-    return !!(r5Batch2Kind() || r5Batch4Kind());
+    if (r5Batch2Kind() || r5Batch4Kind()) return true;
+    if (page !== 'hub') return false;
+    var playing = document.body.classList.contains('playing');
+    var bare = document.documentElement.classList.contains('wb-bare') || accessWaitOn;
+    if (playing || bare) return false;
+    var bits = hashBody().split('/');
+    var id = bits[1] || '';
+    // Hub post, New/Edit post, and Find a trainer. Requests and Request to message are Batch 4.
+    if (!id || id === 'requests') return false;
+    if (id === 'find' && bits[2]) return false;
+    return true;
   }
   var r5Watch = null;
   var r5PaintQueued = false;

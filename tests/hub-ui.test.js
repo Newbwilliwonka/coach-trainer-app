@@ -370,6 +370,11 @@ const ART = '/opt/cursor/artifacts';
   assert.strictEqual(line.timeRight, true);
   assert.strictEqual(line.titleBelow, true);
   assert.strictEqual(line.inside, true);
+  assert.strictEqual(await p.evaluate(function () { return document.body.classList.contains('r5-page') && document.body.classList.contains('r5-hub') && !!document.getElementById('r5-bg'); }), true);
+  assert.strictEqual(await p.evaluate(function () {
+    var card = document.querySelector('button.hub-card');
+    return card ? getComputedStyle(card).backgroundColor : '';
+  }), 'rgb(255, 255, 255)');
   await p.screenshot({ path: ART + '/hub_post_list.png' });
 
   await p.click('[data-post="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2"]');
@@ -377,12 +382,35 @@ const ART = '/opt/cursor/artifacts';
     return document.getElementById('hub-post') && document.body.innerText.indexOf('I can do 9am if the rack is free.') !== -1;
   });
   const open = await p.evaluate(function () {
+    var post = document.getElementById('hub-post');
+    var reply = document.querySelector('.hub-reply');
+    var del = document.getElementById('hub-delete');
+    var report = document.querySelector('[data-reply-report]');
+    var dock = document.querySelector('.dock');
+    var tier = post.querySelector('.profile-tier');
+    var name = post.querySelector('.hub-head .name');
+    var av = post.querySelector('.hub-head .av');
+    var nr = name.getBoundingClientRect();
+    var tr = tier.getBoundingClientRect();
+    var ar = av.getBoundingClientRect();
     return {
       title: document.getElementById('title').textContent,
       text: document.getElementById('app').innerText,
       edit: !!document.getElementById('hub-edit'),
       reportReply: !!document.querySelector('[data-reply-report]'),
-      script: document.querySelector('#hub-post script, #hub-replies script')
+      script: document.querySelector('#hub-post script, #hub-replies script'),
+      r5: document.body.classList.contains('r5-page') && !!document.getElementById('r5-bg'),
+      tiles: document.querySelectorAll('#r5-bg .r5-tile').length,
+      postBg: getComputedStyle(post).backgroundColor,
+      postRadius: getComputedStyle(post).borderRadius,
+      replyBg: getComputedStyle(reply).backgroundColor,
+      delBg: del ? getComputedStyle(del).backgroundColor : '',
+      delRadius: del ? getComputedStyle(del).borderRadius : '',
+      reportBg: report ? getComputedStyle(report).backgroundColor : '',
+      dockBg: dock ? getComputedStyle(dock).backgroundColor : '',
+      tierBelow: tr.top >= nr.bottom - 1,
+      avCentered: Math.abs((ar.top + ar.bottom) / 2 - (nr.top + tr.bottom) / 2) < 4,
+      pill: !!post.querySelector('.pill.role')
     };
   });
   assert.strictEqual(open.title, 'Trainer Hub');
@@ -392,6 +420,18 @@ const ART = '/opt/cursor/artifacts';
   assert.ok(open.edit);
   assert.ok(open.reportReply);
   assert.strictEqual(open.script, null);
+  assert.strictEqual(open.r5, true);
+  assert.ok(open.tiles >= 1);
+  assert.strictEqual(open.postBg, 'rgb(255, 255, 255)');
+  assert.strictEqual(open.postRadius, '4px');
+  assert.strictEqual(open.replyBg, 'rgb(255, 255, 255)');
+  assert.strictEqual(open.delBg, 'rgb(229, 231, 235)');
+  assert.strictEqual(open.delRadius, '4px');
+  assert.strictEqual(open.reportBg, 'rgb(229, 231, 235)');
+  assert.ok(open.dockBg.indexOf('0.55') !== -1);
+  assert.strictEqual(open.tierBelow, true);
+  assert.strictEqual(open.avCentered, true);
+  assert.strictEqual(open.pill, false);
   await p.screenshot({ path: ART + '/hub_open_post.png' });
 
   await p.evaluate(function () { location.hash = '#/hub/new'; });
@@ -415,6 +455,31 @@ const ART = '/opt/cursor/artifacts';
   assert.strictEqual(form.save, 'Post');
   assert.strictEqual(form.empty, true);
   assert.strictEqual(form.wide, true);
+  const formLook = await p.evaluate(function () {
+    var title = document.getElementById('hub-title');
+    var save = document.getElementById('hub-save');
+    var label = document.querySelector('label[for="hub-title"]');
+    return {
+      r5: document.body.classList.contains('r5-page') && !!document.getElementById('r5-bg'),
+      card: !!document.querySelector('#hub-form.card, #app > .card'),
+      titleRadius: getComputedStyle(title).borderRadius,
+      titleBorder: getComputedStyle(title).borderTopColor,
+      saveBg: getComputedStyle(save).backgroundColor,
+      saveRadius: getComputedStyle(save).borderRadius,
+      label: getComputedStyle(label).color,
+      cancel: !!document.querySelector('#hub-form button:not(#hub-save)'),
+      del: !!document.getElementById('hub-delete')
+    };
+  });
+  assert.strictEqual(formLook.r5, true);
+  assert.strictEqual(formLook.card, false);
+  assert.strictEqual(formLook.titleRadius, '4px');
+  assert.strictEqual(formLook.titleBorder, 'rgb(107, 114, 128)');
+  assert.strictEqual(formLook.saveBg, 'rgb(37, 99, 235)');
+  assert.strictEqual(formLook.saveRadius, '4px');
+  assert.strictEqual(formLook.label, 'rgb(55, 65, 81)');
+  assert.strictEqual(formLook.cancel, false);
+  assert.strictEqual(formLook.del, false);
   await p.screenshot({ path: ART + '/hub_new_post.png' });
 
   await p.type('#hub-title', '<script>alert(1)</script>');
@@ -439,6 +504,17 @@ const ART = '/opt/cursor/artifacts';
   await p.waitForFunction(function () { return document.body.innerText.indexOf('Count this as a reply.') !== -1; });
   await p.click('[data-reply-edit]');
   await p.waitForSelector('#hub-reply-edit');
+  const editActions = await p.evaluate(function () {
+    var save = document.querySelector('[data-reply-save]');
+    var cancel = document.querySelector('[data-reply-cancel]');
+    return {
+      saveH: save ? Math.round(save.getBoundingClientRect().height) : 0,
+      cancelH: cancel ? Math.round(cancel.getBoundingClientRect().height) : 0
+    };
+  });
+  assert.strictEqual(editActions.saveH, 32);
+  assert.strictEqual(editActions.cancelH, 32);
+  assert.strictEqual(editActions.saveH, editActions.cancelH);
   await p.evaluate(function () {
     var box = document.getElementById('hub-reply-edit');
     box.value = 'Count this edited reply.';
@@ -475,6 +551,20 @@ const ART = '/opt/cursor/artifacts';
   await p.waitForSelector('#access-wait');
   assert.strictEqual(await p.$('#hub-list'), null);
   assert.strictEqual(await p.$eval('#nav-links', function (el) { return el.hidden; }), true);
+  await p.evaluate(function () { location.hash = '#/hub/new'; });
+  await p.waitForFunction(function () {
+    return location.hash === '#/hub/new' && document.getElementById('access-wait');
+  });
+  assert.strictEqual(await p.evaluate(function () {
+    return document.body.classList.contains('r5-page') || !!document.getElementById('r5-bg');
+  }), false);
+  await p.evaluate(function () { location.hash = '#/hub/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2'; });
+  await p.waitForFunction(function () {
+    return location.hash === '#/hub/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2' && document.getElementById('access-wait');
+  });
+  assert.strictEqual(await p.evaluate(function () {
+    return document.body.classList.contains('r5-page') || !!document.getElementById('r5-bg');
+  }), false);
 
   await p.evaluate(function () {
     var toast = document.getElementById('toast');

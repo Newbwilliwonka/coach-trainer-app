@@ -1,5 +1,7 @@
 // Trainer Hub text, order, and privacy. No browser and no database.
 const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
 global.WBProfile = require('../profile.js');
 const H = require('../hub.js');
 
@@ -113,6 +115,10 @@ assert.ok(thread.indexOf('<b>') === -1);
 assert.ok(thread.indexOf('@') === -1);
 assert.ok(thread.indexOf('Jo Park') !== -1);
 assert.ok(thread.indexOf('Enthusiast') !== -1);
+assert.ok(thread.indexOf('profile-tier is-paid') !== -1);
+assert.ok(thread.indexOf('profile-tier is-free') !== -1);
+assert.ok(thread.indexOf('pill blue role') === -1);
+assert.ok(thread.indexOf('hub-head') !== -1);
 assert.ok(thread.indexOf('id="hub-report"') !== -1);
 assert.ok(thread.indexOf('data-reply-report="r1"') !== -1);
 
@@ -198,6 +204,9 @@ assert.ok(found.indexOf('>Requested<') !== -1);
 assert.ok(found.indexOf('In Person and Online') !== -1);
 assert.ok(found.indexOf('>Both<') === -1);
 assert.ok(found.indexOf('Master Trainer') !== -1);
+assert.ok(found.indexOf('profile-tier is-paid') !== -1);
+assert.ok(found.indexOf('pill blue role') === -1);
+assert.ok(found.indexOf('hub-head') !== -1);
 assert.strictEqual(H.distanceLabel({ distanceMiles: 0 }), 'About 1 mi');
 assert.strictEqual(H.distanceLabel({ distanceMiles: 2.4 }), 'About 2 mi');
 assert.strictEqual(H.distanceLabel({}), '');
@@ -282,6 +291,8 @@ const linkedOnly = H.findResultsHtml({
   }]
 });
 assert.ok(linkedOnly.indexOf('>Your trainer<') !== -1);
+assert.ok(linkedOnly.indexOf('profile-tier') !== -1);
+assert.ok(linkedOnly.indexOf('data-message="zara"') !== -1);
 assert.ok(linkedOnly.indexOf('No other trainers are listed yet.') !== -1);
 assert.ok(linkedOnly.indexOf('id="find-none"') !== -1);
 assert.ok(linkedOnly.indexOf('data-message="zara"') !== -1);
@@ -447,5 +458,13 @@ assert.ok(incoming.indexOf('class="av ') !== -1);
 assert.strictEqual(H.viewerOf({ membership: 'free_client' }).finder, true);
 assert.strictEqual(H.viewerOf({ membership: 'trainer' }).inbox, true);
 assert.strictEqual(H.viewerOf({ membership: 'trainer' }).finder, false);
+
+const appSrc = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+const cssSrc = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
+assert.ok(/function r5PageOn\(\) \{[\s\S]*if \(page !== 'hub'\) return false;[\s\S]*if \(playing \|\| bare\) return false;/.test(appSrc), 'Hub subpages skip playing and bare holding screens');
+assert.ok(/if \(page === 'hub' && parts\[1\] === 'find' && parts\[2\]\) return 'find-request';/.test(appSrc), '#/hub/find/<id> uses the Batch 4 r5 background');
+assert.ok(/if \(page === 'send'\) \{[\s\S]*levelCan\(cachedProfile, 'send'\)/.test(appSrc), 'Send workout r5 waits for an account that can send');
+assert.ok(/body\.r5-send \.pick-list:empty\{[^}]*display:none/.test(cssSrc), 'empty Send workout pick-list is hidden');
+assert.ok(/body\.r5-page article\.card\.hub-reply>\.actions>button\.pri\{[^}]*height:32px;min-height:32px/.test(cssSrc), 'reply-edit Save matches Cancel at 32px');
 
 console.log('hub rules ok');
