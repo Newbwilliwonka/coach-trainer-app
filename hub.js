@@ -278,6 +278,9 @@
       var author = authorOf(row);
       var when = whenParts(row.activityAt || row.createdAt);
       h += '<button type="button" class="hub-card" data-post="' + esc(row.id) + '">';
+      if (welcomePinned(row)) {
+        h += '<span class="hub-pin"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><path fill="currentColor" d="M9.7 1.4 14.6 6.3l-1.2 1.2-.8-.3-2.2 2.2.3 2.5-1.2 1.2-2.6-2.6-3.5 3.5-.9-.9 3.5-3.5-2.6-2.6 1.2-1.2 2.5.3 2.2-2.2-.3-.8z"/></svg>Pinned</span>';
+      }
       h += '<span class="hub-head">' + faceHtml(author.name, author.avatarPath);
       h += '<span class="grow"><span class="hub-head-line"><b>' + nameHtml(author) + '</b>';
       h += '<span class="mute hub-when">' + esc(when.date) + '</span></span>';

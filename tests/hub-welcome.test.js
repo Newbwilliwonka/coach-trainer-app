@@ -78,7 +78,8 @@ assert.strictEqual(repliesPlusWelcome[0].unreadReplies, 3);
   assert.ok(html.indexOf('data-post="' + WELCOME + '"') < html.indexOf('data-post="later"'), role);
   assert.ok(html.indexOf('class="request-count"') !== -1, role);
   assert.ok(html.indexOf('>1</span>') !== -1, role);
-  assert.strictEqual(html.indexOf('Pinned'), -1, role);
+  assert.ok(html.indexOf('class="hub-pin"') !== -1, role);
+  assert.ok(html.indexOf('Pinned') !== -1, role);
 });
 
 const afterRead = H.listHtml(H.withUnread(
@@ -91,5 +92,6 @@ const afterRead = H.listHtml(H.withUnread(
 ));
 assert.ok(afterRead.indexOf('data-post="later"') < afterRead.indexOf('data-post="' + WELCOME + '"'));
 assert.strictEqual(afterRead.indexOf('request-count'), -1);
+assert.strictEqual(afterRead.indexOf('Pinned'), -1);
 
 console.log('HUB WELCOME SOURCE OK');

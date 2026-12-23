@@ -370,7 +370,11 @@ const ART = '/opt/cursor/artifacts';
   assert.strictEqual(line.timeRight, true);
   assert.strictEqual(line.titleBelow, true);
   assert.strictEqual(line.inside, true);
-  assert.strictEqual(await p.evaluate(function () { return document.body.classList.contains('r5-page'); }), false);
+  assert.strictEqual(await p.evaluate(function () { return document.body.classList.contains('r5-page') && document.body.classList.contains('r5-hub') && !!document.getElementById('r5-bg'); }), true);
+  assert.strictEqual(await p.evaluate(function () {
+    var card = document.querySelector('button.hub-card');
+    return card ? getComputedStyle(card).backgroundColor : '';
+  }), 'rgb(255, 255, 255)');
   await p.screenshot({ path: ART + '/hub_post_list.png' });
 
   await p.click('[data-post="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2"]');
