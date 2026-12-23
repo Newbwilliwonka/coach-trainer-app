@@ -27,6 +27,8 @@ assert.ok(appSrc.indexOf('wb.trial.return.abandoned') !== -1, 'abandoned trial r
 assert.ok(appSrc.indexOf('if (!authSessionReady) return false;') !== -1, 'wbout does not drop trial return before the session check finishes');
 assert.ok(appSrc.indexOf('function stripSignOutQuery()') !== -1, 'wbout is stripped from the URL once handled');
 assert.ok(appSrc.indexOf('if (opts && opts.clearTrialOffer)') !== -1, 'only the current user expiry or timeout clears trial_offer');
+assert.ok(appSrc.indexOf('if (!uid && (!authSessionReady || signedInNow))') !== -1, 'expired trial return waits for the session check');
+assert.ok(appSrc.indexOf('if (trialReturnExpired(readTrialReturn())) return false;') !== -1, 'expired trial return is not treated as activating');
 
 function noneProfile(extra) {
   return Object.assign({
@@ -902,6 +904,121 @@ function trialSession(extraUser) {
   assert.strictEqual(mismatchView.abandoned, null, 'account mismatch does not mark the return abandoned');
   assert.strictEqual(mismatchView.picker, true);
   await mismatch.close();
+
+  // Reload with an already-expired wb.trial.return must wait for the session
+  // before abandoning, then keep #/subscriptions on Change subscription.
+  const expiredReload = await browser.newPage();
+  expiredReload.on('pageerror', function (e) { errs.push(String(e)); });
+  await expiredReload.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
+  await expiredReload.evaluateOnNewDocument(function () {
+    try {
+      sessionStorage.setItem('wb.trial.return', JSON.stringify({ at: Date.now() - 46000, uid: 'user-a' }));
+      sessionStorage.setItem('wb.trial.flow', '1');
+      localStorage.setItem('wb.trial.flow', '1');
+      sessionStorage.setItem('wb.trial.pick', 'trainer');
+      localStorage.setItem('wb.trial.pick', 'trainer');
+    } catch (e) {}
+    var session = {
+      user: { id: 'user-a', email: 'ada@example.com', user_metadata: { trial_offer: true, trial_plan: 'trainer' } }
+    };
+    var profile = {
+      id: 'user-a', email: 'ada@example.com', membership: 'none', intended_plan: null,
+      access_approved: true, display_name: 'Ada Coach', billing_status: null,
+      stripe_customer_id: null, complimentary: false
+    };
+    window.__forgetTrialOfferCalls = 0;
+    window.__trialSession = session;
+    function patch(api) {
+      if (!api || api.__sessionStub) return api;
+      api.__sessionStub = true;
+      api.TURNSTILE_SITE_KEY = '';
+      api.session = function () {
+        return new Promise(function (resolve) {
+          setTimeout(function () { resolve(session); }, 700);
+        });
+      };
+      api.profile = function () { return Promise.resolve(profile); };
+      api.forgetTrialOffer = function () {
+        window.__forgetTrialOfferCalls += 1;
+        if (session.user.user_metadata) {
+          session.user.user_metadata.trial_offer = false;
+          session.user.user_metadata.trial_plan = '';
+        }
+        return Promise.resolve(true);
+      };
+      api.trainerRequestCount = function () { return Promise.resolve(0); };
+      api.navBadges = function () { return Promise.resolve({ messages: 0, hub: 0, tracking: 0 }); };
+      api.navMarkSeen = function () { return Promise.resolve(null); };
+      api.hubWelcomeUnread = function () { return Promise.resolve(null); };
+      api.hubMarkPostRead = function () { return Promise.resolve(null); };
+      api.circuits = function () { return Promise.resolve([]); };
+      api.drills = function () { return Promise.resolve([]); };
+      api.reorderDrills = function () { return Promise.resolve(true); };
+      api.deleteDrill = function () { return Promise.resolve(true); };
+      api.circuitGuestPlacements = function () { return Promise.resolve([]); };
+      api.googleCalendarStatus = function () {
+        return Promise.resolve({ connected: false, calendar_summary: 'Coach Trainer', needs_reconnect: false });
+      };
+      api.myConnection = function () { return Promise.resolve(null); };
+      api.roster = function () { return Promise.resolve({ role: null, clients: [] }); };
+      api.clientInfo = function () { return Promise.resolve(null); };
+      api.betaPricing = function () { return Promise.resolve(true); };
+      return api;
+    }
+    var currentApi;
+    Object.defineProperty(window, 'WBAuth', {
+      configurable: true,
+      enumerable: true,
+      get: function () { return currentApi; },
+      set: function (v) { currentApi = patch(v); }
+    });
+  });
+  await expiredReload.goto(URL + '#/subscriptions', { waitUntil: 'domcontentloaded' });
+  await new Promise(function (resolve) { setTimeout(resolve, 250); });
+  const expiredReloadBoot = await expiredReload.evaluate(function () {
+    var rec = null;
+    try { rec = sessionStorage.getItem('wb.trial.return'); } catch (e) {}
+    var note = document.getElementById('checkout-note');
+    return {
+      trialReturn: rec,
+      activating: !!(note && note.textContent === 'Your 2-week free trial is activating.'),
+      flow: localStorage.getItem('wb.trial.flow') || sessionStorage.getItem('wb.trial.flow')
+    };
+  });
+  assert.ok(expiredReloadBoot.trialReturn, 'expired wb.trial.return stays until the session check finishes');
+  assert.strictEqual(expiredReloadBoot.activating, false, 'expired trial return is not treated as activating during boot');
+  await expiredReload.waitForFunction(function () {
+    return location.hash.indexOf('#/subscriptions') === 0
+      && document.getElementById('title')
+      && document.getElementById('title').textContent === 'Change subscription'
+      && !document.getElementById('trial-picker')
+      && !!document.querySelector('[data-plan]')
+      && !sessionStorage.getItem('wb.trial.return');
+  }, { timeout: 10000 });
+  const expiredReloadView = await expiredReload.evaluate(function () {
+    var session = window.__trialSession;
+    var meta = session && session.user && session.user.user_metadata;
+    return {
+      hash: location.hash,
+      title: document.getElementById('title').textContent,
+      picker: !!document.getElementById('trial-picker'),
+      subscribe: !!document.querySelector('[data-plan]'),
+      trialReturn: sessionStorage.getItem('wb.trial.return'),
+      flow: localStorage.getItem('wb.trial.flow') || sessionStorage.getItem('wb.trial.flow'),
+      abandoned: localStorage.getItem('wb.trial.return.abandoned') || sessionStorage.getItem('wb.trial.return.abandoned'),
+      trialOffer: !!(meta && meta.trial_offer),
+      forgetCalls: window.__forgetTrialOfferCalls || 0
+    };
+  });
+  assert.strictEqual(expiredReloadView.trialReturn, null, 'expired return is cleared after User A session restore');
+  assert.strictEqual(expiredReloadView.picker, false, 'expired reload does not reopen the trial picker');
+  assert.strictEqual(expiredReloadView.title, 'Change subscription');
+  assert.strictEqual(expiredReloadView.subscribe, true);
+  assert.strictEqual(expiredReloadView.flow, null, 'expired reload clears wb.trial.flow');
+  assert.strictEqual(expiredReloadView.abandoned, '1', 'expired reload marks the return abandoned');
+  assert.strictEqual(expiredReloadView.trialOffer, false, 'expired reload clears User A trial_offer');
+  assert.ok(expiredReloadView.forgetCalls >= 1, 'expired reload calls forgetTrialOffer for the owning user');
+  await expiredReload.close();
 
   // Fresh trial sign-in still lands on the picker before checkout.
   const freshTrial = await open({

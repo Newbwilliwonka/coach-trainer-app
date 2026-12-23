@@ -539,6 +539,13 @@
       return;
     }
     if (trialReturnExpired(rec)) {
+      // After a reload the session is not known yet, and authSessionReady
+      // can flip true before the signed-in user is bound. Keep an expired
+      // return until ownership can be checked.
+      if (!uid && (!authSessionReady || signedInNow)) {
+        pendingTrialSuccess = false;
+        return;
+      }
       abandonTrialReturn(trialReturnOwnedBy(session, rec) ? { clearTrialOffer: true } : null);
       return;
     }
@@ -560,6 +567,9 @@
   }
   function trialActivationPending(profile) {
     restoreTrialReturn();
+    // An already-expired return is not activating, even while boot still
+    // holds wb.trial.return until the session check finishes.
+    if (trialReturnExpired(readTrialReturn())) return false;
     var returning = pendingTrialSuccess || (hashParam('checkout') === 'success' && hashParam('trial') === '1');
     if (!returning) return false;
     if (profile && trialReturnSettled(profile)) {
