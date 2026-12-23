@@ -3313,7 +3313,17 @@
   function r5PageOn() {
     var page = hashPage();
     if (page === 'tracking' || page === 'history') return true;
-    return !!r5Batch2Kind();
+    if (r5Batch2Kind()) return true;
+    if (page !== 'hub') return false;
+    var playing = document.body.classList.contains('playing');
+    var bare = document.documentElement.classList.contains('wb-bare') || accessWaitOn;
+    if (playing || bare) return false;
+    var bits = hashBody().split('/');
+    var id = bits[1] || '';
+    // Hub post, New/Edit post, and Find a trainer. Requests and Request to message stay on the live field.
+    if (!id || id === 'requests') return false;
+    if (id === 'find' && bits[2]) return false;
+    return true;
   }
   var r5Watch = null;
   var r5PaintQueued = false;
