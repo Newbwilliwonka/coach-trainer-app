@@ -556,15 +556,15 @@ const ART = '/opt/cursor/artifacts';
     return location.hash === '#/hub/new' && document.getElementById('access-wait');
   });
   assert.strictEqual(await p.evaluate(function () {
-    return document.body.classList.contains('r5-page') || !!document.getElementById('r5-bg');
-  }), false);
+    return document.body.classList.contains('r5-page') && document.body.classList.contains('r5-wait') && !!document.getElementById('r5-bg');
+  }), true);
   await p.evaluate(function () { location.hash = '#/hub/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2'; });
   await p.waitForFunction(function () {
     return location.hash === '#/hub/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2' && document.getElementById('access-wait');
   });
   assert.strictEqual(await p.evaluate(function () {
-    return document.body.classList.contains('r5-page') || !!document.getElementById('r5-bg');
-  }), false);
+    return document.body.classList.contains('r5-page') && document.body.classList.contains('r5-wait') && !!document.getElementById('r5-bg');
+  }), true);
 
   await p.evaluate(function () {
     var toast = document.getElementById('toast');

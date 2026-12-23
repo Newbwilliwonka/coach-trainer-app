@@ -2287,9 +2287,11 @@ button.hub-card .hub-reply-meta .mute{margin-left:0;font-size:12px;font-weight:4
 
 /* Tracking History, History Detail, Dashboard, Messages, Conversation,
    Trainer Hub list, Hub post, New/Edit post, Find a trainer,
-   Request to message, Requests, and Send workout.
+   Request to message, Requests, Send workout, Set a new password,
+   Waiting for access, and the Profile name-required sheet.
    Seamless r5 mirror tiles, 4px controls, and the approved page surfaces.
-   Scoped so Landing, Trial, Account, Workouts, Calendar, and Circuits stay put. */
+   Scoped so Landing, Trial, Account, Workouts, Calendar, Circuits,
+   Sign in, Create account, and Forgot password stay put. */
 html.wb-app:has(body.r5-page){background:#c5d4e6;min-height:100dvh}
 html.wb-app body.r5-page{position:relative;background:transparent;min-height:100dvh}
 html.wb-app body.r5-page::before{background:transparent;background-image:none}
@@ -2712,4 +2714,42 @@ body.r5-page #find-city-go{
   background:#e5e7eb;color:#111827;border:0;border-radius:4px;
   box-shadow:0 0 0 1px #6b7280 inset,0 1px 0 rgba(255,255,255,.65) inset,0 1px 2px rgba(17,24,39,.16),0 3px 6px rgba(17,24,39,.10)
 }
+
+/* Background Sweep Batch 7: Set a new password, Waiting for access,
+   and the Profile name-required sheet. Reuses main's shared r5 mirror tiles.
+   Scoped so #/signin, #/join, #/forgot, and normal #/account stay unchanged. */
+html.wb-app body.r5-namegate.field-page::after{content:none;background:none}
+body.r5-reset .gate input,
+body.r5-namegate #profile-sheet[data-required="1"] input:not([type=file]),
+body.r5-namegate #profile-sheet[data-required="1"] textarea{
+  background-color:#ffffff;border:1px solid #6b7280;border-radius:4px;
+  box-shadow:0 1px 2px rgba(17,24,39,.08) inset,0 1px 0 rgba(255,255,255,.8)
+}
+body.r5-namegate #profile-sheet[data-required="1"] input.is-empty{
+  border-color:var(--danger);border-radius:4px;box-shadow:0 0 0 2px var(--danger)
+}
+body.r5-namegate #profile-sheet[data-required="1"] #pin-place{background-color:#f3f4f6}
+body.r5-reset .gate button.pri,
+body.r5-wait #access-wait button.pri,
+body.r5-namegate #profile-sheet[data-required="1"] button.pri{
+  border-radius:4px;box-shadow:var(--w18-pri)
+}
+body.r5-namegate #profile-sheet[data-required="1"] .file-btn{border-radius:4px;color:var(--pri)}
+body.r5-namegate #profile-sheet[data-required="1"] #pin-go{
+  background:#e5e7eb;color:#111827;border:0;border-radius:4px;box-shadow:var(--w18-gray)
+}
+body.r5-namegate #profile-sheet[data-required="1"] .pin-frame,
+body.r5-namegate #profile-sheet[data-required="1"] .pin-note,
+body.r5-namegate #profile-sheet[data-required="1"] .pin-map,
+body.r5-namegate #profile-sheet[data-required="1"] .pin-loading{border-radius:4px}
+body.r5-reset .gate label,
+body.r5-reset .gate .lede,
+body.r5-wait #access-wait .lede,
+body.r5-namegate #profile-sheet[data-required="1"] label:not(.file-btn),
+body.r5-namegate #profile-sheet[data-required="1"] .mute,
+body.r5-namegate #profile-sheet[data-required="1"] .pin-attr{color:#374151}
+body.r5-namegate #profile-sheet[data-required="1"] .req-mark{color:var(--danger)}
+body.r5-namegate #profile-sheet[data-required="1"],
+body.r5-namegate #profile-sheet[data-required="1"] .pv-sheet-card{background:transparent}
+body.r5-namegate #profile-sheet[data-required="1"] .switch{border-radius:999px}
 
