@@ -22,7 +22,6 @@
     }
   } catch (e) {}
   var trialPick = /(?:^|[?&])trial=1(?:&|$)/.test(search);
-  try { if (!trialPick && localStorage.getItem('wb.trial.flow') === '1') trialPick = true; } catch (e) {}
   if (!marketing || authLink || stored || trialPick) document.documentElement.classList.add('wb-app');
   if (trialPick && !stored && (!hash || hash === '#')) document.documentElement.classList.add('wb-bare');
 })();

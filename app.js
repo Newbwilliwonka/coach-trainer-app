@@ -249,8 +249,23 @@
     var plan = searchParam('plan') || hashParam('plan');
     return plan === 'trainer' || plan === 'master_trainer' ? plan : '';
   }
+  function trialUrlOn() {
+    return searchParam('trial') === '1' || hashParam('trial') === '1';
+  }
+  function regularNonTrialVisit() {
+    if (trialUrlOn()) return false;
+    var hash = '';
+    try { hash = location.hash || ''; } catch (e) { hash = ''; }
+    if (hash === '' || hash === '#') return true;
+    var page = hashPage();
+    return page === 'join' || page === 'signin';
+  }
+  function clearStaleTrialFlags() {
+    if (!regularNonTrialVisit()) return;
+    clearTrialPick();
+  }
   function trialFlowOn() {
-    if (searchParam('trial') === '1' || hashParam('trial') === '1') {
+    if (trialUrlOn()) {
       rememberTrialFlow();
       var urlPlan = trialUrlPlan();
       if (urlPlan) rememberTrialPick(urlPlan);
@@ -9022,6 +9037,7 @@
   window.WBEnsureScripts = function (files) { return loadFiles(files); };
   window.WBPageScripts = pageNeeds;
   function route() {
+    clearStaleTrialFlags();
     profileOpenGen++;
     closeAccountMenu();
     navGateReady = false;

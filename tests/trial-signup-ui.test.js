@@ -249,31 +249,74 @@ function trialSession(extraUser) {
   assertTrialPicker(await otherDevice.evaluate(pickerState), 'other device metadata');
   await otherDevice.close();
 
-  // Same browser, new tab: sessionStorage cleared, localStorage still has the trial flag.
-  const sameBrowser = await open({
-    keepStorage: { 'wb.trial.flow': '1', 'wb.trial.pick': 'master_trainer' },
-    session: { user: { id: 'payer', email: 'ada@example.com' } },
-    profile: noneProfile(),
-    url: URL + '#/signin'
-  });
-  await sameBrowser.evaluate(function () {
-    window.WBAuth.signIn = function () { return Promise.resolve({ user: { id: 'payer', email: 'ada@example.com' } }); };
-    window.WBAuth.session = function () { return Promise.resolve({ user: { id: 'payer', email: 'ada@example.com' } }); };
-    window.WBAuth.profile = function () {
-      return Promise.resolve({
-        id: 'payer', email: 'ada@example.com', membership: 'none', intended_plan: null,
-        access_approved: true, display_name: 'Ada Coach', billing_status: null
-      });
+  // A leftover localStorage trial flag must not turn later regular visits into the trial flow.
+  const stale = await open({ signedOut: true, url: URL + '?trial=1' });
+  await stale.waitForSelector('#trial-picker');
+  assert.strictEqual(await stale.evaluate(function () { return localStorage.getItem('wb.trial.flow'); }), '1');
+  await stale.goto(URL + '#/join', { waitUntil: 'domcontentloaded' });
+  await stale.waitForSelector('#invite-code');
+  const staleJoin = await stale.evaluate(function () {
+    return {
+      heading: document.querySelector('h2').textContent,
+      lede: document.querySelector('.lede').textContent,
+      invite: !!document.getElementById('invite-code'),
+      title: document.getElementById('title').textContent,
+      flow: localStorage.getItem('wb.trial.flow'),
+      pick: localStorage.getItem('wb.trial.pick'),
+      sessionFlow: sessionStorage.getItem('wb.trial.flow')
     };
   });
-  await sameBrowser.waitForSelector('[data-auth="in"]');
-  assert.strictEqual(await sameBrowser.$('#invite-code'), null);
-  await sameBrowser.type('#acct-email', 'ada@example.com');
-  await sameBrowser.type('#acct-pass', 'correct horse battery');
-  await sameBrowser.click('[data-auth="in"]');
-  await sameBrowser.waitForSelector('#trial-picker');
-  assertTrialPicker(await sameBrowser.evaluate(pickerState), 'same browser localStorage');
-  await sameBrowser.close();
+  assert.strictEqual(staleJoin.heading, 'Create your account');
+  assert.strictEqual(staleJoin.lede, 'Built for trainers and the people they coach.');
+  assert.strictEqual(staleJoin.invite, true);
+  assert.strictEqual(staleJoin.title, 'Create account');
+  assert.strictEqual(staleJoin.flow, null);
+  assert.strictEqual(staleJoin.pick, null);
+  assert.strictEqual(staleJoin.sessionFlow, null);
+  await stale.goto(URL + '#/signin', { waitUntil: 'domcontentloaded' });
+  await stale.waitForSelector('[data-auth="in"]');
+  const staleSignin = await stale.evaluate(function () {
+    return {
+      heading: document.querySelector('h2').textContent,
+      lede: document.querySelector('.lede').textContent,
+      invite: !!document.getElementById('invite-code'),
+      title: document.getElementById('title').textContent
+    };
+  });
+  assert.strictEqual(staleSignin.heading, 'Sign in');
+  assert.strictEqual(staleSignin.lede, 'Built for trainers and the people they coach.');
+  assert.strictEqual(staleSignin.invite, false);
+  assert.strictEqual(staleSignin.title, 'Sign in');
+  await stale.close();
+
+  // Signed-in trial picker: opening the account menu must not show Change subscription.
+  const menu = await open({
+    session: { user: { id: 'payer', email: 'ada@example.com' } },
+    profile: noneProfile(),
+    url: URL + '?trial=1'
+  });
+  await menu.waitForSelector('#trial-picker');
+  await menu.waitForSelector('#account-me');
+  await menu.click('#account-me');
+  await menu.waitForFunction(function () {
+    var accountMenu = document.getElementById('account-menu');
+    return accountMenu && !accountMenu.hidden;
+  });
+  const menuView = await menu.evaluate(function () {
+    var btn = document.querySelector('#account-menu [data-menu="upgrade"]');
+    var rects = btn.getClientRects();
+    return {
+      hidden: btn.hidden,
+      display: getComputedStyle(btn).display,
+      visible: !!(btn.offsetWidth || btn.offsetHeight || rects.length),
+      menuText: document.getElementById('account-menu').innerText
+    };
+  });
+  assert.strictEqual(menuView.hidden, true);
+  assert.strictEqual(menuView.display, 'none');
+  assert.strictEqual(menuView.visible, false);
+  assert.strictEqual(menuView.menuText.indexOf('Change subscription'), -1);
+  await menu.close();
 
   // Returning member with leftover trial metadata is not trapped on the picker.
   const settled = await open({
