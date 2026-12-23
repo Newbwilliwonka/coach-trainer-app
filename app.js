@@ -2366,6 +2366,7 @@
         renderReset(msg || 'Could not update the password.', true, password, confirm);
       });
     };
+    syncChrome();
   }
   function abandonReset() {
     var mustSignOut = recoveryLocked() || (recoveryPhase === 'form' && recoveryReady);
@@ -2407,6 +2408,10 @@
     } catch (e) {
       if (location.hash !== hash) location.hash = hash;
     }
+    // replaceState fires no hashchange, so route() does not rerun. Re-sync the
+    // chrome and r5 background from the new hash (reset drops Batch 6 auth
+    // styling; a confirmation return to Sign in picks it up).
+    syncChrome();
   }
   // A plan the person can use. Once approval is removed (approval_removed on
   // the profile), someone without full access is treated like an account with
@@ -3274,7 +3279,8 @@
     var builder = !playing && !bare && parts[0] === 'w' && parts[2] !== 'ex' && !!document.querySelector('main#app .dock');
     var exercise = !playing && !bare && parts[0] === 'w' && parts[2] === 'ex' && !!document.querySelector('main#app .ex-form');
     var plan = !playing && !bare && document.body.classList.contains('wp-plan');
-    var account = !playing && !bare && ownAccountPage();
+    var nameGate = !!(document.getElementById('profile-sheet') && document.getElementById('profile-sheet').getAttribute('data-required') === '1');
+    var account = !playing && !bare && ownAccountPage() && !nameGate;
     var on = !playing && !bare && (page === 'workouts' || (page === 'drills' && setup) || builder || exercise || plan || account);
     document.body.classList.toggle('field-page', on);
     document.body.classList.toggle('wp-builder', builder);
@@ -3353,10 +3359,28 @@
     }
     return '';
   }
+  function r5Batch7Kind() {
+    var page = hashPage();
+    var playing = document.body.classList.contains('playing');
+    if (playing) return '';
+    if (accessWaitOn && document.getElementById('access-wait')) return 'wait';
+    if (page === 'reset') return 'reset';
+    var sheet = document.getElementById('profile-sheet');
+    if (page === 'account' && sheet && sheet.getAttribute('data-required') === '1') return 'namegate';
+    return '';
+  }
+  function r5Batch6Kind() {
+    var page = hashPage();
+    // Signed-out auth screens hide the app bar (wb-bare). Reset, waiting for
+    // access, and the name-required sheet stay on the live field for Batch 7.
+    if (page === 'signin' || page === 'join' || page === 'forgot') return 'auth';
+    return '';
+  }
   function r5PageOn() {
     var page = hashPage();
     if (page === 'tracking' || page === 'history') return true;
-    if (r5Batch2Kind() || r5Batch4Kind() || r5Batch5Kind()) return true;
+    if (r5Batch2Kind() || r5Batch4Kind() || r5Batch6Kind()) return true;
+    if (r5Batch5Kind() || r5Batch7Kind()) return true;
     if (page !== 'hub') return false;
     var playing = document.body.classList.contains('playing');
     var bare = document.documentElement.classList.contains('wb-bare') || accessWaitOn;
@@ -3391,9 +3415,17 @@
     });
   }
   function startR5Watch() {
-    if (r5Watch || typeof ResizeObserver !== 'function') return;
-    r5Watch = new ResizeObserver(function () { queueR5Paint(); });
-    if (app) r5Watch.observe(app);
+    if (typeof ResizeObserver !== 'function') return;
+    if (!r5Watch) {
+      r5Watch = new ResizeObserver(function () { queueR5Paint(); });
+      if (app) r5Watch.observe(app);
+    }
+    var sheet = document.getElementById('profile-sheet');
+    if (sheet) {
+      r5Watch.observe(sheet);
+      var card = sheet.querySelector('.pv-sheet-card');
+      if (card) r5Watch.observe(card);
+    }
   }
   function paintR5Background(on) {
     var host = document.getElementById('r5-bg');
@@ -3425,6 +3457,12 @@
       document.documentElement.clientHeight || 0,
       window.innerHeight || 0
     );
+    var gateSheet = document.querySelector('#profile-sheet[data-required="1"]');
+    if (gateSheet) {
+      var gateCard = gateSheet.querySelector('.pv-sheet-card');
+      var gateTop = gateSheet.getBoundingClientRect().top + (window.scrollY || window.pageYOffset || 0);
+      pageH = Math.max(pageH, gateTop + (gateCard ? gateCard.scrollHeight : gateSheet.scrollHeight || 0));
+    }
     host.style.display = prevDisplay;
     var step = Math.max(1, H - O);
     var need = 0;
@@ -3458,6 +3496,11 @@
     document.body.classList.toggle('r5-settings', batch5 === 'settings');
     document.body.classList.toggle('r5-subs', batch5 === 'subs');
     document.body.classList.toggle('r5-circuits', batch5 === 'circuits');
+    var batch7 = r5Batch7Kind();
+    document.body.classList.toggle('r5-reset', batch7 === 'reset');
+    document.body.classList.toggle('r5-wait', batch7 === 'wait');
+    document.body.classList.toggle('r5-namegate', batch7 === 'namegate');
+    document.body.classList.toggle('r5-auth', r5Batch6Kind() === 'auth');
     paintR5Background(r5PageOn());
   }
   function paintTrialBackground(on) {

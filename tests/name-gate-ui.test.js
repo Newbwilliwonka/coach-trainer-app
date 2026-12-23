@@ -165,6 +165,44 @@ const TIERS = ['free_client', 'enthusiast', 'trainer', 'master_trainer'];
     assert.strictEqual(view.me, 'true', tier);
     assert.strictEqual(view.sign, false, tier);
     assert.strictEqual(view.feedback, false, tier);
+    const chrome = await p.evaluate(function () {
+      var sheet = document.getElementById('profile-sheet');
+      var card = sheet.querySelector('.pv-sheet-card');
+      var name = document.getElementById('profile-name');
+      var save = document.getElementById('profile-save');
+      var search = document.getElementById('pin-go');
+      var place = document.getElementById('pin-place');
+      var fileBtn = document.querySelector('#profile-sheet .file-btn');
+      var sw = document.querySelector('#profile-sheet .switch');
+      return {
+        r5: document.body.classList.contains('r5-page') && document.body.classList.contains('r5-namegate') && !!document.getElementById('r5-bg'),
+        sheetBg: getComputedStyle(sheet).backgroundColor,
+        cardBg: getComputedStyle(card).backgroundColor,
+        nameRadius: getComputedStyle(name).borderRadius,
+        nameEmpty: name.classList.contains('is-empty'),
+        saveRadius: getComputedStyle(save).borderRadius,
+        searchRadius: search ? getComputedStyle(search).borderRadius : '',
+        placeBg: place ? getComputedStyle(place).backgroundColor : '',
+        fileRadius: fileBtn ? getComputedStyle(fileBtn).borderRadius : '',
+        fileColor: fileBtn ? getComputedStyle(fileBtn).color : '',
+        switchRadius: sw ? getComputedStyle(sw).borderRadius : '999px',
+        tiles: document.querySelectorAll('#r5-bg .r5-tile').length,
+        sheetScroll: card.scrollHeight,
+        bgHeight: document.getElementById('r5-bg') ? document.getElementById('r5-bg').scrollHeight : 0
+      };
+    });
+    assert.strictEqual(chrome.r5, true, tier);
+    assert.ok(chrome.sheetBg === 'rgba(0, 0, 0, 0)' || chrome.sheetBg === 'transparent', tier);
+    assert.ok(chrome.cardBg === 'rgba(0, 0, 0, 0)' || chrome.cardBg === 'transparent', tier);
+    assert.strictEqual(chrome.nameRadius, '4px', tier);
+    assert.strictEqual(chrome.nameEmpty, true, tier);
+    assert.strictEqual(chrome.saveRadius, '4px', tier);
+    if (chrome.searchRadius) assert.strictEqual(chrome.searchRadius, '4px', tier);
+    if (chrome.placeBg) assert.strictEqual(chrome.placeBg, 'rgb(243, 244, 246)', tier);
+    assert.strictEqual(chrome.fileRadius, '4px', tier);
+    assert.strictEqual(chrome.fileColor, 'rgb(37, 99, 235)', tier);
+    assert.strictEqual(chrome.switchRadius, '999px', tier);
+    assert.ok(chrome.tiles >= 1, tier);
     await p.click('#title');
     assert.strictEqual(await p.$eval('#profile-sheet', function (el) { return el.getAttribute('data-required'); }), '1', tier);
     assert.ok((await p.evaluate(function () { return location.hash; })).indexOf('#/account') === 0, tier);
