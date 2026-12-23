@@ -2726,7 +2726,9 @@ body.r5-namegate #profile-sheet[data-required="1"] select{
   background-color:#ffffff;border:1px solid #6b7280;border-radius:4px;
   box-shadow:0 1px 2px rgba(17,24,39,.08) inset,0 1px 0 rgba(255,255,255,.8)
 }
-body.r5-namegate #profile-sheet[data-required="1"] input.is-empty{
+body.r5-namegate #profile-sheet[data-required="1"] input.is-empty,
+body.r5-namegate #profile-sheet[data-required="1"] select.is-empty,
+body.r5-namegate #profile-sheet[data-required="1"] textarea.is-empty{
   border-color:var(--danger);border-radius:4px;box-shadow:0 0 0 2px var(--danger)
 }
 body.r5-namegate #profile-sheet[data-required="1"] #pin-place{background-color:#f3f4f6}
