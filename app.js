@@ -2527,6 +2527,8 @@
         syncHeaderSignOut();
         levelNoteOn = false;
         noteNavSection();
+        // The profile is known now. Re-check r5 held back while it was loading.
+        syncFieldPage();
         flushQueuedCircuitRuns(session);
         if (programsRequested()) return openPrograms();
         if (page === 'tracking') return renderTracking(token);
@@ -3336,14 +3338,17 @@
     if (playing || bare) return '';
     // Trial settings keep the trial-page background. Paid and free tiers use r5.
     if (trialPageOn()) return '';
-    if (accountSettingsPage()) return 'settings';
+    // Until the profile is known, a trial settings visit cannot be told apart
+    // from a paid or free one, so hold r5 until the profile read finishes.
+    if (accountSettingsPage()) return cachedProfile ? 'settings' : '';
     if (page === 'subscriptions') return 'subs';
     if (page === 'circuits' && !parts[1]) {
       // Plan gate on #/circuits is not the Circuits list.
       // route() drops wp-plan before the previous page is cleared, so a leftover
       // #level-note must not hide the real list, and a gated tier must not leak r5.
       if (document.body.classList.contains('wp-plan')) return '';
-      if (cachedProfile && !circuitsAllowed(cachedProfile)) return '';
+      // Hold r5 while the profile is unknown so a gated tier never flashes it.
+      if (!cachedProfile || !circuitsAllowed(cachedProfile)) return '';
       return 'circuits';
     }
     return '';
