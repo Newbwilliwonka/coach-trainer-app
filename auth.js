@@ -1763,6 +1763,34 @@
       promise.then(clear, clear);
       return promise;
     },
+    confirmTrialCheckout: function (sessionId) {
+      var fallback = 'Checkout could not be confirmed.';
+      return db().then(function (c) {
+        if (!c.functions || !c.functions.invoke) throw new Error(fallback);
+        return c.functions.invoke('confirm-checkout-session', { body: { session_id: sessionId }, timeout: 20000 });
+      }).then(function (res) {
+        function withHttp(body, httpStatus) {
+          var out = body && typeof body === 'object' ? body : { error: fallback };
+          out.httpStatus = httpStatus;
+          return out;
+        }
+        if (res && !res.error) return withHttp(res.data, 200);
+        var response = res && (res.response || (res.error && res.error.context));
+        var status = response && response.status ? Number(response.status) : 0;
+        if (!response || typeof response.clone !== 'function' || typeof response.json !== 'function') {
+          return withHttp(res && res.data, status || 502);
+        }
+        return response.clone().json().then(function (body) {
+          return withHttp(body, status || 502);
+        }, function () {
+          return withHttp(null, status || 502);
+        });
+      }, function () {
+        var err = new Error(fallback);
+        err.status = 0;
+        throw err;
+      });
+    },
     startTrialCheckout: function (planId) {
       var fallback = 'Checkout could not be started.';
       var Bill = root.WBBilling;

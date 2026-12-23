@@ -19,6 +19,9 @@ assert.ok(authSrc.indexOf('forgetTrialOffer') !== -1, 'trial offer can be cleare
 assert.ok(appSrc.indexOf("localStorage.setItem(key, value)") !== -1, 'trial flags also persist in localStorage');
 assert.ok(appSrc.indexOf("trial: true, trialPlan: trialPlanPick()") !== -1, 'trial create-account passes trial context');
 assert.ok(authSrc.indexOf("{ plan: planId, trial: true }") !== -1, 'trial checkout still sends trial: true');
+assert.ok(authSrc.indexOf("c.functions.invoke('confirm-checkout-session', { body: { session_id: sessionId }, timeout: 20000 })") !== -1, 'trial return confirms the Checkout session_id');
+assert.ok(appSrc.indexOf("hashParam('session_id')") !== -1, 'account return reads session_id');
+assert.ok(appSrc.indexOf('WBAuth.confirmTrialCheckout(sessionId)') !== -1, 'account return calls confirmTrialCheckout');
 assert.ok(appSrc.indexOf('function rememberTrialPick(id) {\n    if (id !== \'trainer\' && id !== \'master_trainer\') return;\n    trialStoreSet(TRIAL_PICK_KEY, id);') !== -1, 'trial picks stay off wb.plan.pick');
 assert.ok(appSrc.indexOf('function clearAccountSessionFlags()') !== -1, 'sign-out clears trial session flags');
 assert.ok(appSrc.indexOf('wb.trial.return') === -1, 'trial checkout return stays in memory');
@@ -79,6 +82,50 @@ function trialSession(extraUser) {
       session: opts.session === undefined ? (opts.signedOut ? null : trialSession()) : opts.session,
       profile: opts.signedOut ? null : (opts.profile || noneProfile())
     });
+    if (opts.confirmResult || opts.confirmProfile) {
+      await page.evaluateOnNewDocument(function (confirmResult, confirmProfile) {
+        var prev = Object.getOwnPropertyDescriptor(window, 'WBAuth');
+        var current;
+        function patchConfirm(api) {
+          if (!api) return api;
+          if (confirmResult) {
+            api.confirmTrialCheckout = function (sessionId) {
+              window.__confirmCalls = window.__confirmCalls || [];
+              window.__confirmCalls.push(sessionId);
+              return new Promise(function (resolve) {
+                setTimeout(function () { resolve(confirmResult); }, 400);
+              });
+            };
+          }
+          if (confirmProfile) {
+            api.profile = function () {
+              if (window.__confirmCalls && window.__confirmCalls.length) return Promise.resolve(confirmProfile);
+              return Promise.resolve({
+                id: 'payer',
+                email: 'ada@example.com',
+                membership: 'none',
+                intended_plan: null,
+                access_approved: true,
+                display_name: 'Ada Coach',
+                billing_status: null,
+                stripe_customer_id: null,
+                complimentary: false
+              });
+            };
+          }
+          return api;
+        }
+        Object.defineProperty(window, 'WBAuth', {
+          configurable: true,
+          enumerable: true,
+          get: function () { return prev && prev.get ? prev.get() : current; },
+          set: function (v) {
+            if (prev && prev.set) prev.set(v);
+            current = patchConfirm(prev && prev.get ? prev.get() : v);
+          }
+        });
+      }, opts.confirmResult || null, opts.confirmProfile || null);
+    }
     await page.goto(opts.url || URL, { waitUntil: 'domcontentloaded' });
     await page.evaluate(function () {
       if (!window.WBAuth) return;
@@ -507,6 +554,92 @@ function trialSession(extraUser) {
     return location.hash === '#/account' && note && note.textContent === 'Your 2-week free trial is activating.' && !document.getElementById('trial-picker');
   });
   await activating.close();
+
+  // session_id confirm: activated reloads Account and clears checkout hash params.
+  const confirmed = await open({
+    clearStorage: true,
+    session: trialSession(),
+    profile: noneProfile(),
+    confirmResult: {
+      httpStatus: 200,
+      status: 'activated',
+      membership: 'trainer',
+      trial_ends_at: '2027-01-04T12:00:00.000Z'
+    },
+    confirmProfile: {
+      id: 'payer',
+      email: 'ada@example.com',
+      membership: 'trainer',
+      billing_status: 'trialing',
+      trial_ends_at: '2027-01-04T12:00:00.000Z',
+      access_approved: true,
+      display_name: 'Ada Coach',
+      stripe_customer_id: 'cus_trial'
+    },
+    url: URL + '#/account?checkout=success&trial=1&session_id=cs_test_trialconfirm001'
+  });
+  await confirmed.waitForSelector('#checkout-note');
+  assert.strictEqual(await confirmed.$eval('#checkout-note', function (el) { return el.textContent; }), 'Your 2-week free trial is activating.');
+  await confirmed.waitForFunction(function () {
+    return window.__confirmCalls && window.__confirmCalls[0] === 'cs_test_trialconfirm001' && !document.getElementById('checkout-note') && document.getElementById('account-card');
+  });
+  const confirmedView = await confirmed.evaluate(function () {
+    return {
+      hash: location.hash,
+      trialPick: sessionStorage.getItem('wb.trial.pick') || localStorage.getItem('wb.trial.pick'),
+      trialFlow: sessionStorage.getItem('wb.trial.flow') || localStorage.getItem('wb.trial.flow')
+    };
+  });
+  assert.strictEqual(confirmedView.hash.indexOf('session_id'), -1);
+  assert.strictEqual(confirmedView.hash.indexOf('checkout=success'), -1);
+  assert.strictEqual(confirmedView.hash.indexOf('trial=1'), -1);
+  assert.strictEqual(confirmedView.trialPick, null);
+  assert.strictEqual(confirmedView.trialFlow, null);
+  await confirmed.close();
+
+  // session_id confirm: rejected shows the existing repeat-trial notice.
+  const confirmRejected = await open({
+    clearStorage: true,
+    session: trialSession(),
+    profile: noneProfile(),
+    confirmResult: {
+      httpStatus: 200,
+      status: 'rejected',
+      code: 'trial_already_used',
+      error: 'Free trials are one per person and card. You can subscribe as a paid member instead.'
+    },
+    url: URL + '#/account?checkout=success&trial=1&session_id=cs_test_trialconfirm001'
+  });
+  await confirmRejected.waitForSelector('#trial-repeat');
+  assert.strictEqual(await confirmRejected.$eval('#trial-repeat h2', function (el) { return el.textContent; }), 'Free trial already used');
+  await confirmRejected.close();
+
+  // Older checkout returns without session_id still use the in-memory profile read.
+  const legacyReturn = await open({
+    clearStorage: true,
+    session: trialSession(),
+    profile: noneProfile(),
+    confirmResult: { httpStatus: 200, status: 'activated', membership: 'trainer' },
+    url: URL + '#/account?checkout=success&trial=1'
+  });
+  await legacyReturn.waitForSelector('#checkout-note');
+  await legacyReturn.evaluate(function () {
+    window.WBAuth.profile = function () {
+      return Promise.resolve({
+        id: 'payer',
+        email: 'ada@example.com',
+        membership: 'trainer',
+        billing_status: 'trialing',
+        trial_ends_at: '2027-01-04T12:00:00.000Z',
+        access_approved: true,
+        display_name: 'Ada Coach',
+        stripe_customer_id: 'cus_trial'
+      });
+    };
+  });
+  await legacyReturn.waitForFunction(function () { return !document.getElementById('checkout-note') && document.getElementById('account-card'); }, { timeout: 8000 });
+  assert.strictEqual(await legacyReturn.evaluate(function () { return (window.__confirmCalls || []).length; }), 0);
+  await legacyReturn.close();
 
   // Signing out while trial activation is pending must not trap the next account.
   const signOutHold = await browser.newPage();
