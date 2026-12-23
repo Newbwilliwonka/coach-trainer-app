@@ -2,8 +2,12 @@
 // node tests/free-trials-ui.test.js [url]
 const assert = require('assert');
 const fs = require('fs');
+const path = require('path');
 const pp = require('puppeteer-core');
 const stubAuth = require('./allow.js').stubAuth;
+const appSrc = fs.readFileSync(path.join(__dirname, '../app.js'), 'utf8');
+assert.ok(appSrc.indexOf('Your trial is still activating. Refresh this page in a moment to check again — no need to check out again.') !== -1, 'legacy trial activation timeout stays on Account');
+assert.ok(/if \(tries > 40\) \{\s*holdUnsettled\(shown\);/.test(appSrc), 'legacy trial activation timeout does not route to the trial picker');
 
 const URL = process.argv[2] || 'http://127.0.0.1:8787/';
 const OUT = '/opt/cursor/artifacts';

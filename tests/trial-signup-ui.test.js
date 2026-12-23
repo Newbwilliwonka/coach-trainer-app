@@ -28,6 +28,11 @@ assert.ok(appSrc.indexOf('wb.trial.return') === -1, 'trial checkout return stays
 assert.ok(appSrc.indexOf('if (!designated(profile) && !ownAccountPage()) return go(\'#/account\');') !== -1, 'only undesignated members are held on account during trial activation');
 assert.ok(appSrc.indexOf("if (hashParam('trial') === '1' && hashParam('checkout') === 'success') pendingTrialSuccess = true;") !== -1, 'checkout return sets pending trial success in memory');
 assert.ok(appSrc.indexOf('if (tries > 40)') !== -1, 'trial activation watch stays bounded');
+assert.ok(appSrc.indexOf('var retryDelays = [1000, 2000, 3000, 4000, 5000];') !== -1, 'pending confirm retries use the in-memory backoff');
+assert.ok(appSrc.indexOf('Your trial is still confirming. Refresh this page in a moment to check again — no need to check out again.') !== -1, 'unsettled confirm keeps a calm Account message');
+assert.ok(appSrc.indexOf('Your trial is still activating. Refresh this page in a moment to check again — no need to check out again.') !== -1, 'activation timeout keeps a calm Account message');
+assert.ok(appSrc.indexOf('function briefTrialProfileRead(') === -1, 'unsettled confirm no longer finishes through a brief profile read');
+assert.ok(/if \(tries > 40\) \{\s*holdUnsettled\(shown\);/.test(appSrc), 'activation timeout stays on Account instead of routing');
 
 function noneProfile(extra) {
   return Object.assign({
@@ -58,7 +63,12 @@ function trialSession(extraUser) {
   const errs = [];
 
   async function open(opts) {
-    const page = await browser.newPage();
+    let page;
+    try { page = await browser.newPage(); }
+    catch (e) {
+      await new Promise(function (resolve) { setTimeout(resolve, 500); });
+      page = await browser.newPage();
+    }
     page.on('pageerror', function (e) { errs.push(String(e)); });
     await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
     if (opts.keepStorage) {
@@ -82,24 +92,40 @@ function trialSession(extraUser) {
       session: opts.session === undefined ? (opts.signedOut ? null : trialSession()) : opts.session,
       profile: opts.signedOut ? null : (opts.profile || noneProfile())
     });
-    if (opts.confirmResult || opts.confirmProfile) {
-      await page.evaluateOnNewDocument(function (confirmResult, confirmProfile) {
+    if (opts.confirmResult || opts.confirmProfile || opts.confirmReject || opts.confirmProfileFail) {
+      await page.evaluateOnNewDocument(function (confirmOpts) {
         var prev = Object.getOwnPropertyDescriptor(window, 'WBAuth');
         var current;
+        var confirmResult = confirmOpts.confirmResult;
+        var confirmProfile = confirmOpts.confirmProfile;
+        var confirmReject = confirmOpts.confirmReject;
+        var confirmProfileFail = confirmOpts.confirmProfileFail;
+        var confirmDelay = confirmOpts.confirmDelay == null ? 400 : confirmOpts.confirmDelay;
         function patchConfirm(api) {
           if (!api) return api;
-          if (confirmResult) {
+          if (confirmResult || confirmReject) {
             api.confirmTrialCheckout = function (sessionId) {
               window.__confirmCalls = window.__confirmCalls || [];
               window.__confirmCalls.push(sessionId);
-              return new Promise(function (resolve) {
-                setTimeout(function () { resolve(confirmResult); }, 400);
+              return new Promise(function (resolve, reject) {
+                setTimeout(function () {
+                  if (confirmReject) {
+                    var err = new Error('Checkout could not be confirmed.');
+                    err.status = 0;
+                    reject(err);
+                    return;
+                  }
+                  resolve(confirmResult);
+                }, confirmDelay);
               });
             };
           }
-          if (confirmProfile) {
+          if (confirmProfile || confirmProfileFail) {
             api.profile = function () {
-              if (window.__confirmCalls && window.__confirmCalls.length) return Promise.resolve(confirmProfile);
+              if (window.__confirmCalls && window.__confirmCalls.length) {
+                if (confirmProfileFail) return Promise.reject(new Error('profile reload failed'));
+                return Promise.resolve(confirmProfile);
+              }
               return Promise.resolve({
                 id: 'payer',
                 email: 'ada@example.com',
@@ -124,7 +150,13 @@ function trialSession(extraUser) {
             current = patchConfirm(prev && prev.get ? prev.get() : v);
           }
         });
-      }, opts.confirmResult || null, opts.confirmProfile || null);
+      }, {
+        confirmResult: opts.confirmResult || null,
+        confirmProfile: opts.confirmProfile || null,
+        confirmReject: !!opts.confirmReject,
+        confirmProfileFail: !!opts.confirmProfileFail,
+        confirmDelay: opts.confirmDelay
+      });
     }
     await page.goto(opts.url || URL, { waitUntil: 'domcontentloaded' });
     await page.evaluate(function () {
@@ -614,6 +646,107 @@ function trialSession(extraUser) {
   assert.strictEqual(await confirmRejected.$eval('#trial-repeat h2', function (el) { return el.textContent; }), 'Free trial already used');
   await confirmRejected.close();
 
+  // Failed profile reload after activated still clears trial intent and keeps the confirmed plan.
+  const confirmReloadFail = await open({
+    clearStorage: true,
+    session: trialSession(),
+    profile: noneProfile(),
+    confirmResult: {
+      httpStatus: 200,
+      status: 'activated',
+      membership: 'trainer',
+      trial_ends_at: '2027-01-04T12:00:00.000Z'
+    },
+    confirmProfileFail: true,
+    url: URL + '#/account?checkout=success&trial=1&session_id=cs_test_trialconfirm001'
+  });
+  await confirmReloadFail.waitForFunction(function () {
+    return window.__confirmCalls && window.__confirmCalls[0] === 'cs_test_trialconfirm001' && document.getElementById('account-card') && !document.getElementById('checkout-note') && !document.getElementById('trial-picker') && location.hash.indexOf('session_id') === -1;
+  });
+  const reloadFailView = await confirmReloadFail.evaluate(function () {
+    return {
+      hash: location.hash,
+      picker: !!document.getElementById('trial-picker'),
+      note: document.getElementById('checkout-note') ? document.getElementById('checkout-note').textContent : '',
+      plan: (document.querySelector('.profile-tier') && document.querySelector('.profile-tier').textContent) || document.body.innerText,
+      trialPick: sessionStorage.getItem('wb.trial.pick') || localStorage.getItem('wb.trial.pick'),
+      trialFlow: sessionStorage.getItem('wb.trial.flow') || localStorage.getItem('wb.trial.flow')
+    };
+  });
+  assert.strictEqual(reloadFailView.picker, false, 'failed profile reload does not reopen the trial picker');
+  assert.strictEqual(reloadFailView.note, '');
+  assert.ok(reloadFailView.plan.indexOf('Trainer') !== -1, 'failed profile reload still shows the confirmed Trainer plan');
+  assert.strictEqual(reloadFailView.plan.indexOf('Membership'), -1, 'failed profile reload does not snap back to no membership');
+  assert.strictEqual(reloadFailView.hash.indexOf('session_id'), -1);
+  assert.strictEqual(reloadFailView.trialPick, null);
+  assert.strictEqual(reloadFailView.trialFlow, null);
+  await confirmReloadFail.evaluate(function () { location.hash = '#/subscriptions'; });
+  await confirmReloadFail.waitForFunction(function () {
+    return location.hash.indexOf('#/subscriptions') === 0 || location.hash.indexOf('#/account') === 0;
+  });
+  await new Promise(function (resolve) { setTimeout(resolve, 400); });
+  assert.strictEqual(await confirmReloadFail.$('#trial-picker'), null, 'failed profile reload does not reopen the trial picker after navigation');
+  await confirmReloadFail.close();
+
+  async function assertUnsettledConfirm(page, label) {
+    await page.waitForFunction(function () {
+      var note = document.getElementById('checkout-note');
+      return note && note.textContent === 'Your trial is still confirming. Refresh this page in a moment to check again — no need to check out again.' && !document.getElementById('trial-picker');
+    }, { timeout: 25000 });
+    const view = await page.evaluate(function () {
+      var note = document.getElementById('checkout-note');
+      return {
+        hash: location.hash,
+        calls: (window.__confirmCalls || []).length,
+        picker: !!document.getElementById('trial-picker'),
+        note: note ? note.textContent : '',
+        title: document.getElementById('title').textContent
+      };
+    });
+    assert.strictEqual(view.calls, 6, label + ' retries confirm 5 times after the first attempt');
+    assert.ok(view.hash.indexOf('session_id=cs_test_trialconfirm001') !== -1, label + ' keeps session_id');
+    assert.ok(view.hash.indexOf('#/account') === 0, label + ' stays on Account');
+    assert.strictEqual(view.picker, false, label + ' does not reopen the trial picker');
+    assert.strictEqual(view.note, 'Your trial is still confirming. Refresh this page in a moment to check again — no need to check out again.');
+    assert.strictEqual(view.title, 'Account');
+    await page.evaluate(function () { location.hash = '#/subscriptions'; });
+    await page.waitForFunction(function () {
+      var note = document.getElementById('checkout-note');
+      return location.hash.indexOf('#/account') === 0 && note && note.textContent === 'Your trial is still confirming. Refresh this page in a moment to check again — no need to check out again.' && !document.getElementById('trial-picker');
+    });
+    await page.close();
+  }
+
+  const confirmPending = await open({
+    clearStorage: true,
+    session: trialSession(),
+    profile: noneProfile(),
+    confirmResult: { httpStatus: 200, status: 'pending' },
+    confirmDelay: 50,
+    url: URL + '#/account?checkout=success&trial=1&session_id=cs_test_trialconfirm001'
+  });
+  await assertUnsettledConfirm(confirmPending, 'pending confirm');
+
+  const confirm502 = await open({
+    clearStorage: true,
+    session: trialSession(),
+    profile: noneProfile(),
+    confirmResult: { httpStatus: 502, error: 'Checkout could not be confirmed.' },
+    confirmDelay: 50,
+    url: URL + '#/account?checkout=success&trial=1&session_id=cs_test_trialconfirm001'
+  });
+  await assertUnsettledConfirm(confirm502, '502 confirm');
+
+  const confirmNetwork = await open({
+    clearStorage: true,
+    session: trialSession(),
+    profile: noneProfile(),
+    confirmReject: true,
+    confirmDelay: 50,
+    url: URL + '#/account?checkout=success&trial=1&session_id=cs_test_trialconfirm001'
+  });
+  await assertUnsettledConfirm(confirmNetwork, 'network confirm');
+
   // Older checkout returns without session_id still use the in-memory profile read.
   const legacyReturn = await open({
     clearStorage: true,
@@ -640,6 +773,38 @@ function trialSession(extraUser) {
   await legacyReturn.waitForFunction(function () { return !document.getElementById('checkout-note') && document.getElementById('account-card'); }, { timeout: 8000 });
   assert.strictEqual(await legacyReturn.evaluate(function () { return (window.__confirmCalls || []).length; }), 0);
   await legacyReturn.close();
+
+  // watchTrialActivation timeout stays on Account and does not reopen the trial picker.
+  const watchTimeout = await open({
+    clearStorage: true,
+    session: trialSession(),
+    profile: noneProfile(),
+    url: URL + '#/account?checkout=success&trial=1'
+  });
+  await watchTimeout.waitForSelector('#checkout-note');
+  await watchTimeout.waitForFunction(function () {
+    var note = document.getElementById('checkout-note');
+    return note && note.textContent === 'Your trial is still activating. Refresh this page in a moment to check again — no need to check out again.' && !document.getElementById('trial-picker');
+  }, { timeout: 40000 });
+  const timeoutView = await watchTimeout.evaluate(function () {
+    var note = document.getElementById('checkout-note');
+    return {
+      hash: location.hash,
+      picker: !!document.getElementById('trial-picker'),
+      note: note ? note.textContent : '',
+      title: document.getElementById('title').textContent
+    };
+  });
+  assert.ok(timeoutView.hash.indexOf('#/account') === 0, 'activation timeout stays on Account');
+  assert.strictEqual(timeoutView.picker, false, 'activation timeout does not reopen the trial picker');
+  assert.strictEqual(timeoutView.note, 'Your trial is still activating. Refresh this page in a moment to check again — no need to check out again.');
+  assert.strictEqual(timeoutView.title, 'Account');
+  await watchTimeout.evaluate(function () { location.hash = '#/subscriptions'; });
+  await watchTimeout.waitForFunction(function () {
+    var note = document.getElementById('checkout-note');
+    return location.hash.indexOf('#/account') === 0 && note && note.textContent === 'Your trial is still activating. Refresh this page in a moment to check again — no need to check out again.' && !document.getElementById('trial-picker');
+  });
+  await watchTimeout.close();
 
   // Signing out while trial activation is pending must not trap the next account.
   const signOutHold = await browser.newPage();
