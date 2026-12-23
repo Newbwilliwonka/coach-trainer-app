@@ -152,6 +152,11 @@ const ART = '/opt/cursor/artifacts';
   assert.strictEqual(waiting.signOut, 'Sign out');
   assert.strictEqual(waiting.headerOut, true);
   assert.strictEqual(waiting.barHidden, true);
+  assert.strictEqual(await p.evaluate(function () {
+    return document.body.classList.contains('r5-page') && document.body.classList.contains('r5-wait') && !!document.getElementById('r5-bg');
+  }), true);
+  assert.strictEqual(await p.$eval('#access-signout', function (el) { return getComputedStyle(el).borderRadius; }), '4px');
+  assert.strictEqual(await p.$eval('#access-wait .lede', function (el) { return getComputedStyle(el).color; }), 'rgb(55, 65, 81)');
   assert.strictEqual(waiting.builder, false);
   assert.strictEqual(waiting.admin, false);
   await p.screenshot({ path: ART + '/waiting-for-access.png' });
