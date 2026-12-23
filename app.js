@@ -3310,10 +3310,21 @@
     if (page === 'hub' && !parts[1]) return 'hub';
     return '';
   }
+  function r5Batch4Kind() {
+    var page = hashPage();
+    var parts = hashBody().split('/');
+    var playing = document.body.classList.contains('playing');
+    var bare = document.documentElement.classList.contains('wb-bare') || accessWaitOn;
+    if (playing || bare) return '';
+    if (page === 'send') return 'send';
+    if (page === 'hub' && parts[1] === 'requests') return 'requests';
+    if (page === 'hub' && parts[1] === 'find' && parts[2]) return 'find-request';
+    return '';
+  }
   function r5PageOn() {
     var page = hashPage();
     if (page === 'tracking' || page === 'history') return true;
-    return !!r5Batch2Kind();
+    return !!(r5Batch2Kind() || r5Batch4Kind());
   }
   var r5Watch = null;
   var r5PaintQueued = false;
@@ -3394,9 +3405,13 @@
   }
   function syncR5Page() {
     var kind = r5Batch2Kind();
+    var batch4 = r5Batch4Kind();
     document.body.classList.toggle('r5-messages', kind === 'messages');
     document.body.classList.toggle('r5-talk', kind === 'talk');
     document.body.classList.toggle('r5-hub', kind === 'hub');
+    document.body.classList.toggle('r5-find-request', batch4 === 'find-request');
+    document.body.classList.toggle('r5-requests', batch4 === 'requests');
+    document.body.classList.toggle('r5-send', batch4 === 'send');
     paintR5Background(r5PageOn());
   }
   function paintTrialBackground(on) {

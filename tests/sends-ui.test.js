@@ -256,8 +256,38 @@ function armSlow() {
     var s = getComputedStyle(el);
     return { radius: s.borderRadius, bg: s.backgroundColor };
   });
-  assert.strictEqual(mark.radius, '6px');
+  assert.strictEqual(mark.radius, '4px');
   assert.strictEqual(mark.bg, 'rgb(37, 99, 235)');
+  const sendLook = await trainer.evaluate(function () {
+    var list = document.querySelector('.pick-list');
+    var box = document.querySelector('.mark');
+    var idle = document.querySelector('button.pick:not(.on) .mark');
+    var btn = document.getElementById('send-go');
+    return {
+      r5: document.body.classList.contains('r5-page') && document.body.classList.contains('r5-send') && !!document.getElementById('r5-bg'),
+      listBg: list ? getComputedStyle(list).backgroundColor : '',
+      listRadius: list ? getComputedStyle(list).borderRadius : '',
+      idleBorder: idle ? getComputedStyle(idle).borderTopColor : '',
+      idleBg: idle ? getComputedStyle(idle).backgroundColor : '',
+      boxW: box ? getComputedStyle(box).width : '',
+      boxH: box ? getComputedStyle(box).height : '',
+      btnRadius: btn ? getComputedStyle(btn).borderRadius : '',
+      btnH: btn ? getComputedStyle(btn).height : '',
+      sec: getComputedStyle(document.querySelector('.sec')).color,
+      preview: getComputedStyle(document.querySelector('button.pick .preview')).color
+    };
+  });
+  assert.strictEqual(sendLook.r5, true);
+  assert.strictEqual(sendLook.listBg, 'rgba(243, 244, 246, 0.3)');
+  assert.strictEqual(sendLook.listRadius, '0px');
+  assert.strictEqual(sendLook.idleBorder, 'rgb(107, 114, 128)');
+  assert.strictEqual(sendLook.idleBg, 'rgb(255, 255, 255)');
+  assert.strictEqual(sendLook.boxW, '22px');
+  assert.strictEqual(sendLook.boxH, '22px');
+  assert.strictEqual(sendLook.btnRadius, '4px');
+  assert.strictEqual(sendLook.btnH, '48px');
+  assert.strictEqual(sendLook.sec, 'rgb(55, 65, 81)');
+  assert.strictEqual(sendLook.preview, 'rgb(55, 65, 81)');
   const intro = await trainer.evaluate(function () { return document.body.innerText; });
   assert.ok(intro.indexOf('Pick one or more of your workouts and the clients who should get a copy. A linked Enthusiast counts as a client.') !== -1);
   assert.ok(intro.indexOf('Each person gets their own copy. An Enthusiast can edit it. A Free Client can run it. Your workout stays as it is.') !== -1);

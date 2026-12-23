@@ -2285,9 +2285,11 @@ button.hub-card .hub-reply-meta{
 }
 button.hub-card .hub-reply-meta .mute{margin-left:0;font-size:12px;font-weight:400;color:#6b7280}
 
-/* Tracking History, History Detail, and Dashboard. Seamless r5 mirror
-   tiles, 4px controls, and the v3 tinted History / Dashboard surfaces.
-   Scoped so Landing, Trial, Account, Workouts, Calendar, and Circuits stay put. */
+/* Tracking History, History Detail, Dashboard, Messages, Conversation,
+   Trainer Hub list, Request to message, Requests, and Send workout.
+   Seamless r5 mirror tiles, 4px controls, and the approved page surfaces.
+   Scoped so Landing, Trial, Account, Workouts, Calendar, Circuits, and
+   Find a trainer stay put. */
 html.wb-app:has(body.r5-page){background:#c5d4e6;min-height:100dvh}
 html.wb-app body.r5-page{position:relative;background:transparent;min-height:100dvh}
 html.wb-app body.r5-page::before{background:transparent;background-image:none}
@@ -2505,3 +2507,86 @@ body.r5-hub button.hub-card .hub-when,
 body.r5-hub button.hub-card .hub-time,
 body.r5-hub button.hub-card .hub-reply-meta .mute,
 body.r5-hub .empty{color:#374151}
+
+/* Background Sweep Batch 4: Request to message, Requests, and Send workout.
+   Reuses main's shared r5 mirror tiles. Scoped so other pages stay unchanged. */
+body.r5-find-request #find-request .card,
+body.r5-requests #request-list article.card{
+  background:rgba(243,244,246,0.30);
+  border:1px solid rgba(15,23,42,0.12);
+  border-radius:4px;
+  box-shadow:0 1px 0 rgba(255,255,255,.45) inset
+}
+body.r5-find-request #find-request .find-ask-head{
+  display:flex;align-items:center;gap:8px;width:100%;min-width:0
+}
+body.r5-find-request #find-request .find-ask-head .av{
+  width:28px;height:28px;min-width:28px;font-size:10px
+}
+body.r5-find-request #find-request .find-ask-head .grow{
+  display:flex;flex-direction:column;justify-content:center;gap:2px;min-width:0;flex:1
+}
+body.r5-find-request #find-request .find-ask-head .name{
+  display:block;font-size:15px;font-weight:700;line-height:1.2;color:#111827
+}
+body.r5-find-request #find-request .profile-tier{
+  display:block;font-size:10px;font-weight:800;letter-spacing:.06em
+}
+body.r5-find-request #find-request .mute,
+body.r5-find-request #find-request label,
+body.r5-find-request #find-count,
+body.r5-find-request .find-place{color:#374151}
+body.r5-find-request #find-note{
+  background:#ffffff;border:1px solid #6b7280;border-radius:4px;
+  box-shadow:0 1px 2px rgba(17,24,39,.08) inset,0 1px 0 rgba(255,255,255,.8)
+}
+body.r5-find-request #find-send{
+  border-radius:4px;background:#2563eb;color:#fff;
+  box-shadow:0 1px 0 rgba(255,255,255,.35) inset,0 -3px 0 rgba(0,0,0,.28) inset,0 2px 4px rgba(17,24,39,.35)
+}
+
+body.r5-requests #request-list article.card{
+  padding:12px 14px;margin:0 0 10px
+}
+body.r5-requests #request-list article.card:last-child{margin-bottom:12px}
+body.r5-requests #request-list .request-note,
+body.r5-requests .empty{color:#374151}
+body.r5-requests #request-list .req-actions button.pri{
+  border-radius:4px;background:#2563eb;color:#fff;
+  box-shadow:0 1px 0 rgba(255,255,255,.35) inset,0 -3px 0 rgba(0,0,0,.28) inset,0 2px 4px rgba(17,24,39,.35)
+}
+body.r5-requests #request-list .req-actions button:not(.pri){
+  border-radius:4px;background:#e5e7eb;color:#111827;
+  box-shadow:0 0 0 1px #6b7280 inset,0 1px 0 rgba(255,255,255,.65) inset,0 1px 2px rgba(17,24,39,.16),0 3px 6px rgba(17,24,39,.10)
+}
+
+body.r5-send .mute,
+body.r5-send .sec,
+body.r5-send .empty,
+body.r5-send button.pick .preview{color:#374151}
+body.r5-send .pick-list{
+  background:rgba(243,244,246,0.30);border-radius:0;box-shadow:none;overflow:visible;
+  border-top:1px solid rgba(15,23,42,0.14);border-bottom:1px solid rgba(15,23,42,0.14);
+  border-left:0;border-right:0;margin:0 0 8px
+}
+body.r5-send .pick-list button.pick,
+body.r5-send .pick-list button.pick:first-child{
+  background:transparent;border-radius:0;box-shadow:none;
+  border-top:1px solid rgba(15,23,42,0.14)
+}
+body.r5-send .pick-list button.pick:first-child{border-top:0}
+body.r5-send .pick-list .empty{background:transparent}
+body.r5-send .mark{
+  width:22px;height:22px;border-radius:4px;border:2px solid #6b7280;background:#fff
+}
+body.r5-send button.pick.on .mark{
+  background:var(--pri);border-color:var(--pri);color:transparent
+}
+body.r5-send #send-go{border-radius:4px}
+body.r5-send #send-go.pri{
+  background:#2563eb;color:#fff;
+  box-shadow:0 1px 0 rgba(255,255,255,.35) inset,0 -3px 0 rgba(0,0,0,.28) inset,0 2px 4px rgba(17,24,39,.35)
+}
+body.r5-send #send-go:not(.pri){
+  background:#e5e7eb;color:#111827
+}

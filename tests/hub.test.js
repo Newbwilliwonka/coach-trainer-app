@@ -423,6 +423,9 @@ assert.ok(requestForm.indexOf('@') === -1);
 assert.ok(requestForm.indexOf('id="find-note"') !== -1);
 assert.ok(requestForm.indexOf('maxlength="300"') !== -1);
 assert.ok(requestForm.indexOf('Send request') !== -1);
+assert.ok(requestForm.indexOf('class="profile-tier is-paid"') !== -1);
+assert.ok(requestForm.indexOf('pill role') === -1);
+assert.ok(requestForm.indexOf('>Trainer<') !== -1);
 
 const incoming = H.requestCardsHtml([{
   id: 'r1',
