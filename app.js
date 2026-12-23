@@ -4994,6 +4994,8 @@
         }
         if (status === 'rejected' && out && out.code === 'trial_already_used') {
           finishTrialReturn();
+          clearTrialPick();
+          forgetServerTrial();
           showRepeatTrialNotice();
           return;
         }

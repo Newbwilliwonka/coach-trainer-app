@@ -66,6 +66,9 @@ function assertOwner(session, userId, profile) {
   if (meta.trial_flow !== '1') {
     throw new BillingError('That checkout session is not a free trial.', 400)
   }
+  if (session.mode !== 'subscription') {
+    throw new BillingError('That checkout session is not a free trial.', 400)
+  }
 }
 
 function answerFrom(profile, subscription) {

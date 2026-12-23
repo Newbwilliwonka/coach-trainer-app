@@ -1233,6 +1233,7 @@ function trialConfirmSession(extra) {
     subscription: 'sub_trial_confirm',
     setup_intent: 'seti_confirm',
     payment_status: 'no_payment_required',
+    mode: 'subscription',
     metadata: { user_id: USER_ID, plan: 'trainer', trial_flow: '1' }
   }, extra || {})
 }
@@ -1346,6 +1347,17 @@ test('confirmCheckoutSession returns 403 for the wrong user or customer', async 
   await assert.rejects(
     () => confirmCheckoutSession(confirmInput(stripeWrongCustomer, makeConfirmDb())),
     (e) => e.status === 403
+  )
+})
+
+test('confirmCheckoutSession returns 400 when the Checkout Session is not a subscription', async () => {
+  const stripe = makeStripe({
+    checkoutSessions: { [CONFIRM_SESSION_ID]: trialConfirmSession({ mode: 'setup' }) },
+    subscriptionById: { sub_trial_confirm: trialConfirmSub() }
+  })
+  await assert.rejects(
+    () => confirmCheckoutSession(confirmInput(stripe, makeConfirmDb())),
+    (e) => e.status === 400
   )
 })
 
