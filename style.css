@@ -2287,11 +2287,13 @@ button.hub-card .hub-reply-meta .mute{margin-left:0;font-size:12px;font-weight:4
 
 /* Tracking History, History Detail, Dashboard, Messages, Conversation,
    Trainer Hub list, Hub post, New/Edit post, Find a trainer,
-   Request to message, Requests, Send workout, Sign in, Create account,
+   Request to message, Requests, Send workout, Account settings,
+   Change subscription, Group Circuits list, Sign in, Create account,
    Forgot password, Set a new password, Waiting for access, and the
    Profile name-required sheet.
    Seamless r5 mirror tiles, 4px controls, and the approved page surfaces.
-   Scoped so Landing, Trial, Account, Workouts, Calendar, and Circuits stay put. */
+   Scoped so Landing, Trial, Account, Workouts, Calendar, and other
+   Circuits views stay put. */
 html.wb-app:has(body.r5-page){background:#c5d4e6;min-height:100dvh}
 html.wb-app body.r5-page{position:relative;background:transparent;min-height:100dvh}
 html.wb-app body.r5-page::before{background:transparent;background-image:none}
@@ -2715,6 +2717,67 @@ body.r5-page #find-city-go{
   box-shadow:0 0 0 1px #6b7280 inset,0 1px 0 rgba(255,255,255,.65) inset,0 1px 2px rgba(17,24,39,.16),0 3px 6px rgba(17,24,39,.10)
 }
 
+/* Background Sweep Batch 5: Account settings, Change subscription, and
+   Group Circuits list. Reuses main's shared r5 mirror tiles. Scoped so
+   other pages stay unchanged. */
+body.r5-settings .settings-page .settings-row,
+body.r5-settings button.settings-row,
+body.r5-settings a.settings-row{
+  background:rgba(243,244,246,0.30);
+  border:1px solid rgba(15,23,42,0.12);
+  border-radius:4px;
+  box-shadow:0 1px 0 rgba(255,255,255,.45) inset
+}
+body.r5-settings .settings-row .mute,
+body.r5-settings .settings-soon{color:#374151}
+body.r5-settings .settings-soon{border-radius:4px}
+
+body.r5-subs .sales article.card.plan{
+  background:rgba(243,244,246,0.30);
+  border:1px solid rgba(15,23,42,0.12);
+  border-radius:4px;
+  box-shadow:0 1px 0 rgba(255,255,255,.45) inset
+}
+body.r5-subs .sales article.card.plan.recommended{border:2px solid #2563eb;border-radius:4px}
+body.r5-subs .sales .plan .hub{border-radius:4px}
+body.r5-subs .sales .pill,
+body.r5-subs .sales .hub-badge{border-radius:4px}
+body.r5-subs .sales .lede,
+body.r5-subs .sales .plan .soon,
+body.r5-subs .sales .plan .price .was,
+body.r5-subs .sales .plan .price .per{color:#374151}
+body.r5-subs .sales button.pri{
+  border-radius:4px;
+  box-shadow:0 1px 0 rgba(255,255,255,.35) inset,0 -3px 0 rgba(0,0,0,.28) inset,0 2px 4px rgba(17,24,39,.35)
+}
+body.r5-subs .sales button.pri:disabled{box-shadow:none}
+body.r5-subs .sales button.fc1-cancel{
+  background:#e5e7eb;color:#111827;border:0;border-radius:4px;
+  box-shadow:0 0 0 1px #6b7280 inset,0 1px 0 rgba(255,255,255,.65) inset,0 1px 2px rgba(17,24,39,.16),0 3px 6px rgba(17,24,39,.10)
+}
+
+body.r5-circuits.circuit-on::before{background:transparent;background-image:none}
+body.r5-circuits.circuit-on main{background:transparent}
+body.r5-circuits main > .card[data-circuit]{
+  background:rgba(243,244,246,0.30);
+  border:1px solid rgba(15,23,42,0.12);
+  border-radius:4px;
+  box-shadow:0 1px 0 rgba(255,255,255,.45) inset
+}
+body.r5-circuits main > .card[data-circuit] .mute{color:#374151}
+body.r5-circuits #circuit-new{
+  border-radius:4px;
+  box-shadow:0 1px 0 rgba(255,255,255,.35) inset,0 -3px 0 rgba(0,0,0,.28) inset,0 2px 4px rgba(17,24,39,.35)
+}
+body.r5-circuits main > .card[data-circuit] > .actions > button.sm:not(.pri){
+  background:#e5e7eb;color:#111827;border:0;border-radius:4px;
+  box-shadow:0 0 0 1px #6b7280 inset,0 1px 0 rgba(255,255,255,.65) inset,0 1px 2px rgba(17,24,39,.16),0 3px 6px rgba(17,24,39,.10)
+}
+body.r5-circuits main > .card[data-circuit] > .actions > button.sm.pri{
+  background:#2563eb;color:#fff;border:0;border-radius:4px;
+  box-shadow:0 1px 0 rgba(255,255,255,.35) inset,0 -3px 0 rgba(0,0,0,.28) inset,0 2px 4px rgba(17,24,39,.35)
+}
+body.r5-circuits main > .card[data-circuit] > .actions > button.sm:disabled{color:#9ca3af}
 /* Sign in, Create account, and Forgot password. Form stays on the seamless
    background. Reset, Waiting for access, and the name sheet stay live. */
 body.r5-auth .gate input{
