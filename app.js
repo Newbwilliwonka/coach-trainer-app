@@ -6341,7 +6341,15 @@
     var btn = card.querySelector('.client-fold-h');
     if (body) body.hidden = !open;
     if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    if (id === 'bio' && !open) bioEditMode = false;
+    if (id === 'bio' && !open) {
+      var resetBio = bioEditMode || cardDirty.bio;
+      bioEditMode = false;
+      if (resetBio) {
+        cardDirty.bio = false;
+        syncCardDirty();
+        paintClientInfo(true);
+      }
+    }
     if (open && id === 'bio') {
       growNote(document.getElementById('bio-vo2-note'));
       paintBioCalcs();

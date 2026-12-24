@@ -189,6 +189,50 @@ const USER = '22222222-2222-4222-8222-222222222222';
   await openFold('bio');
   assert.strictEqual(await page.$eval('[data-bio-mode="view"]', function (el) { return el.classList.contains('on'); }), true);
 
+  async function collapseEditedBioByHeader(plan) {
+    await openAccount(plan, { info: info, bio: bio });
+    await openFold('bio');
+    await page.click('[data-bio-mode="edit"]');
+    await page.waitForSelector('#bio-rhr');
+    assert.strictEqual(await page.$('#bio-close'), null);
+    assert.ok(await page.$('#client-bio-save'));
+    await page.$eval('#bio-rhr', function (el) {
+      el.value = '77';
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    assert.strictEqual(await page.evaluate(function () { return window.WBShellBlocked(); }), true, plan + ' edit should mark biometrics dirty');
+    await page.click('[data-fold="bio"]');
+    await page.waitForFunction(function () {
+      var body = document.querySelector('#client-biometrics .client-fold-body');
+      return body && body.hidden;
+    });
+    assert.strictEqual(await page.$eval('[data-fold="bio"]', function (el) { return el.getAttribute('aria-expanded'); }), 'false');
+    assert.strictEqual(await page.evaluate(function () { return window.WBShellBlocked(); }), false, plan + ' header collapse should clear biometrics dirty state');
+    await openFold('bio');
+    const reopened = await page.evaluate(function () {
+      var view = document.querySelector('[data-bio-mode="view"]');
+      var edit = document.querySelector('[data-bio-mode="edit"]');
+      var card = document.getElementById('client-biometrics');
+      return {
+        viewOn: !!(view && view.classList.contains('on')),
+        editOn: !!(edit && edit.classList.contains('on')),
+        input: !!document.getElementById('bio-rhr'),
+        save: !!document.getElementById('client-bio-save'),
+        close: !!document.getElementById('bio-close'),
+        text: card ? card.innerText : ''
+      };
+    });
+    assert.strictEqual(reopened.viewOn, true, plan + ' reopened biometrics should be View');
+    assert.strictEqual(reopened.editOn, false, plan + ' reopened biometrics should not stay in Edit');
+    assert.strictEqual(reopened.input, false, plan + ' reopened biometrics should not keep the Edit form');
+    assert.strictEqual(reopened.save, false);
+    assert.strictEqual(reopened.close, true);
+    assert.ok(reopened.text.indexOf('77') === -1, plan + ' discarded edit should not reappear');
+    assert.ok(reopened.text.indexOf('62') !== -1, plan + ' saved resting heart rate should show in View');
+  }
+  await collapseEditedBioByHeader('trainer');
+  await collapseEditedBioByHeader('master_trainer');
+
   await openAccount('master_trainer', { info: info, bio: bio });
   await openFold('bio');
   assert.ok(await page.$('#bio-mode-seg'));
