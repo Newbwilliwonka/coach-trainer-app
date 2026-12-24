@@ -83,62 +83,135 @@ function baseProfile(extra) {
     throw new Error('no navigation to ' + url + ' saw ' + page.__hits.join(' | '));
   }
 
-  const picker = await open({ signedOut: true, url: URL + '?trial=1' });
+  const signedOutJoin = await open({ signedOut: true, url: URL + '?trial=1' });
+  await signedOutJoin.waitForSelector('[data-auth="up"]');
+  const signedOutJoinView = await signedOutJoin.evaluate(function () {
+    return {
+      hash: location.hash,
+      search: location.search,
+      heading: document.querySelector('h2').textContent,
+      lede: document.querySelector('.trial-callout') ? document.querySelector('.trial-callout').textContent : '',
+      button: document.querySelector('[data-auth="up"]').textContent,
+      invite: !!document.getElementById('invite-code'),
+      picker: !!document.getElementById('trial-picker'),
+      title: document.getElementById('title').textContent,
+      landing: getComputedStyle(document.getElementById('landing')).display
+    };
+  });
+  assert.strictEqual(signedOutJoinView.hash, '#/join');
+  assert.ok(signedOutJoinView.search.indexOf('trial=1') !== -1);
+  assert.strictEqual(signedOutJoinView.heading, 'Create your account');
+  assert.strictEqual(signedOutJoinView.lede, 'Your 2-week free trial. Cancel anytime before it ends.');
+  assert.strictEqual(signedOutJoinView.button, 'Create account / redeem trial');
+  assert.strictEqual(signedOutJoinView.invite, false);
+  assert.strictEqual(signedOutJoinView.picker, false);
+  assert.strictEqual(signedOutJoinView.title, '2-week free trial');
+  assert.strictEqual(signedOutJoinView.landing, 'none');
+  await signedOutJoin.screenshot({ path: OUT + '/trial-create-account.png', fullPage: true });
+  await signedOutJoin.close();
+
+  const picker = await open({
+    profile: baseProfile({ membership: 'none' }),
+    url: URL + '?trial=1'
+  });
   await picker.waitForSelector('#trial-picker');
   const pickerView = await picker.evaluate(function () {
-    var bar = document.getElementById('app-bar');
+    var callout = document.querySelector('#trial-picker .trial-callout');
+    var heading = document.querySelector('#trial-picker h2');
+    var beta = document.querySelector('#trial-picker .beta-note');
+    var trainer = document.querySelector('#trial-picker article.plan.recommended');
+    var master = document.querySelector('#trial-picker article.plan:not(.recommended)');
+    var pill = document.querySelector('#trial-picker .pill');
+    var badge = document.querySelector('#trial-picker .hub-badge');
+    var foot = document.querySelector('#trial-picker .foot');
+    var tiles = document.querySelectorAll('#r5-bg .r5-tile');
     return {
-      heading: document.querySelector('#trial-picker h2').textContent,
-      lede: document.querySelector('#trial-picker .lede').textContent,
-      beta: document.querySelector('#trial-picker .beta-note').textContent,
+      heading: heading.textContent,
+      lede: callout ? callout.textContent : '',
+      beta: beta.textContent,
       names: Array.prototype.map.call(document.querySelectorAll('#trial-picker article.plan h3'), function (el) { return el.textContent; }),
       after: Array.prototype.map.call(document.querySelectorAll('#trial-picker .after-trial'), function (el) { return el.textContent; }),
       buttons: Array.prototype.map.call(document.querySelectorAll('#trial-picker [data-trial-plan]'), function (el) {
         return el.getAttribute('data-trial-plan') + ':' + el.textContent;
       }),
-      foot: document.querySelector('#trial-picker .foot').textContent,
-      signin: document.getElementById('trial-signin').textContent,
+      foot: foot.textContent,
+      footColor: getComputedStyle(foot).color,
+      signin: !!document.getElementById('trial-signin'),
       text: document.querySelector('#trial-picker').innerText,
-      barHidden: getComputedStyle(bar).display === 'none',
-      pad: getComputedStyle(document.querySelector('main')).paddingTop,
-      radius: getComputedStyle(document.querySelector('#trial-picker article.plan')).borderRadius,
+      radius: getComputedStyle(trainer).borderRadius,
+      trainerBorder: getComputedStyle(trainer).borderTopWidth + ' ' + getComputedStyle(trainer).borderTopColor,
+      trainerBg: getComputedStyle(trainer).backgroundColor,
+      masterBorder: getComputedStyle(master).borderTopWidth,
+      masterBg: getComputedStyle(master).backgroundColor,
+      pillRadius: pill ? getComputedStyle(pill).borderRadius : '',
+      badgeRadius: badge ? getComputedStyle(badge).borderRadius : '',
       btnRadius: getComputedStyle(document.querySelector('#trial-picker [data-trial-plan]')).borderRadius,
-      copies: document.querySelectorAll('#trial-bg .trial-bg-copy').length,
-      fade: document.querySelectorAll('#trial-bg .trial-bg-copy.is-fade').length,
+      headingGap: Math.round(callout.getBoundingClientRect().top - heading.getBoundingClientRect().bottom),
+      betaGap: Math.round(beta.getBoundingClientRect().top - callout.getBoundingClientRect().bottom),
+      calloutWrap: getComputedStyle(callout).textWrap || getComputedStyle(callout).getPropertyValue('text-wrap'),
+      calloutMax: getComputedStyle(callout).maxWidth,
+      r5: document.body.classList.contains('r5-page') && !!document.getElementById('r5-bg'),
+      tiles: tiles.length,
+      flipped: document.querySelectorAll('#r5-bg .r5-tile.flip').length,
+      faded: document.querySelectorAll('#r5-bg .r5-tile.fade').length,
+      trialBg: !!document.getElementById('trial-bg'),
       landing: getComputedStyle(document.getElementById('landing')).display
     };
   });
   assert.strictEqual(pickerView.heading, 'Choose how you want to train');
-  assert.strictEqual(pickerView.lede, '2-week free trial. $0 today. Nothing charged today — cancel anytime before your 2-week trial ends.');
+  assert.strictEqual(pickerView.lede, 'Pay nothing during your trial. Cancel at any time.');
   assert.strictEqual(pickerView.beta, 'Lifetime beta pricing for the first 100 subscribers');
   assert.deepStrictEqual(pickerView.names, ['Trainer', 'Master Trainer']);
   assert.deepStrictEqual(pickerView.after, ['After your 2-week free trial', 'After your 2-week free trial']);
   assert.deepStrictEqual(pickerView.buttons, ['trainer:Start 2-week free trial', 'master_trainer:Start 2-week free trial']);
   assert.strictEqual(pickerView.foot, "You'll enter your card on Stripe Checkout.");
-  assert.strictEqual(pickerView.signin, 'Already have an account? Sign in');
+  assert.strictEqual(pickerView.footColor, 'rgb(55, 65, 81)');
+  assert.strictEqual(pickerView.signin, false);
   assert.ok(pickerView.text.indexOf('Invite up to 15 clients and enthusiasts') !== -1);
   assert.ok(pickerView.text.indexOf('Get found in the Trainer Hub by clients who have trained with a coach') !== -1);
   assert.ok(pickerView.text.indexOf('Create group speed and agility drills') !== -1);
+  assert.ok(pickerView.text.indexOf('TRAINER HUB') !== -1 || pickerView.text.indexOf('Trainer Hub') !== -1);
+  assert.ok(pickerView.text.indexOf('Coming soon') !== -1);
   assert.strictEqual(pickerView.text.indexOf('Free Client'), -1);
   assert.strictEqual(pickerView.text.indexOf('Choose Enthusiast'), -1);
-  assert.strictEqual(pickerView.barHidden, true);
-  assert.strictEqual(pickerView.pad, '32px');
+  assert.strictEqual(pickerView.text.indexOf('Change subscription'), -1);
+  assert.strictEqual(pickerView.text.indexOf('Manage subscription'), -1);
   assert.strictEqual(pickerView.radius, '4px');
+  assert.strictEqual(pickerView.trainerBorder, '2px rgb(37, 99, 235)');
+  assert.ok(pickerView.trainerBg.indexOf('243, 244, 246') !== -1);
+  assert.strictEqual(pickerView.masterBorder, '1px');
+  assert.ok(pickerView.masterBg.indexOf('243, 244, 246') !== -1);
+  assert.strictEqual(pickerView.pillRadius, '4px');
+  assert.strictEqual(pickerView.badgeRadius, '4px');
   assert.strictEqual(pickerView.btnRadius, '4px');
-  assert.ok(pickerView.copies >= 2);
-  assert.ok(pickerView.fade >= 1);
+  assert.strictEqual(pickerView.headingGap, 16);
+  assert.strictEqual(pickerView.betaGap, 18);
+  assert.notStrictEqual(pickerView.calloutWrap, 'balance');
+  assert.ok(pickerView.calloutMax === 'none' || pickerView.calloutMax === '');
+  assert.strictEqual(pickerView.r5, true);
+  assert.ok(pickerView.tiles >= 1);
+  assert.strictEqual(pickerView.trialBg, false);
   assert.strictEqual(pickerView.landing, 'none');
-  await picker.screenshot({ path: OUT + '/trial-picker-signed-out.png', fullPage: true });
+  await picker.screenshot({ path: OUT + '/trial-picker-signed-in.png', fullPage: true });
 
-  await picker.click('[data-trial-plan=trainer]');
-  await picker.waitForFunction(function () {
-    return location.hash === '#/join' && location.search.indexOf('trial=1') !== -1 && sessionStorage.getItem('wb.trial.pick') === 'trainer' && document.querySelector('[data-auth="up"]');
-  });
-  await picker.click('[data-auth="switch"]');
-  await picker.waitForFunction(function () {
-    return location.hash === '#/signin' && location.search.indexOf('trial=1') !== -1 && sessionStorage.getItem('wb.trial.pick') === 'trainer' && document.querySelector('[data-auth="in"]');
-  });
   await picker.evaluate(function () {
+    window.__trialCheckout = [];
+    window.WBAuth.startTrialCheckout = function (plan) {
+      window.__trialCheckout.push(plan);
+      return new Promise(function () {});
+    };
+  });
+  await picker.click('[data-trial-plan=trainer]');
+  await picker.waitForFunction(function () { return window.__trialCheckout && window.__trialCheckout[0] === 'trainer'; });
+  await picker.close();
+
+  const pickerAuth = await open({ signedOut: true, url: URL + '?trial=1#/join' });
+  await pickerAuth.waitForSelector('[data-auth="up"]');
+  await pickerAuth.click('[data-auth="switch"]');
+  await pickerAuth.waitForFunction(function () {
+    return location.hash === '#/signin' && location.search.indexOf('trial=1') !== -1 && document.querySelector('[data-auth="in"]');
+  });
+  await pickerAuth.evaluate(function () {
     window.__trialCheckout = [];
     window.WBAuth.signIn = function () { return Promise.resolve({ user: { id: 'payer', email: 'ada@example.com' } }); };
     window.WBAuth.session = function () { return Promise.resolve({ user: { id: 'payer', email: 'ada@example.com' } }); };
@@ -150,11 +223,11 @@ function baseProfile(extra) {
       return new Promise(function () {});
     };
   });
-  await picker.$eval('#acct-email', function (el) { el.value = 'ada@example.com'; });
-  await picker.$eval('#acct-pass', function (el) { el.value = 'correct horse battery'; });
-  await picker.click('[data-auth="in"]');
-  await picker.waitForSelector('#trial-picker');
-  const afterTrialSignIn = await picker.evaluate(function () {
+  await pickerAuth.$eval('#acct-email', function (el) { el.value = 'ada@example.com'; });
+  await pickerAuth.$eval('#acct-pass', function (el) { el.value = 'correct horse battery'; });
+  await pickerAuth.click('[data-auth="in"]');
+  await pickerAuth.waitForSelector('#trial-picker');
+  const afterTrialSignIn = await pickerAuth.evaluate(function () {
     return {
       hash: location.hash,
       search: location.search,
@@ -175,15 +248,15 @@ function baseProfile(extra) {
   assert.strictEqual(afterTrialSignIn.text.indexOf('Free Client'), -1);
   assert.strictEqual(afterTrialSignIn.text.indexOf('Change subscription'), -1);
   assert.strictEqual(afterTrialSignIn.text.indexOf('Manage subscription'), -1);
-  assert.ok(afterTrialSignIn.text.indexOf('$0 today') !== -1);
+  assert.ok(afterTrialSignIn.text.indexOf('Pay nothing during your trial. Cancel at any time.') !== -1);
   assert.deepStrictEqual(afterTrialSignIn.checkout, []);
-  await picker.click('[data-trial-plan=trainer]');
-  await picker.waitForFunction(function () { return window.__trialCheckout && window.__trialCheckout[0] === 'trainer'; });
-  await picker.close();
+  await pickerAuth.click('[data-trial-plan=trainer]');
+  await pickerAuth.waitForFunction(function () { return window.__trialCheckout && window.__trialCheckout[0] === 'trainer'; });
+  await pickerAuth.close();
 
   const signinLink = await open({ signedOut: true, url: URL + '?trial=1' });
-  await signinLink.waitForSelector('#trial-signin');
-  await signinLink.click('#trial-signin');
+  await signinLink.waitForSelector('[data-auth="switch"]');
+  await signinLink.click('[data-auth="switch"]');
   await signinLink.waitForFunction(function () { return location.hash === '#/signin' && location.search.indexOf('trial=1') !== -1; });
   await signinLink.close();
 

@@ -2091,6 +2091,34 @@ body.trial-page .trial-notice,
 body.trial-page button,
 body.trial-page button.pri{border-radius:4px}
 body.trial-page .sales .lede{color:#374151;font-size:15px;line-height:1.45;margin:0 0 8px}
+.trial-callout{
+  box-sizing:border-box;width:100%;max-width:none;margin:0;
+  background:#ffffff;border-radius:4px;
+  border:1px solid rgba(30,64,175,0.28);border-left:4px solid #1e40af;
+  box-shadow:0 2px 6px rgba(15,23,42,0.08);
+  padding:12px 14px;
+  font-size:15px;font-weight:600;color:#0f172a;line-height:1.4
+}
+.gate:has(.trial-callout) h2{margin:0 0 16px}
+.gate .trial-callout{margin:0 0 16px}
+.gate:has(.trial-callout) label[for="acct-email"]{margin-top:0}
+.gate:has(.trial-callout) .actions button.pri{
+  width:100%;height:48px;min-height:48px;font-size:16px;border-radius:4px;
+  box-shadow:0 1px 0 rgba(255,255,255,.35) inset,0 -3px 0 rgba(0,0,0,.28) inset,0 2px 4px rgba(17,24,39,.35)
+}
+#trial-picker h2{margin:0 0 16px}
+#trial-picker .trial-callout{margin:0 0 18px}
+#trial-picker article.card.plan{
+  background:rgba(243,244,246,0.30);
+  border:1px solid rgba(15,23,42,0.12);
+  border-radius:4px;
+  box-shadow:0 1px 0 rgba(255,255,255,.45) inset
+}
+#trial-picker article.card.plan.recommended{border:2px solid #2563eb;border-radius:4px}
+#trial-picker .plan .hub{border-radius:4px}
+#trial-picker .pill,
+#trial-picker .hub-badge{border-radius:4px}
+#trial-picker .foot{color:#374151}
 body.trial-page .plan .after-trial{margin:-2px 0 4px;color:#374151;font-size:13px;font-weight:400;line-height:1.35}
 body.trial-page .plan button.pri{
   width:100%;height:40px;min-height:40px;margin-top:16px;
