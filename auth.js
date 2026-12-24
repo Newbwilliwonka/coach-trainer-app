@@ -945,6 +945,7 @@
     },
     dropHeldRecovery: function () {
       heldRecoveryHash = '';
+      arrival.tokenHash = '';
     },
     recoveryExchanged: function () {
       return !!recoveryTokenExchanged;

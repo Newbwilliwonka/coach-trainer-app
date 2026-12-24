@@ -465,6 +465,8 @@ assert.ok(cssSrc.indexOf('.gate.has-reset-signout .lede{margin-bottom:0}') !== -
   await heldIn.waitForFunction(() => document.getElementById('account-card') || location.hash.indexOf('#/account') === 0 || location.hash.indexOf('#/subscriptions') === 0);
   assert.strictEqual(await heldIn.evaluate(() => window.__signedOut || 0), 0, 'abandoning a held token does not sign out');
   assert.strictEqual(await heldIn.evaluate(() => sessionStorage.getItem('wb.testSignedOut')), null);
+  assert.strictEqual(await heldIn.evaluate(() => window.WBAuth.heldRecovery()), '');
+  assert.strictEqual(await heldIn.evaluate(() => window.WBAuth.recoveryHoldsToken()), false);
   assert.ok(!(await heldIn.evaluate(() => document.body.innerText.indexOf('Sign in') !== -1 && document.querySelector('#acct-email'))));
 
   const heldSubmit = await open({
@@ -508,6 +510,8 @@ assert.ok(cssSrc.indexOf('.gate.has-reset-signout .lede{margin-bottom:0}') !== -
   assert.strictEqual(await heldExpired.evaluate(() => window.__signedOut || 0), 0);
   assert.strictEqual(await heldExpired.evaluate(() => localStorage.getItem('wb.recovery')), null);
   assert.strictEqual(await heldExpired.evaluate(() => window.__updated || ''), '');
+  assert.strictEqual(await heldExpired.evaluate(() => window.WBAuth.heldRecovery()), '');
+  assert.strictEqual(await heldExpired.evaluate(() => window.WBAuth.recoveryHoldsToken()), false);
   const stillX = await heldExpired.evaluate(() => window.WBAuth.session());
   assert.strictEqual(stillX && stillX.user && stillX.user.id, USER_X);
 
