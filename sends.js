@@ -612,7 +612,7 @@
       if (t.dataset.runCopy) return ctx.go('#/play/' + t.dataset.runCopy);
       var w = null;
       copies.forEach(function (item) { if (String(item.id) === t.dataset.openCopy) w = item; });
-      if (w && canEditCopy(profile, w)) return ctx.go('#/w/' + t.dataset.openCopy);
+      if (w && canEditCopy(profile, w)) return ctx.go('#/w/' + t.dataset.openCopy + '/edit');
       ctx.go('#/received/' + t.dataset.openCopy);
     };
   }
