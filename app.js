@@ -9759,10 +9759,10 @@
     return WBPrograms.roleOf(cachedProfile) === 'free_client';
   }
   // Free clients, and anyone who chose a plan but has not paid, open shared
-  // copies instead of a live sheet. Choosing Enthusiast without paying leaves
-  // membership at none.
+  // copies instead of a live sheet. Choosing Enthusiast, Trainer, or Master
+  // Trainer without an active membership leaves membership at none.
   function shareInbox() {
-    return freeClient() || !!(window.WBDashboard && !WBDashboard.allowed(cachedProfile) && !trainerAccount());
+    return freeClient() || !!(window.WBDashboard && !WBDashboard.allowed(cachedProfile) && !dashboardTrainer());
   }
   // A paid Enthusiast keeps the live, view-only sheet and can also open shares.
   function paidEnthusiast() {
@@ -9999,8 +9999,16 @@
     var day = d.getDate();
     return d.getFullYear() + '-' + (m < 10 ? '0' : '') + m + '-' + (day < 10 ? '0' : '') + day;
   }
+  // Paid plans, the 2-week free trial, and complimentary accounts all set
+  // membership. An unpaid intended_plan does not open the trainer editor.
   function dashboardMembership() {
-    return (cachedProfile && cachedProfile.membership) || '';
+    var membership = cachedProfile && cachedProfile.membership;
+    if (membership === 'trainer' || membership === 'master_trainer' || membership === 'enthusiast') return membership;
+    return '';
+  }
+  function dashboardTrainer() {
+    var membership = dashboardMembership();
+    return membership === 'trainer' || membership === 'master_trainer';
   }
   function dashboardStandard() {
     return window.WBShares ? WBShares.standard(dashboardMembership()) : [];
@@ -10339,12 +10347,12 @@
     }, function () {
       return { unavailable: true, entries: [] };
     });
-    var rosterReady = trainerAccount() ? loadClientShares() : Promise.resolve(null);
+    var rosterReady = dashboardTrainer() ? loadClientShares() : Promise.resolve(null);
     var shareReady = paidEnthusiast() ? refreshShareCount(token) : Promise.resolve(null);
-    var layoutReady = trainerAccount() ? whenLayoutWritesFinish().then(readOwnLayout) : Promise.resolve(null);
+    var layoutReady = dashboardTrainer() ? whenLayoutWritesFinish().then(readOwnLayout) : Promise.resolve(null);
     Promise.all([historyReady, scheduleReady, rosterReady, shareReady, layoutReady]).then(function (pair) {
       if (!dashboardCurrent(token)) return;
-      if (trainerAccount()) {
+      if (dashboardTrainer()) {
         paintTrainerOwn(pair[0], pair[1], pair[4], settle);
         return;
       }
@@ -10525,9 +10533,9 @@
       paintTracking('dashboard', '<div class="empty db-empty" id="dashboard-unavailable"><div class="name">Saved sessions are not available yet.</div></div>', true);
       return;
     }
-    if (tail.kind === 'client' && trainerAccount()) return renderClientDashboard(token, tail.id);
+    if (tail.kind === 'client' && dashboardTrainer()) return renderClientDashboard(token, tail.id);
     if (tail.kind) return go('#/tracking/dashboard');
-    paintTracking('dashboard', (trainerAccount() ? '<div id="client-pick-wrap"></div>' : '') + '<div id="dashboard" aria-busy="true"><p class="mute">Loading…</p></div>', false);
+    paintTracking('dashboard', (dashboardTrainer() ? '<div id="client-pick-wrap"></div>' : '') + '<div id="dashboard" aria-busy="true"><p class="mute">Loading…</p></div>', false);
     loadDashboard(token, true);
   }
   function renderTracking(token) {

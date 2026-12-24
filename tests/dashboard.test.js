@@ -942,10 +942,32 @@ assert.deepStrictEqual(D.standardFor('trainer'), ['plan', 'workouts', 'volume', 
 assert.deepStrictEqual(D.standardFor('master_trainer'), ['plan', 'workouts', 'volume', 'calendar']);
 assert.deepStrictEqual(D.cardsFor('trainer'), ['plan', 'workouts', 'volume', 'calendar', 'strength', 'holds', 'records', 'cardio']);
 assert.deepStrictEqual(D.cardsFor('master_trainer'), ['plan', 'workouts', 'volume', 'calendar', 'strength', 'holds', 'records', 'cardio', 'circuit']);
+assert.deepStrictEqual(D.cardsFor(''), D.cardsFor('trainer'));
+assert.deepStrictEqual(D.cardsFor('none'), D.cardsFor('trainer'));
+assert.deepStrictEqual(D.cardsFor(null), D.cardsFor('trainer'));
+assert.ok(D.cardsFor('').indexOf('circuit') < 0);
+assert.ok(D.cardsFor('none').indexOf('circuit') < 0);
+assert.ok(D.cardsFor('enthusiast').indexOf('circuit') < 0);
+const dashMembershipSrc = appSrc.slice(appSrc.indexOf('function dashboardMembership'), appSrc.indexOf('function dashboardStandard'));
+assert.ok(dashMembershipSrc.indexOf('intended_plan') < 0, 'dashboard membership uses the active membership, not an unpaid intended plan');
+assert.ok(/membership === 'trainer'/.test(dashMembershipSrc));
+assert.ok(/membership === 'master_trainer'/.test(dashMembershipSrc));
+assert.ok(/function dashboardTrainer\(/.test(appSrc));
+assert.ok(/function shareInbox\(\) \{[\s\S]*dashboardTrainer\(\)/.test(appSrc));
+assert.ok(/if \(dashboardTrainer\(\)\) \{\s*paintTrainerOwn/.test(appSrc));
+assert.ok(/tail\.kind === 'client' && dashboardTrainer\(\)/.test(appSrc));
 assert.ok(D.html(quietTimes).indexOf('id="dashboard-cardio"') < 0);
 assert.ok(D.html(quietTimes).indexOf('No cardio workouts yet.') < 0);
 assert.ok(D.html(quietTimes).indexOf('id="dashboard-circuit"') < 0);
 assert.ok(D.html(quietTimes).indexOf('No group circuits yet.') < 0);
+
+const unpaidEdit = D.editorHtml(quietTimes, D.standardFor('trainer'), { self: true, editing: true, membership: '' });
+assert.ok(unpaidEdit.indexOf('data-card-add="cardio"') >= 0);
+assert.ok(unpaidEdit.indexOf('data-card-add="circuit"') < 0);
+assert.ok(unpaidEdit.indexOf('>Circuit<') < 0);
+const unpaidSavedCircuit = D.editorHtml(quietTimes, ['plan', 'circuit', 'cardio'], { self: true, membership: 'none' });
+assert.ok(unpaidSavedCircuit.indexOf('id="dashboard-circuit"') < 0);
+assert.ok(unpaidSavedCircuit.indexOf('id="dashboard-cardio"') >= 0);
 
 const trainerDefault = D.editorHtml(quietTimes, D.standardFor('trainer'), { self: true, membership: 'trainer' });
 assert.ok(trainerDefault.indexOf('id="dashboard-cardio"') < 0);
@@ -989,14 +1011,43 @@ assert.ok(masterAdded.indexOf('data-card-remove="circuit"') >= 0);
 assert.ok(masterAdded.indexOf('data-card-remove="cardio"') >= 0);
 assert.ok(masterAdded.indexOf('data-card-up="circuit"') >= 0);
 
-const emptySnap = D.snapshotHtml(D.freeze(quietTimes, ['cardio', 'circuit'], { asOf: '2026-11-16', trainerName: 'Coach Lee', membership: 'master_trainer' }));
+const emptyFrozen = D.freeze(quietTimes, ['cardio', 'circuit'], { asOf: '2026-11-16', trainerName: 'Coach Lee', membership: 'master_trainer' });
+assert.ok(emptyFrozen.cards.every(function (card) { return card.showEmpty === true; }));
+const emptySnap = D.snapshotHtml(emptyFrozen);
 assert.ok(emptySnap.indexOf('No cardio workouts yet.') >= 0);
 assert.ok(emptySnap.indexOf('No group circuits yet.') >= 0);
 assert.ok(emptySnap.indexOf('<button') < 0);
 const trainerSnap = D.freeze(quietTimes, ['cardio', 'circuit'], { asOf: '2026-11-16', trainerName: 'Coach Lee', membership: 'trainer' });
 assert.deepStrictEqual(trainerSnap.cards.map(function (card) { return card.type; }), ['cardio']);
+assert.strictEqual(trainerSnap.cards[0].showEmpty, true);
 assert.ok(D.snapshotHtml(trainerSnap).indexOf('No cardio workouts yet.') >= 0);
 assert.ok(D.snapshotHtml(trainerSnap).indexOf('id="dashboard-circuit"') < 0);
+const unpaidFrozen = D.freeze(quietTimes, ['cardio', 'circuit'], { asOf: '2026-11-16', trainerName: 'Coach Lee', membership: 'none' });
+assert.deepStrictEqual(unpaidFrozen.cards.map(function (card) { return card.type; }), ['cardio']);
+const olderEmptyShare = {
+  asOf: '2026-11-16',
+  trainerName: 'Coach Lee',
+  cards: [
+    { type: 'cardio', cardio: { sessions: 0, seconds: 0, minutes: 0, weeks: [], pace: [], levels: [], rpe: { rows: [] } } },
+    { type: 'circuit', circuit: { sessions: 0, seconds: 0, minutes: 0, weeks: [], stations: [] } }
+  ]
+};
+const olderEmptyHtml = D.snapshotHtml(olderEmptyShare);
+assert.ok(olderEmptyHtml.indexOf('id="dashboard-cardio"') < 0);
+assert.ok(olderEmptyHtml.indexOf('No cardio workouts yet.') < 0);
+assert.ok(olderEmptyHtml.indexOf('id="dashboard-circuit"') < 0);
+assert.ok(olderEmptyHtml.indexOf('No group circuits yet.') < 0);
+const olderFilledShare = {
+  asOf: '2026-11-16',
+  trainerName: 'Coach Lee',
+  cards: [
+    { type: 'cardio', cardio: { sessions: 2, seconds: 1200, minutes: 20, weeks: [{ n: 1, minutes: 20, seconds: 1200 }], pace: [], levels: [], rpe: { rows: [] } } },
+    { type: 'circuit', circuit: { sessions: 1, seconds: 40, minutes: 1, weeks: [], stations: [] } }
+  ]
+};
+const olderFilledHtml = D.snapshotHtml(olderFilledShare);
+assert.ok(olderFilledHtml.indexOf('id="dashboard-cardio"') >= 0);
+assert.ok(olderFilledHtml.indexOf('id="dashboard-circuit"') >= 0);
 
 const filledCardio = D.build({
   sets: [{

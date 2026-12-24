@@ -1304,19 +1304,15 @@
   };
   var STANDARD = ['plan', 'workouts', 'volume', 'calendar'];
   var CARD_ALL = ['plan', 'workouts', 'volume', 'strength', 'records', 'calendar', 'holds', 'circuit', 'cardio'];
-  function withoutCircuit(list) {
-    return (list || []).filter(function (id) { return id !== 'circuit'; });
-  }
   function cardsFor(membership) {
-    if (membership === 'trainer') return STANDARD.concat(['strength', 'holds', 'records', 'cardio']);
     if (membership === 'master_trainer') return STANDARD.concat(['strength', 'holds', 'records', 'cardio', 'circuit']);
-    return CARD_ALL.slice();
+    return STANDARD.concat(['strength', 'holds', 'records', 'cardio']);
   }
   function standardFor(membership) {
     return STANDARD.slice();
   }
   function keptOrder(order, membership) {
-    var allow = membership ? cardsFor(membership) : CARD_ALL;
+    var allow = cardsFor(membership);
     var seen = {};
     var out = [];
     (order || []).forEach(function (id) {
@@ -1467,6 +1463,7 @@
         var circuit = model.circuit || { sessions: 0, seconds: 0, minutes: 0, weeks: [], stations: [] };
         cards.push({
           type: 'circuit',
+          showEmpty: true,
           circuit: {
             sessions: circuit.sessions || 0,
             seconds: circuit.seconds || 0,
@@ -1483,6 +1480,7 @@
         var cardio = model.cardio || { sessions: 0, seconds: 0, minutes: 0, weeks: [], pace: [], levels: [], rpe: { rows: [] } };
         cards.push({
           type: 'cardio',
+          showEmpty: true,
           cardio: {
             sessions: cardio.sessions || 0,
             seconds: cardio.seconds || 0,
@@ -1540,7 +1538,7 @@
       if (!card || !CARD_LABEL[card.type]) return '';
       var opts = {};
       if (card.type === 'workouts' && card.scheduleNote) opts.scheduleNote = true;
-      if (card.type === 'cardio' || card.type === 'circuit') opts.showEmpty = true;
+      if ((card.type === 'cardio' || card.type === 'circuit') && card.showEmpty) opts.showEmpty = true;
       return cardSection(card.type, snapshotModel(card), opts);
     }).join('');
     return '<p class="db-stamp" id="dashboard-stamp">' + esc(stampText(snap)) + '</p>' +

@@ -15,7 +15,7 @@
     if (dash && typeof dash.cardsFor === 'function') list = dash.cardsFor(membership);
     else if (dash && Array.isArray(dash.CARDS) && dash.CARDS.length) list = dash.CARDS.slice();
     else list = ['plan', 'workouts', 'volume', 'strength', 'records', 'calendar', 'holds', 'circuit', 'cardio'];
-    if (membership === 'trainer') return withoutCircuit(list);
+    if (membership !== 'master_trainer') return withoutCircuit(list);
     return list;
   }
   function standard(membership) {
