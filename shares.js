@@ -23,7 +23,7 @@
     var list;
     if (dash && typeof dash.standardFor === 'function') list = dash.standardFor(membership);
     else if (dash && Array.isArray(dash.STANDARD) && dash.STANDARD.length) list = dash.STANDARD.slice();
-    else list = ['plan', 'workouts', 'volume', 'strength', 'calendar', 'holds'];
+    else list = ['plan', 'workouts', 'volume', 'calendar'];
     if (membership === 'trainer') return withoutCircuit(list);
     return list;
   }

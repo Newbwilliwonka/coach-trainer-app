@@ -15,9 +15,9 @@ const dashSrc = fs.readFileSync(path.join(__dirname, '../dashboard.js'), 'utf8')
 const shareSrc = fs.readFileSync(path.join(__dirname, '../shares.js'), 'utf8');
 const sql = fs.readFileSync(path.join(__dirname, '../supabase/migrations/20261116150000_shared_dashboards.sql'), 'utf8');
 
-assert.deepStrictEqual(S.standard(), ['plan', 'workouts', 'volume', 'strength', 'calendar', 'holds']);
-assert.deepStrictEqual(S.standard('trainer'), ['plan', 'workouts', 'volume', 'strength', 'calendar', 'holds']);
-assert.deepStrictEqual(S.standard('master_trainer'), ['plan', 'workouts', 'volume', 'strength', 'calendar', 'holds']);
+assert.deepStrictEqual(S.standard(), ['plan', 'workouts', 'volume', 'calendar']);
+assert.deepStrictEqual(S.standard('trainer'), ['plan', 'workouts', 'volume', 'calendar']);
+assert.deepStrictEqual(S.standard('master_trainer'), ['plan', 'workouts', 'volume', 'calendar']);
 assert.deepStrictEqual(S.orderOf(['pass', 'plan', 'plan', 'nope', 'holds']), ['plan', 'holds']);
 assert.deepStrictEqual(S.orderOf(['plan', 'circuit', 'cardio'], 'trainer'), ['plan', 'cardio']);
 assert.deepStrictEqual(S.orderOf(['plan', 'circuit', 'cardio'], 'master_trainer'), ['plan', 'circuit', 'cardio']);
@@ -26,7 +26,7 @@ assert.deepStrictEqual(S.addCard(['plan'], 'circuit', 'master_trainer'), ['plan'
 assert.deepStrictEqual(S.addCard(['plan'], 'cardio', 'trainer'), ['plan', 'cardio']);
 assert.deepStrictEqual(S.orderOf(['records', 'stopwatch', 'pass', 'nope']), ['records']);
 assert.deepStrictEqual(S.addCard(S.standard(), 'pass'), S.standard());
-assert.deepStrictEqual(S.addCard(S.standard().concat(['records']), 'records').length, 7);
+assert.deepStrictEqual(S.addCard(S.standard().concat(['records']), 'records').length, 5);
 assert.deepStrictEqual(S.removeCard(['plan', 'records', 'holds'], 'records'), ['plan', 'holds']);
 assert.deepStrictEqual(S.moveCard(['plan', 'volume', 'records'], 'volume', -1), ['volume', 'plan', 'records']);
 assert.deepStrictEqual(S.moveCard(['plan'], 'plan', -1), ['plan']);
@@ -55,13 +55,12 @@ const keptOrder = D.freeze(live, ['records', 'stopwatch', 'pass'], { asOf: '2026
 live.plan.pct = 1;
 live.plan.rating = { label: 'Changed', color: '#000000' };
 live.pass.pct = 1;
-assert.strictEqual(frozen.cards.length, 6);
+assert.strictEqual(frozen.cards.length, 4);
 assert.strictEqual(frozen.cards[0].plan.pct, 65);
 assert.strictEqual(frozen.cards[0].plan.rating.label, 'Keep trying');
-assert.strictEqual(frozen.cards[5].type, 'holds');
-assert.ok(!frozen.cards.some(function (card) { return card.type === 'cardio' || card.type === 'circuit'; }));
+assert.strictEqual(frozen.cards[3].type, 'calendar');
+assert.ok(!frozen.cards.some(function (card) { return card.type === 'cardio' || card.type === 'circuit' || card.type === 'strength' || card.type === 'holds'; }));
 assert.strictEqual(frozen.cards[2].type, 'volume');
-assert.strictEqual(frozen.cards[3].type, 'strength');
 assert.ok(!frozen.cards.some(function (card) { return card.type === 'records' || card.type === 'stopwatch'; }));
 assert.strictEqual(keptOrder.cards.length, 1);
 assert.strictEqual(keptOrder.cards[0].type, 'records');
@@ -121,6 +120,8 @@ const trainerEditor = D.editorHtml(live, S.standard('trainer'), { membership: 't
 assert.ok(trainerEditor.indexOf('id="dashboard-cardio"') < 0);
 assert.ok(trainerEditor.indexOf('id="dashboard-circuit"') < 0);
 const trainerEditing = D.editorHtml(live, S.standard('trainer'), { editing: true, membership: 'trainer' });
+assert.ok(trainerEditing.indexOf('data-card-add="strength"') >= 0);
+assert.ok(trainerEditing.indexOf('data-card-add="holds"') >= 0);
 assert.ok(trainerEditing.indexOf('data-card-add="records"') >= 0);
 assert.ok(trainerEditing.indexOf('data-card-add="cardio"') >= 0);
 assert.ok(trainerEditing.indexOf('data-card-add="circuit"') < 0);
@@ -130,6 +131,8 @@ const masterEditor = D.editorHtml(live, S.standard('master_trainer'), { membersh
 assert.ok(masterEditor.indexOf('id="dashboard-cardio"') < 0);
 assert.ok(masterEditor.indexOf('id="dashboard-circuit"') < 0);
 const masterEditing = D.editorHtml(live, S.standard('master_trainer'), { editing: true, membership: 'master_trainer' });
+assert.ok(masterEditing.indexOf('data-card-add="strength"') >= 0);
+assert.ok(masterEditing.indexOf('data-card-add="holds"') >= 0);
 assert.ok(masterEditing.indexOf('data-card-add="records"') >= 0);
 assert.ok(masterEditing.indexOf('data-card-add="circuit"') >= 0);
 assert.ok(masterEditing.indexOf('data-card-add="cardio"') >= 0);
@@ -147,8 +150,8 @@ assert.ok(masterFrozen.cards.some(function (card) { return card.type === 'cardio
 const masterSnap = D.snapshotHtml(masterFrozen);
 assert.ok(masterSnap.indexOf('No cardio workouts yet.') >= 0);
 assert.ok(masterSnap.indexOf('No group circuits yet.') >= 0);
-assert.ok(/data-card-down="holds"[^>]*disabled/.test(editing));
-assert.ok(!/data-card-down="calendar"[^>]*disabled/.test(editing));
+assert.ok(/data-card-down="calendar"[^>]*disabled/.test(editing));
+assert.ok(!/data-card-up="calendar"[^>]*disabled/.test(editing));
 assert.ok(!/data-card-up="volume"[^>]*disabled/.test(editing));
 assert.ok(editing.indexOf('data-card-add="records"') >= 0);
 assert.ok(editing.indexOf('data-card-add="stopwatch"') < 0);

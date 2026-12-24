@@ -231,7 +231,9 @@ assert.ok(emptyHtml.indexOf('Example data') < 0);
 const page = D.html(rest);
 assert.ok(page.indexOf('pass rate') < 0);
 assert.ok(page.indexOf('id="dashboard-pass"') < 0);
-assert.ok(page.indexOf('No holds yet.') >= 0);
+assert.ok(page.indexOf('No holds yet.') < 0);
+assert.ok(page.indexOf('id="dashboard-holds"') < 0);
+assert.ok(page.indexOf('id="dashboard-strength"') < 0);
 assert.ok(page.indexOf('No times yet.') < 0);
 assert.ok(page.indexOf('Recent personal records') < 0);
 assert.ok(page.indexOf('id="dashboard-stopwatch"') < 0);
@@ -240,7 +242,7 @@ assert.ok(page.indexOf('Example data') < 0);
 assert.ok(page.indexOf('<button') < 0);
 assert.ok(page.indexOf('<input') < 0);
 assert.ok(page.indexOf('id="dashboard-sheet"') >= 0);
-var order = ['Hit the plan', 'Workouts and streak', 'Total volume', 'Strength and Capacity', 'Consistency · November 2026', 'Static holds'].map(function (label) {
+var order = ['Hit the plan', 'Workouts and streak', 'Total volume', 'Consistency · November 2026'].map(function (label) {
   return page.indexOf(label);
 });
 assert.ok(order.every(function (at) { return at >= 0; }));
@@ -421,7 +423,7 @@ assert.deepStrictEqual(movers.strength.reps.map(function (row) { return [row.nam
 ]);
 assert.strictEqual(movers.strength.reps[0].rating.color, '#0F766E');
 assert.ok(!movers.strength.reps.some(function (row) { return row.name === 'Back squat' || row.name === 'Flat bench' || row.name === 'Deadlift'; }));
-const moveHtml = D.html(movers);
+const moveHtml = D.editorHtml(movers, ['strength'], { self: true, membership: 'trainer' });
 assert.strictEqual((moveHtml.match(/class="db-gain"/g) || []).length, 8, 'each gain is its own line');
 assert.deepStrictEqual(fillWidths(moveHtml), ['100', '100', '100', '100', '100', '100', '100', '100'], '10% fills the bar, and a gain past 10% stays full');
 assert.ok(moveHtml.indexOf('width:50%') < 0);
@@ -439,7 +441,7 @@ const quietGains = model([
   reps({ sessionId: 'flat-new', localDate: '2026-11-02', libraryExerciseId: 'flat', actualWeightKg: 20, actualReps: 5 }),
   reps({ sessionId: 'under', localDate: '2026-11-03', libraryExerciseId: 'under', exerciseName: 'Under', actualWeightKg: 18, actualReps: 4 })
 ], [session('flat', '2026-11-02'), session('under', '2026-11-03')]);
-const quietHtml = D.html(quietGains);
+const quietHtml = D.editorHtml(quietGains, ['strength'], { self: true, membership: 'trainer' });
 assert.ok(quietHtml.indexOf('id="dashboard-strength-weight-empty"') >= 0);
 assert.ok(quietHtml.indexOf('id="dashboard-strength-reps-empty"') >= 0);
 assert.strictEqual((quietHtml.match(/No recent gains/g) || []).length, 2);
@@ -502,7 +504,7 @@ const staleOnly = model([
   windowGain('stale', 'Stale press', -91, 180),
   windowGain('future-only', 'Future only', 1, 200)
 ], [session('stale', dayShift(NOW, -91))]);
-const staleHtml = D.html(staleOnly);
+const staleHtml = D.editorHtml(staleOnly, ['strength'], { self: true, membership: 'trainer' });
 assert.deepStrictEqual(staleOnly.strength, { weight: [], reps: [] });
 assert.strictEqual((staleHtml.match(/No recent gains/g) || []).length, 2);
 assert.ok(staleHtml.indexOf('id="dashboard-strength-weight-empty">No recent gains</p>') >= 0);
@@ -548,7 +550,7 @@ assert.strictEqual(onePct.strength.weight[0].detail, '+1 kg');
 assert.strictEqual(onePct.strength.weight[0].rating.label, 'Good');
 assert.strictEqual(onePct.strength.reps[0].detail, '+1 rep');
 assert.strictEqual(onePct.strength.reps[0].rating.label, 'Good');
-assert.deepStrictEqual(fillWidths(D.html(onePct)), ['10', '10'], '1% is one tenth of the bar');
+assert.deepStrictEqual(fillWidths(D.editorHtml(onePct, ['strength'], { self: true, membership: 'trainer' })), ['10', '10'], '1% is one tenth of the bar');
 const fivePct = model([
   reps({
     sessionId: 'e-new', localDate: '2026-11-01', libraryExerciseId: 'e', exerciseName: 'Excellent lift',
@@ -559,7 +561,7 @@ assert.strictEqual(fivePct.strength.weight[0].pct, 5);
 assert.strictEqual(fivePct.strength.weight[0].detail, '+10 kg');
 assert.strictEqual(fivePct.strength.weight[0].rating.label, 'Excellent');
 assert.strictEqual(fivePct.strength.reps[0].rating.label, 'Excellent');
-assert.deepStrictEqual(fillWidths(D.html(fivePct)), ['50', '50'], '5% is half the bar');
+assert.deepStrictEqual(fillWidths(D.editorHtml(fivePct, ['strength'], { self: true, membership: 'trainer' })), ['50', '50'], '5% is half the bar');
 const ownKey = model([
   reps({
     sessionId: 'p-new', localDate: '2026-11-01', personalExerciseId: 'pex', exerciseName: 'My row',
@@ -603,7 +605,7 @@ const editorHtml = D.editorHtml({ strength: stored.cards[0].strength, workouts: 
 assert.deepStrictEqual(fillWidths(editorHtml), ['50', '100', '100']);
 assert.ok(editorHtml.indexOf('>15% · Alien<') >= 0);
 
-assert.deepStrictEqual(D.STANDARD, ['plan', 'workouts', 'volume', 'strength', 'calendar', 'holds', 'circuit', 'cardio']);
+assert.deepStrictEqual(D.STANDARD, ['plan', 'workouts', 'volume', 'calendar']);
 assert.deepStrictEqual(D.CARDS, ['plan', 'workouts', 'volume', 'strength', 'records', 'calendar', 'holds', 'circuit', 'cardio']);
 assert.strictEqual(D.CARDS.length, 9);
 assert.strictEqual(D.CARD_LABEL.circuit, 'Circuit');
@@ -661,11 +663,13 @@ assert.ok(!bests.holds.some(function (row) { return row.name === 'Skipped hold' 
 assert.ok(!bests.stopwatch.some(function (row) { return row.name === 'Skipped sprint' || row.name === 'Zero sprint' || row.value === '00:05.00'; }));
 const bestsHtml = D.html(bests);
 assert.ok(bestsHtml.indexOf('No holds yet.') < 0);
+assert.ok(bestsHtml.indexOf('id="dashboard-holds"') < 0);
 assert.ok(bestsHtml.indexOf('No times yet.') < 0);
 assert.ok(bestsHtml.indexOf('id="dashboard-stopwatch"') < 0);
 assert.ok(bestsHtml.indexOf('id="dashboard-records"') < 0);
-assert.ok(bestsHtml.indexOf('id="dashboard-calendar"') < bestsHtml.indexOf('id="dashboard-holds"'));
+assert.ok(bestsHtml.indexOf('id="dashboard-calendar"') >= 0);
 assert.ok(bestsHtml.indexOf('pass rate') < 0);
+assert.ok(D.editorHtml(bests, ['holds'], { self: true, membership: 'trainer' }).indexOf('Plank') >= 0);
 const pickedTimes = D.editorHtml(bests, ['holds', 'stopwatch', 'records', 'pass'], { self: true });
 assert.ok(pickedTimes.indexOf('id="dashboard-holds"') >= 0);
 assert.ok(pickedTimes.indexOf('id="dashboard-records"') >= 0);
@@ -674,7 +678,8 @@ assert.ok(pickedTimes.indexOf('id="dashboard-pass"') < 0);
 const quietTimes = model([set()], [session('s1', '2026-11-10')]);
 assert.deepStrictEqual(quietTimes.holds, []);
 assert.deepStrictEqual(quietTimes.stopwatch, []);
-assert.strictEqual((D.html(quietTimes).match(/No holds yet\./g) || []).length, 1);
+assert.strictEqual((D.html(quietTimes).match(/No holds yet\./g) || []).length, 0);
+assert.strictEqual((D.editorHtml(quietTimes, ['holds'], { self: true, membership: 'trainer' }).match(/No holds yet\./g) || []).length, 1);
 assert.strictEqual((D.html(quietTimes).match(/No times yet\./g) || []).length, 0);
 assert.strictEqual(D.editorHtml(quietTimes, ['stopwatch', 'pass'], { self: true }).indexOf('id="dashboard-stopwatch"'), -1);
 assert.strictEqual(D.editorHtml(quietTimes, ['stopwatch', 'pass'], { self: true }).indexOf('id="dashboard-pass"'), -1);
@@ -933,11 +938,10 @@ assert.deepStrictEqual(sharedLegacy.holds.map(function (row) { return [row.name,
   ['Handstand', '0:33']
 ]);
 
-assert.deepStrictEqual(D.standardFor('trainer'), ['plan', 'workouts', 'volume', 'strength', 'calendar', 'holds']);
-assert.deepStrictEqual(D.standardFor('master_trainer'), ['plan', 'workouts', 'volume', 'strength', 'calendar', 'holds']);
-assert.deepStrictEqual(D.cardsFor('trainer'), ['plan', 'workouts', 'volume', 'strength', 'records', 'calendar', 'holds', 'cardio']);
-assert.ok(D.cardsFor('master_trainer').indexOf('circuit') >= 0);
-assert.ok(D.cardsFor('master_trainer').indexOf('cardio') >= 0);
+assert.deepStrictEqual(D.standardFor('trainer'), ['plan', 'workouts', 'volume', 'calendar']);
+assert.deepStrictEqual(D.standardFor('master_trainer'), ['plan', 'workouts', 'volume', 'calendar']);
+assert.deepStrictEqual(D.cardsFor('trainer'), ['plan', 'workouts', 'volume', 'calendar', 'strength', 'holds', 'records', 'cardio']);
+assert.deepStrictEqual(D.cardsFor('master_trainer'), ['plan', 'workouts', 'volume', 'calendar', 'strength', 'holds', 'records', 'cardio', 'circuit']);
 assert.ok(D.html(quietTimes).indexOf('id="dashboard-cardio"') < 0);
 assert.ok(D.html(quietTimes).indexOf('No cardio workouts yet.') < 0);
 assert.ok(D.html(quietTimes).indexOf('id="dashboard-circuit"') < 0);
@@ -946,12 +950,18 @@ assert.ok(D.html(quietTimes).indexOf('No group circuits yet.') < 0);
 const trainerDefault = D.editorHtml(quietTimes, D.standardFor('trainer'), { self: true, membership: 'trainer' });
 assert.ok(trainerDefault.indexOf('id="dashboard-cardio"') < 0);
 assert.ok(trainerDefault.indexOf('id="dashboard-circuit"') < 0);
+assert.ok(trainerDefault.indexOf('id="dashboard-strength"') < 0);
+assert.ok(trainerDefault.indexOf('id="dashboard-holds"') < 0);
 const trainerEdit = D.editorHtml(quietTimes, D.standardFor('trainer'), { self: true, editing: true, membership: 'trainer' });
+assert.ok(trainerEdit.indexOf('data-card-add="strength"') >= 0);
+assert.ok(trainerEdit.indexOf('data-card-add="holds"') >= 0);
 assert.ok(trainerEdit.indexOf('data-card-add="records"') >= 0);
 assert.ok(trainerEdit.indexOf('data-card-add="cardio"') >= 0);
 assert.ok(trainerEdit.indexOf('data-card-add="circuit"') < 0);
 assert.ok(trainerEdit.indexOf('>Circuit<') < 0);
-assert.ok(/data-card-down="holds"[^>]*disabled/.test(trainerEdit));
+assert.ok(/data-card-down="calendar"[^>]*disabled/.test(trainerEdit));
+const trainerHolds = D.editorHtml(quietTimes, D.standardFor('trainer').concat(['holds']), { self: true, membership: 'trainer' });
+assert.ok(trainerHolds.indexOf('No holds yet.') >= 0);
 const trainerCardio = D.editorHtml(quietTimes, D.standardFor('trainer').concat(['cardio']), { self: true, editing: true, membership: 'trainer' });
 assert.ok(trainerCardio.indexOf('id="dashboard-cardio-empty"') >= 0);
 assert.ok(trainerCardio.indexOf('No cardio workouts yet.') >= 0);
@@ -964,7 +974,11 @@ assert.ok(trainerSavedCircuit.indexOf('id="dashboard-cardio"') >= 0);
 const masterDefault = D.editorHtml(quietTimes, D.standardFor('master_trainer'), { self: true, membership: 'master_trainer' });
 assert.ok(masterDefault.indexOf('id="dashboard-cardio"') < 0);
 assert.ok(masterDefault.indexOf('id="dashboard-circuit"') < 0);
+assert.ok(masterDefault.indexOf('id="dashboard-strength"') < 0);
+assert.ok(masterDefault.indexOf('id="dashboard-holds"') < 0);
 const masterEdit = D.editorHtml(quietTimes, D.standardFor('master_trainer'), { self: true, editing: true, membership: 'master_trainer' });
+assert.ok(masterEdit.indexOf('data-card-add="strength"') >= 0);
+assert.ok(masterEdit.indexOf('data-card-add="holds"') >= 0);
 assert.ok(masterEdit.indexOf('data-card-add="records"') >= 0);
 assert.ok(masterEdit.indexOf('data-card-add="cardio"') >= 0);
 assert.ok(masterEdit.indexOf('data-card-add="circuit"') >= 0);
@@ -995,9 +1009,8 @@ const filledCardio = D.build({
   now: NOW
 });
 assert.ok(filledCardio.cardio && filledCardio.cardio.sessions > 0);
-assert.ok(D.html(filledCardio).indexOf('id="dashboard-cardio"') >= 0);
-assert.ok(D.html(filledCardio).indexOf('No cardio workouts yet.') < 0);
-assert.ok(D.html(filledCardio).indexOf('Weeks 1–8') >= 0);
+assert.ok(D.html(filledCardio).indexOf('id="dashboard-cardio"') < 0);
+assert.ok(D.editorHtml(filledCardio, ['cardio'], { self: true, membership: 'trainer' }).indexOf('Weeks 1–8') >= 0);
 const filledTrainer = D.editorHtml(filledCardio, ['cardio'], { self: true, membership: 'trainer' });
 assert.ok(filledTrainer.indexOf('Weeks 1–8') >= 0);
 assert.ok(filledTrainer.indexOf('No cardio workouts yet.') < 0);
@@ -1016,8 +1029,8 @@ const filledCircuit = D.build({
   }]
 });
 assert.ok(filledCircuit.circuit && filledCircuit.circuit.sessions > 0);
-assert.ok(D.html(filledCircuit).indexOf('id="dashboard-circuit"') >= 0);
-assert.ok(D.html(filledCircuit).indexOf('No group circuits yet.') < 0);
+assert.ok(D.html(filledCircuit).indexOf('id="dashboard-circuit"') < 0);
+assert.ok(D.editorHtml(filledCircuit, ['circuit'], { self: true, membership: 'master_trainer' }).indexOf('id="dashboard-circuit"') >= 0);
 assert.ok(D.editorHtml(filledCircuit, ['circuit'], { self: true, membership: 'trainer' }).indexOf('id="dashboard-circuit"') < 0);
 assert.ok(D.editorHtml(filledCircuit, ['circuit'], { self: true, membership: 'master_trainer' }).indexOf('id="dashboard-circuit"') >= 0);
 

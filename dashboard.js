@@ -2,9 +2,10 @@
    Browser: window.WBDashboard. Node: require.
    Numbers come from the signed-in person's saved sessions and sets.
    The standard set, and what Reset restores, is Hit the plan, Workouts
-   and streak, Total volume, Strength and Capacity, Consistency, and Static
-   holds. Trainers and Master Trainers can add Cardio. Master Trainers can
-   also add Circuit. Stopwatch and pass-rate cards are not offered.
+   and streak, Total volume, and Consistency. Trainers and Master Trainers
+   can add Strength and Capacity, Static holds, Recent personal records,
+   and Cardio. Master Trainers can also add Circuit.
+   Stopwatch and pass-rate cards are not offered.
    A saved layout or a frozen share that still names them is shown without those cards. */
 (function (root) {
   'use strict';
@@ -1301,17 +1302,18 @@
     circuit: 'Circuit',
     cardio: 'Cardio'
   };
-  var STANDARD = ['plan', 'workouts', 'volume', 'strength', 'calendar', 'holds', 'circuit', 'cardio'];
+  var STANDARD = ['plan', 'workouts', 'volume', 'calendar'];
   var CARD_ALL = ['plan', 'workouts', 'volume', 'strength', 'records', 'calendar', 'holds', 'circuit', 'cardio'];
   function withoutCircuit(list) {
     return (list || []).filter(function (id) { return id !== 'circuit'; });
   }
   function cardsFor(membership) {
-    if (membership === 'trainer') return withoutCircuit(CARD_ALL);
+    if (membership === 'trainer') return STANDARD.concat(['strength', 'holds', 'records', 'cardio']);
+    if (membership === 'master_trainer') return STANDARD.concat(['strength', 'holds', 'records', 'cardio', 'circuit']);
     return CARD_ALL.slice();
   }
   function standardFor(membership) {
-    return ['plan', 'workouts', 'volume', 'strength', 'calendar', 'holds'];
+    return STANDARD.slice();
   }
   function keptOrder(order, membership) {
     var allow = membership ? cardsFor(membership) : CARD_ALL;

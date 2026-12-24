@@ -221,8 +221,9 @@ function queueLabels(w) {
     now: now
   });
   assert.ok(model && model.cardio && model.cardio.minutes >= 0, JSON.stringify(model && model.cardio));
-  const html = D.html(model);
+  const html = D.editorHtml(model, ['cardio'], { self: true, membership: 'trainer' });
   assert.ok(html.indexOf('id="dashboard-cardio"') >= 0, html.slice(0, 200));
+  assert.ok(D.html(model).indexOf('id="dashboard-cardio"') < 0);
 })();
 
 const pp = require('puppeteer-core');

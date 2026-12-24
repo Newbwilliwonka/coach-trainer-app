@@ -235,9 +235,7 @@ async function openPage(browser, membership, payload) {
     'Hit the plan',
     'Workouts and streak',
     'Total volume',
-    'Strength and Capacity',
-    'Consistency · November 2026',
-    'Static holds'
+    'Consistency · November 2026'
   ]);
   assert.ok(filled.ringLabel.indexOf('65 percent') >= 0);
   assert.ok(filled.ringLabel.indexOf('Keep trying') >= 0);
@@ -247,15 +245,14 @@ async function openPage(browser, membership, payload) {
   assert.strictEqual(filled.sheetZ, '1');
   assert.strictEqual(filled.sheetBlur, 'none');
   assert.strictEqual(filled.pass, false);
-  const holdCard = await enthusiast.$eval('#dashboard-holds', function (el) { return el.innerText; });
+  assert.strictEqual(await enthusiast.$('#dashboard-holds'), null);
+  assert.strictEqual(await enthusiast.$('#dashboard-strength'), null);
+  assert.strictEqual(await enthusiast.$('#dashboard-cardio'), null);
+  assert.strictEqual(await enthusiast.$('#dashboard-circuit'), null);
   assert.strictEqual(await enthusiast.$('#dashboard-stopwatch'), null);
   assert.strictEqual(await enthusiast.$('#dashboard-records'), null);
   assert.strictEqual(await enthusiast.$('#dashboard-pass'), null);
-  assert.ok(holdCard.indexOf('Plank') >= 0 && holdCard.indexOf('1:15') >= 0 && holdCard.indexOf('Nov 5') >= 0, holdCard);
-  assert.ok(holdCard.indexOf('0:45') < 0, holdCard);
-  await enthusiast.$eval('#dashboard-holds', function (el) { el.scrollIntoView({ block: 'center' }); });
-  await (await enthusiast.$('#dashboard-holds')).screenshot({ path: path.join(OUT, 'static-holds-card.png'), type: 'png' });
-  assert.ok(fs.statSync(path.join(OUT, 'static-holds-card.png')).size > 1000);
+  assert.strictEqual(await enthusiast.$('#dash-edit'), null);
   assert.strictEqual(filled.example, false);
   assert.strictEqual(filled.buttons, 0);
   assert.strictEqual(filled.badgeHidden, true);
@@ -429,21 +426,10 @@ async function openPage(browser, membership, payload) {
     programDrops: { 'pg-19': { at: Date.parse('2026-11-15T12:00:00Z'), ownerId: 'test-enthusiast' } }
   });
   await phone.goto(URL + '#/tracking/dashboard', { waitUntil: 'domcontentloaded' });
-  await phone.waitForSelector('#dashboard-strength');
   await phone.waitForSelector('#dashboard-goal');
+  assert.strictEqual(await phone.$('#dashboard-strength'), null);
   const shown = await phone.evaluate(function () {
     var sheet = getComputedStyle(document.getElementById('dashboard-sheet'));
-    var bars = Array.prototype.map.call(document.querySelectorAll('#dashboard-strength .db-gain'), function (el) {
-      var fill = el.querySelector('.db-gain-fill');
-      return {
-        name: el.querySelector('.name').textContent,
-        rating: el.getAttribute('data-rating'),
-        text: el.querySelector('.db-gain-pct').textContent,
-        color: getComputedStyle(el.querySelector('.db-gain-pct')).color,
-        width: fill.style.width,
-        ratio: fill.getBoundingClientRect().width / el.querySelector('.db-gain-track').getBoundingClientRect().width
-      };
-    });
     return {
       goal: document.getElementById('dashboard-goal').textContent,
       segments: document.querySelectorAll('#dashboard-goal-bars .db-bar').length,
@@ -451,7 +437,8 @@ async function openPage(browser, membership, payload) {
       sheetBg: sheet.backgroundColor,
       share: !!document.getElementById('dash-share'),
       add: !!document.getElementById('dash-add'),
-      bars: bars
+      strength: !!document.getElementById('dashboard-strength'),
+      holds: !!document.getElementById('dashboard-holds')
     };
   });
   assert.strictEqual(shown.goal, "This week's goal: 3 workouts");
@@ -465,24 +452,9 @@ async function openPage(browser, membership, payload) {
   assert.strictEqual(shown.sheetBg, 'rgba(0, 0, 0, 0)');
   assert.strictEqual(shown.share, false);
   assert.strictEqual(shown.add, false);
-  assert.deepStrictEqual(shown.bars.map(function (row) { return row.name + ' ' + row.rating; }), [
-    'Back squat Elite',
-    'Front squat Elite',
-    'Push-up Good'
-  ]);
-  assert.deepStrictEqual(shown.bars.map(function (row) { return row.width; }), ['100%', '100%', '10%']);
-  assert.ok(shown.bars[0].ratio > 0.96 && shown.bars[1].ratio > 0.96, 'a 10% gain fills the track');
-  assert.ok(shown.bars[2].ratio > 0.08 && shown.bars[2].ratio < 0.14, 'a 1% gain is about one tenth of the track');
-  assert.strictEqual(shown.bars[0].color, shown.bars[1].color);
-  assert.notStrictEqual(shown.bars[0].color, shown.bars[2].color);
-  const strengthText = await phone.$eval('#dashboard-strength', function (el) { return el.innerText; });
-  assert.ok(strengthText.indexOf('+20 lb') >= 0);
-  assert.ok(strengthText.indexOf('+10 kg') >= 0);
-  assert.ok(strengthText.indexOf('+1 rep') >= 0);
-  assert.ok(strengthText.indexOf('10%') >= 0);
-  const strengthCard = await phone.$('#dashboard-strength');
-  await strengthCard.screenshot({ path: path.join(OUT, 'strength-capacity-two-gains.png') });
-  await shot(phone, 'dashboard-phone-strength.png', true);
+  assert.strictEqual(shown.strength, false);
+  assert.strictEqual(shown.holds, false);
+  await shot(phone, 'dashboard-phone-goal.png', true);
   assert.deepStrictEqual(phone.__errors, []);
   await phone.close();
 
@@ -501,10 +473,14 @@ async function openPage(browser, membership, payload) {
   assert.strictEqual(await self.$('#dashboard-pass'), null);
   assert.strictEqual(await self.$('#dashboard-cardio'), null);
   assert.strictEqual(await self.$('#dashboard-circuit'), null);
+  assert.strictEqual(await self.$('#dashboard-strength'), null);
+  assert.strictEqual(await self.$('#dashboard-holds'), null);
   await self.click('#dash-edit');
   await self.waitForSelector('[data-card-add="records"]');
   assert.strictEqual(await self.$eval('[data-card-up="plan"]', function (el) { return el.disabled; }), true);
-  assert.strictEqual(await self.$eval('[data-card-down="holds"]', function (el) { return el.disabled; }), true);
+  assert.strictEqual(await self.$eval('[data-card-down="calendar"]', function (el) { return el.disabled; }), true);
+  assert.strictEqual(await self.$eval('[data-card-add="strength"]', function (el) { return el.textContent; }), 'Strength and Capacity');
+  assert.strictEqual(await self.$eval('[data-card-add="holds"]', function (el) { return el.textContent; }), 'Static holds');
   assert.strictEqual(await self.$eval('[data-card-add="records"]', function (el) { return el.textContent; }), 'Recent personal records');
   assert.strictEqual(await self.$eval('[data-card-add="cardio"]', function (el) { return el.textContent; }), 'Cardio');
   assert.strictEqual(await self.$('[data-card-add="stopwatch"]'), null);
@@ -518,13 +494,14 @@ async function openPage(browser, membership, payload) {
   await self.waitForSelector('[data-card-add="cardio"]');
   await self.click('[data-card-add="cardio"]');
   await self.waitForSelector('#dashboard-cardio-empty');
+  await self.click('[data-card-add="holds"]');
+  await self.waitForSelector('#dashboard-holds');
   await self.click('[data-card-remove="holds"]');
   await self.waitForSelector('[data-card-add="holds"]');
-  assert.strictEqual(await self.$eval('[data-card-add="holds"]', function (el) { return el.textContent; }), 'Static holds');
   await self.click('[data-card-add="holds"]');
   await self.click('[data-card-add="records"]');
   await self.waitForSelector('#dashboard-records');
-  assert.strictEqual(await self.$('#dash-add'), null);
+  assert.ok(await self.$('#dash-add'));
   assert.ok(await self.$('#dash-save'));
   await self.click('[data-card-remove="records"]');
   await self.waitForFunction(function () {
@@ -585,7 +562,9 @@ async function openPage(browser, membership, payload) {
       !document.getElementById('dashboard-records') &&
       !document.getElementById('dashboard-stopwatch') &&
       !document.getElementById('dashboard-pass') &&
-      !!document.getElementById('dashboard-holds') &&
+      !document.getElementById('dashboard-holds') &&
+      !document.getElementById('dashboard-strength') &&
+      !!document.getElementById('dashboard-calendar') &&
       !!document.getElementById('dashboard-volume');
   });
   assert.strictEqual(await self.evaluate(function () { return window.__layoutState.cards; }), null);
@@ -596,9 +575,7 @@ async function openPage(browser, membership, payload) {
     'Hit the plan',
     'Workouts and streak',
     'Total volume',
-    'Strength and Capacity',
-    'Consistency · November 2026',
-    'Static holds'
+    'Consistency · November 2026'
   ]);
   assert.strictEqual(await self.$('#dashboard-cardio'), null);
   assert.deepStrictEqual(self.__errors, []);
@@ -609,8 +586,12 @@ async function openPage(browser, membership, payload) {
   await master.waitForSelector('#dash-reset');
   assert.strictEqual(await master.$('#dashboard-cardio'), null);
   assert.strictEqual(await master.$('#dashboard-circuit'), null);
+  assert.strictEqual(await master.$('#dashboard-strength'), null);
+  assert.strictEqual(await master.$('#dashboard-holds'), null);
   await master.click('#dash-edit');
   await master.waitForSelector('[data-card-add="circuit"]');
+  assert.ok(await master.$('[data-card-add="strength"]'));
+  assert.ok(await master.$('[data-card-add="holds"]'));
   assert.ok(await master.$('[data-card-add="cardio"]'));
   assert.ok(await master.$('[data-card-add="records"]'));
   await master.click('[data-card-add="circuit"]');
@@ -636,9 +617,7 @@ async function openPage(browser, membership, payload) {
     'Hit the plan',
     'Workouts and streak',
     'Total volume',
-    'Strength and Capacity',
-    'Consistency · November 2026',
-    'Static holds'
+    'Consistency · November 2026'
   ]);
   assert.deepStrictEqual(master.__errors, []);
   await master.close();
@@ -668,11 +647,11 @@ async function openPage(browser, membership, payload) {
     window.__layoutFail = true;
   });
   await blocked.goto(URL + '#/tracking/dashboard', { waitUntil: 'domcontentloaded' });
-  await blocked.waitForSelector('#dashboard-holds');
+  await blocked.waitForSelector('#dashboard-calendar');
   assert.strictEqual(await blocked.$('#dashboard-records'), null);
   await blocked.click('#dash-edit');
-  await blocked.waitForSelector('[data-card-remove="holds"]');
-  await blocked.click('[data-card-remove="holds"]');
+  await blocked.waitForSelector('[data-card-remove="calendar"]');
+  await blocked.click('[data-card-remove="calendar"]');
   await blocked.click('#dash-save');
   await blocked.waitForFunction(function () {
     return document.getElementById('toast').textContent.indexOf('so this change was not saved') !== -1;
@@ -680,7 +659,7 @@ async function openPage(browser, membership, payload) {
   assert.deepStrictEqual(await blocked.evaluate(function () { return window.__layoutState.cards; }), ['volume', 'plan']);
   assert.strictEqual(await blocked.evaluate(function () { return window.__saveCount || 0; }), 0);
   await blocked.click('#dash-reset');
-  assert.strictEqual(await blocked.$('#dashboard-holds'), null);
+  assert.strictEqual(await blocked.$('#dashboard-calendar'), null);
   assert.notStrictEqual(await blocked.evaluate(function () { return window.__layoutReset; }), true);
   assert.deepStrictEqual(await blocked.evaluate(function () { return window.__layoutState.cards; }), ['volume', 'plan']);
   assert.deepStrictEqual(blocked.__errors, []);
@@ -690,10 +669,10 @@ async function openPage(browser, membership, payload) {
   await raced.goto(URL + '#/tracking/dashboard', { waitUntil: 'domcontentloaded' });
   await raced.waitForSelector('#dash-edit');
   await raced.click('#dash-edit');
-  await raced.waitForSelector('[data-card-remove="holds"]');
+  await raced.waitForSelector('[data-card-remove="calendar"]');
   await raced.evaluate(function () { window.__layoutHoldSave = true; });
-  await raced.click('[data-card-remove="holds"]');
-  await raced.waitForFunction(function () { return !document.getElementById('dashboard-holds') && !window.__saveCount; });
+  await raced.click('[data-card-remove="calendar"]');
+  await raced.waitForFunction(function () { return !document.getElementById('dashboard-calendar') && !window.__saveCount; });
   await raced.click('#dash-save');
   await raced.click('#tracking-tab-history');
   await raced.waitForSelector('#history-empty');
@@ -702,7 +681,7 @@ async function openPage(browser, membership, payload) {
   assert.strictEqual(await raced.evaluate(function () { return window.__saveCount || 0; }), 0);
   await raced.evaluate(function () { window.__layoutRelease(); window.__layoutHoldSave = false; });
   await raced.waitForFunction(function () {
-    return document.getElementById('dash-reset') && !document.getElementById('dashboard-holds') && window.__saveCount === 1;
+    return document.getElementById('dash-reset') && !document.getElementById('dashboard-calendar') && window.__saveCount === 1;
   });
   await raced.click('#dash-edit');
   await raced.waitForSelector('[data-card-remove="volume"]');
@@ -710,7 +689,7 @@ async function openPage(browser, membership, payload) {
   await raced.click('#dash-save');
   await raced.waitForFunction(function () {
     var cards = window.__layoutState && window.__layoutState.cards;
-    return cards && cards.indexOf('volume') < 0 && cards.indexOf('holds') < 0 && window.__saveCount === 2;
+    return cards && cards.indexOf('volume') < 0 && cards.indexOf('calendar') < 0 && window.__saveCount === 2;
   });
   assert.deepStrictEqual(raced.__errors, []);
   await raced.close();
@@ -747,7 +726,7 @@ async function openPage(browser, membership, payload) {
   assert.deepStrictEqual(switched.__errors, []);
   await switched.close();
 
-  const half = await openPage(browser, 'enthusiast', {
+  const half = await openPage(browser, 'trainer', {
     sessions: [tracked('bn-old', '2026-10-04', 8), tracked('bn-new', '2026-11-04', 8)],
     sets: [
       logged('bn-old', 'bn', 'Bench press', 'kg', 100, 8),
@@ -755,6 +734,9 @@ async function openPage(browser, membership, payload) {
     ],
     exercises: [],
     schedule: []
+  });
+  await half.evaluateOnNewDocument(function () {
+    window.__layoutState = { cards: ['plan', 'workouts', 'volume', 'calendar', 'strength'] };
   });
   await half.goto(URL + '#/tracking/dashboard', { waitUntil: 'domcontentloaded' });
   await half.waitForSelector('#dashboard-strength .db-gain-fill');
@@ -787,6 +769,9 @@ async function openPage(browser, membership, payload) {
     ],
     exercises: [],
     schedule: []
+  });
+  await trainerBars.evaluateOnNewDocument(function () {
+    window.__layoutState = { cards: ['plan', 'workouts', 'volume', 'calendar', 'strength'] };
   });
   await trainerBars.goto(URL + '#/tracking/dashboard', { waitUntil: 'domcontentloaded' });
   await trainerBars.waitForSelector('#dash-reset');

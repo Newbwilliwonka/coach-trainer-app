@@ -437,7 +437,7 @@ function fits(box) {
         if (!value) return;
         value.myHistory = function () { return Promise.resolve(window.__wbHistoryPayload); };
         value.mySchedule = function () { return Promise.resolve({ entries: [] }); };
-        value.myDashboardLayout = function () { return Promise.resolve({ cards: null }); };
+        value.myDashboardLayout = function () { return Promise.resolve({ cards: ['plan', 'workouts', 'volume', 'calendar', 'cardio'] }); };
         value.myShares = function () { return Promise.resolve({ shares: [] }); };
       }
     });

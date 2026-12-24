@@ -620,7 +620,7 @@ assert.deepStrictEqual(margins.rpe.rows.map(function (row) { return row.label; }
   '1 – 3 · easy', '4 – 6 · moderate', '7 – 8 · hard', '9 – 10 · max'
 ]);
 
-const sheet = D.html(D.build({ sets: margins ? [{
+const sheet = D.editorHtml(D.build({ sets: margins ? [{
   sessionId: 'margins',
   localDate: iso(new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1)),
   status: 'completed',
@@ -639,7 +639,7 @@ const sheet = D.html(D.build({ sets: margins ? [{
       { sec: 90 * 60, pace: 8.5, paceUnit: 'mph', level: 6, levelKind: 'incline', rpe: 9 }
     ]
   }
-}] : [], sessions: [{ id: 'margins', localDate: iso(new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1)), status: 'completed' }], now: now }));
+}] : [], sessions: [{ id: 'margins', localDate: iso(new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1)), status: 'completed' }], now: now }), ['cardio'], { self: true, membership: 'trainer' });
 assert.ok(sheet.indexOf('id="dashboard-cardio"') >= 0);
 assert.ok(sheet.indexOf('540 min') >= 0);
 assert.ok(sheet.indexOf('Weeks 1–8') >= 0);
@@ -665,7 +665,7 @@ const frozen = D.freeze(D.build({
   }],
   sessions: [{ id: 'margins', localDate: iso(new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1)), status: 'completed' }],
   now: now
-}), D.STANDARD, { asOf: '2026-11-16', trainerName: 'Coach Lee' });
+}), ['cardio'], { asOf: '2026-11-16', trainerName: 'Coach Lee', membership: 'trainer' });
 assert.ok(frozen.cards.some(function (card) { return card.type === 'cardio' && card.cardio.minutes === 10; }));
 const shared = D.snapshotHtml(frozen);
 assert.ok(shared.indexOf('id="dashboard-cardio"') >= 0);
