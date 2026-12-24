@@ -137,6 +137,9 @@
   // arrive as ?code= (PKCE), #access_token&type=recovery, or token_hash&type=recovery.
   var recoveryEvent = false;
   var arrival = readAuthArrival();
+  // Recovery token_hash stays in memory until Update password. Never persist it.
+  var heldRecoveryHash = '';
+  var recoveryTokenExchanged = false;
 
   function loadLib() {
     if (root.supabase && root.supabase.createClient) return Promise.resolve(root.supabase);
@@ -603,16 +606,24 @@
   // PKCE clients reject implicit hash tokens. A recovery link that still has
   // access_token/refresh_token, or a token_hash from the email template, is
   // exchanged here so routing cannot drop it first.
-  function establishRecovery() {
-    if (arrival.tokenHash && arrival.type === 'recovery') {
-      return db().then(function (c) {
-        return c.auth.verifyOtp({ type: 'recovery', token_hash: arrival.tokenHash });
-      }).then(function (res) {
-        if (res.error || !res.data || !res.data.session) return invalidRecovery();
-        recoveryEvent = true;
-        return { kind: 'recovery', session: res.data.session };
-      }, function () { return invalidRecovery(); });
+  function holdRecoveryToken() {
+    if (arrival.tokenHash && arrival.type === 'recovery' && !recoveryTokenExchanged) {
+      heldRecoveryHash = arrival.tokenHash;
+      return { kind: 'recovery-held', tokenHash: heldRecoveryHash };
     }
+    return null;
+  }
+  function recoveryHoldActive() {
+    return !!(heldRecoveryHash && !recoveryTokenExchanged);
+  }
+  function authFail(err, fallback) {
+    var out = err instanceof Error ? err : new Error((err && err.message) || fallback || 'Could not update the password.');
+    if (err && err.code && !out.code) out.code = err.code;
+    if (err && err.status && !out.status) out.status = err.status;
+    return out;
+  }
+  function establishRecovery() {
+    // token_hash recovery is held until submit. Do not verify it here.
     if (arrival.type === 'recovery' && looksLikeJwt(arrival.accessToken) && arrival.refreshToken) {
       return db().then(function (c) {
         return c.auth.setSession({ access_token: arrival.accessToken, refresh_token: arrival.refreshToken });
@@ -661,8 +672,13 @@
   }
   function classifyArrival(session) {
     if (arrivalKind() === 'confirm') return classifyConfirm(session);
+    // Use the captured token_hash, not liveParam after URL cleanup, so a
+    // signed-in device opening ?token_hash=&type=recovery is never treated as
+    // a recovery session for the account already on the phone.
+    var held = holdRecoveryToken();
+    if (held) return held;
     if (recoveryEvent && session) return { kind: 'recovery', session: session };
-    if (arrival.type === 'recovery' && session && !liveParam('code') && !liveParam('access_token')) {
+    if (arrival.type === 'recovery' && session && !arrival.tokenHash && !liveParam('code') && !liveParam('access_token')) {
       return { kind: 'recovery', session: session };
     }
     if (arrival.type === 'recovery') return establishRecovery();
@@ -920,8 +936,44 @@
       return db().then(function (c) {
         return c.auth.updateUser({ password: password });
       }).then(function (res) {
-        if (res.error) throw res.error;
+        if (res.error) throw authFail(res.error, 'Could not update the password.');
         return true;
+      });
+    },
+    heldRecovery: function () {
+      return recoveryHoldActive() ? heldRecoveryHash : '';
+    },
+    dropHeldRecovery: function () {
+      heldRecoveryHash = '';
+    },
+    recoveryExchanged: function () {
+      return !!recoveryTokenExchanged;
+    },
+    recoveryHoldsToken: function () {
+      return arrival.type === 'recovery' && !!arrival.tokenHash && !recoveryTokenExchanged;
+    },
+    // Exchange the held recovery token only when the user submits a new password.
+    exchangeHeldRecovery: function () {
+      if (recoveryTokenExchanged) {
+        return api.session().then(function (session) {
+          if (!session) throw authFail({ code: 'otp_expired', message: 'This reset link is invalid or has expired.' });
+          return session;
+        });
+      }
+      var hash = heldRecoveryHash || (arrival.type === 'recovery' ? arrival.tokenHash : '');
+      if (!hash) return Promise.reject(authFail({ code: 'otp_expired', message: 'This reset link is invalid or has expired.' }));
+      return db().then(function (c) {
+        return c.auth.verifyOtp({ type: 'recovery', token_hash: hash });
+      }).then(function (res) {
+        if (res.error || !res.data || !res.data.session) {
+          throw authFail(res.error || { code: 'otp_expired', message: 'This reset link is invalid or has expired.' });
+        }
+        heldRecoveryHash = '';
+        recoveryTokenExchanged = true;
+        recoveryEvent = true;
+        return res.data.session;
+      }, function (err) {
+        throw authFail(err, 'Could not check your reset link. Try again.');
       });
     },
     // Public site key only. Empty means the sign-in screens skip Turnstile.
@@ -941,6 +993,8 @@
         return classifyArrival(session);
       }, function () {
         if (arrivalKind() === 'confirm') return establishConfirm();
+        var held = holdRecoveryToken();
+        if (held) return held;
         if (arrival.type === 'recovery') return establishRecovery();
         if (arrival.code || arrivalKind() === 'error') return invalidRecovery();
         return { kind: 'none' };

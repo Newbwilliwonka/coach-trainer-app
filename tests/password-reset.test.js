@@ -20,6 +20,14 @@ assert.ok(src.indexOf('redirectTo: REDIRECT') !== -1, 'reset uses the shared red
 assert.ok(src.indexOf("emailRedirectTo: REDIRECT + '?type=signup'") !== -1, 'confirm link keeps its type');
 assert.ok(src.indexOf("var REDIRECT = 'https://coachtrainerapp.com/';") !== -1, 'redirect URL');
 assert.ok(src.indexOf('updateUser({ password: password })') !== -1, 'updateUser');
+assert.ok(src.indexOf("kind: 'recovery-held'") !== -1, 'recovery token_hash is held');
+assert.ok(src.indexOf('arrival.tokenHash') !== -1, 'classify uses captured tokenHash');
+assert.ok(!/localStorage\.setItem\([^)]*token_hash/.test(src + appSrc), 'token_hash is never stored');
+assert.ok(!/sessionStorage\.setItem\([^)]*token_hash/.test(src + appSrc), 'token_hash is never stored in sessionStorage');
+assert.ok(appSrc.indexOf('holdUnsentForSignOut()') !== -1, 'shared-phone reset preserves unsent work');
+assert.ok(cssSrc.indexOf('.gate .reset-signout-note') !== -1, 'sign-out note styles');
+assert.ok(cssSrc.indexOf('text-wrap:wrap') !== -1, 'note wraps on the full inner width');
+assert.ok(cssSrc.indexOf('.gate.has-reset-signout .lede{margin-bottom:0}') !== -1, 'lede gap only when the note is shown');
 
 (async () => {
   const b = await pp.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
@@ -72,6 +80,9 @@ assert.ok(src.indexOf('updateUser({ password: password })') !== -1, 'updateUser'
               }
             } catch (e) {}
             if (cfg.failSessionRead && reads === cfg.failSessionRead) return Promise.reject(new Error('Failed to fetch'));
+            try {
+              if (!window.__searchAtSession) window.__searchAtSession = location.search || '';
+            } catch (e) {}
             return Promise.resolve(cfg.session || null);
           };
           v.profile = function () { return Promise.resolve(cfg.profile == null ? null : cfg.profile); };
@@ -89,8 +100,35 @@ assert.ok(src.indexOf('updateUser({ password: password })') !== -1, 'updateUser'
           };
           v.updatePassword = function (password) {
             window.__updated = password;
-            if (cfg.updateError) return Promise.reject(new Error(cfg.updateError));
+            window.__updateCalls = (window.__updateCalls || 0) + 1;
+            window.__order = window.__order || [];
+            window.__order.push('updateUser');
+            try { window.__holdAtUpdate = localStorage.getItem('wb.signOutHold.v1'); } catch (e) {}
+            if (cfg.updateError) {
+              var updateErr = new Error(typeof cfg.updateError === 'string' ? cfg.updateError : (cfg.updateError.message || 'Could not update the password.'));
+              if (cfg.updateError && cfg.updateError.code) updateErr.code = cfg.updateError.code;
+              return Promise.reject(updateErr);
+            }
             return Promise.resolve(true);
+          };
+          v.exchangeHeldRecovery = function () {
+            window.__verifyCalls = (window.__verifyCalls || 0) + 1;
+            window.__order = window.__order || [];
+            window.__order.push('verifyOtp');
+            try { window.__holdAtVerify = localStorage.getItem('wb.signOutHold.v1'); } catch (e) {}
+            if (cfg.verifyFailOnce && window.__verifyCalls === 1) {
+              var once = new Error((cfg.verifyFailOnce && cfg.verifyFailOnce.message) || 'Failed to fetch');
+              if (cfg.verifyFailOnce && cfg.verifyFailOnce.code) once.code = cfg.verifyFailOnce.code;
+              return Promise.reject(once);
+            }
+            if (cfg.verifyError) {
+              var verifyErr = new Error(typeof cfg.verifyError === 'string' ? cfg.verifyError : (cfg.verifyError.message || 'Email link is invalid or has expired'));
+              if (cfg.verifyError && cfg.verifyError.code) verifyErr.code = cfg.verifyError.code;
+              return Promise.reject(verifyErr);
+            }
+            if (cfg.verifySession) cfg.session = cfg.verifySession;
+            if (v.dropHeldRecovery) v.dropHeldRecovery();
+            return Promise.resolve(cfg.session || cfg.verifySession || null);
           };
           current = v;
         }
@@ -165,6 +203,7 @@ assert.ok(src.indexOf('updateUser({ password: password })') !== -1, 'updateUser'
   await code.goto(URL + '?code=reset-code');
   await code.waitForFunction((msg) => document.body.innerText.indexOf(msg) !== -1 && location.hash === '#/reset', {}, INVALID);
   assert.notStrictEqual(await code.$eval('h2', e => e.textContent), 'Sign in');
+  assert.ok((await code.evaluate(() => window.__searchAtSession || '')).indexOf('code=reset-code') !== -1, '?code= is still present when the session is first read');
   await code.screenshot({ path: '/opt/cursor/artifacts/reset_link_expired.png' });
 
   const none = { membership: 'none', intended_plan: null };
@@ -341,6 +380,223 @@ assert.ok(src.indexOf('updateUser({ password: password })') !== -1, 'updateUser'
   const bare = await open({});
   await bare.goto(URL + '#/reset');
   await bare.waitForFunction((msg) => document.body.innerText.indexOf(msg) !== -1 && document.body.innerText.indexOf('Checking your link') === -1 && !document.querySelector('#new-pass'), {}, INVALID);
+
+  const NOTE = 'You\'re currently signed into an account on this device. Setting a new password will sign it out.';
+  const USER_X = '11111111-1111-4111-8111-111111111111';
+  const USER_Y = '22222222-2222-4222-8222-222222222222';
+  const heldOut = await open({});
+  await heldOut.setViewport({ width: 390, height: 844, isMobile: true, deviceScaleFactor: 2 });
+  await heldOut.goto(URL + '?token_hash=held-token-1&type=recovery&code=keep-code');
+  await heldOut.waitForSelector('#new-pass');
+  assert.strictEqual(await heldOut.$eval('h2', e => e.textContent), 'Set a new password');
+  assert.strictEqual(await heldOut.$('.reset-signout-note'), null, 'signed-out reset does not show the note');
+  assert.strictEqual(await heldOut.evaluate(() => location.search.indexOf('token_hash=') === -1 && location.search.indexOf('type=') === -1), true);
+  assert.ok((await heldOut.evaluate(() => location.search)).indexOf('code=keep-code') !== -1, 'held cleanup does not strip ?code=');
+  assert.strictEqual(await heldOut.evaluate(() => location.hash), '#/reset');
+  assert.strictEqual(await heldOut.evaluate(() => localStorage.getItem('wb.recovery')), null, 'held token does not lock recovery');
+  assert.strictEqual(await heldOut.evaluate(() => window.WBAuth.heldRecovery && window.WBAuth.heldRecovery()), 'held-token-1');
+  assert.ok(!(await heldOut.evaluate(() => {
+    var dump = JSON.stringify(localStorage) + JSON.stringify(sessionStorage);
+    return dump.indexOf('held-token-1') !== -1 || dump.indexOf('token_hash') !== -1;
+  })));
+  assert.strictEqual(await heldOut.$eval('#back', e => e.hidden), true);
+  assert.strictEqual(await heldOut.evaluate(() => document.documentElement.classList.contains('wb-bare')), true);
+  await heldOut.screenshot({ path: '/opt/cursor/artifacts/reset-held-signed-out-390.png' });
+  await heldOut.type('#new-pass', 'secret1234');
+  await heldOut.type('#confirm-pass', 'secret1234');
+  await heldOut.click('[data-auth=update-pass]');
+  await heldOut.waitForFunction(() => window.__updated === 'secret1234');
+  assert.strictEqual(await heldOut.evaluate(() => window.__verifyCalls), 1);
+  assert.deepStrictEqual(await heldOut.evaluate(() => window.__order), ['verifyOtp', 'updateUser']);
+
+  const heldIn = await open({
+    session: { user: { id: USER_X, email: 'x@example.com' } },
+    profile: { id: USER_X, membership: 'enthusiast', intended_plan: 'enthusiast', access_approved: true, display_name: 'Xavier' },
+    verifySession: { user: { id: USER_Y, email: 'y@example.com' } }
+  });
+  await heldIn.setViewport({ width: 390, height: 844, isMobile: true, deviceScaleFactor: 2 });
+  await heldIn.evaluateOnNewDocument(function (owner) {
+    localStorage.setItem('wb.libraryOwner.v1', owner);
+    localStorage.setItem('wb.data.v1', JSON.stringify({
+      version: 4,
+      workouts: [{ id: 'wo_x', name: 'X workout', items: [{ id: 'ex_1', name: 'Press', sets: 1 }], createdAt: 1, updatedAt: 2 }],
+      sessions: [],
+      programs: []
+    }));
+  }, USER_X);
+  await heldIn.goto(URL + '?token_hash=held-token-2&type=recovery');
+  await heldIn.waitForSelector('#new-pass');
+  assert.strictEqual(await heldIn.$eval('.reset-signout-note', e => e.textContent), NOTE);
+  assert.strictEqual(await heldIn.$eval('.reset-signout-note', e => e.getAttribute('role')), 'note');
+  const noteStyle = await heldIn.$eval('.reset-signout-note', function (el) {
+    var s = getComputedStyle(el);
+    var field = document.getElementById('new-pass');
+    var lede = document.querySelector('.gate .lede');
+    var label = document.querySelector('label[for="new-pass"]');
+    return {
+      bg: s.backgroundColor,
+      radius: s.borderRadius,
+      left: s.borderLeftColor,
+      leftW: s.borderLeftWidth,
+      wrap: s.textWrap || s.getPropertyValue('text-wrap'),
+      weight: s.fontWeight,
+      size: s.fontSize,
+      color: s.color,
+      width: Math.round(el.getBoundingClientRect().width),
+      fieldW: Math.round(field.getBoundingClientRect().width),
+      ledeGap: Math.round(el.getBoundingClientRect().top - lede.getBoundingClientRect().bottom),
+      labelGap: Math.round(label.getBoundingClientRect().top - el.getBoundingClientRect().bottom),
+      ledeMargin: getComputedStyle(lede).marginBottom
+    };
+  });
+  assert.strictEqual(noteStyle.bg, 'rgb(255, 255, 255)');
+  assert.strictEqual(noteStyle.radius, '4px');
+  assert.strictEqual(noteStyle.leftW, '4px');
+  assert.notStrictEqual(noteStyle.wrap, 'balance');
+  assert.strictEqual(noteStyle.weight, '600');
+  assert.strictEqual(noteStyle.size, '15px');
+  assert.strictEqual(noteStyle.color, 'rgb(15, 23, 42)');
+  assert.strictEqual(noteStyle.width, noteStyle.fieldW);
+  assert.strictEqual(noteStyle.ledeGap, 16);
+  assert.strictEqual(noteStyle.labelGap, 16);
+  assert.strictEqual(noteStyle.ledeMargin, '0px');
+  await heldIn.screenshot({ path: '/opt/cursor/artifacts/reset-held-signed-in-390.png' });
+  await heldIn.click('[data-auth=back-signin]');
+  await heldIn.waitForFunction(() => document.getElementById('account-card') || location.hash.indexOf('#/account') === 0 || location.hash.indexOf('#/subscriptions') === 0);
+  assert.strictEqual(await heldIn.evaluate(() => window.__signedOut || 0), 0, 'abandoning a held token does not sign out');
+  assert.strictEqual(await heldIn.evaluate(() => sessionStorage.getItem('wb.testSignedOut')), null);
+  assert.ok(!(await heldIn.evaluate(() => document.body.innerText.indexOf('Sign in') !== -1 && document.querySelector('#acct-email'))));
+
+  const heldSubmit = await open({
+    session: { user: { id: USER_X, email: 'x@example.com' } },
+    profile: { id: USER_X, membership: 'none', intended_plan: null },
+    verifySession: { user: { id: USER_Y, email: 'y@example.com' } }
+  });
+  await heldSubmit.evaluateOnNewDocument(function (owner) {
+    localStorage.setItem('wb.libraryOwner.v1', owner);
+    localStorage.setItem('wb.data.v1', JSON.stringify({
+      version: 4,
+      workouts: [{ id: 'wo_x', name: 'X workout', items: [{ id: 'ex_1', name: 'Press', sets: 1 }], createdAt: 1, updatedAt: 2 }],
+      sessions: [],
+      programs: []
+    }));
+  }, USER_X);
+  await heldSubmit.goto(URL + '?token_hash=held-token-3&type=recovery');
+  await heldSubmit.waitForSelector('.reset-signout-note');
+  await heldSubmit.type('#new-pass', 'secret1234');
+  await heldSubmit.type('#confirm-pass', 'secret1234');
+  await heldSubmit.click('[data-auth=update-pass]');
+  await heldSubmit.waitForFunction(() => window.__updated === 'secret1234');
+  assert.deepStrictEqual(await heldSubmit.evaluate(() => window.__order), ['verifyOtp', 'updateUser']);
+  assert.strictEqual(await heldSubmit.evaluate(() => window.__holdAtVerify), null, 'holdUnsentForSignOut waits until verifyOtp succeeds');
+  assert.ok(await heldSubmit.evaluate((owner) => {
+    var raw = window.__holdAtUpdate || '';
+    return raw.indexOf(owner) !== -1 && raw.indexOf('wo_x') !== -1;
+  }, USER_X), 'holdUnsentForSignOut runs after verifyOtp and before account adopt/sync');
+
+  const heldExpired = await open({
+    session: { user: { id: USER_X, email: 'x@example.com' } },
+    profile: { id: USER_X, membership: 'enthusiast', intended_plan: 'enthusiast', access_approved: true, display_name: 'Xavier' },
+    verifyError: { code: 'otp_expired', message: 'Email link is invalid or has expired' }
+  });
+  await heldExpired.goto(URL + '?token_hash=held-token-4&type=recovery');
+  await heldExpired.waitForSelector('.reset-signout-note');
+  await heldExpired.type('#new-pass', 'secret1234');
+  await heldExpired.type('#confirm-pass', 'secret1234');
+  await heldExpired.click('[data-auth=update-pass]');
+  await heldExpired.waitForFunction((msg) => document.body.innerText.indexOf(msg) !== -1 && !document.querySelector('#new-pass'), {}, INVALID);
+  assert.strictEqual(await heldExpired.evaluate(() => window.__signedOut || 0), 0);
+  assert.strictEqual(await heldExpired.evaluate(() => localStorage.getItem('wb.recovery')), null);
+  assert.strictEqual(await heldExpired.evaluate(() => window.__updated || ''), '');
+  const stillX = await heldExpired.evaluate(() => window.WBAuth.session());
+  assert.strictEqual(stillX && stillX.user && stillX.user.id, USER_X);
+
+  const heldRefresh = await open({
+    session: { user: { id: USER_X, email: 'x@example.com' } },
+    profile: { id: USER_X, membership: 'enthusiast', intended_plan: 'enthusiast', access_approved: true, display_name: 'Xavier' }
+  });
+  await heldRefresh.goto(URL + '?token_hash=held-token-5&type=recovery');
+  await heldRefresh.waitForSelector('#new-pass');
+  assert.strictEqual(await heldRefresh.evaluate(() => localStorage.getItem('wb.recovery')), null);
+  await heldRefresh.reload();
+  await heldRefresh.waitForFunction((msg) => document.body.innerText.indexOf(msg) !== -1 && !document.querySelector('#new-pass'), {}, INVALID);
+  assert.strictEqual(await heldRefresh.evaluate(() => localStorage.getItem('wb.recovery')), null);
+  assert.strictEqual(await heldRefresh.evaluate(() => window.__signedOut || 0), 0);
+  assert.ok(!(await heldRefresh.evaluate(() => {
+    var dump = JSON.stringify(localStorage) + JSON.stringify(sessionStorage);
+    return dump.indexOf('held-token-5') !== -1;
+  })));
+  const refreshSession = await heldRefresh.evaluate(() => window.WBAuth.session());
+  assert.strictEqual(refreshSession && refreshSession.user && refreshSession.user.id, USER_X);
+
+  const heldWeak = await open({
+    session: { user: { id: USER_Y, email: 'y@example.com' } },
+    profile: none,
+    verifySession: { user: { id: USER_Y, email: 'y@example.com' } },
+    updateError: { code: 'weak_password', message: 'Password is known to be weak' }
+  });
+  await heldWeak.goto(URL + '?token_hash=held-token-6&type=recovery');
+  await heldWeak.waitForSelector('#new-pass');
+  await heldWeak.type('#new-pass', 'secret1234');
+  await heldWeak.type('#confirm-pass', 'secret1234');
+  await heldWeak.click('[data-auth=update-pass]');
+  await heldWeak.waitForFunction(() => document.body.innerText.indexOf('stronger password') !== -1 && document.querySelector('#new-pass'));
+  assert.strictEqual(await heldWeak.evaluate(() => window.__verifyCalls), 1);
+  assert.strictEqual(await heldWeak.evaluate(() => localStorage.getItem('wb.recovery')), '1');
+  await heldWeak.evaluate(() => { window.__updated = ''; });
+  await heldWeak.click('[data-auth=update-pass]');
+  await heldWeak.waitForFunction(() => window.__updateCalls === 2);
+  assert.strictEqual(await heldWeak.evaluate(() => window.__verifyCalls), 1, 'retry after verifyOtp calls only updateUser');
+
+  const heldSame = await open({
+    verifySession: { user: { id: USER_Y, email: 'y@example.com' } },
+    updateError: { code: 'same_password', message: 'New password should be different from the old password.' }
+  });
+  await heldSame.goto(URL + '?token_hash=held-token-7&type=recovery');
+  await heldSame.waitForSelector('#new-pass');
+  await heldSame.type('#new-pass', 'secret1234');
+  await heldSame.type('#confirm-pass', 'secret1234');
+  await heldSame.click('[data-auth=update-pass]');
+  await heldSame.waitForFunction(() => document.body.innerText.indexOf('different password') !== -1 && document.querySelector('#new-pass'));
+  await heldSame.click('[data-auth=update-pass]');
+  await heldSame.waitForFunction(() => window.__updateCalls === 2);
+  assert.strictEqual(await heldSame.evaluate(() => window.__verifyCalls), 1);
+
+  const heldRetry = await open({
+    verifyFailOnce: { message: 'Failed to fetch' },
+    verifySession: { user: { id: USER_Y, email: 'y@example.com' } },
+    profile: none
+  });
+  await heldRetry.goto(URL + '?token_hash=held-token-8&type=recovery');
+  await heldRetry.waitForSelector('#new-pass');
+  await heldRetry.type('#new-pass', 'secret1234');
+  await heldRetry.type('#confirm-pass', 'secret1234');
+  await heldRetry.click('[data-auth=update-pass]');
+  await heldRetry.waitForFunction(() => document.querySelector('#new-pass') && document.body.innerText.indexOf('Try again') !== -1);
+  assert.strictEqual(await heldRetry.evaluate(() => window.WBAuth.heldRecovery && window.WBAuth.heldRecovery()), 'held-token-8');
+  assert.strictEqual(await heldRetry.evaluate(() => localStorage.getItem('wb.recovery')), null);
+  await heldRetry.click('[data-auth=update-pass]');
+  await heldRetry.waitForFunction(() => window.__updated === 'secret1234');
+  assert.strictEqual(await heldRetry.evaluate(() => window.__verifyCalls), 2);
+
+  const heldRate = await open({
+    verifyError: { code: 'over_request_rate_limit', message: 'Request rate limit reached' }
+  });
+  await heldRate.goto(URL + '?token_hash=held-token-9&type=recovery');
+  await heldRate.waitForSelector('#new-pass');
+  await heldRate.type('#new-pass', 'secret1234');
+  await heldRate.type('#confirm-pass', 'secret1234');
+  await heldRate.click('[data-auth=update-pass]');
+  await heldRate.waitForFunction(() => document.querySelector('#new-pass') && document.body.innerText.indexOf('Too many attempts') !== -1);
+  assert.strictEqual(await heldRate.evaluate(() => window.WBAuth.heldRecovery && window.WBAuth.heldRecovery()), 'held-token-9');
+
+  const signupToken = await open({
+    session: { user: { id: USER_X, email: 'ada@example.com' } },
+    profile: none
+  });
+  await signupToken.goto(URL + '?token_hash=signup-token&type=signup');
+  await signupToken.waitForFunction(() => document.body.innerText.indexOf('Set a new password') === -1);
+  assert.ok(!(await signupToken.$('#new-pass')));
 
   assert.deepStrictEqual(errs, []);
   console.log('PASSWORD RESET OK');

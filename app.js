@@ -2001,7 +2001,9 @@
   var RESET_SENT = 'If that email has an account, a reset link is on its way. Check your inbox and spam.';
   var RESET_INVALID = 'This reset link is invalid or has expired.';
   var RESET_UNREAD = 'Could not check your reset link. Try again.';
+  var RESET_SIGNOUT_NOTE = 'You\'re currently signed into an account on this device. Setting a new password will sign it out.';
   var recoveryMessage = '';
+  var recoveryHeld = false, recoveryHoldSignedIn = false, recoveryExchanged = false;
   // The URL tokens are removed once the link is accepted, but the recovery
   // session stays in the browser. Remember that here so a reload still asks
   // for a new password instead of opening the app.
@@ -2519,10 +2521,50 @@
     };
     if (!sent) mountCaptcha();
   }
+  function heldRecoveryToken() {
+    if (recoveryExchanged) return '';
+    if (window.WBAuth && WBAuth.heldRecovery) return WBAuth.heldRecovery() || '';
+    return recoveryHeld ? 'held' : '';
+  }
+  function showResetSignOutNote() {
+    return recoveryPhase === 'form' && !!heldRecoveryToken() && !!recoveryHoldSignedIn;
+  }
+  function resetErrorCode(err) {
+    return String((err && err.code) || '');
+  }
+  function resetRetryable(err) {
+    var code = resetErrorCode(err);
+    if (code === 'over_request_rate_limit' || code === 'over_email_send_rate_limit') return true;
+    if (err && (err.status === 429 || err.status === 0 || err.offline)) return true;
+    var msg = String((err && err.message) || err || '');
+    return /failed to fetch|network|timeout|load failed|rate limit/i.test(msg);
+  }
+  function resetLinkDead(err) {
+    var code = resetErrorCode(err);
+    if (code === 'otp_expired' || code === 'otp_disabled' || code === 'flow_state_expired' || code === 'flow_state_not_found') return true;
+    if (resetRetryable(err)) return false;
+    var msg = String((err && err.message) || '');
+    return /expired|invalid|otp/i.test(msg);
+  }
+  function resetUserMessage(err, fallback) {
+    var code = resetErrorCode(err);
+    if (code === 'weak_password') return 'Choose a stronger password.';
+    if (code === 'same_password') return 'Choose a different password from the current one.';
+    if (code === 'over_request_rate_limit' || code === 'over_email_send_rate_limit') return 'Too many attempts. Try again in a moment.';
+    if (resetRetryable(err)) return 'Could not update the password. Try again.';
+    if (resetLinkDead(err)) return RESET_INVALID;
+    return (err && err.message) || fallback || 'Could not update the password.';
+  }
+  function dropHeldRecoveryToken() {
+    recoveryHeld = false;
+    recoveryHoldSignedIn = false;
+    if (window.WBAuth && WBAuth.dropHeldRecovery) WBAuth.dropHeldRecovery();
+  }
   function renderReset(message, isError, keepPass, keepConfirm) {
     titleEl.textContent = recoveryPhase === 'done' ? 'Password updated' : (recoveryPhase === 'checking' ? 'Checking your link' : 'Set a new password');
     backBtn.hidden = true;
-    var h = '<div class="gate">';
+    var noteOn = showResetSignOutNote();
+    var h = '<div class="gate' + (noteOn ? ' has-reset-signout' : '') + '">';
     if (recoveryPhase === 'done') {
       h += '<h2>Password updated</h2><p class="lede">You\'re signed in.</p>';
     } else if (recoveryPhase === 'invalid') {
@@ -2538,6 +2580,7 @@
       h += '<button class="linkish" data-auth="back-signin">Back to sign in</button>';
     } else if (recoveryPhase === 'form') {
       h += '<h2>Set a new password</h2><p class="lede">Choose a new password for your account.</p>';
+      if (noteOn) h += '<div class="reset-signout-note" role="note">' + esc(RESET_SIGNOUT_NOTE) + '</div>';
       if (message) h += '<div class="' + (isError ? 'errs' : 'card') + '">' + esc(message) + '</div>';
       h += '<label for="new-pass">New password</label><input id="new-pass" type="password" autocomplete="new-password" value="' + esc(keepPass || '') + '">';
       h += '<label for="confirm-pass">Confirm password</label><input id="confirm-pass" type="password" autocomplete="new-password" value="' + esc(keepConfirm || '') + '">';
@@ -2573,41 +2616,108 @@
       if (password !== confirm) return renderReset('Those passwords do not match.', true, password, confirm);
       authBusy = true; b.disabled = true;
       var started = hashPage();
-      WBAuth.updatePassword(password).then(function () {
+      function finishPasswordOk() {
         authBusy = false;
         if (hashPage() !== started && hashPage() !== 'reset') return;
         unlockRecovery();
+        dropHeldRecoveryToken();
         recoverySettled = true;
         recoveryReady = false;
         recoveryPhase = 'done';
         renderReset();
         afterSignIn();
-      }).catch(function (err) {
+      }
+      function failPassword(err, exchangedNow) {
         authBusy = false;
         if (hashPage() !== started && hashPage() !== 'reset') return;
-        var msg = (err && err.message) || '';
-        if (/expired|invalid|session/i.test(msg)) {
-          unlockRecovery();
+        if (!exchangedNow && resetRetryable(err) && heldRecoveryToken()) {
+          return renderReset(resetUserMessage(err, 'Could not update the password. Try again.'), true, password, confirm);
+        }
+        if (!exchangedNow && resetLinkDead(err)) {
+          dropHeldRecoveryToken();
           recoveryPhase = 'invalid';
           recoverySettled = true;
           recoveryReady = false;
           return renderReset(RESET_INVALID, true);
         }
-        renderReset(msg || 'Could not update the password.', true, password, confirm);
+        var code = resetErrorCode(err);
+        var msg = (err && err.message) || '';
+        if (exchangedNow && (code === 'weak_password' || code === 'same_password')) {
+          return renderReset(resetUserMessage(err), true, password, confirm);
+        }
+        if (/expired|invalid|session/i.test(msg) || resetLinkDead(err)) {
+          unlockRecovery();
+          dropHeldRecoveryToken();
+          recoveryPhase = 'invalid';
+          recoverySettled = true;
+          recoveryReady = false;
+          return renderReset(RESET_INVALID, true);
+        }
+        renderReset(resetUserMessage(err, msg || 'Could not update the password.'), true, password, confirm);
+      }
+      function updateAfterExchange() {
+        return WBAuth.updatePassword(password);
+      }
+      var pending;
+      var alreadyExchanged = recoveryExchanged || (WBAuth.recoveryExchanged && WBAuth.recoveryExchanged());
+      if (!alreadyExchanged && heldRecoveryToken() && WBAuth.exchangeHeldRecovery) {
+        pending = WBAuth.session().then(function (session) {
+          var previousUserId = session && session.user && session.user.id ? String(session.user.id) : '';
+          return WBAuth.exchangeHeldRecovery().then(function (nextSession) {
+            recoveryHeld = false;
+            recoveryHoldSignedIn = false;
+            recoveryExchanged = true;
+            lockRecovery();
+            var newId = nextSession && nextSession.user && nextSession.user.id ? String(nextSession.user.id) : '';
+            if (previousUserId && newId && newId !== previousUserId) holdUnsentForSignOut();
+            return updateAfterExchange();
+          });
+        });
+      } else {
+        pending = updateAfterExchange();
+      }
+      pending.then(function () {
+        finishPasswordOk();
+      }).catch(function (err) {
+        var exchangedNow = recoveryExchanged || (WBAuth.recoveryExchanged && WBAuth.recoveryExchanged());
+        failPassword(err, exchangedNow);
       });
     };
     syncChrome();
   }
   function abandonReset() {
-    var mustSignOut = recoveryLocked() || (recoveryPhase === 'form' && recoveryReady);
-    function goSign() {
-      signedInNow = false;
+    var holding = !!heldRecoveryToken() && !recoveryLocked() && !recoveryExchanged;
+    var mustSignOut = recoveryLocked() || (recoveryPhase === 'form' && recoveryReady && !holding);
+    function clearResetState() {
       unlockRecovery();
+      dropHeldRecoveryToken();
       recoverySettled = true;
       recoveryPhase = '';
       recoveryReady = false;
       recoveryMessage = '';
+      recoveryExchanged = false;
+    }
+    function goSign() {
+      signedInNow = false;
+      clearResetState();
       go('#/signin');
+    }
+    if (holding) {
+      clearResetState();
+      var pending;
+      try { pending = WBAuth.session ? WBAuth.session() : Promise.resolve(null); }
+      catch (e) { pending = Promise.resolve(null); }
+      return Promise.resolve(pending).then(function (session) {
+        if (session) {
+          signedInNow = true;
+          return openAccount();
+        }
+        signedInNow = false;
+        go('#/signin');
+      }, function () {
+        signedInNow = false;
+        go('#/signin');
+      });
     }
     if (!mustSignOut || !WBAuth.signOut) return goSign();
     // Sign out before dropping the lock. A failed read can leave the recovery
@@ -2641,6 +2751,19 @@
     // replaceState fires no hashchange, so route() does not rerun. Re-sync the
     // chrome and r5 background from the new hash (reset drops Batch 6 auth
     // styling; a confirmation return to Sign in picks it up).
+    syncChrome();
+  }
+  function replaceHeldRecoveryHash(hash) {
+    try {
+      var u = new URL(location.href);
+      u.searchParams.delete('token_hash');
+      u.searchParams.delete('type');
+      var search = u.searchParams.toString();
+      var next = u.pathname + (search ? '?' + search : '') + hash;
+      history.replaceState(null, '', next);
+    } catch (e) {
+      if (location.hash !== hash) location.hash = hash;
+    }
     syncChrome();
   }
   // A plan the person can use. Once approval is removed (approval_removed on
@@ -2856,7 +2979,8 @@
       replaceAuthHash('#/reset');
       return renderReset();
     }
-    if (kind === 'recovery') lockRecovery();
+    var holdingArrival = !!(WBAuth.recoveryHoldsToken && WBAuth.recoveryHoldsToken());
+    if (kind === 'recovery' && !holdingArrival) lockRecovery();
     recoveryPhase = 'checking';
     renderReset();
     var pending;
@@ -2873,6 +2997,25 @@
         recoveryReady = false;
         return openSignedIn(token, location.hash, hashPage());
       }
+      if (result && result.kind === 'recovery-held') {
+        recoveryHeld = true;
+        recoveryExchanged = false;
+        recoveryPhase = 'form';
+        recoveryReady = true;
+        replaceHeldRecoveryHash('#/reset');
+        var sessionP;
+        try { sessionP = WBAuth.session ? WBAuth.session() : Promise.resolve(null); }
+        catch (e2) { sessionP = Promise.resolve(null); }
+        return Promise.resolve(sessionP).then(function (session) {
+          if (token !== routeToken) return;
+          recoveryHoldSignedIn = !!(session && session.user);
+          renderReset();
+        }, function () {
+          if (token !== routeToken) return;
+          recoveryHoldSignedIn = false;
+          renderReset();
+        });
+      }
       if (result && result.kind === 'recovery') {
         lockRecovery();
         recoveryPhase = 'form';
@@ -2881,6 +3024,7 @@
         return renderReset();
       }
       unlockRecovery();
+      dropHeldRecoveryToken();
       recoveryPhase = 'invalid';
       recoverySettled = true;
       recoveryReady = false;
