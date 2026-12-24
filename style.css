@@ -2879,7 +2879,10 @@ body.r5-client #share-card{
   background:transparent;border:0;border-radius:0;box-shadow:none
 }
 body.r5-client #client-metrics,
-body.r5-client #client-goals,
+body.r5-client #client-goals{
+  padding:16px 14px 12px;
+  box-shadow:0 -1px 0 rgba(17,24,39,.28)
+}
 body.r5-client #client-biometrics,
 body.r5-client #redeem:has(#trainer-id){
   padding:16px 14px 22px;
@@ -2913,7 +2916,7 @@ body.r5-client #client-info .bio-mass{margin-top:4px}
 body.r5-client #client-info .bio-mass + .client-k,
 body.r5-client #client-info #bio-lean-delta + .client-k{margin-top:20px}
 body.r5-client #client-info .bio-ratio{margin-top:12px;margin-bottom:20px}
-body.r5-client #client-info #bio-vo2-note{margin-bottom:0}
+body.r5-client #client-info #bio-vo2-note{display:block;margin-bottom:0}
 body.r5-client #client-info #bio-vo2-note + .bio-section,
 body.r5-client #client-info .name.bio-section#bio-cardio-h{margin-top:26px}
 body.r5-client #redeem > .name{margin:0}
@@ -2930,8 +2933,15 @@ body.r5-client .account-page select,
 body.r5-client .account-page textarea{
   border-radius:4px;border:1px solid #6b7280;background:#fff
 }
+body.r5-client .account-page input:disabled:not([type=checkbox]):not([type=radio]):not([type=file]),
+body.r5-client .account-page input[readonly]:not([type=checkbox]):not([type=radio]):not([type=file]),
+body.r5-client .account-page textarea:disabled,
+body.r5-client .account-page textarea[readonly]{
+  background:#f3f4f6;border:1px solid #6b7280;border-radius:4px
+}
 body.r5-client #client-info .client-goal input{
-  appearance:none;-webkit-appearance:none;width:18px;height:18px;min-height:18px;
+  appearance:none;-webkit-appearance:none;box-sizing:border-box;
+  width:18px;height:18px;min-height:18px;padding:0;
   border:1px solid #6b7280;border-radius:4px;background:#fff
 }
 body.r5-client #client-info .client-goal input:checked{
@@ -2997,7 +3007,7 @@ body.r5-details .wo-details .card{
   box-shadow:0 1px 0 rgba(255,255,255,.45) inset;
   margin:0 0 10px;padding:12px 14px
 }
-body.r5-details .wo-details .card:last-of-type{margin-bottom:20px}
+body.r5-details .wo-details > .card:nth-last-child(2){margin-bottom:20px}
 body.r5-details .wo-details .mute{color:#374151}
 body.r5-details .wo-details-actions{
   display:flex;justify-content:center;align-items:center;gap:10px;margin:0
