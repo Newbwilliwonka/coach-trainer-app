@@ -366,6 +366,8 @@ function birthdayForAge(age) {
       note: document.getElementById('bio-trainer-note').textContent,
       save: !!document.getElementById('client-bio-save'),
       gate: !!document.getElementById('bio-gate'),
+      mode: !!document.getElementById('bio-mode-seg'),
+      close: !!document.getElementById('bio-close'),
       rhr: document.getElementById('bio-rhr').value,
       other: document.getElementById('bio-recovery-other').value,
       vo2: document.getElementById('bio-vo2-note').value,
@@ -381,6 +383,8 @@ function birthdayForAge(age) {
   assert.strictEqual(bio.note, 'To be filled out with the help of your trainer.');
   assert.strictEqual(bio.save, true);
   assert.strictEqual(bio.gate, false);
+  assert.strictEqual(bio.mode, false);
+  assert.strictEqual(bio.close, false);
   assert.strictEqual(bio.rhr, '62');
   assert.strictEqual(bio.other, 'Walk test');
   assert.strictEqual(bio.vo2, 'Treadmill Bruce protocol');

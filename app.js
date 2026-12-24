@@ -3097,18 +3097,11 @@
         var tier = WBMembership.tier(conn.membership);
         level = tier && tier.name ? tier.name : '';
       }
-      var serviceRaw = conn.service_type || conn.serviceType || '';
-      if (serviceRaw === 'online_only') serviceRaw = 'online';
-      var service = window.WBProfile && WBProfile.serviceLabel ? WBProfile.serviceLabel(serviceRaw) : '';
-      var subBits = [];
-      if (level) subBits.push(level);
-      if (service && !locked) subBits.push(service);
       h += '<div class="name">Your trainer</div>';
       h += '<div class="account-id" id="trainer-id">';
       h += trainerFaceHtml(trainerName, conn.avatarPath || conn.avatar_path || '');
       h += '<div class="grow"><div class="name" id="trainer-name">' + nameHtml + '</div>';
-      if (locked && level) h += '<div id="trainer-meta">' + profileTierHtml(level) + '</div>';
-      else if (subBits.length) h += '<p class="mute" id="trainer-meta">' + esc(subBits.join(' · ')) + '</p>';
+      if (level) h += '<div id="trainer-meta">' + profileTierHtml(level) + '</div>';
       h += '</div></div>';
       h += '<div class="row" id="trainer-link-row">';
       h += '<button type="button" class="switch on" id="trainer-connected" role="switch" aria-checked="true" aria-label="Connected to my trainer"' + (locked ? ' disabled' : '') + '><i></i></button>';
@@ -3776,12 +3769,24 @@
     if (page === 'drills' && (parts[2] === 'view' || parts[2] === 'run')) return 'drills';
     return '';
   }
+  function r5Batch9Kind() {
+    var page = hashPage();
+    var parts = hashBody().split('/');
+    var playing = document.body.classList.contains('playing');
+    var bare = document.documentElement.classList.contains('wb-bare') || accessWaitOn;
+    if (playing || bare) return '';
+    var nameGate = !!(document.getElementById('profile-sheet') && document.getElementById('profile-sheet').getAttribute('data-required') === '1');
+    if (ownAccountPage() && !nameGate) return 'account';
+    if (page === 'workouts') return 'workouts';
+    if (page === 'w' && parts[1] && parts[2] === 'edit') return 'builder';
+    return '';
+  }
   function r5PageOn() {
     var page = hashPage();
     if (page === 'tracking' || page === 'history') return true;
     if (trialPickerShowing()) return true;
     if (r5Batch2Kind() || r5Batch4Kind() || r5Batch6Kind()) return true;
-    if (r5Batch5Kind() || r5Batch7Kind() || r5Batch8Kind()) return true;
+    if (r5Batch5Kind() || r5Batch7Kind() || r5Batch8Kind() || r5Batch9Kind()) return true;
     if (page !== 'hub') return false;
     var playing = document.body.classList.contains('playing');
     var bare = document.documentElement.classList.contains('wb-bare') || accessWaitOn;
@@ -3906,8 +3911,11 @@
     document.body.classList.toggle('r5-client', batch8 === 'client');
     document.body.classList.toggle('r5-admin', batch8 === 'admin');
     document.body.classList.toggle('r5-details', batch8 === 'details');
-    document.body.classList.toggle('r5-builder', batch8 === 'builder');
+    document.body.classList.toggle('r5-builder', batch8 === 'builder' || r5Batch9Kind() === 'builder');
     document.body.classList.toggle('r5-drills', batch8 === 'drills');
+    var batch9 = r5Batch9Kind();
+    document.body.classList.toggle('r5-account', batch9 === 'account');
+    document.body.classList.toggle('r5-workouts', batch9 === 'workouts');
     paintR5Background(r5PageOn());
   }
   function paintTrialBackground(on) {
@@ -5875,6 +5883,7 @@
     openFolds.metrics = false;
     openFolds.goals = false;
     openFolds.bio = false;
+    bioEditMode = false;
     if (clientId !== clientInfoUser) {
       clientInfoUser = clientId;
       clientInfoRow = null;
@@ -6001,6 +6010,7 @@
   var clientInfoDirty = false;
   var clientAccountView = false;
   var cardDirty = { metrics: false, goals: false, bio: false };
+  var bioEditMode = false;
   var clientInfoLoadGen = 0;
   var clientInfoSaveGen = 0;
   var clientBioSaveGen = 0;
@@ -6024,6 +6034,7 @@
     openFolds.metrics = false;
     openFolds.goals = false;
     openFolds.bio = false;
+    bioEditMode = false;
     clientInfoLoadGen++;
     clientInfoSaveGen++;
     clientBioSaveGen++;
@@ -6330,6 +6341,7 @@
     var btn = card.querySelector('.client-fold-h');
     if (body) body.hidden = !open;
     if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (id === 'bio' && !open) bioEditMode = false;
     if (open && id === 'bio') {
       growNote(document.getElementById('bio-vo2-note'));
       paintBioCalcs();
@@ -6389,7 +6401,20 @@
     if (clientAccountView) return true;
     if (window.WBProfile && profile && WBProfile.isAdminEmail(profile.email)) return true;
     var id = profile && profile.membership;
-    return id === 'enthusiast' || id === 'trainer' || id === 'master_trainer';
+    return id === 'trainer' || id === 'master_trainer';
+  }
+  function bioTrainerNoteText() {
+    return 'To be filled out with the help of your trainer.';
+  }
+  function bioModeSegHtml() {
+    if (clientAccountView || !canEditBiometrics(accountProfile)) return '';
+    var viewOn = !bioEditMode;
+    return '<div class="seg seg-fit" id="bio-mode-seg" role="group" aria-label="Biometrics mode">' +
+      '<button type="button" data-bio-mode="view"' + (viewOn ? ' class="on"' : '') + '>View</button>' +
+      '<button type="button" data-bio-mode="edit"' + (!viewOn ? ' class="on"' : '') + '>Edit</button></div>';
+  }
+  function bioShowsOwnEdit() {
+    return !clientAccountView && canEditBiometrics(accountProfile) && bioEditMode;
   }
   function savedOnLabel(iso) {
     var d = new Date(iso);
@@ -6479,15 +6504,20 @@
       heart = clientInfoStat('Blood pressure', bp);
     }
     var h = '';
-    if (clientAccountView) h += privateNoteHtml('client-bio-private');
-    h += '<p class="mute" id="bio-trainer-note">' + (clientAccountView ? 'To be filled out with the help of your trainer.' : 'The following metrics should be filled out with the help of your trainer') + '</p>';
-    h += '<div id="bio-gate"><p id="bio-gate-text">Editing biometrics is for Enthusiasts and above.</p>';
-    h += '<div class="actions"><button class="pri" type="button" id="bio-upgrade">Upgrade</button>';
-    h += '<button type="button" id="bio-not-now">Not now</button></div></div>';
+    h += privateNoteHtml('client-bio-private');
+    h += '<p class="mute" id="bio-trainer-note">' + bioTrainerNoteText() + '</p>';
+    h += bioModeSegHtml();
     h += '<div class="name bio-section">Body Composition</div><div class="client-stats" id="bio-metrics">' + bioMetricsCells() + '</div>';
     if (bodyExtra) h += '<div class="client-stats bio-stack">' + bodyExtra + '</div>';
     if (cardio) h += '<div class="name bio-section">Cardio metrics</div><div class="client-stats bio-stack">' + cardio + '</div>';
     if (heart) h += '<div class="name bio-section">Cardiovascular</div><div class="client-stats bio-stack">' + heart + '</div>';
+    if (!clientAccountView) {
+      h += '<button type="button" id="bio-close">Close</button>';
+      if (canEditBiometrics(accountProfile) && row.saved_at) {
+        var savedView = savedOnLabel(row.saved_at);
+        if (savedView) h += '<p class="mute" id="bio-saved">Last saved ' + esc(savedView) + '</p>';
+      }
+    }
     return h;
   }
   function bioFormHtml(row) {
@@ -6498,8 +6528,9 @@
     var lean = leanMassFrom(weight.value, fat);
     var unit = weight.unit || 'lb';
     var h = '';
-    if (clientAccountView) h += privateNoteHtml('client-bio-private');
-    h += '<p class="mute" id="bio-trainer-note">' + (clientAccountView ? 'To be filled out with the help of your trainer.' : 'The following metrics should be filled out with the help of your trainer') + '</p>';
+    h += privateNoteHtml('client-bio-private');
+    h += '<p class="mute" id="bio-trainer-note">' + bioTrainerNoteText() + '</p>';
+    h += bioModeSegHtml();
     h += '<div class="name bio-section">Body Composition</div>';
     h += '<div class="client-stats" id="bio-metrics">' + bioMetricsCells() + '</div>';
     h += '<div class="bio-pair">';
@@ -6572,7 +6603,7 @@
     var chosen = {};
     var dis = locked ? ' disabled' : '';
     (row.goals || []).forEach(function (goal) { chosen[goal] = 1; });
-    var h = locked ? privateNoteHtml('client-goals-private') : '';
+    var h = privateNoteHtml('client-goals-private');
     CLIENT_GOALS.forEach(function (goal) {
       h += '<label class="client-goal"><input type="checkbox" name="client-goal" value="' + esc(goal) + '"' + (chosen[goal] ? ' checked' : '') + dis + '> ' + esc(goal) + '</label>';
     });
@@ -6590,7 +6621,7 @@
     h += '<div class="client-fold-body"' + (openFolds.goals ? '' : ' hidden') + '>' + goalsFormHtml(row, locked) + '</div></div>';
     h += '<div class="card client-fold" id="client-biometrics">' + foldHead('bio', 'Biometrics');
     h += '<div class="client-fold-body"' + (openFolds.bio ? '' : ' hidden') + '>';
-    h += canEditBiometrics(accountProfile) ? bioFormHtml(clientBioRow) : bioReadHtml(clientBioRow);
+    h += (clientAccountView ? canEditBiometrics(accountProfile) : bioShowsOwnEdit()) ? bioFormHtml(clientBioRow) : bioReadHtml(clientBioRow);
     h += '</div></div></div>';
     return h;
   }
@@ -6976,6 +7007,7 @@
       if (saveGen !== clientBioSaveGen || uid !== clientInfoUser) return;
       clientBioRow = row || null;
       cardDirty.bio = false;
+      bioEditMode = false;
       syncCardDirty();
       if (hashPage() !== 'account') return;
       // Close Biometrics after the save lands, including a trainer saving a client's card.
@@ -7597,6 +7629,7 @@
     openFolds.metrics = false;
     openFolds.goals = false;
     openFolds.bio = false;
+    bioEditMode = false;
     if (uid !== clientInfoUser) {
       clientInfoUser = uid;
       clientInfoRow = null;
@@ -7662,8 +7695,23 @@
       if (e.target.closest('#client-metrics-save')) return saveClientCard('metrics');
       if (e.target.closest('#client-goals-save')) return saveClientCard('goals');
       if (e.target.closest('#client-bio-save')) return saveBiometricsFromForm();
-      if (e.target.closest('#bio-upgrade')) return go('#/subscriptions');
-      if (e.target.closest('#bio-not-now')) { setFold('bio', false); return; }
+      var bioModeBtn = e.target.closest('[data-bio-mode]');
+      if (bioModeBtn) {
+        var nextEdit = bioModeBtn.getAttribute('data-bio-mode') === 'edit';
+        if (nextEdit === bioEditMode) return;
+        bioEditMode = nextEdit;
+        cardDirty.bio = false;
+        syncCardDirty();
+        paintClientInfo(true);
+        return;
+      }
+      if (e.target.closest('#bio-close')) {
+        cardDirty.bio = false;
+        bioEditMode = false;
+        syncCardDirty();
+        setFold('bio', false);
+        return;
+      }
       if (e.target.closest('#trainer-left-find')) return go('#/hub/find');
       if (e.target.closest('#trainer-left-plan')) return go('#/subscriptions');
       if (e.target.closest('#trainer-connected')) { openTrainerEnd(profile); return; }
@@ -11115,8 +11163,7 @@
       h += '<div class="saved-row">';
       h += '<div class="saved-row-main">';
       h += '<div class="saved-row-copy"><div class="name" data-a="open" data-id="' + w.id + '">' + esc(w.name) + '</div>';
-      h += '<div class="saved-meta">' + n + ' exercise' + (n === 1 ? '' : 's') +
-        (w.sourceTrainerId ? (locked ? ' · You can run it' : ' · You can edit it') : '') + '</div></div>';
+      h += '<div class="saved-meta">' + n + ' exercise' + (n === 1 ? '' : 's') + '</div></div>';
       if (!locked) {
         h += '<div class="saved-move">';
         h += '<button type="button" data-a="wup" data-id="' + w.id + '" aria-label="Move up"' + (wi === 0 ? ' disabled' : '') + '>' + upIco + '</button>';

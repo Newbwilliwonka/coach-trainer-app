@@ -558,8 +558,10 @@ button.avatar{border:0;cursor:pointer}
 #invites .card.flat .actions{margin-top:8px;gap:6px}
 #profile-edit{display:inline;width:auto;min-height:0;margin:0;padding:0;border:0;border-radius:0;background:transparent;color:var(--pri);font-size:13px;font-weight:700;line-height:inherit;text-decoration:none;vertical-align:baseline;cursor:pointer}
 #client-info .client-k{display:block;margin:10px 0 4px;font-size:13px;font-weight:700;letter-spacing:0;text-transform:none;color:var(--mute)}
-#client-info #client-info-private{display:flex;align-items:flex-start;gap:6px;margin:0 0 2px;line-height:1.35}
-#client-info #client-info-private svg{flex:none;margin-top:1px;color:var(--mute)}
+#client-info #client-info-private,
+#client-info .client-private-note{display:flex;align-items:flex-start;gap:6px;margin:0 0 2px;line-height:1.35}
+#client-info #client-info-private svg,
+#client-info .client-private-note svg{flex:none;margin-top:1px;color:var(--mute)}
 #client-info label{display:block;margin:10px 0 4px;font-size:13px;font-weight:700;letter-spacing:0;text-transform:none;color:var(--mute)}
 #client-info .client-sex{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-top:10px}
 #client-info .client-sex .client-k{margin:0}
@@ -3062,4 +3064,69 @@ body.r5-builder .dock button[data-a=view]{
 
 body.r5-drills main#app{padding:12px 12px 120px}
 body.r5-drills #drill-setup{color:#374151}
+
+/* Background Sweep Batch 9: own Account, Workouts list, and Workout builder.
+   Seamless r5 tiles reuse the shared mirror. Account View/Edit, Close, and
+   30% read-only boxes stay on #/account so #/account/client/* is unchanged. */
+html.wb-app body.r5-page.field-page::before{
+  background:transparent;background-image:none;
+  -webkit-mask-image:none;mask-image:none
+}
+body.r5-account #client-info .client-private-note,
+body.r5-account #client-info #client-info-private,
+body.wp-account #client-info .client-private-note,
+body.wp-account #client-info #client-info-private{
+  font-size:13px;color:#374151
+}
+body.r5-account #client-info .client-private-note svg,
+body.r5-account #client-info #client-info-private svg,
+body.wp-account #client-info .client-private-note svg,
+body.wp-account #client-info #client-info-private svg{
+  width:14px;height:14px;color:#374151
+}
+body.wp-account #bio-trainer-note{margin:8px 0 20px;color:#374151}
+body.wp-account #bio-trainer-note:has(+ #bio-mode-seg){margin-bottom:0}
+body.wp-account #bio-mode-seg{
+  display:inline-flex;width:146px;height:36px;margin:14px 0 20px;
+  border:1px solid #d1d5db;border-radius:4px;overflow:hidden;
+  box-shadow:0 0 0 1px #cbd5e1 inset,0 1px 0 rgba(255,255,255,.75) inset,0 2px 0 rgba(17,24,39,.10),0 3px 5px rgba(17,24,39,.08)
+}
+body.wp-account #bio-mode-seg button{
+  flex:none;width:72px;min-width:72px;height:34px;padding:0;
+  font-size:14px;font-weight:600;background:#ffffff;color:#111827;border-radius:0
+}
+body.wp-account #bio-mode-seg button.on{background:#2563eb;color:#ffffff}
+body.wp-account #client-info #bio-metrics{margin-top:0}
+body.wp-account #client-info #bio-metrics .client-stat,
+body.wp-account #client-info .bio-stack .client-stat,
+body.wp-account #client-info .bio-ro,
+body.wp-account #bio-ratio{
+  background:rgba(243,244,246,0.30);
+  border:1px solid rgba(15,23,42,0.12);
+  border-radius:4px;
+  box-shadow:0 1px 0 rgba(255,255,255,0.45) inset
+}
+body.wp-account #client-info .bio-mass + .client-k,
+body.wp-account #client-info #bio-lean-delta + .client-k{margin-top:20px}
+body.wp-account #client-info .bio-ratio{margin-top:12px;margin-bottom:20px}
+body.wp-account #bio-close{
+  display:block;width:100%;height:40px;min-height:40px;margin:20px 0 0;padding:0;
+  background:#e5e7eb;color:#111827;font-size:14px;font-weight:700;border:0;border-radius:4px;
+  box-shadow:#cbd5e1 0 0 0 1px inset,rgba(255,255,255,0.75) 0 1px 0 0 inset,rgba(17,24,39,0.10) 0 2px 0 0,rgba(17,24,39,0.08) 0 3px 5px 0
+}
+body.wp-account #bio-close + #bio-saved{margin:8px 0 0}
+body.wp-account #client-biometrics{padding-bottom:22px}
+body.wp-account #redeem > .name{margin:0}
+body.wp-account #redeem > #trainer-id{margin-top:16px}
+body.wp-account #trainer-id .account-id,
+body.wp-account #trainer-id{align-items:center}
+body.wp-account #trainer-id .profile-tier{
+  margin-top:2px;font-size:13px;font-weight:600;letter-spacing:.02em
+}
+body.wp-account #trainer-link-row{margin-top:16px;padding-top:16px}
+body.wp-account #trainer-link-row::before{top:0}
+body.wp-account .switch,
+body.wp-account .switch i{border-radius:999px}
+body.wp-account .switch i{border-radius:50%}
+body.r5-workouts #saved-workouts .saved-meta{color:#374151}
 

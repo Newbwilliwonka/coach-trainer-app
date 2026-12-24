@@ -86,7 +86,8 @@ function actionsFor(id) {
   assert.ok((await p.evaluate(function (id) {
     var name = document.querySelector('.name[data-id="' + id + '"]');
     return name && name.parentElement ? name.parentElement.innerText : '';
-  }, locked.id)).indexOf('You can run it') !== -1);
+  }, locked.id)).indexOf('You can run it') === -1);
+  assert.ok((await p.evaluate(function () { return document.body.innerText; })).indexOf('You can edit it') === -1);
 
   const blankActions = await p.evaluate(actionsFor, blank.id);
   assert.strictEqual(blankActions.filter(a => a.action === 'run')[0].disabled, false);

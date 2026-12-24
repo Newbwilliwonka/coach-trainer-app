@@ -177,9 +177,9 @@ function birthdayIso() {
   });
   assert.strictEqual(privacy.text, 'Private to you and your trainer');
   assert.strictEqual(privacy.above, true);
-  assert.strictEqual(privacy.color, 'rgb(107, 114, 128)');
+  assert.strictEqual(privacy.color, 'rgb(55, 65, 81)');
   assert.strictEqual(privacy.size, '13px');
-  assert.strictEqual(privacy.icon, 'rgb(107, 114, 128)');
+  assert.strictEqual(privacy.icon, 'rgb(55, 65, 81)');
   const metricText = await page.$eval('#client-metrics', function (el) { return el.innerText; });
   assert.ok(metricText.indexOf('Birthday') !== -1);
   assert.strictEqual(metricText.indexOf('BIRTHDAY'), -1);
@@ -548,7 +548,7 @@ function birthdayIso() {
   assert.strictEqual(await page.$eval('#client-other', function (el) { return el.value; }), 'Not saved yet');
   assert.strictEqual(await page.evaluate(function (id) { return window.__infoByUser[id].goals_other; }, USER), 'Keep me');
 
-  await page.goto(URL + '?plan=enthusiast#/account');
+  await page.goto(URL + '?plan=trainer#/account');
   await page.waitForSelector('#client-metrics');
   await openFold('metrics');
   await page.$eval('#client-lb', function (el) { el.value = '177'; });
@@ -556,6 +556,8 @@ function birthdayIso() {
   var infoBefore = await page.evaluate(function () { return window.__infoSaves || 0; });
   await page.click('#client-metrics-save');
   await openFold('bio');
+  await page.click('[data-bio-mode="edit"]');
+  await page.waitForSelector('#client-bio-save');
   await page.click('#client-bio-save');
   await page.waitForFunction(function () { return (window.__bioSaves || 0) === 1; });
   await waitFold('bio', false);
@@ -570,9 +572,11 @@ function birthdayIso() {
   assert.strictEqual(await page.$eval('#client-lb', function (el) { return el.value; }), '177');
   await page.evaluate(function () { window.__infoHold = false; });
 
-  await page.goto(URL + '?plan=enthusiast#/account?fold-fail=1');
+  await page.goto(URL + '?plan=trainer#/account?fold-fail=1');
   await page.waitForSelector('#client-biometrics');
   await openFold('bio');
+  await page.click('[data-bio-mode="edit"]');
+  await page.waitForSelector('#client-bio-save');
   await page.evaluate(function () { window.__bioFail = 'Could not save biometrics.'; window.__bioSaves = 0; });
   await page.click('#client-bio-save');
   await page.waitForFunction(function () {

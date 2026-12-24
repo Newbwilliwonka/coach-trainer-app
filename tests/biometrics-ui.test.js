@@ -38,8 +38,8 @@ function birthdayIso() {
         return Promise.resolve({ user: { id: userId, email: 'ada@example.com' } });
       };
       api.profile = function () {
-        var plan = 'enthusiast';
-        try { plan = new URLSearchParams(location.search).get('plan') || 'enthusiast'; } catch (e) {}
+        var plan = 'trainer';
+        try { plan = new URLSearchParams(location.search).get('plan') || 'trainer'; } catch (e) {}
         return Promise.resolve({
           id: userId,
           email: 'ada@example.com',
@@ -103,6 +103,13 @@ function birthdayIso() {
       return body && !body.hidden;
     });
   }
+  async function openEdit() {
+    await openFold();
+    if (await page.$('[data-bio-mode="edit"]')) {
+      await page.click('[data-bio-mode="edit"]');
+      await page.waitForSelector('#bio-fat');
+    }
+  }
   async function setValue(id, value) {
     await page.$eval('#' + id, function (el, next) {
       el.value = next;
@@ -113,12 +120,12 @@ function birthdayIso() {
   const born = birthdayIso();
   const info = { birthday: born, sex: 'female', height_cm: 180.3, weight_kg: 81.647, goals: [], goals_other: null };
 
-  await openAccount('enthusiast', { info: info, bio: null });
+  await openAccount('trainer', { info: info, bio: null });
   await page.waitForFunction(function () {
     var el = document.getElementById('client-lb');
     return el && el.value === '180';
   });
-  await openFold();
+  await openEdit();
 
   const order = await page.$eval('#client-biometrics', function (el) {
     return Array.prototype.map.call(el.querySelectorAll('.bio-section'), function (n) { return n.textContent; }).join('|');
@@ -260,14 +267,16 @@ function birthdayIso() {
   const viewChrome = await page.$eval('#client-biometrics', function () {
     var tile = document.querySelector('#bio-metrics .client-stat');
     var card = document.querySelector('#client-biometrics .bio-stack .client-stat');
-    var gate = document.getElementById('bio-gate');
-    var upgrade = document.getElementById('bio-upgrade');
     var goal = document.querySelector('.client-stat-goal');
+    var close = document.getElementById('bio-close');
     return {
       tileRadius: getComputedStyle(tile).borderRadius,
       cardRadius: getComputedStyle(card).borderRadius,
-      gateRadius: getComputedStyle(gate).borderRadius,
-      upgradeRadius: getComputedStyle(upgrade).borderRadius,
+      tileBg: getComputedStyle(tile).backgroundColor,
+      cardBg: getComputedStyle(card).backgroundColor,
+      gate: !!document.getElementById('bio-gate'),
+      close: close ? close.textContent : '',
+      closeH: close ? Math.round(close.getBoundingClientRect().height) : 0,
       goalSize: getComputedStyle(goal).fontSize,
       goalWeight: getComputedStyle(goal).fontWeight,
       goalColor: getComputedStyle(goal).color,
@@ -277,8 +286,11 @@ function birthdayIso() {
   assert.deepStrictEqual(viewChrome.labels, ['Age', 'Height', 'Weight', 'Sex']);
   assert.strictEqual(viewChrome.tileRadius, '4px');
   assert.strictEqual(viewChrome.cardRadius, '4px');
-  assert.strictEqual(viewChrome.gateRadius, '4px');
-  assert.strictEqual(viewChrome.upgradeRadius, '4px');
+  assert.strictEqual(viewChrome.tileBg, 'rgba(243, 244, 246, 0.3)');
+  assert.strictEqual(viewChrome.cardBg, 'rgba(243, 244, 246, 0.3)');
+  assert.strictEqual(viewChrome.gate, false);
+  assert.strictEqual(viewChrome.close, 'Close');
+  assert.strictEqual(viewChrome.closeH, 40);
   assert.strictEqual(viewChrome.goalSize, '15px');
   assert.strictEqual(viewChrome.goalWeight, '600');
   assert.strictEqual(viewChrome.goalColor, 'rgb(55, 65, 81)');
