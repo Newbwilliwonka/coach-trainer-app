@@ -9999,6 +9999,15 @@
     var day = d.getDate();
     return d.getFullYear() + '-' + (m < 10 ? '0' : '') + m + '-' + (day < 10 ? '0' : '') + day;
   }
+  function dashboardMembership() {
+    return (cachedProfile && cachedProfile.membership) || '';
+  }
+  function dashboardStandard() {
+    return window.WBShares ? WBShares.standard(dashboardMembership()) : [];
+  }
+  function dashboardOrderOf(list) {
+    return window.WBShares ? WBShares.orderOf(list, dashboardMembership()) : (list || []).slice();
+  }
   var layoutWrite = Promise.resolve();
   var layoutLoaded = false;
   var layoutCanSave = false;
@@ -10010,7 +10019,8 @@
     var editor = WBDashboard.editorHtml(trainerModel, order, {
       self: self,
       share: !self && receivesShares(clientRecord(editorClient)),
-      editing: dashboardEditing
+      editing: dashboardEditing,
+      membership: dashboardMembership()
     });
     var pick = pickerHtml(editorClient);
     if (pick) editor = editor.replace('<div id="dash-editor">', '<div id="dash-editor" class="dash-top">' + pick);
@@ -10031,11 +10041,11 @@
       var keep = layoutLoaded && Array.isArray(ownLayoutOrder);
       layoutCanSave = false;
       toast(keep ? 'Could not refresh your saved dashboard.' : 'Could not load your saved dashboard.');
-      return keep ? ownLayoutOrder.slice() : WBShares.standard();
+      return keep ? ownLayoutOrder.slice() : dashboardStandard();
     }
     layoutLoaded = true;
     layoutCanSave = true;
-    var order = Array.isArray(res.cards) ? WBShares.orderOf(res.cards) : WBShares.standard();
+    var order = Array.isArray(res.cards) ? dashboardOrderOf(res.cards) : dashboardStandard();
     rememberOwnOrder(order);
     return order;
   }
@@ -10068,7 +10078,7 @@
   }
   function visibleOrder() {
     var source = dashboardEditing && Array.isArray(editDraft) ? editDraft : (trainerOrder || []);
-    return window.WBShares ? WBShares.orderOf(source) : source.slice();
+    return dashboardOrderOf(source);
   }
   function beginEdit() {
     if (dashboardEditing || !trainerModel) return;
@@ -10083,7 +10093,7 @@
   }
   function saveDashboardEdit() {
     if (!dashboardEditing || !window.WBShares) return;
-    var next = WBShares.orderOf(editDraft || []);
+    var next = dashboardOrderOf(editDraft || []);
     trainerOrder = next;
     dashboardEditing = false;
     editDraft = null;
@@ -10096,7 +10106,7 @@
     if (editorClient) {
       dashboardEditing = false;
       editDraft = null;
-      trainerOrder = WBShares.standard();
+      trainerOrder = dashboardStandard();
       paintClientEditor();
       toast('Dashboard reset.');
       return;
@@ -10107,7 +10117,7 @@
     }
     dashboardEditing = false;
     editDraft = null;
-    trainerOrder = WBShares.standard();
+    trainerOrder = dashboardStandard();
     rememberOwnOrder(trainerOrder);
     paintClientEditor();
     layoutWrite = layoutWrite.catch(function () { return null; }).then(function () {
@@ -10130,7 +10140,7 @@
     if (!order.length) return;
     trainerOrder = order.slice();
     if (dashboardEditing) editDraft = order.slice();
-    var snap = WBDashboard.freeze(trainerModel, order, { asOf: dashboardDay(), trainerName: trainerName() });
+    var snap = WBDashboard.freeze(trainerModel, order, { asOf: dashboardDay(), trainerName: trainerName(), membership: dashboardMembership() });
     var btn = document.getElementById('dash-share');
     if (btn) btn.disabled = true;
     var pending;
@@ -10174,22 +10184,22 @@
     if (e.target.closest('#dash-save')) { saveDashboardEdit(); return true; }
     var add = e.target.closest('[data-card-add]');
     if (add && dashboardEditing && window.WBShares) {
-      reviseDraft(WBShares.addCard(editDraft, add.getAttribute('data-card-add')));
+      reviseDraft(WBShares.addCard(editDraft, add.getAttribute('data-card-add'), dashboardMembership()));
       return true;
     }
     var up = e.target.closest('[data-card-up]');
     if (up && dashboardEditing && window.WBShares) {
-      reviseDraft(WBShares.moveCard(editDraft, up.getAttribute('data-card-up'), -1));
+      reviseDraft(WBShares.moveCard(editDraft, up.getAttribute('data-card-up'), -1, dashboardMembership()));
       return true;
     }
     var down = e.target.closest('[data-card-down]');
     if (down && dashboardEditing && window.WBShares) {
-      reviseDraft(WBShares.moveCard(editDraft, down.getAttribute('data-card-down'), 1));
+      reviseDraft(WBShares.moveCard(editDraft, down.getAttribute('data-card-down'), 1, dashboardMembership()));
       return true;
     }
     var remove = e.target.closest('[data-card-remove]');
     if (remove && dashboardEditing && window.WBShares) {
-      reviseDraft(WBShares.removeCard(editDraft, remove.getAttribute('data-card-remove')));
+      reviseDraft(WBShares.removeCard(editDraft, remove.getAttribute('data-card-remove'), dashboardMembership()));
       return true;
     }
     return false;
@@ -10447,7 +10457,7 @@
       }
       if (editorClient !== clientId) {
         editorClient = clientId;
-        trainerOrder = WBShares.standard();
+        trainerOrder = dashboardStandard();
         trainerModel = null;
         dashboardEditing = false;
         editDraft = null;
@@ -10495,7 +10505,7 @@
           now: dashboardNow(),
           layout: true
         });
-        if (!trainerOrder) trainerOrder = WBShares.standard();
+        if (!trainerOrder) trainerOrder = dashboardStandard();
         paintClientEditor();
       });
     });
