@@ -33,7 +33,7 @@ assert.ok(cssSrc.indexOf('.gate.has-reset-signout .lede{margin-bottom:0}') !== -
   const b = await pp.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   const errs = [];
   async function open(cfg) {
-    const p = await b.newPage();
+    const p = cfg && cfg.isolated ? await (await b.createBrowserContext()).newPage() : await b.newPage();
     p.on('pageerror', e => errs.push(String(e)));
     await p.setViewport({ width: 412, height: 915, isMobile: true, deviceScaleFactor: 2 });
     await p.evaluateOnNewDocument(function (cfg) {
@@ -51,6 +51,11 @@ assert.ok(cssSrc.indexOf('.gate.has-reset-signout .lede{margin-bottom:0}') !== -
       window.__resetSource = String(v.requestPasswordReset || '');
           v.freshSession = function () {
             try { if (sessionStorage.getItem('wb.testSignedOut') === '1') return Promise.resolve(null); } catch (e) {}
+            try {
+              if (sessionStorage.getItem('wb.sessionGone') === '1') return Promise.resolve(null);
+              var rejectMsg = sessionStorage.getItem('wb.sessionReject');
+              if (rejectMsg) return Promise.reject(new Error(rejectMsg));
+            } catch (e) {}
             return Promise.resolve(cfg.session || null);
           };
           v.session = function () {
@@ -67,6 +72,11 @@ assert.ok(cssSrc.indexOf('.gate.has-reset-signout .lede{margin-bottom:0}') !== -
               try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
             }
             try { if (sessionStorage.getItem('wb.testSignedOut') === '1') return Promise.resolve(null); } catch (e) {}
+            try {
+              if (sessionStorage.getItem('wb.sessionGone') === '1') return Promise.resolve(null);
+              var rejectMsg = sessionStorage.getItem('wb.sessionReject');
+              if (rejectMsg) return Promise.reject(new Error(rejectMsg));
+            } catch (e) {}
             var reads = 0;
             try { reads = Number(sessionStorage.getItem('wb.sessionReads') || '0') || 0; } catch (e) {}
             reads += 1;
@@ -100,6 +110,12 @@ assert.ok(cssSrc.indexOf('.gate.has-reset-signout .lede{margin-bottom:0}') !== -
           };
           v.updatePassword = function (password) {
             window.__updated = password;
+            if (cfg.hangUpdate) {
+              window.__updateCalls = (window.__updateCalls || 0) + 1;
+              return new Promise(function (resolve, reject) {
+                window.__finishUpdate = function (err) { if (err) reject(new Error(err)); else resolve(true); };
+              });
+            }
             window.__updateCalls = (window.__updateCalls || 0) + 1;
             window.__order = window.__order || [];
             window.__order.push('updateUser');
@@ -113,6 +129,16 @@ assert.ok(cssSrc.indexOf('.gate.has-reset-signout .lede{margin-bottom:0}') !== -
           };
           v.exchangeHeldRecovery = function () {
             window.__verifyCalls = (window.__verifyCalls || 0) + 1;
+            if (cfg.hangVerify) {
+              // The server switches the session as soon as the token is verified;
+              // the response just has not arrived yet.
+              if (cfg.verifySession) cfg.session = cfg.verifySession;
+              return new Promise(function (resolve) {
+                window.__finishVerify = function () {
+                  resolve(cfg.session || null);
+                };
+              });
+            }
             window.__order = window.__order || [];
             window.__order.push('verifyOtp');
             try { window.__holdAtVerify = localStorage.getItem('wb.signOutHold.v1'); } catch (e) {}
@@ -130,6 +156,14 @@ assert.ok(cssSrc.indexOf('.gate.has-reset-signout .lede{margin-bottom:0}') !== -
             if (v.dropHeldRecovery) v.dropHeldRecovery();
             return Promise.resolve(cfg.session || cfg.verifySession || null);
           };
+          if (cfg.rpcMock) {
+            v.accountPull = function () {
+              window.__pulls = (window.__pulls || 0) + 1;
+              return Promise.resolve({ workouts: [] });
+            };
+            v.accountImport = function () { return Promise.resolve({}); };
+            v.accountPush = function () { return Promise.resolve({}); };
+          }
           current = v;
         }
       });
@@ -593,6 +627,134 @@ assert.ok(cssSrc.indexOf('.gate.has-reset-signout .lede{margin-bottom:0}') !== -
   await heldRate.click('[data-auth=update-pass]');
   await heldRate.waitForFunction(() => document.querySelector('#new-pass') && document.body.innerText.indexOf('Too many attempts') !== -1);
   assert.strictEqual(await heldRate.evaluate(() => window.WBAuth.heldRecovery && window.WBAuth.heldRecovery()), 'held-token-9');
+
+
+  // Fix 1: Back to sign in is disabled and ignored while Update password is submitting.
+  const busyBack = await open({
+    session: { user: { id: USER_X, email: 'x@example.com' } },
+    profile: { id: USER_X, membership: 'enthusiast', intended_plan: 'enthusiast', access_approved: true, display_name: 'Xavier' },
+    verifySession: { user: { id: USER_Y, email: 'y@example.com' } },
+    hangUpdate: true
+  });
+  await busyBack.goto(URL + '?token_hash=held-token-10&type=recovery');
+  await busyBack.waitForSelector('.reset-signout-note');
+  assert.strictEqual(await busyBack.$eval('[data-auth=back-signin]', e => e.disabled), false);
+  await busyBack.type('#new-pass', 'secret1234');
+  await busyBack.type('#confirm-pass', 'secret1234');
+  await busyBack.click('[data-auth=update-pass]');
+  await busyBack.waitForFunction(() => window.__updateCalls === 1);
+  assert.strictEqual(await busyBack.$eval('[data-auth=back-signin]', e => e.disabled), true, 'Back to sign in is disabled while submitting');
+  assert.strictEqual(await busyBack.$eval('[data-auth=update-pass]', e => e.disabled), true);
+  const busyHash = await busyBack.evaluate(() => location.hash);
+  await busyBack.$eval('[data-auth=back-signin]', e => e.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+  await new Promise(r => setTimeout(r, 300));
+  assert.strictEqual(await busyBack.evaluate(() => location.hash), busyHash, 'Back to sign in is ignored while submitting');
+  assert.ok(await busyBack.$('#new-pass'), 'reset form stays while submitting');
+  assert.strictEqual(await busyBack.evaluate(() => window.WBAuth.recoveryHoldsToken()), false);
+  await busyBack.evaluate(() => window.__finishUpdate());
+  await busyBack.waitForFunction(() => !document.querySelector('#new-pass'));
+  assert.strictEqual(await busyBack.evaluate(() => localStorage.getItem('wb.recovery')), null, 'reset finished instead of being abandoned mid-submit');
+  assert.ok(!(await busyBack.$('#acct-email')), 'reset was not abandoned to the sign-in form');
+  assert.strictEqual(await busyBack.evaluate(() => window.__signedOut || 0), 0);
+  const busyBackFail = await open({
+    verifyFailOnce: { message: 'Failed to fetch' },
+    verifySession: { user: { id: USER_Y, email: 'y@example.com' } },
+    profile: none
+  });
+  await busyBackFail.goto(URL + '?token_hash=held-token-11&type=recovery');
+  await busyBackFail.waitForSelector('#new-pass');
+  await busyBackFail.type('#new-pass', 'secret1234');
+  await busyBackFail.type('#confirm-pass', 'secret1234');
+  await busyBackFail.click('[data-auth=update-pass]');
+  await busyBackFail.waitForFunction(() => document.querySelector('#new-pass') && document.body.innerText.indexOf('Try again') !== -1);
+  assert.strictEqual(await busyBackFail.$eval('[data-auth=back-signin]', e => e.disabled), false, 'Back to sign in is enabled again after a failed submit');
+  await busyBackFail.click('[data-auth=back-signin]');
+  await busyBackFail.waitForFunction(() => !document.querySelector('#new-pass'));
+
+  // Fix 2: a background account sync during the held exchange cannot adopt Account Y and wipe Account X's unsent work.
+  const seedX = function (owner) {
+    localStorage.setItem('wb.libraryOwner.v1', owner);
+    localStorage.setItem('wb.data.v1', JSON.stringify({
+      version: 4,
+      workouts: [{ id: 'wo_x', name: 'X workout', items: [{ id: 'ex_1', name: 'Press', sets: 1 }], createdAt: 1, updatedAt: 2 }],
+      sessions: [],
+      programs: []
+    }));
+  };
+  const raceSync = await open({
+    session: { user: { id: USER_X, email: 'x@example.com' } },
+    profile: { id: USER_X, membership: 'enthusiast', intended_plan: 'enthusiast', access_approved: true, display_name: 'Xavier' },
+    verifySession: { user: { id: USER_Y, email: 'y@example.com' } },
+    hangVerify: true,
+    rpcMock: true,
+    isolated: true
+  });
+  await raceSync.evaluateOnNewDocument(seedX, USER_X);
+  await raceSync.goto(URL + '?token_hash=held-token-12&type=recovery');
+  await raceSync.waitForSelector('.reset-signout-note');
+  await raceSync.type('#new-pass', 'secret1234');
+  await raceSync.type('#confirm-pass', 'secret1234');
+  await raceSync.click('[data-auth=update-pass]');
+  await raceSync.waitForFunction(() => typeof window.__finishVerify === 'function');
+  const pullsBefore = await raceSync.evaluate(() => window.__pulls || 0);
+  await raceSync.evaluate(() => {
+    window.__wbLibraryResumeMs = 0;
+    window.dispatchEvent(new Event('focus'));
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('online'));
+  });
+  await new Promise(r => setTimeout(r, 500));
+  assert.strictEqual(await raceSync.evaluate(() => window.__pulls || 0), pullsBefore, 'background sync is paused while the held reset link is exchanged');
+  assert.strictEqual(await raceSync.evaluate(() => localStorage.getItem('wb.libraryOwner.v1')), USER_X, 'background sync does not adopt the new account mid-exchange');
+  await raceSync.evaluate(() => window.__finishVerify());
+  await raceSync.waitForFunction(() => window.__updated === 'secret1234');
+  assert.ok(await raceSync.evaluate((owner) => {
+    var raw = window.__holdAtUpdate || '';
+    return raw.indexOf(owner) !== -1 && raw.indexOf('wo_x') !== -1;
+  }, USER_X), 'Account X unsent work is held after a background sync tried to run mid-exchange');
+
+  // Fix 3: Account X's session expired while the reset form was open; the hold still uses the saved local owner.
+  const goneSession = await open({
+    session: { user: { id: USER_X, email: 'x@example.com' } },
+    profile: { id: USER_X, membership: 'enthusiast', intended_plan: 'enthusiast', access_approved: true, display_name: 'Xavier' },
+    verifySession: { user: { id: USER_Y, email: 'y@example.com' } },
+    isolated: true
+  });
+  await goneSession.evaluateOnNewDocument(seedX, USER_X);
+  await goneSession.goto(URL + '?token_hash=held-token-13&type=recovery');
+  await goneSession.waitForSelector('.reset-signout-note');
+  await goneSession.evaluate(() => sessionStorage.setItem('wb.sessionGone', '1'));
+  await goneSession.type('#new-pass', 'secret1234');
+  await goneSession.type('#confirm-pass', 'secret1234');
+  await goneSession.click('[data-auth=update-pass]');
+  await goneSession.waitForFunction(() => window.__updated === 'secret1234');
+  assert.ok(await goneSession.evaluate((owner) => {
+    var raw = window.__holdAtUpdate || '';
+    return raw.indexOf(owner) !== -1 && raw.indexOf('wo_x') !== -1;
+  }, USER_X), 'expired Account X session still holds its unsent work via the saved owner');
+
+  // Fix 4: a failed pre-exchange session read keeps the held link and completes the reset.
+  const readFail = await open({
+    session: { user: { id: USER_X, email: 'x@example.com' } },
+    profile: { id: USER_X, membership: 'enthusiast', intended_plan: 'enthusiast', access_approved: true, display_name: 'Xavier' },
+    verifySession: { user: { id: USER_Y, email: 'y@example.com' } },
+    isolated: true
+  });
+  await readFail.evaluateOnNewDocument(seedX, USER_X);
+  await readFail.goto(URL + '?token_hash=held-token-14&type=recovery');
+  await readFail.waitForSelector('.reset-signout-note');
+  await readFail.evaluate(() => sessionStorage.setItem('wb.sessionReject', 'Auth session missing!'));
+  await readFail.type('#new-pass', 'secret1234');
+  await readFail.type('#confirm-pass', 'secret1234');
+  await readFail.click('[data-auth=update-pass]');
+  await readFail.waitForFunction(() => window.__updated === 'secret1234' || document.body.innerText.indexOf('invalid or has expired') !== -1);
+  assert.strictEqual(await readFail.evaluate(() => document.body.innerText.indexOf('invalid or has expired') !== -1), false, 'failed session read does not mark the held link invalid');
+  assert.strictEqual(await readFail.evaluate(() => window.__verifyCalls), 1, 'held link is still exchanged after a failed session read');
+  assert.strictEqual(await readFail.evaluate(() => window.__updated), 'secret1234');
+  assert.ok(await readFail.evaluate((owner) => {
+    var raw = window.__holdAtUpdate || '';
+    return raw.indexOf(owner) !== -1 && raw.indexOf('wo_x') !== -1;
+  }, USER_X), 'failed session read still holds Account X unsent work');
 
   const signupToken = await open({
     session: { user: { id: USER_X, email: 'ada@example.com' } },

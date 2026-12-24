@@ -5,7 +5,7 @@
   var M = window.WB, app = document.getElementById('app'), titleEl = document.getElementById('title'), backBtn = document.getElementById('back');
   var data = M.load(localStorage), selected = {}, draft = null;
 
-  var signingOut = false;
+  var signingOut = false, recoveryExchanging = false;
   function persist() {
     if (signingOut) return;
     archiveCurrent(); M.save(localStorage, data); scheduleCopySave(); scheduleSharePush(); if (!applyingLibrary) scheduleAccountSync(); scheduleGuestSave();
@@ -1810,7 +1810,7 @@
     });
   }
   function runAccountSync() {
-    if (signingOut) return Promise.resolve();
+    if (signingOut || recoveryExchanging || recoveryLocked()) return Promise.resolve();
     if (!window.WBLibrary || !WBAuth.accountPull || !WBAuth.accountImport || !WBAuth.accountPush) return Promise.resolve();
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       if (libraryUserId || libraryOwner()) setLibraryStatus('offline', '');
@@ -1822,7 +1822,7 @@
     try { pending = readSession(); } catch (e) { return Promise.resolve(); }
     var beforeSig = listSig(data.workouts);
     return Promise.resolve(pending).then(function (session) {
-      if (signingOut) return;
+      if (signingOut || recoveryExchanging || recoveryLocked()) return;
       var userId = accountUserId(session);
       if (!userId) return;
       var switching = !!(libraryOwner() && libraryOwner() !== userId);
@@ -2585,7 +2585,7 @@
       h += '<label for="new-pass">New password</label><input id="new-pass" type="password" autocomplete="new-password" value="' + esc(keepPass || '') + '">';
       h += '<label for="confirm-pass">Confirm password</label><input id="confirm-pass" type="password" autocomplete="new-password" value="' + esc(keepConfirm || '') + '">';
       h += '<div class="actions"><button class="pri" data-auth="update-pass" style="width:100%"' + (authBusy || !recoveryReady ? ' disabled' : '') + '>Update password</button></div>';
-      h += '<button class="linkish" data-auth="back-signin">Back to sign in</button>';
+      h += '<button class="linkish" data-auth="back-signin"' + (authBusy ? ' disabled' : '') + '>Back to sign in</button>';
     } else {
       h += '<h2>Checking your link…</h2><p class="lede">This will only take a moment.</p>';
     }
@@ -2608,13 +2608,15 @@
         if (WBAuth.recoveryArrival && WBAuth.recoveryArrival()) return beginRecovery(++routeToken);
         return resumeRecovery(++routeToken);
       }
-      if (b.dataset.auth === 'back-signin') return abandonReset();
+      if (b.dataset.auth === 'back-signin') { if (authBusy) return; return abandonReset(); }
       if (b.dataset.auth !== 'update-pass' || authBusy || !recoveryReady) return;
       var passEl = document.getElementById('new-pass'), confirmEl = document.getElementById('confirm-pass');
       var password = passEl ? passEl.value : '', confirm = confirmEl ? confirmEl.value : '';
       if (password.length < 10) return renderReset('Enter a password of at least 10 characters.', true, password, confirm);
       if (password !== confirm) return renderReset('Those passwords do not match.', true, password, confirm);
       authBusy = true; b.disabled = true;
+      var backLink = app.querySelector('[data-auth="back-signin"]');
+      if (backLink) backLink.disabled = true;
       var started = hashPage();
       function finishPasswordOk() {
         authBusy = false;
@@ -2661,8 +2663,9 @@
       var pending;
       var alreadyExchanged = recoveryExchanged || (WBAuth.recoveryExchanged && WBAuth.recoveryExchanged());
       if (!alreadyExchanged && heldRecoveryToken() && WBAuth.exchangeHeldRecovery) {
-        pending = WBAuth.session().then(function (session) {
-          var previousUserId = session && session.user && session.user.id ? String(session.user.id) : '';
+        recoveryExchanging = true;
+        pending = WBAuth.session().catch(function () { return null; }).then(function (session) {
+          var previousUserId = (session && session.user && session.user.id ? String(session.user.id) : '') || signOutUserId();
           return WBAuth.exchangeHeldRecovery().then(function (nextSession) {
             recoveryHeld = false;
             recoveryHoldSignedIn = false;
@@ -2672,7 +2675,7 @@
             if (previousUserId && newId && newId !== previousUserId) holdUnsentForSignOut();
             return updateAfterExchange();
           });
-        });
+        }).finally(function () { recoveryExchanging = false; });
       } else {
         pending = updateAfterExchange();
       }
@@ -12781,7 +12784,10 @@
     WBAuth.onAuth(function (event) {
       if (event !== 'SIGNED_IN' && event !== 'TOKEN_REFRESHED' && event !== 'INITIAL_SESSION') return;
       // This callback runs while the sign-in client holds its lock. Sync after it lets go.
-      setTimeout(function () { scheduleAccountSync(); resumeSharePush(); }, 0);
+      setTimeout(function () {
+        if (!(signingOut || recoveryExchanging || recoveryLocked())) scheduleAccountSync();
+        resumeSharePush();
+      }, 0);
     });
   }
   fillLandingPlans();
