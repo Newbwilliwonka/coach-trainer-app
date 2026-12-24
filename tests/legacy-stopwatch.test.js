@@ -55,21 +55,13 @@ assert.ok(grouped.items.some(function (it) { return it.id === gap.id && it.mode 
 
 const L = require('../library.js');
 const S = require('../sends.js');
-const listed = L.clientToolsHtml({
-  permission: 'view',
-  workouts: [{ localId: 'wo', name: 'Mix', items: [shuttle, squat] }],
-  sent: []
-});
-assert.ok(listed.indexOf('1 exercise') >= 0);
-assert.ok(listed.indexOf('Shuttle') < 0);
-assert.ok(listed.indexOf('data-client-run="wo"') >= 0);
 const onlyHidden = L.viewOnlyHtml({ name: 'Agility', items: [shuttle] });
 assert.ok(onlyHidden.indexOf('Shuttle') < 0);
 assert.ok(onlyHidden.indexOf('id="copy-run"') < 0);
 const locked = S.lockedHtml({ name: 'Mix', items: [shuttle, squat] });
 assert.ok(locked.indexOf('Squat') >= 0);
 assert.ok(locked.indexOf('Shuttle') < 0);
-assert.ok(locked.indexOf('id="copy-run"') >= 0);
+assert.ok(locked.indexOf('data-details="run"') >= 0);
 
 const sets = [
   {

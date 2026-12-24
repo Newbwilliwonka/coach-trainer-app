@@ -557,9 +557,9 @@ function exercise() {
   });
   await shareSwitch.waitForFunction(function () { return document.body.innerText.indexOf('Beta workout') !== -1; });
   assert.strictEqual(await shareSwitch.evaluate(function () { return localStorage.getItem('wb.ownSessions.v1'); }), null);
-  await shareSwitch.waitForSelector('[data-a="open"][data-id="wo_beta"]');
+  await shareSwitch.waitForSelector('[data-a="editwo"][data-id="wo_beta"]');
   await shareSwitch.evaluate(function () {
-    document.querySelector('[data-a="open"][data-id="wo_beta"]').click();
+    document.querySelector('[data-a="editwo"][data-id="wo_beta"]').click();
   });
   await shareSwitch.waitForSelector('#wo-name');
   await shareSwitch.evaluate(function () { document.getElementById('wo-name').click(); });
@@ -603,9 +603,9 @@ function exercise() {
     (window.__authWatchers || []).forEach(function (fn) { fn('SIGNED_IN'); });
   });
   await shareSwitchOff.waitForFunction(function () { return document.body.innerText.indexOf('Beta workout') !== -1; });
-  await shareSwitchOff.waitForSelector('[data-a="open"][data-id="wo_beta"]');
+  await shareSwitchOff.waitForSelector('[data-a="editwo"][data-id="wo_beta"]');
   await shareSwitchOff.evaluate(function () {
-    document.querySelector('[data-a="open"][data-id="wo_beta"]').click();
+    document.querySelector('[data-a="editwo"][data-id="wo_beta"]').click();
   });
   await shareSwitchOff.waitForSelector('#wo-name');
   await shareSwitchOff.evaluate(function () { document.getElementById('wo-name').click(); });
@@ -819,7 +819,7 @@ function exercise() {
 
   var copyEdit = await openCase('copy-edit');
   await installCopy(copyEdit, 'edited');
-  await copyEdit.goto(URL + '?case=copy-edit#/w/' + COPY_ID);
+  await copyEdit.goto(URL + '?case=copy-edit#/w/' + COPY_ID + '/edit');
   await copyEdit.waitForSelector('#wo-name');
   await copyEdit.click('#wo-name');
   await copyEdit.waitForSelector('#wo-name-input');

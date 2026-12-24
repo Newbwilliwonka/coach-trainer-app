@@ -236,7 +236,6 @@ button.lib-still-x{align-self:flex-end;width:48px;height:48px;min-width:48px;min
 .sales{padding-top:0}
 .sales h2{font-size:22px;font-weight:800;line-height:1.15;margin:0 0 6px;letter-spacing:-.02em}
 .note{color:var(--mute);font-size:13px;margin:0 0 18px}
-#client-readonly{background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;border-radius:12px;padding:8px 12px;font-size:13px;font-weight:700;text-align:left;margin:0 0 12px}
 .beta-note{font-weight:700;color:var(--pri);font-size:14px;margin:0 0 20px}
 .plan{position:relative;padding:16px 16px 14px;box-shadow:0 1px 3px rgba(17,24,39,.08)}
 .plan h3{font-size:18px;font-weight:700;margin:0;color:var(--ink);flex:1 0 auto;min-width:min-content}
@@ -2861,4 +2860,183 @@ body.r5-namegate #profile-sheet[data-required="1"] .req-mark{color:var(--danger)
 body.r5-namegate #profile-sheet[data-required="1"],
 body.r5-namegate #profile-sheet[data-required="1"] .pv-sheet-card{background:transparent}
 body.r5-namegate #profile-sheet[data-required="1"] .switch{border-radius:999px}
+
+/* Background Sweep Batch 8: Client view, Admin, Workout details,
+   Workout Builder, and the Speed Skills View/Run placeholder.
+   Reuses main's shared r5 mirror tiles. Scoped so other pages stay unchanged. */
+html.wb-app body.r5-page.field-page::after{
+  content:none;background:none;background-image:none;mask-image:none;-webkit-mask-image:none;height:0
+}
+
+body.r5-client main#app{padding:12px 12px 120px}
+body.r5-client .account-page .card,
+body.r5-client #account-card,
+body.r5-client #client-metrics,
+body.r5-client #client-goals,
+body.r5-client #client-biometrics,
+body.r5-client #redeem,
+body.r5-client #share-card{
+  background:transparent;border:0;border-radius:0;box-shadow:none
+}
+body.r5-client #client-metrics,
+body.r5-client #client-goals,
+body.r5-client #client-biometrics,
+body.r5-client #redeem:has(#trainer-id){
+  padding:16px 14px 22px;
+  box-shadow:0 -1px 0 rgba(17,24,39,.28)
+}
+body.r5-client #account-card{padding:12px 14px}
+body.r5-client #share-card{
+  position:relative;padding:16px 14px 16px
+}
+body.r5-client #share-card::after{
+  content:"";position:absolute;left:14px;right:14px;bottom:0;height:1px;background:#e5e7eb;pointer-events:none
+}
+body.r5-client #account-card .account-id{align-items:center;flex-wrap:nowrap}
+body.r5-client #account-card .profile-tier,
+body.r5-client #trainer-id .profile-tier{
+  margin-top:2px;font-size:13px;font-weight:600;letter-spacing:.02em
+}
+body.r5-client #client-info .client-private-note,
+body.r5-client #client-info #client-info-private{
+  display:flex;align-items:flex-start;gap:6px;margin:0;line-height:1.35;
+  font-size:13px;color:#374151
+}
+body.r5-client #client-info .client-private-note svg,
+body.r5-client #client-info #client-info-private svg{
+  flex:none;width:14px;height:14px;margin-top:1px;color:#374151
+}
+body.r5-client #bio-trainer-note{margin:8px 0 20px;color:#374151}
+body.r5-client #client-info #bio-metrics{margin-top:0}
+body.r5-client #client-info .bio-pair,
+body.r5-client #client-info .bio-mass{margin-top:4px}
+body.r5-client #client-info .bio-mass + .client-k,
+body.r5-client #client-info #bio-lean-delta + .client-k{margin-top:20px}
+body.r5-client #client-info .bio-ratio{margin-top:12px;margin-bottom:20px}
+body.r5-client #client-info #bio-vo2-note{margin-bottom:0}
+body.r5-client #client-info #bio-vo2-note + .bio-section,
+body.r5-client #client-info .name.bio-section#bio-cardio-h{margin-top:26px}
+body.r5-client #redeem > .name{margin:0}
+body.r5-client #redeem > #trainer-id{margin-top:8px}
+body.r5-client #trainer-link-row{position:relative;margin-top:16px;padding-top:16px}
+body.r5-client #trainer-link-row::before{
+  content:"";position:absolute;left:0;right:0;top:0;height:1px;background:#e5e7eb;pointer-events:none
+}
+body.r5-client .switch,
+body.r5-client .switch i{border-radius:999px}
+body.r5-client .switch i{border-radius:50%}
+body.r5-client .account-page input:not([type=checkbox]):not([type=radio]):not([type=file]),
+body.r5-client .account-page select,
+body.r5-client .account-page textarea{
+  border-radius:4px;border:1px solid #6b7280;background:#fff
+}
+body.r5-client #client-info .client-goal input{
+  appearance:none;-webkit-appearance:none;width:18px;height:18px;min-height:18px;
+  border:1px solid #6b7280;border-radius:4px;background:#fff
+}
+body.r5-client #client-info .client-goal input:checked{
+  background:#2563eb;border-color:#2563eb;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='none' stroke='white' stroke-width='2.2' d='M3.5 8.2l3 3 6-6'/></svg>");
+  background-size:14px 14px;background-position:center;background-repeat:no-repeat
+}
+body.r5-client #client-biometrics .seg{
+  border:1px solid #6b7280;border-radius:4px;box-shadow:none
+}
+body.r5-client #client-metrics-save,
+body.r5-client #client-goals-save,
+body.r5-client #client-bio-save{
+  background:#2563eb;color:#fff;border:0;border-radius:4px;
+  box-shadow:0 1px 0 rgba(255,255,255,.35) inset,0 -3px 0 rgba(0,0,0,.28) inset,0 2px 4px rgba(17,24,39,.35)
+}
+body.r5-client #account-card .mute,
+body.r5-client #trainer-meta,
+body.r5-client #share-card .mute,
+body.r5-client #client-info .mute,
+body.r5-client #client-info label,
+body.r5-client #client-info .client-k{color:#374151}
+
+body.r5-admin main#app{padding:12px 12px 120px}
+body.r5-admin .admin-page .card,
+body.r5-admin #beta-pricing-card,
+body.r5-admin #access-waiting .card,
+body.r5-admin #access-approved .card,
+body.r5-admin #verify-queue .card{
+  background:rgba(243,244,246,0.30);
+  border:1px solid rgba(15,23,42,0.12);
+  border-radius:4px;
+  box-shadow:0 1px 0 rgba(255,255,255,.45) inset;
+  margin:0 0 10px
+}
+body.r5-admin #beta-pricing-status.pill{
+  border-radius:4px;height:22px;padding:0 8px
+}
+body.r5-admin .admin-page .mute,
+body.r5-admin .admin-page .sec,
+body.r5-admin .verify-line{color:#374151}
+body.r5-admin #beta-pricing-toggle:not(.pri),
+body.r5-admin [data-access="remove"],
+body.r5-admin [data-verify="decline"]{
+  background:#e5e7eb;color:#111827;border:0;border-radius:4px;
+  box-shadow:0 0 0 1px #6b7280 inset,0 1px 0 rgba(255,255,255,.65) inset,0 1px 2px rgba(17,24,39,.16),0 3px 6px rgba(17,24,39,.10)
+}
+body.r5-admin [data-access="approve"],
+body.r5-admin [data-verify="approve"],
+body.r5-admin #beta-pricing-toggle.pri{
+  background:#2563eb;color:#fff;border:0;border-radius:4px;
+  box-shadow:0 1px 0 rgba(255,255,255,.35) inset,0 -3px 0 rgba(0,0,0,.28) inset,0 2px 4px rgba(17,24,39,.35)
+}
+body.r5-admin #moderation-search{
+  background:#fff;border:1px solid #6b7280;border-radius:4px
+}
+
+body.r5-details main#app{padding:20px 12px 120px}
+body.r5-details .wo-details .card{
+  background:rgba(243,244,246,0.30);
+  border:1px solid rgba(15,23,42,0.12);
+  border-radius:4px;
+  box-shadow:0 1px 0 rgba(255,255,255,.45) inset;
+  margin:0 0 10px;padding:12px 14px
+}
+body.r5-details .wo-details .card:last-of-type{margin-bottom:20px}
+body.r5-details .wo-details .mute{color:#374151}
+body.r5-details .wo-details-actions{
+  display:flex;justify-content:center;align-items:center;gap:10px;margin:0
+}
+body.r5-details .wo-details-actions button{
+  width:112px;min-width:112px;height:44px;min-height:44px;padding:0;
+  border:0;border-radius:4px;font-size:15px;font-weight:700
+}
+body.r5-details .wo-details-actions button.pri{
+  background:#2563eb;color:#fff;
+  box-shadow:0 1px 0 rgba(255,255,255,.35) inset,0 -3px 0 rgba(0,0,0,.28) inset,0 2px 4px rgba(17,24,39,.35)
+}
+body.r5-details .wo-details-actions button:not(.pri){
+  background:#ffffff;color:#111827;
+  box-shadow:0 0 0 1px #6b7280 inset,0 1px 0 rgba(255,255,255,.65) inset,0 1px 2px rgba(17,24,39,.16),0 3px 6px rgba(17,24,39,.10)
+}
+
+body.r5-builder .card{
+  background:rgba(243,244,246,0.30)!important;
+  border:1px solid rgba(15,23,42,0.12)!important;
+  border-radius:4px!important;
+  box-shadow:0 1px 0 rgba(255,255,255,.45) inset!important
+}
+body.r5-builder #copy-note{
+  margin:16px 0 8px;font-size:14px;font-weight:600;color:#374151
+}
+body.r5-builder #copy-note + .mute{margin:0 0 16px}
+body.r5-builder .dock{
+  height:71px;
+  background:rgba(243,244,246,0.30);
+  border-top:1px solid rgba(15,23,42,0.12);
+  -webkit-backdrop-filter:blur(6px);
+  backdrop-filter:blur(6px)
+}
+body.r5-builder .dock button[data-a=view]{
+  background:#e5e7eb!important;color:#111827!important;
+  box-shadow:0 0 0 1px #6b7280 inset,0 1px 0 rgba(255,255,255,.65) inset,0 1px 2px rgba(17,24,39,.16),0 3px 6px rgba(17,24,39,.10)!important
+}
+
+body.r5-drills main#app{padding:12px 12px 120px}
+body.r5-drills #drill-setup{color:#374151}
 

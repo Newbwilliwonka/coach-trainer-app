@@ -60,10 +60,10 @@ data.workouts.push(w);
   await p.evaluate((k, v) => localStorage.setItem(k, v), M.STORAGE_KEY, JSON.stringify(data));
   await p.goto(URL + '#/w/' + w.id);
   await p.reload();
-  await p.waitForSelector('[data-a=play]');
+  await p.waitForSelector('[data-details=run]');
   assert.strictEqual(await p.evaluate(() => WBMedia.peek('img_tile')), '');
   await p.evaluate(() => { WBAuth.gifBase = 'https://cdn.example.test/exercises'; });
-  await click('[data-a=play]');
+  await click('[data-details=run]');
   await p.waitForFunction(() => {
     const cur = document.querySelector('.pl-ci.cur img');
     const main = document.querySelector('.pl-media img');

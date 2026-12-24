@@ -132,7 +132,7 @@ data.workouts.push(w);
   }
   await p.goto(URL);
   await p.evaluate(function (k, v) { localStorage.setItem(k, v); }, M.STORAGE_KEY, JSON.stringify(data));
-  await p.goto(URL + '#/w/' + w.id);
+  await p.goto(URL + '#/w/' + w.id + '/edit');
   await p.reload();
   await p.waitForSelector('[data-a=add]');
   await p.click('[data-a=add]');
@@ -343,7 +343,7 @@ data.workouts.push(w);
   assert.ok(stored > 0, 'image is in IndexedDB');
 
   await p.evaluate(function () { window.WBAuth.gifBase = ''; });
-  await p.click('[data-a=play]');
+  await p.evaluate(function (k) { location.hash = '#/play/' + JSON.parse(localStorage.getItem(k)).workouts[0].id; }, M.STORAGE_KEY);
   await p.waitForSelector('.pl-media');
   assert.ok((await p.$eval('.pl-media', function (el) { return el.textContent; })).includes('connected'));
   await wait(2400);
@@ -377,6 +377,8 @@ data.workouts.push(w);
   await p.click('[data-p=end]');
   await p.waitForSelector('[data-p=exit]');
   await p.click('[data-p=exit]');
+  await p.waitForSelector('#wo-details');
+  await p.evaluate(function (k) { location.hash = '#/w/' + JSON.parse(localStorage.getItem(k)).workouts[0].id + '/edit'; }, M.STORAGE_KEY);
   await p.waitForSelector('[data-a=add]');
   const cards = await p.$$('.card [data-a=edit]');
   await cards[1].click();

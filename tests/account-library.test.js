@@ -201,20 +201,7 @@ const program = { id: 'pg1', ownerId: 'self', workoutId: 'wo_leg', workoutName: 
   const edit = L.guestFromAccount(remote('wo_f', 'Free', 10), 'ada', 'edit');
   assert.strictEqual(edit.remoteEditable, true);
   assert.ok(!edit.remoteLocked);
-  const html = L.clientToolsHtml({
-    permission: 'edit',
-    workouts: [remote('wo_f', 'Free', 10)],
-    sent: [{ id: 'copy-1', name: 'Sent day', items: [] }]
-  });
-  assert.ok(html.indexOf('id="client-account"') > -1);
-  assert.ok(html.indexOf('You can view, run, and edit these workouts.') > -1);
-  assert.ok(html.indexOf('data-client-open="wo_f"') > -1);
-  assert.ok(html.indexOf('data-client-del="copy-1"') > -1);
-  const hidden = L.clientToolsHtml({ permission: 'hidden', workouts: [remote('wo_e', 'Easy', 10)], sent: [] });
-  assert.strictEqual(hidden, '');
-  const sentOnly = L.clientToolsHtml({ permission: 'hidden', workouts: [], sent: [{ id: 'copy-1', name: 'Sent day', items: [{ name: 'Squat' }] }] });
-  assert.ok(sentOnly.indexOf('Workouts you sent') > -1);
-  assert.ok(sentOnly.indexOf('Easy') === -1);
+  assert.strictEqual(typeof L.clientToolsHtml, 'undefined');
 })();
 
 (function equalTimeKeepsTheOpenWorkout() {

@@ -1,4 +1,4 @@
-/* Coach Trainer App. Hash routes: #/ (signed-out landing; signed-in default is Account)  |  #/signin  |  #/join  |  #/forgot  |  #/reset  |  #/subscriptions  |  #/workouts  |  #/w/<id>  |  #/w/<id>/ex/<exId or new>  |  #/play/<id>  |  #/view/<id>  |  #/programs  |  #/tracking  |  #/tracking/client/<id>  |  #/tracking/dashboard  |  #/tracking/dashboard/client/<id>  |  #/tracking/dashboard/share/<id>  |  #/history  |  #/history/<key>  |  #/history/session/<id>  |  #/history/client/<id>/<key>  |  #/history/client/<id>/session/<id>  |  #/messages  |  #/messages/<id>  |  #/hub  |  #/hub/new  |  #/hub/<id>  |  #/hub/find  |  #/hub/requests  |  #/circuits  |  #/circuits/new  |  #/circuits/<id>  |  #/circuits/<id>/run  |  #/drills/new  |  #/drills/<id>/setup  |  #/drills/<id>/view  |  #/drills/<id>/run  |  #/send  |  #/received  |  #/account  |  #/account/settings  |  #/account/client/<id>  |  #/admin
+/* Coach Trainer App. Hash routes: #/ (signed-out landing; signed-in default is Account)  |  #/signin  |  #/join  |  #/forgot  |  #/reset  |  #/subscriptions  |  #/workouts  |  #/w/<id>  |  #/w/<id>/edit  |  #/w/<id>/ex/<exId or new>  |  #/play/<id>  |  #/view/<id>  |  #/programs  |  #/tracking  |  #/tracking/client/<id>  |  #/tracking/dashboard  |  #/tracking/dashboard/client/<id>  |  #/tracking/dashboard/share/<id>  |  #/history  |  #/history/<key>  |  #/history/session/<id>  |  #/history/client/<id>/<key>  |  #/history/client/<id>/session/<id>  |  #/messages  |  #/messages/<id>  |  #/hub  |  #/hub/new  |  #/hub/<id>  |  #/hub/find  |  #/hub/requests  |  #/circuits  |  #/circuits/new  |  #/circuits/<id>  |  #/circuits/<id>/run  |  #/drills/new  |  #/drills/<id>/setup  |  #/drills/<id>/view  |  #/drills/<id>/run  |  #/send  |  #/received  |  #/received/<id>  |  #/account  |  #/account/settings  |  #/account/client/<id>  |  #/admin
    A signed-out visit with no hash shows the public landing page. A signed-in visit with no hash, #, or #/ opens Account. */
 (function () {
   'use strict';
@@ -555,11 +555,11 @@
     if (page === 'admin') return go(pendingTrialSuccess ? trialReturnAccountHash() : '#/account');
     if (page === 'w') {
       var segs = hashBody().split('/');
-      if (segs.length > 2) return go('#/w/' + segs[1]);
+      if (segs[2] === 'ex') return go('#/w/' + segs[1] + '/edit');
       var opened = getW(segs[1]);
-      if (opened && opened.remoteOwnerId) return go('#/client/' + opened.remoteOwnerId);
       var back = receivedBack(opened);
       if (back) return go(back);
+      if (segs[2] === 'edit') return go('#/workouts');
     }
     go(p.length > 3 ? '#/w/' + p[2] : '#/workouts');
   };
@@ -1060,7 +1060,7 @@
   }
   function copyNote(w) {
     if (!w || !w.sourceTrainerId) return '';
-    return '<p class="mute" id="copy-note">Copy from your trainer. Edits stay on this copy and do not change their workout.</p>';
+    return '<p class="mute" id="copy-note">From your trainer</p>';
   }
   function ensureProfile() {
     if (cachedProfile) return Promise.resolve(cachedProfile);
@@ -1207,7 +1207,7 @@
       });
     });
   }
-  var guests = [], guestStamp = {}, guestGen = {}, applyingLibrary = false, clientScreen = null;
+  var guests = [], guestStamp = {}, guestGen = {}, applyingLibrary = false;
   var libraryFlight = null, libraryAgain = false, libraryPhase = '', libraryDetail = '', libraryOff = false, libraryUserId = '';
   var librarySwitched = false;
   var libraryResumeAt = 0;
@@ -1309,7 +1309,6 @@
     libraryPhase = '';
     libraryDetail = '';
     libraryAgain = false;
-    clientScreen = null;
     drillRows = null;
     drillReq++;
     drillLoadedFor = 0;
@@ -1937,22 +1936,60 @@
     guests = guests.filter(function (g) { return !g || String(g.id) !== String(w.id); });
     guests.push(w);
   }
-  function renderLocked(w) {
-    titleEl.textContent = w.name;
+  function workoutCanEdit(w) {
+    if (!w) return false;
+    if (copyLocked(w)) return false;
+    if (w.sourceTrainerId) return !!(window.WBSends && WBSends.canEditCopy(cachedProfile, w));
+    return levelCan(cachedProfile, 'open') || !cachedProfile;
+  }
+  function workoutDetailsHtml(w) {
+    var view = M.withoutStopwatch(w);
+    var items = view.items || [];
+    var canEdit = workoutCanEdit(w);
+    var h = '<div class="wo-details" id="wo-details">';
+    if (!items.length) h += '<div class="empty">No exercises yet.</div>';
+    items.forEach(function (it) {
+      var line = '';
+      try { line = M.summarize(it); } catch (e) { line = ''; }
+      h += '<div class="card"><div class="name">' + esc(it.name || 'Exercise') + '</div>' +
+        (line ? '<div class="mute">' + esc(line) + '</div>' : '') + '</div>';
+    });
+    h += '<div class="wo-details-actions">';
+    if (canEdit) h += '<button type="button" class="pri" data-details="edit">Edit</button>';
+    h += '<button type="button" data-details="view"' + (items.length ? '' : ' disabled') + '>View</button>';
+    h += '<button type="button" data-details="run"' + (items.length ? '' : ' disabled') + '>Run</button>';
+    h += '</div></div>';
+    return h;
+  }
+  function renderWorkoutDetails(w) {
+    titleEl.textContent = 'Workout details';
     backBtn.hidden = false;
-    if (w.remoteOwnerId && window.WBLibrary) {
-      app.innerHTML = WBLibrary.viewOnlyHtml(w);
-    } else {
-      app.innerHTML = window.WBSends ? WBSends.lockedHtml(w) : '<p class="mute" id="copy-note">You can run this copy.</p>';
-    }
+    app.innerHTML = workoutDetailsHtml(w);
     app.onclick = function (e) {
-      if (!e.target.closest('#copy-run')) return;
-      if (!workoutRunnable(w)) { toast(RUN_NEEDS_NUMBERS); return; }
-      go('#/play/' + w.id);
+      var btn = e.target.closest('[data-details]');
+      if (!btn || btn.disabled) return;
+      var action = btn.getAttribute('data-details');
+      if (action === 'edit') {
+        if (!workoutCanEdit(w)) return;
+        setCopyReturn(w.sourceTrainerId ? (receivedBack(w) || '') : '');
+        return go('#/w/' + w.id + '/edit');
+      }
+      if (action === 'view') {
+        if (!M.withoutStopwatch(w).items.length) return;
+        return go('#/view/' + w.id);
+      }
+      if (action === 'run') {
+        if (!M.withoutStopwatch(w).items.length) return;
+        if (!workoutRunnable(w)) { toast(RUN_NEEDS_NUMBERS); return; }
+        return go('#/play/' + w.id);
+      }
     };
     app.oninput = null;
     app.onchange = null;
-    syncFieldPage();
+    syncChrome();
+  }
+  function renderLocked(w) {
+    renderWorkoutDetails(w);
   }
   var pendingSignNotice = null, authBusy = false, planBusy = false, checkoutGen = 0;
   var checkoutWatchGen = 0;
@@ -2746,10 +2783,7 @@
         }
         if (page === 'messages') return openMessages(token);
         if (page === 'hub') return openHub(token);
-        if (page === 'client') {
-          if (!window.WBPrograms || !WBPrograms.isTrainer(WBPrograms.roleOf(profile))) return renderLevelNote(profile);
-          return openClient(token);
-        }
+        if (page === 'client') return go(pendingTrialSuccess ? trialReturnAccountHash() : '#/account');
         if (page === 'circuits') {
           if (!circuitsAllowed(profile) && !guestCircuitHash()) return renderLevelNote(profile);
           return openCircuits(token);
@@ -2921,12 +2955,13 @@
       var service = window.WBProfile && WBProfile.serviceLabel ? WBProfile.serviceLabel(serviceRaw) : '';
       var subBits = [];
       if (level) subBits.push(level);
-      if (service) subBits.push(service);
+      if (service && !locked) subBits.push(service);
       h += '<div class="name">Your trainer</div>';
       h += '<div class="account-id" id="trainer-id">';
       h += trainerFaceHtml(trainerName, conn.avatarPath || conn.avatar_path || '');
       h += '<div class="grow"><div class="name" id="trainer-name">' + nameHtml + '</div>';
-      if (subBits.length) h += '<p class="mute" id="trainer-meta">' + esc(subBits.join(' · ')) + '</p>';
+      if (locked && level) h += '<div id="trainer-meta">' + profileTierHtml(level) + '</div>';
+      else if (subBits.length) h += '<p class="mute" id="trainer-meta">' + esc(subBits.join(' · ')) + '</p>';
       h += '</div></div>';
       h += '<div class="row" id="trainer-link-row">';
       h += '<button type="button" class="switch on" id="trainer-connected" role="switch" aria-checked="true" aria-label="Connected to my trainer"' + (locked ? ' disabled' : '') + '><i></i></button>';
@@ -3580,12 +3615,26 @@
     if (page === 'signin' || page === 'join' || page === 'forgot') return 'auth';
     return '';
   }
+  function r5Batch8Kind() {
+    var page = hashPage();
+    var parts = hashBody().split('/');
+    var playing = document.body.classList.contains('playing');
+    var bare = document.documentElement.classList.contains('wb-bare') || accessWaitOn;
+    if (playing || bare) return '';
+    if (accountClientId()) return 'client';
+    if (page === 'admin') return 'admin';
+    if (page === 'received' && parts[1]) return 'details';
+    if (page === 'w' && parts[1] && parts[2] === 'edit') return 'builder';
+    if (page === 'w' && parts[1] && parts[2] !== 'ex' && parts[2] !== 'edit') return 'details';
+    if (page === 'drills' && (parts[2] === 'view' || parts[2] === 'run')) return 'drills';
+    return '';
+  }
   function r5PageOn() {
     var page = hashPage();
     if (page === 'tracking' || page === 'history') return true;
     if (trialPickerShowing()) return true;
     if (r5Batch2Kind() || r5Batch4Kind() || r5Batch6Kind()) return true;
-    if (r5Batch5Kind() || r5Batch7Kind()) return true;
+    if (r5Batch5Kind() || r5Batch7Kind() || r5Batch8Kind()) return true;
     if (page !== 'hub') return false;
     var playing = document.body.classList.contains('playing');
     var bare = document.documentElement.classList.contains('wb-bare') || accessWaitOn;
@@ -3706,6 +3755,12 @@
     document.body.classList.toggle('r5-wait', batch7 === 'wait');
     document.body.classList.toggle('r5-namegate', batch7 === 'namegate');
     document.body.classList.toggle('r5-auth', r5Batch6Kind() === 'auth');
+    var batch8 = r5Batch8Kind();
+    document.body.classList.toggle('r5-client', batch8 === 'client');
+    document.body.classList.toggle('r5-admin', batch8 === 'admin');
+    document.body.classList.toggle('r5-details', batch8 === 'details');
+    document.body.classList.toggle('r5-builder', batch8 === 'builder');
+    document.body.classList.toggle('r5-drills', batch8 === 'drills');
     paintR5Background(r5PageOn());
   }
   function paintTrialBackground(on) {
@@ -5687,7 +5742,7 @@
     h += '<div class="card" id="account-card"><div class="account-id">';
     h += faceButton('client-account-avatar', who, status && (status.avatarPath || status.avatar_path) || '', '', 'span');
     h += '<div class="grow"><div class="name" id="account-label">' + esc(who) + '</div>';
-    if (status.plan) h += '<p class="mute" id="client-account-plan">' + esc(status.plan) + '</p>';
+    if (status.plan) h += '<div id="client-account-plan">' + profileTierHtml(status.plan) + '</div>';
     h += '</div></div></div>';
     h += clientCardsHtml();
     var conn = trainerConnFrom(profile);
@@ -6276,7 +6331,9 @@
       else bp = String(row.diastolic) + ' mmHg';
       heart = clientInfoStat('Blood pressure', bp);
     }
-    var h = '<p class="mute" id="bio-trainer-note">The following metrics should be filled out with the help of your trainer</p>';
+    var h = '';
+    if (clientAccountView) h += privateNoteHtml('client-bio-private');
+    h += '<p class="mute" id="bio-trainer-note">' + (clientAccountView ? 'To be filled out with the help of your trainer.' : 'The following metrics should be filled out with the help of your trainer') + '</p>';
     h += '<div id="bio-gate"><p id="bio-gate-text">Editing biometrics is for Enthusiasts and above.</p>';
     h += '<div class="actions"><button class="pri" type="button" id="bio-upgrade">Upgrade</button>';
     h += '<button type="button" id="bio-not-now">Not now</button></div></div>';
@@ -6293,7 +6350,9 @@
     var fat = parseLooseNumber(row.body_fat);
     var lean = leanMassFrom(weight.value, fat);
     var unit = weight.unit || 'lb';
-    var h = '<p class="mute" id="bio-trainer-note">The following metrics should be filled out with the help of your trainer</p>';
+    var h = '';
+    if (clientAccountView) h += privateNoteHtml('client-bio-private');
+    h += '<p class="mute" id="bio-trainer-note">' + (clientAccountView ? 'To be filled out with the help of your trainer.' : 'The following metrics should be filled out with the help of your trainer') + '</p>';
     h += '<div class="name bio-section">Body Composition</div>';
     h += '<div class="client-stats" id="bio-metrics">' + bioMetricsCells() + '</div>';
     h += '<div class="bio-pair">';
@@ -6341,12 +6400,15 @@
     }
     return h;
   }
+  function privateNoteHtml(id) {
+    return '<p class="mute client-private-note"' + (id ? ' id="' + id + '"' : '') + '><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><rect x="5" y="11" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>Private to you and your trainer</span></p>';
+  }
   function metricsFormHtml(row, locked) {
     row = row || {};
     var bits = ftInFromCm(row.height_cm);
     var pounds = lbFromKg(row.weight_kg);
     var dis = locked ? ' disabled' : '';
-    var h = '<p class="mute" id="client-info-private"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><rect x="5" y="11" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>Private to you and your trainer</span></p>';
+    var h = privateNoteHtml('client-info-private');
     h += '<label for="client-birthday">Birthday</label>';
     h += '<input id="client-birthday" type="date" value="' + esc(row.birthday || '') + '"' + dis + '>';
     h += radioRow('client-sex', 'Sex', [['male', 'Male'], ['female', 'Female']], row.sex || '', true, null, locked);
@@ -6363,7 +6425,7 @@
     var chosen = {};
     var dis = locked ? ' disabled' : '';
     (row.goals || []).forEach(function (goal) { chosen[goal] = 1; });
-    var h = '';
+    var h = locked ? privateNoteHtml('client-goals-private') : '';
     CLIENT_GOALS.forEach(function (goal) {
       h += '<label class="client-goal"><input type="checkbox" name="client-goal" value="' + esc(goal) + '"' + (chosen[goal] ? ' checked' : '') + dis + '> ' + esc(goal) + '</label>';
     });
@@ -8346,6 +8408,7 @@
     backBtn.hidden = false;
     app.innerHTML = '<p class="mute">Loading…</p>';
     app.onclick = null;
+    syncChrome();
     var requested = location.hash;
     WBAuth.session().then(function (session) {
       if (hashPage() !== 'admin' || location.hash !== requested) return;
@@ -8460,6 +8523,7 @@
     h += '<section id="moderation-section"><div class="sec">Moderation</div><div id="moderation-body"></div></section>';
     h += '</div>';
     app.innerHTML = h;
+    syncChrome();
     loadBetaCard();
     paintModeration();
     app.onclick = function (e) {
@@ -8754,12 +8818,15 @@
       });
     }
     if (p[0] === 'w' && current) {
-      if (copyLocked(current)) {
-        if (p[2] === 'ex') return go('#/w/' + current.id);
-        return renderLocked(current);
+      if (p[2] === 'ex') {
+        if (copyLocked(current) || !workoutCanEdit(current)) return go('#/w/' + current.id);
+        return renderEditor(current, p[3]);
       }
-      if (p[2] === 'ex') return renderEditor(current, p[3]);
-      return renderWorkout(current);
+      if (p[2] === 'edit') {
+        if (copyLocked(current) || !workoutCanEdit(current)) return go('#/w/' + current.id);
+        return renderWorkout(current);
+      }
+      return renderWorkoutDetails(current);
     }
     renderList();
   }
@@ -8783,7 +8850,8 @@
           app: app, titleEl: titleEl, backBtn: backBtn, go: go, toast: toast,
           profile: function () { return cachedProfile; },
           workouts: function () { return data.workouts; },
-          applyCopies: function (list) { applyCopies(list || []); }
+          applyCopies: function (list) { applyCopies(list || []); },
+          renderDetails: function (w) { renderWorkoutDetails(w); }
         });
       });
     }).catch(function () {
@@ -8877,171 +8945,6 @@
     var stamp = (w.name || '') + '|' + (w.updatedAt || 0);
     try { stamp += JSON.stringify(w.items || []); } catch (e) {}
     return stamp;
-  }
-  function paintClientTools() {
-    var old = document.getElementById('client-account');
-    if (old) old.remove();
-    if (!clientScreen || !window.WBLibrary) return;
-    var html = WBLibrary.clientToolsHtml(clientScreen);
-    if (html) app.insertAdjacentHTML('beforeend', html);
-  }
-  function openClientGuest(clientId, localId, kind, run) {
-    if (!clientScreen || !window.WBLibrary) return;
-    var guest = null;
-    if (kind === 'sent') {
-      var copy = (clientScreen.sent || []).filter(function (w) { return w && String(w.id) === String(localId); })[0];
-      if (!copy) return;
-      guest = WBLibrary.guestFromCopy(copy, clientId);
-    } else {
-      var row = (clientScreen.workouts || []).filter(function (w) { return w && String(w.localId) === String(localId); })[0];
-      if (!row) return;
-      guest = WBLibrary.guestFromAccount(row, clientId, clientScreen.permission);
-    }
-    rememberGuest(guest);
-    guestStamp[guest.id] = guestStampOf(guest);
-    go((run ? '#/play/' : '#/w/') + guest.id);
-  }
-  function newClientWorkout(clientId) {
-    if (!clientScreen || clientScreen.permission !== 'edit' || !window.WBLibrary) return;
-    var name = prompt('Workout name', 'New workout');
-    if (name === null) return;
-    var w = M.newWorkout(String(name || '').trim() || 'New workout');
-    w.remoteOwnerId = String(clientId);
-    w.remoteEditable = true;
-    rememberGuest(w);
-    guestStamp[w.id] = guestStampOf(w);
-    guestGen[w.id] = 1;
-    enqueueClient({
-      ownerId: String(clientId),
-      kind: 'account',
-      localId: String(w.id),
-      change: WBLibrary.changeFrom(w, false),
-      gen: 1
-    });
-    go('#/w/' + w.id);
-  }
-  function deleteClientWorkout(clientId, localId, kind) {
-    if (!clientScreen) return;
-    var rowName = 'this workout';
-    if (kind === 'sent') {
-      var copy = (clientScreen.sent || []).filter(function (w) { return w && String(w.id) === String(localId); })[0];
-      if (copy && copy.name) rowName = copy.name;
-    } else {
-      var row = (clientScreen.workouts || []).filter(function (w) { return w && String(w.localId) === String(localId); })[0];
-      if (row && row.name) rowName = row.name;
-    }
-    if (!confirm('Delete “' + rowName + '”? This cannot be undone.')) return;
-    var gen = Date.now();
-    if (kind === 'sent') {
-      enqueueClient({ ownerId: String(clientId), kind: 'sent', localId: String(localId), deleted: true, gen: gen });
-      clientScreen.sent = (clientScreen.sent || []).filter(function (w) { return String(w.id) !== String(localId); });
-    } else {
-      enqueueClient({
-        ownerId: String(clientId),
-        kind: 'account',
-        localId: String(localId),
-        change: { localId: String(localId), name: rowName, items: [], revisedAt: gen, deleted: true },
-        gen: gen
-      });
-      clientScreen.workouts = (clientScreen.workouts || []).filter(function (w) { return String(w.localId) !== String(localId); });
-    }
-    guests = guests.filter(function (g) { return !g || String(g.id) !== String(localId); });
-    delete guestStamp[localId];
-    paintClientTools();
-  }
-  function bindClientTools(clientId, token, requested) {
-    app.onclick = function (e) {
-      if (token !== routeToken || location.hash !== requested) return;
-      var openBtn = e.target.closest('[data-client-open]');
-      var runBtn = e.target.closest('[data-client-run]');
-      var delBtn = e.target.closest('[data-client-del]');
-      var newBtn = e.target.closest('[data-client-new]');
-      if (openBtn) return openClientGuest(clientId, openBtn.getAttribute('data-client-open'), openBtn.getAttribute('data-client-kind'), false);
-      if (runBtn) return openClientGuest(clientId, runBtn.getAttribute('data-client-run'), runBtn.getAttribute('data-client-kind'), true);
-      if (delBtn) return deleteClientWorkout(clientId, delBtn.getAttribute('data-client-del'), delBtn.getAttribute('data-client-kind'));
-      if (newBtn) return newClientWorkout(clientId);
-    };
-  }
-  function attachClientTools(clientId, token, requested) {
-    clientScreen = null;
-    if (!window.WBLibrary || !WBAuth.clientAccountWorkouts || !WBAuth.session) return;
-    var pending;
-    try { pending = WBAuth.session(); } catch (e) { return; }
-    Promise.resolve(pending).then(function (session) {
-      if (token !== routeToken || location.hash !== requested) return;
-      if (!accountUserId(session)) return;
-      var sentCall = WBAuth.clientSentWorkouts ? WBAuth.clientSentWorkouts(clientId) : Promise.resolve([]);
-      return Promise.all([
-        Promise.resolve(WBAuth.clientAccountWorkouts(clientId)).then(function (v) { return v; }, function () { return null; }),
-        Promise.resolve(sentCall).then(function (v) { return v; }, function () { return []; })
-      ]);
-    }).then(function (pair) {
-      if (!pair || token !== routeToken || location.hash !== requested) return;
-      var account = pair[0] && typeof pair[0] === 'object' ? pair[0] : {};
-      var sent = Array.isArray(pair[1]) ? pair[1] : [];
-      clientScreen = {
-        permission: account.permission || 'hidden',
-        workouts: Array.isArray(account.workouts) ? account.workouts : [],
-        sent: sent
-      };
-      paintClientTools();
-      if (document.getElementById('client-account')) bindClientTools(clientId, token, requested);
-    }).catch(function () {});
-  }
-  function openClient(token) {
-    var id = hashBody().split('/')[1] || '';
-    var requested = location.hash;
-    titleEl.textContent = 'Client';
-    backBtn.hidden = false;
-    app.onclick = null; app.oninput = null; app.onchange = null;
-    app.innerHTML = '<p class="mute" id="client-loading">Loading…</p>';
-    function showWait(err) {
-      if (!window.WBSharing) return;
-      app.innerHTML = WBSharing.unavailableHtml(err && err.message);
-    }
-    function showError(message) {
-      if (!window.WBSharing) return;
-      app.innerHTML = WBSharing.errorHtml(message);
-    }
-    var pending;
-    try { pending = WBAuth.session(); } catch (e) { return go('#/signin'); }
-    if (!pending || !pending.then) return go('#/signin');
-    pending.then(function (session) {
-      if (token !== routeToken || location.hash !== requested) return;
-      if (!session) return goSignedOutHome();
-      if (!id || !WBAuth.clientStatus || !window.WBSharing) return showWait();
-      return WBAuth.clientStatus(id).then(function (row) {
-        if (token !== routeToken || location.hash !== requested) return;
-        var status = WBSharing.parseStatus(row);
-        if (!status.ok) return showError('Could not load this client.');
-        titleEl.textContent = personLabel(status) || 'Client';
-        if (!status.shared) {
-          app.innerHTML = WBSharing.clientHtml(status, null, null);
-          attachClientTools(id, token, requested);
-          return;
-        }
-        return Promise.all([
-          WBAuth.clientWorkouts(id),
-          WBAuth.clientSessions(id)
-        ]).then(function (pair) {
-          if (token !== routeToken || location.hash !== requested) return;
-          if (!Array.isArray(pair[0]) || !Array.isArray(pair[1])) return showError('Could not load workouts.');
-          app.innerHTML = WBSharing.clientHtml(status, pair[0], pair[1]);
-          attachClientTools(id, token, requested);
-        }, function (err) {
-          if (token !== routeToken || location.hash !== requested) return;
-          if (WBSharing.isUnavailable(err)) return showWait(err);
-          showError((err && err.message) || 'Could not load workouts.');
-        });
-      }, function (err) {
-        if (token !== routeToken || location.hash !== requested) return;
-        if (WBSharing.isUnavailable(err)) return showWait(err);
-        showError((err && err.message) || 'Could not load this client.');
-      });
-    }).catch(function () {
-      if (token !== routeToken || location.hash !== requested) return;
-      go('#/signin');
-    });
   }
   function programsRequested() {
     if (hashPage() === 'programs' || hashPage() === 'preview') return true;
@@ -9264,7 +9167,7 @@
     var files = [];
     var styles = [];
     if (accountSettingsPage()) addFiles(files, ['billing.js', 'download-data.js', 'sheet-drag.js']);
-    else if (accountClientId() || page === 'client') addFiles(files, ['programs.js']);
+    else if (accountClientId()) addFiles(files, ['programs.js']);
     else if (page === 'subscriptions' || trialPickerWanted() || searchParam('trial') === '1') addFiles(files, ['billing.js']);
     else if (page === 'messages') addFiles(files, ['messages.js', 'hub.js']);
     else if (page === 'hub') {
@@ -10973,7 +10876,8 @@
     var row = drillById(id);
     titleEl.textContent = row && row.name ? row.name : 'Drill';
     backBtn.hidden = false;
-    app.innerHTML = '<p class="mute" id="drill-setup" data-drill-id="' + esc(id) + '" data-drill-mode="' + mode + '">Drill setup coming soon</p>';
+    app.innerHTML = '<p id="drill-setup" data-drill-id="' + esc(id) + '" data-drill-mode="' + mode + '">Drill setup coming soon</p>';
+    syncR5Page();
     app.onclick = null;
     app.oninput = null;
     app.onchange = null;
@@ -11073,7 +10977,7 @@
         h += '</div>';
       }
       h += '</div><div class="saved-row-actions"><div class="seg sq saved-seg" role="group" aria-label="' + esc(w.name) + '">';
-      if (canEditCard) h += '<button type="button" class="on" data-a="open" data-id="' + w.id + '">Edit</button>';
+      if (canEditCard) h += '<button type="button" class="on" data-a="editwo" data-id="' + w.id + '">Edit</button>';
       h += '<button type="button" data-a="view" data-id="' + w.id + '"' + (n ? '' : ' disabled') + '>View</button>';
       h += '<button type="button" data-a="run" data-id="' + w.id + '"' + (n ? '' : ' disabled') + '>Run</button></div>';
       if (!locked) h += '<button type="button" class="saved-del" data-a="del" data-id="' + w.id + '">Delete</button>';
@@ -11134,10 +11038,14 @@
         if (levelNoteOn && backTier && backTier.id === 'free_client') { levelNoteOn = false; return renderList(); }
         if (!levelCan(cachedProfile, 'open') || atWorkoutCap(cachedProfile)) { levelNoteOn = true; return renderList(); }
         var name = prompt('Workout name', 'New workout'); if (name === null) return;
-        var nw = M.newWorkout(name.trim() || 'New workout'); data.workouts.unshift(nw); persist(); go('#/w/' + nw.id);
+        var nw = M.newWorkout(name.trim() || 'New workout'); data.workouts.unshift(nw); persist(); go('#/w/' + nw.id + '/edit');
       } else if (a === 'open') {
         if (!(w && w.sourceTrainerId) && !levelCan(cachedProfile, 'open')) { levelNoteOn = true; return renderList(); }
         setCopyReturn(''); go('#/w/' + w.id);
+      } else if (a === 'editwo') {
+        if (!(w && w.sourceTrainerId) && !levelCan(cachedProfile, 'open')) { levelNoteOn = true; return renderList(); }
+        if (w && copyLocked(w)) { setCopyReturn(''); return go('#/w/' + w.id); }
+        setCopyReturn(''); go('#/w/' + w.id + '/edit');
       }
       else if (a === 'run') {
         if (!(w && M.withoutStopwatch(w).items.length)) return;
@@ -11222,7 +11130,7 @@
         }
       }
       var live = getW(w.id) || w;
-      if (hashPage() === 'w' && live && !copyLocked(live)) paintWorkoutTitle(live);
+      if (hashPage() === 'w' && hashBody().split('/')[2] === 'edit' && live && !copyLocked(live)) paintWorkoutTitle(live);
     }
     input.addEventListener('keydown', function (e) {
       if (e.key === 'Enter') { e.preventDefault(); finish(true); }
@@ -11267,7 +11175,7 @@
     h += '<div class="dock"><div class="inner">' +
       '<button class="pri" data-a="add">+ Exercise</button>' +
       '<button data-a="link"' + (nSel < 2 ? ' disabled' : '') + ' style="background:var(--ss);color:#fff">Link superset' + (nSel ? ' (' + nSel + ')' : '') + '</button>' +
-      '<button data-a="play" class="pri" style="background:#059669"' + (view.items.length ? '' : ' disabled') + '>▶ Start</button></div></div>';
+      '<button data-a="view"' + (view.items.length ? '' : ' disabled') + '>View</button></div></div>';
     app.innerHTML = h;
     syncFieldPage();
     app.onchange = function (e) { var id = e.target.dataset.sel; if (!id) return; if (e.target.checked) selected[id] = 1; else delete selected[id]; renderWorkout(w); };
@@ -11275,9 +11183,9 @@
       var b = e.target.closest('[data-a]'); if (!b || b.disabled) return;
       var a = b.dataset.a, id = b.dataset.id, g = b.dataset.g;
       if (a === 'add') return go('#/w/' + w.id + '/ex/new');
-      if (a === 'play') {
-        if (!workoutRunnable(w)) { toast(RUN_NEEDS_NUMBERS); return; }
-        return go('#/play/' + w.id);
+      if (a === 'view') {
+        if (!M.withoutStopwatch(w).items.length) return;
+        return go('#/view/' + w.id);
       }
       if (a === 'edit') return go('#/w/' + w.id + '/ex/' + id);
       if (a === 'up' || a === 'down') M.moveExercise(w, id, a === 'up' ? -1 : 1);
@@ -12154,8 +12062,8 @@
   function renderEditor(w, exId) {
     closeLibStill();
     var isNew = exId === 'new', ex = isNew ? null : w.items.filter(function (x) { return x.id === exId; })[0];
-    if (!isNew && !ex) return go('#/w/' + w.id);
-    if (!isNew && ex.mode === 'stopwatch') return go('#/w/' + w.id);
+    if (!isNew && !ex) return go('#/w/' + w.id + '/edit');
+    if (!isNew && ex.mode === 'stopwatch') return go('#/w/' + w.id + '/edit');
     if (!draft) {
       draft = makeDraft(ex || M.newExercise());
       if (isNew) draft.source = 'library';
@@ -12411,7 +12319,7 @@
       if (b.dataset.a === 'cancel') {
         abandonDraftImage(d);
         releasePendingImage();
-        return go('#/w/' + w.id);
+        return go('#/w/' + w.id + '/edit');
       }
       if (b.dataset.a === 'libzoom') {
         openLibStill(b.getAttribute('data-src') || '', b.getAttribute('data-name') || '');
@@ -12488,7 +12396,7 @@
         if (plan.dropRef && (plan.dropRef.key || plan.dropRef.path)) dropUnusedImage(plan.dropRef);
         draft = null;
         toast('Saved');
-        go('#/w/' + w.id);
+        go('#/w/' + w.id + '/edit');
       }
     };
     app.onmousedown = function (e) {

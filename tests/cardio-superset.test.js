@@ -298,7 +298,7 @@ const near = (n, want, msg) => assert.ok(Math.abs(n - want) <= 2, (msg || '') + 
     await wait(40);
   }
 
-  await openHash('#/w/' + list.id);
+  await openHash('#/w/' + list.id + '/edit');
   await p.waitForSelector('[data-a=link]');
   const boxes = await p.evaluate(() => {
     function card(name) {

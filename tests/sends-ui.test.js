@@ -724,9 +724,9 @@ function armSlow() {
   assert.strictEqual(await enthusiast.$('#workouts-nav .request-count'), null);
   assert.ok((await enthusiast.$eval('#app', function (el) { return el.innerText; })).indexOf('Workouts from your trainer') === -1);
   await enthusiast.screenshot({ path: ART + '/enthusiast-received-list.png', fullPage: true });
-  await enthusiast.click('[data-a=open][data-id="' + copyId + '"]');
+  await enthusiast.click('[data-a=editwo][data-id="' + copyId + '"]');
   await enthusiast.waitForSelector('#copy-note');
-  assert.ok((await enthusiast.evaluate(function () { return document.getElementById('copy-note').textContent; })).indexOf('do not change their workout') !== -1);
+  assert.strictEqual(await enthusiast.evaluate(function () { return document.getElementById('copy-note').textContent; }), 'From your trainer');
   assert.ok(await enthusiast.$('[data-a=add], [data-a=edit]'));
   await enthusiast.waitForSelector('#wo-name');
   await enthusiast.click('#wo-name');
@@ -764,9 +764,12 @@ function armSlow() {
   assert.strictEqual(await client.$('[data-a=rename], [data-a=del]'), null);
   await client.screenshot({ path: ART + '/free-client-received-list.png', fullPage: true });
   await client.click('[data-a=open][data-id="' + clientCopy.id + '"]');
-  await client.waitForSelector('#copy-run');
-  assert.ok((await client.evaluate(function () { return document.getElementById('copy-note').textContent; })).indexOf('Only an Enthusiast can edit it') !== -1);
-  assert.strictEqual(await client.$('[data-a=edit], [data-a=add], [data-b=name]'), null);
+  await client.waitForSelector('#wo-details');
+  assert.strictEqual(await client.$eval('#title', function (el) { return el.textContent; }), 'Workout details');
+  assert.strictEqual(await client.$('#copy-note'), null);
+  assert.ok(await client.$('[data-details=view]'));
+  assert.ok(await client.$('[data-details=run]'));
+  assert.strictEqual(await client.$('[data-details=edit], [data-a=edit], [data-a=add], [data-b=name]'), null);
   const blocked = await client.evaluate(function () {
     return window.WBAuth.saveWorkoutCopy('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', 'Hack', []).then(function () { return 'saved'; }, function (err) { return err.message; });
   });
@@ -827,7 +830,7 @@ function armSlow() {
   assert.ok(box.saves.length >= 1);
   assert.ok(box.saves.every(function (s) { return s.id === PENDING && s.name === 'Pending edit'; }));
   const beforeRetry = box.saves.length;
-  await pending.click('[data-a=open]');
+  await pending.click('[data-a=editwo]');
   await pending.waitForSelector('#copy-note');
   await pending.click('#back');
   await pending.waitForFunction(function () {

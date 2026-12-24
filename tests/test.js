@@ -228,7 +228,7 @@ console.log('MODEL OK');
   assert.strictEqual(ws.items.find(x => x.name === 'Squat').modeConfig.restSec, 90); assert.strictEqual(ws.items.find(x => x.name === 'Plank').modeConfig.restSec, 0);
   assert.strictEqual(ws.items.find(x => x.name === 'Easy run').mode, 'cardio');
   assert.ok(!(await p.content()).includes('Stopwatch')); assert.strictEqual(await p.$$eval('.ss .card', a => a.length), 3);
-  assert.ok(!(await p.$eval('[data-a=play]', b => b.disabled))); // Start enabled when workout has exercises
+  assert.ok(!(await p.$eval('[data-a=view]', b => b.disabled))); // View enabled when workout has exercises
   // home: workout reorder persists (same ▲/▼ style as exercises)
   await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('wb.data.v1')); if (d.workouts.length < 2) { d.workouts.push(JSON.parse(JSON.stringify(d.workouts[0]))); d.workouts[1].id = 'w-copy'; d.workouts[1].name = 'Copy'; localStorage.setItem('wb.data.v1', JSON.stringify(d)); } });
   await p.goto((process.argv[2] || 'http://127.0.0.1:8787/') + '#/workouts'); await p.reload(); await new Promise(r => setTimeout(r, 200));

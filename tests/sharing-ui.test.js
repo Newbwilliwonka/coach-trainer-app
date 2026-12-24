@@ -236,7 +236,7 @@ const E = '33333333-3333-4333-8333-333333333333';
     await page.reload({ waitUntil: 'domcontentloaded' });
   }
   async function renameWorkout(id, name) {
-    await page.click('button[data-a="open"][data-id="' + id + '"]');
+    await page.click('button[data-a="editwo"][data-id="' + id + '"]');
     await page.waitForSelector('#wo-name');
     await page.click('#wo-name');
     await page.waitForSelector('#wo-name-input');
@@ -463,7 +463,7 @@ const E = '33333333-3333-4333-8333-333333333333';
       done: { id: 'leak', workoutId: 'from', workoutName: 'Trainer day', endedAt: 9, results: [{ name: 'Secret', reps: 4, logged: true }] }
     };
   }, T);
-  await page.evaluate(function () { location.hash = '#/w/wo_sat'; });
+  await page.evaluate(function () { location.hash = '#/w/wo_sat/edit'; });
   await page.waitForFunction(function () { return !window.__wbPlayer || window.__wbPlayer.done == null; });
   assert.strictEqual(await page.evaluate(function () { return localStorage.getItem('wb.ownSessions.v1'); }), null);
   await page.evaluate(function () { location.hash = '#/workouts'; });
@@ -596,54 +596,11 @@ const E = '33333333-3333-4333-8333-333333333333';
   await page.waitForFunction(function () { return window.__pushes.length === 2; });
 
   await boot({ who: 'trainer', linked: false, mode: 'ok', on: true }, '#/client/' + E);
-  await page.waitForSelector('#client-view');
-  assert.strictEqual(await page.$eval('#title', function (el) { return el.textContent; }), 'Enthusiast');
-  assert.ok((await page.evaluate(function () { return document.body.innerText; })).indexOf('fan@example.com') === -1);
-  var viewText = await page.$eval('#client-view', function (el) { return el.textContent; });
-  assert.ok(viewText.includes('Saturday easy'));
-  assert.ok(viewText.includes('Squat · 3 sets'));
-  assert.ok(viewText.includes('Squat · set 1 of 3 · 8 reps · 135 lb'));
-  assert.ok(viewText.includes('Squat · set 2 of 3 · 8 reps · 140 lb'));
-  assert.ok(viewText.includes('Read only'));
-  assert.strictEqual(await page.$('#client-view input, #client-view textarea, #client-view select, #client-view button'), null);
-  await shot('share-trainer-view.png', '#client-view');
-
-  await boot({ who: 'trainer', linked: false, mode: 'view-off', on: false }, '#/client/' + E);
-  await page.waitForSelector('#client-private');
-  var privateText = await page.evaluate(function () { return document.body.innerText; });
-  assert.ok(privateText.includes('Not shared'));
-  assert.ok(privateText.indexOf('Saturday easy') === -1);
-  assert.strictEqual(await page.evaluate(function () { return window.__workoutCalls; }), 0);
-
-  await boot({ who: 'trainer', linked: false, mode: 'view-error', on: true }, '#/client/' + E);
-  await page.waitForSelector('#client-error');
-  privateText = await page.evaluate(function () { return document.body.innerText; });
-  assert.ok(privateText.indexOf('Not shared') === -1);
-  assert.ok(privateText.indexOf('Saturday easy') === -1);
-  assert.ok(privateText.indexOf('No workouts of their own') === -1);
-
-  await boot({ who: 'trainer', linked: false, mode: 'rows-fail', on: true }, '#/client/' + E);
-  await page.waitForSelector('#client-error');
-  privateText = await page.evaluate(function () { return document.body.innerText; });
-  assert.ok(privateText.indexOf('Saturday easy') === -1);
-  assert.ok(privateText.indexOf('No workouts of their own') === -1);
-
-  await boot({ who: 'trainer', linked: false, mode: 'view-bad', on: true }, '#/client/' + E);
-  await page.waitForSelector('#client-error');
-  assert.strictEqual(await page.evaluate(function () { return window.__workoutCalls; }), 0);
-  assert.ok((await page.evaluate(function () { return document.body.innerText; })).indexOf('Saturday easy') === -1);
-
-  await boot({ who: 'trainer', linked: false, mode: 'ok', on: true }, '#/client/' + C);
-  await page.waitForSelector('#client-free');
-  privateText = await page.evaluate(function () { return document.body.innerText; });
-  assert.ok(privateText.includes('Free Clients'));
-  assert.ok(privateText.indexOf('Saturday easy') === -1);
-  assert.strictEqual(await page.evaluate(function () { return window.__workoutCalls; }), 0);
-
-  await boot({ who: 'trainer', linked: false, mode: 'view-down', on: true }, '#/client/' + E);
-  await page.waitForSelector('#client-wait');
-  assert.ok((await page.$eval('#client-wait', function (el) { return el.textContent; })).includes('Not available yet'));
+  await page.waitForFunction(function () { return location.hash === '#/account' && document.getElementById('invites'); });
   assert.strictEqual(await page.$('#client-view'), null);
+  assert.strictEqual(await page.$('#client-private'), null);
+  assert.strictEqual(await page.$('#client-free'), null);
+  assert.ok((await page.evaluate(function () { return document.body.innerText; })).indexOf('Saturday easy') === -1);
 
   await boot({ who: 'trainer', linked: false, mode: 'ok', on: true }, '#/account');
   await page.waitForSelector('[data-client-view="' + E + '"]');

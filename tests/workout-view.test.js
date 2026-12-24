@@ -38,14 +38,14 @@ data.sessions = [{ id: 'ses_keep', workoutId: normal.id, workoutName: normal.nam
 data.workouts.push(normal, locked, blank, emptySets, empty);
 
 function actionsFor(id) {
-  return Array.prototype.map.call(document.querySelectorAll('.actions [data-id="' + id + '"]'), function (el) {
+  return Array.prototype.map.call(document.querySelectorAll('.saved-row [data-id="' + id + '"]'), function (el) {
     return {
       action: el.getAttribute('data-a'),
       text: el.textContent,
       disabled: el.disabled,
       className: el.className
     };
-  });
+  }).filter(function (row) { return row.action !== 'open'; });
 }
 
 (async () => {
@@ -73,12 +73,11 @@ function actionsFor(id) {
   await p.waitForSelector('[data-a=view][data-id="' + normal.id + '"]');
 
   const normalActions = await p.evaluate(actionsFor, normal.id);
-  assert.deepStrictEqual(normalActions.map(a => a.action), ['wup', 'wdown', 'open', 'view', 'run', 'del']);
-  assert.deepStrictEqual(normalActions.map(a => a.text), ['▲', '▼', 'Edit', 'View', 'Run', 'Delete']);
+  assert.deepStrictEqual(normalActions.map(a => a.action), ['wup', 'wdown', 'editwo', 'view', 'run', 'del']);
+  assert.deepStrictEqual(normalActions.map(a => a.text), ['', '', 'Edit', 'View', 'Run', 'Delete']);
   const viewBtn = normalActions.filter(a => a.action === 'view')[0];
   const runBtn = normalActions.filter(a => a.action === 'run')[0];
   assert.strictEqual(viewBtn.className, runBtn.className);
-  assert.strictEqual(viewBtn.className, 'sm');
   assert.strictEqual(viewBtn.disabled, false);
 
   const lockedActions = await p.evaluate(actionsFor, locked.id);

@@ -164,8 +164,11 @@ const URL = process.argv[2] || 'http://127.0.0.1:8787/';
   await p.$eval('[data-b=name]', el => { el.value = ''; });
   await p.type('[data-b=name]', 'Curl');
   await p.click('[data-a=save]');
-  await p.waitForSelector('[data-a=play]:not([disabled])');
-  await p.click('[data-a=play]');
+  await p.waitForSelector('[data-a=view]:not([disabled])');
+  await p.evaluate(function () {
+    var id = JSON.parse(localStorage.getItem('wb.data.v1')).workouts[0].id;
+    location.hash = '#/play/' + id;
+  });
   await p.waitForSelector('.pl-screen');
   assert.strictEqual(await p.$eval('.pl-info .pl-name', e => e.textContent), 'Curl');
 

@@ -172,60 +172,6 @@
     function p(n) { return (n < 10 ? '0' : '') + n; }
     return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
   }
-  function clientHtml(status, workouts, sessions) {
-    if (!status || status.ok === false || typeof status.shared !== 'boolean' || typeof status.enthusiast !== 'boolean') {
-      return errorHtml('Could not load this client.');
-    }
-    var head = '<p class="mute">' + esc(status.plan || (status.enthusiast ? 'Enthusiast' : 'Free Client')) + '</p>';
-    if (!status.enthusiast) {
-      return '<div id="client-free">' + head +
-        '<div class="card"><div class="name">Free Client</div>' +
-        '<p class="mute">Free Clients keep workouts on their account. You can view, run, and edit those. Tracking stays off this screen.</p></div></div>';
-    }
-    if (!status.shared) {
-      return '<div id="client-private">' + head +
-        '<div class="card"><div class="name">Not shared</div>' +
-        '<p class="mute">This Enthusiast has turned off sharing. You cannot see their own workouts or tracking.</p></div></div>';
-    }
-    if (!Array.isArray(workouts) || !Array.isArray(sessions)) return errorHtml('Could not load workouts.');
-    var h = '<div id="client-view" data-readonly="true">' + head +
-      '<p class="note" id="client-readonly">Read only. You cannot edit these.</p>' +
-      '<div class="name" style="margin-bottom:8px">Their workouts</div>';
-    if (!workouts.length) h += '<p class="mute" id="client-no-workouts">No workouts of their own yet.</p>';
-    workouts.forEach(function (w) {
-      var items = (Array.isArray(w.items) ? w.items : []).filter(function (it) { return it && it.mode !== 'stopwatch'; });
-      h += '<div class="card"><div class="name">' + esc(w.name || 'Workout') + '</div>';
-      h += '<div class="mute">' + items.length + (items.length === 1 ? ' exercise' : ' exercises') + '</div>';
-      items.forEach(function (it) {
-        if (!it) return;
-        var line = it.name || 'Exercise';
-        if (it.sets) line += ' · ' + it.sets + (it.sets === 1 ? ' set' : ' sets');
-        h += '<div class="mute">' + esc(line) + '</div>';
-      });
-      h += '</div>';
-    });
-    h += '<div class="name" style="margin:12px 0 8px">Tracking</div>';
-    if (!sessions.length) h += '<p class="mute" id="client-no-sessions">No completed sessions yet.</p>';
-    sessions.forEach(function (s) {
-      var results = Array.isArray(s.results) ? s.results : [];
-      var lines = results.map(setLine).filter(Boolean);
-      var onlyStopwatch = results.length && !lines.length && results.every(function (r) {
-        return !r || r.logged === false || r.mode === 'stopwatch';
-      });
-      if (onlyStopwatch) return;
-      h += '<div class="card"><div class="name">' + esc(s.workoutName || 'Session') + '</div>';
-      var when = whenLabel(s.endedAt);
-      if (when) h += '<div class="mute">' + esc(when) + '</div>';
-      if (lines.length) {
-        h += '<ul class="sets">';
-        lines.forEach(function (line) { h += '<li>' + esc(line) + '</li>'; });
-        h += '</ul>';
-      }
-      h += '</div>';
-    });
-    return h + '</div>';
-  }
-
   function isOwnWorkout(w) {
     return !!(w && w.id && !w.sourceTrainerId);
   }
@@ -301,7 +247,7 @@
     parseSetting: parseSetting, parseStatus: parseStatus, reduce: reduce,
     shouldPush: shouldPush, showSwitch: showSwitch,
     linkOption: linkOption, accountCard: accountCard, unavailableHtml: unavailableHtml, errorHtml: errorHtml,
-    setLine: setLine, whenLabel: whenLabel, clientHtml: clientHtml,
+    setLine: setLine, whenLabel: whenLabel,
     isOwnWorkout: isOwnWorkout, classifySession: classifySession, sessionIsOwn: sessionIsOwn,
     readLog: readLog, rememberSession: rememberSession, payload: payload
   };

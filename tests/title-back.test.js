@@ -344,10 +344,14 @@ function titleState() {
   assert.strictEqual(done.backHits, 1);
   await page.click('#title');
   await page.waitForFunction((id) => location.hash === '#/w/' + id, {}, w.id);
-  await page.waitForSelector('#wo-name');
+  await page.waitForSelector('#wo-details');
   done = await page.evaluate(titleState);
+  assert.strictEqual(done.text, 'Workout details');
   assertSelectableOff(done);
   assert.strictEqual(done.backHits, 2);
+  await boot('#/w/' + w.id + '/edit', 'trainer');
+  await page.waitForSelector('#wo-name');
+  done = await page.evaluate(titleState);
   const stayed = done.hash;
   await page.click('#title');
   await page.waitForSelector('#wo-name-input');
@@ -398,7 +402,7 @@ function titleState() {
   assert.strictEqual(editor.text, 'Edit exercise');
   assertSelectableOff(editor);
   await page.click('#title');
-  await page.waitForFunction((id) => location.hash === '#/w/' + id && !!document.getElementById('wo-name'), {}, w.id);
+  await page.waitForFunction((id) => location.hash === '#/w/' + id + '/edit' && !!document.getElementById('wo-name'), {}, w.id);
   editor = await page.evaluate(titleState);
   assert.strictEqual(editor.backHits, 1);
   assertSelectableOff(editor);
