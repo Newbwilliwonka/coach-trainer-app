@@ -499,16 +499,20 @@ async function openPage(browser, membership, payload) {
   assert.strictEqual(await self.$('#dashboard-records'), null);
   assert.strictEqual(await self.$('#dashboard-stopwatch'), null);
   assert.strictEqual(await self.$('#dashboard-pass'), null);
-  assert.strictEqual(await self.$eval('#dashboard-cardio-empty', function (el) { return el.textContent; }), 'No cardio workouts yet.');
+  assert.strictEqual(await self.$('#dashboard-cardio'), null);
   assert.strictEqual(await self.$('#dashboard-circuit'), null);
   await self.click('#dash-edit');
   await self.waitForSelector('[data-card-add="records"]');
   assert.strictEqual(await self.$eval('[data-card-up="plan"]', function (el) { return el.disabled; }), true);
-  assert.strictEqual(await self.$eval('[data-card-down="holds"]', function (el) { return el.disabled; }), false);
+  assert.strictEqual(await self.$eval('[data-card-down="holds"]', function (el) { return el.disabled; }), true);
   assert.strictEqual(await self.$eval('[data-card-add="records"]', function (el) { return el.textContent; }), 'Recent personal records');
+  assert.strictEqual(await self.$eval('[data-card-add="cardio"]', function (el) { return el.textContent; }), 'Cardio');
   assert.strictEqual(await self.$('[data-card-add="stopwatch"]'), null);
   assert.strictEqual(await self.$('[data-card-add="pass"]'), null);
   assert.strictEqual(await self.$('[data-card-add="circuit"]'), null);
+  await self.click('[data-card-add="cardio"]');
+  await self.waitForSelector('#dashboard-cardio-empty');
+  assert.strictEqual(await self.$eval('#dashboard-cardio-empty', function (el) { return el.textContent; }), 'No cardio workouts yet.');
   assert.ok(await self.$('[data-card-remove="cardio"]'));
   await self.click('[data-card-remove="cardio"]');
   await self.waitForSelector('[data-card-add="cardio"]');
@@ -594,20 +598,27 @@ async function openPage(browser, membership, payload) {
     'Total volume',
     'Strength and Capacity',
     'Consistency · November 2026',
-    'Static holds',
-    'Cardio'
+    'Static holds'
   ]);
+  assert.strictEqual(await self.$('#dashboard-cardio'), null);
   assert.deepStrictEqual(self.__errors, []);
   await self.close();
 
   const master = await openPage(browser, 'master_trainer', { sets: [], sessions: [], exercises: [], schedule: [] });
   await master.goto(URL + '#/tracking/dashboard', { waitUntil: 'domcontentloaded' });
   await master.waitForSelector('#dash-reset');
-  assert.strictEqual(await master.$eval('#dashboard-cardio-empty', function (el) { return el.textContent; }), 'No cardio workouts yet.');
-  assert.strictEqual(await master.$eval('#dashboard-circuit-empty', function (el) { return el.textContent; }), 'No group circuits yet.');
+  assert.strictEqual(await master.$('#dashboard-cardio'), null);
+  assert.strictEqual(await master.$('#dashboard-circuit'), null);
   await master.click('#dash-edit');
-  await master.waitForSelector('[data-card-remove="circuit"]');
-  assert.ok(await master.$('[data-card-remove="cardio"]'));
+  await master.waitForSelector('[data-card-add="circuit"]');
+  assert.ok(await master.$('[data-card-add="cardio"]'));
+  assert.ok(await master.$('[data-card-add="records"]'));
+  await master.click('[data-card-add="circuit"]');
+  await master.waitForSelector('#dashboard-circuit-empty');
+  assert.strictEqual(await master.$eval('#dashboard-circuit-empty', function (el) { return el.textContent; }), 'No group circuits yet.');
+  await master.click('[data-card-add="cardio"]');
+  await master.waitForSelector('#dashboard-cardio-empty');
+  assert.strictEqual(await master.$eval('#dashboard-cardio-empty', function (el) { return el.textContent; }), 'No cardio workouts yet.');
   await master.click('[data-card-remove="circuit"]');
   await master.waitForSelector('[data-card-add="circuit"]');
   await master.click('[data-card-add="circuit"]');
@@ -615,7 +626,9 @@ async function openPage(browser, membership, payload) {
   await master.click('#dash-save');
   await master.waitForFunction(function () { return !document.getElementById('dash-save'); });
   await master.click('#dash-reset');
-  await master.waitForSelector('#dashboard-circuit-empty');
+  await master.waitForFunction(function () {
+    return !document.getElementById('dashboard-circuit') && !document.getElementById('dashboard-cardio');
+  });
   const masterTitles = await master.evaluate(function () {
     return Array.prototype.map.call(document.querySelectorAll('#dashboard-sheet h2'), function (el) { return el.textContent; });
   });
@@ -625,9 +638,7 @@ async function openPage(browser, membership, payload) {
     'Total volume',
     'Strength and Capacity',
     'Consistency · November 2026',
-    'Static holds',
-    'Circuit',
-    'Cardio'
+    'Static holds'
   ]);
   assert.deepStrictEqual(master.__errors, []);
   await master.close();

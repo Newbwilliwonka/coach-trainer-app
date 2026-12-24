@@ -222,13 +222,19 @@ async function openPage(browser, cfg) {
   await trainer.waitForSelector('[data-card-up="volume"]');
   assert.strictEqual(await trainer.$eval('[data-card-up="plan"]', function (el) { return el.disabled; }), true);
   assert.strictEqual(await trainer.$('#dashboard-circuit'), null);
-  assert.strictEqual(await trainer.$eval('#dashboard-cardio-empty', function (el) { return el.textContent; }), 'No cardio workouts yet.');
-  assert.strictEqual(await trainer.$eval('[data-card-down="holds"]', function (el) { return el.disabled; }), false);
+  assert.strictEqual(await trainer.$('#dashboard-cardio'), null);
+  assert.strictEqual(await trainer.$eval('[data-card-down="holds"]', function (el) { return el.disabled; }), true);
   assert.strictEqual(await trainer.$('[data-drag]'), null);
   assert.ok(await trainer.$('[data-card-add="records"]'));
   assert.strictEqual(await trainer.$('[data-card-add="stopwatch"]'), null);
   assert.strictEqual(await trainer.$('[data-card-add="pass"]'), null);
   assert.strictEqual(await trainer.$('[data-card-add="circuit"]'), null);
+  assert.ok(await trainer.$('[data-card-add="cardio"]'));
+  await trainer.click('[data-card-add="cardio"]');
+  await trainer.waitForSelector('#dashboard-cardio-empty');
+  assert.strictEqual(await trainer.$eval('#dashboard-cardio-empty', function (el) { return el.textContent; }), 'No cardio workouts yet.');
+  await trainer.click('[data-card-remove="cardio"]');
+  await trainer.waitForSelector('[data-card-add="cardio"]');
   await trainer.click('[data-card-up="strength"]');
   await trainer.waitForFunction(function () {
     var titles = Array.prototype.map.call(document.querySelectorAll('#dashboard-sheet h2'), function (el) { return el.textContent; });
@@ -255,8 +261,7 @@ async function openPage(browser, cfg) {
     'Strength and Capacity',
     'Total volume',
     'Consistency · November 2026',
-    'Static holds',
-    'Cardio'
+    'Static holds'
   ]);
   assert.strictEqual(edited.note, 'Schedule workouts in the program calendar.');
   assert.strictEqual(edited.pass, false);
@@ -640,7 +645,7 @@ async function openPage(browser, cfg) {
   assert.strictEqual(openedFan.buttons, 0);
   assert.strictEqual(openedFan.add, false);
   assert.strictEqual(openedFan.heading, false);
-  assert.strictEqual(openedFan.titles, 7);
+  assert.strictEqual(openedFan.titles, 6);
   assert.strictEqual(openedFan.count, '1');
   assert.strictEqual(openedFan.label, '1 shared dashboard');
   await shot(enthusiast, 'enthusiast-shared-open.png', true);

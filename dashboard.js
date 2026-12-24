@@ -2,9 +2,9 @@
    Browser: window.WBDashboard. Node: require.
    Numbers come from the signed-in person's saved sessions and sets.
    The standard set, and what Reset restores, is Hit the plan, Workouts
-   and streak, Total volume, Strength and Capacity, Consistency, Static
-   holds, and Cardio. Master Trainers also get Circuit. Trainers do not.
-   Stopwatch and pass-rate cards are not offered.
+   and streak, Total volume, Strength and Capacity, Consistency, and Static
+   holds. Trainers and Master Trainers can add Cardio. Master Trainers can
+   also add Circuit. Stopwatch and pass-rate cards are not offered.
    A saved layout or a frozen share that still names them is shown without those cards. */
 (function (root) {
   'use strict';
@@ -1311,8 +1311,7 @@
     return CARD_ALL.slice();
   }
   function standardFor(membership) {
-    if (membership === 'trainer') return withoutCircuit(STANDARD);
-    return STANDARD.slice();
+    return ['plan', 'workouts', 'volume', 'strength', 'calendar', 'holds'];
   }
   function keptOrder(order, membership) {
     var allow = membership ? cardsFor(membership) : CARD_ALL;
