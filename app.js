@@ -9759,10 +9759,10 @@
     return WBPrograms.roleOf(cachedProfile) === 'free_client';
   }
   // Free clients, and anyone who chose a plan but has not paid, open shared
-  // copies instead of a live sheet. Choosing Enthusiast without paying leaves
-  // membership at none.
+  // copies instead of a live sheet. Choosing Enthusiast, Trainer, or Master
+  // Trainer without an active membership leaves membership at none.
   function shareInbox() {
-    return freeClient() || !!(window.WBDashboard && !WBDashboard.allowed(cachedProfile) && !trainerAccount());
+    return freeClient() || !!(window.WBDashboard && !WBDashboard.allowed(cachedProfile) && !dashboardTrainer());
   }
   // A paid Enthusiast keeps the live, view-only sheet and can also open shares.
   function paidEnthusiast() {
@@ -9999,6 +9999,23 @@
     var day = d.getDate();
     return d.getFullYear() + '-' + (m < 10 ? '0' : '') + m + '-' + (day < 10 ? '0' : '') + day;
   }
+  // Paid plans, the 2-week free trial, and complimentary accounts all set
+  // membership. An unpaid intended_plan does not open the trainer editor.
+  function dashboardMembership() {
+    var membership = cachedProfile && cachedProfile.membership;
+    if (membership === 'trainer' || membership === 'master_trainer' || membership === 'enthusiast') return membership;
+    return '';
+  }
+  function dashboardTrainer() {
+    var membership = dashboardMembership();
+    return membership === 'trainer' || membership === 'master_trainer';
+  }
+  function dashboardStandard() {
+    return window.WBShares ? WBShares.standard(dashboardMembership()) : [];
+  }
+  function dashboardOrderOf(list) {
+    return window.WBShares ? WBShares.orderOf(list, dashboardMembership()) : (list || []).slice();
+  }
   var layoutWrite = Promise.resolve();
   var layoutLoaded = false;
   var layoutCanSave = false;
@@ -10010,7 +10027,8 @@
     var editor = WBDashboard.editorHtml(trainerModel, order, {
       self: self,
       share: !self && receivesShares(clientRecord(editorClient)),
-      editing: dashboardEditing
+      editing: dashboardEditing,
+      membership: dashboardMembership()
     });
     var pick = pickerHtml(editorClient);
     if (pick) editor = editor.replace('<div id="dash-editor">', '<div id="dash-editor" class="dash-top">' + pick);
@@ -10031,11 +10049,11 @@
       var keep = layoutLoaded && Array.isArray(ownLayoutOrder);
       layoutCanSave = false;
       toast(keep ? 'Could not refresh your saved dashboard.' : 'Could not load your saved dashboard.');
-      return keep ? ownLayoutOrder.slice() : WBShares.standard();
+      return keep ? ownLayoutOrder.slice() : dashboardStandard();
     }
     layoutLoaded = true;
     layoutCanSave = true;
-    var order = Array.isArray(res.cards) ? WBShares.orderOf(res.cards) : WBShares.standard();
+    var order = Array.isArray(res.cards) ? dashboardOrderOf(res.cards) : dashboardStandard();
     rememberOwnOrder(order);
     return order;
   }
@@ -10068,7 +10086,7 @@
   }
   function visibleOrder() {
     var source = dashboardEditing && Array.isArray(editDraft) ? editDraft : (trainerOrder || []);
-    return window.WBShares ? WBShares.orderOf(source) : source.slice();
+    return dashboardOrderOf(source);
   }
   function beginEdit() {
     if (dashboardEditing || !trainerModel) return;
@@ -10083,7 +10101,7 @@
   }
   function saveDashboardEdit() {
     if (!dashboardEditing || !window.WBShares) return;
-    var next = WBShares.orderOf(editDraft || []);
+    var next = dashboardOrderOf(editDraft || []);
     trainerOrder = next;
     dashboardEditing = false;
     editDraft = null;
@@ -10096,7 +10114,7 @@
     if (editorClient) {
       dashboardEditing = false;
       editDraft = null;
-      trainerOrder = WBShares.standard();
+      trainerOrder = dashboardStandard();
       paintClientEditor();
       toast('Dashboard reset.');
       return;
@@ -10107,7 +10125,7 @@
     }
     dashboardEditing = false;
     editDraft = null;
-    trainerOrder = WBShares.standard();
+    trainerOrder = dashboardStandard();
     rememberOwnOrder(trainerOrder);
     paintClientEditor();
     layoutWrite = layoutWrite.catch(function () { return null; }).then(function () {
@@ -10130,7 +10148,7 @@
     if (!order.length) return;
     trainerOrder = order.slice();
     if (dashboardEditing) editDraft = order.slice();
-    var snap = WBDashboard.freeze(trainerModel, order, { asOf: dashboardDay(), trainerName: trainerName() });
+    var snap = WBDashboard.freeze(trainerModel, order, { asOf: dashboardDay(), trainerName: trainerName(), membership: dashboardMembership() });
     var btn = document.getElementById('dash-share');
     if (btn) btn.disabled = true;
     var pending;
@@ -10174,22 +10192,22 @@
     if (e.target.closest('#dash-save')) { saveDashboardEdit(); return true; }
     var add = e.target.closest('[data-card-add]');
     if (add && dashboardEditing && window.WBShares) {
-      reviseDraft(WBShares.addCard(editDraft, add.getAttribute('data-card-add')));
+      reviseDraft(WBShares.addCard(editDraft, add.getAttribute('data-card-add'), dashboardMembership()));
       return true;
     }
     var up = e.target.closest('[data-card-up]');
     if (up && dashboardEditing && window.WBShares) {
-      reviseDraft(WBShares.moveCard(editDraft, up.getAttribute('data-card-up'), -1));
+      reviseDraft(WBShares.moveCard(editDraft, up.getAttribute('data-card-up'), -1, dashboardMembership()));
       return true;
     }
     var down = e.target.closest('[data-card-down]');
     if (down && dashboardEditing && window.WBShares) {
-      reviseDraft(WBShares.moveCard(editDraft, down.getAttribute('data-card-down'), 1));
+      reviseDraft(WBShares.moveCard(editDraft, down.getAttribute('data-card-down'), 1, dashboardMembership()));
       return true;
     }
     var remove = e.target.closest('[data-card-remove]');
     if (remove && dashboardEditing && window.WBShares) {
-      reviseDraft(WBShares.removeCard(editDraft, remove.getAttribute('data-card-remove')));
+      reviseDraft(WBShares.removeCard(editDraft, remove.getAttribute('data-card-remove'), dashboardMembership()));
       return true;
     }
     return false;
@@ -10329,12 +10347,12 @@
     }, function () {
       return { unavailable: true, entries: [] };
     });
-    var rosterReady = trainerAccount() ? loadClientShares() : Promise.resolve(null);
+    var rosterReady = dashboardTrainer() ? loadClientShares() : Promise.resolve(null);
     var shareReady = paidEnthusiast() ? refreshShareCount(token) : Promise.resolve(null);
-    var layoutReady = trainerAccount() ? whenLayoutWritesFinish().then(readOwnLayout) : Promise.resolve(null);
+    var layoutReady = dashboardTrainer() ? whenLayoutWritesFinish().then(readOwnLayout) : Promise.resolve(null);
     Promise.all([historyReady, scheduleReady, rosterReady, shareReady, layoutReady]).then(function (pair) {
       if (!dashboardCurrent(token)) return;
-      if (trainerAccount()) {
+      if (dashboardTrainer()) {
         paintTrainerOwn(pair[0], pair[1], pair[4], settle);
         return;
       }
@@ -10447,7 +10465,7 @@
       }
       if (editorClient !== clientId) {
         editorClient = clientId;
-        trainerOrder = WBShares.standard();
+        trainerOrder = dashboardStandard();
         trainerModel = null;
         dashboardEditing = false;
         editDraft = null;
@@ -10495,7 +10513,7 @@
           now: dashboardNow(),
           layout: true
         });
-        if (!trainerOrder) trainerOrder = WBShares.standard();
+        if (!trainerOrder) trainerOrder = dashboardStandard();
         paintClientEditor();
       });
     });
@@ -10515,9 +10533,9 @@
       paintTracking('dashboard', '<div class="empty db-empty" id="dashboard-unavailable"><div class="name">Saved sessions are not available yet.</div></div>', true);
       return;
     }
-    if (tail.kind === 'client' && trainerAccount()) return renderClientDashboard(token, tail.id);
+    if (tail.kind === 'client' && dashboardTrainer()) return renderClientDashboard(token, tail.id);
     if (tail.kind) return go('#/tracking/dashboard');
-    paintTracking('dashboard', (trainerAccount() ? '<div id="client-pick-wrap"></div>' : '') + '<div id="dashboard" aria-busy="true"><p class="mute">Loading…</p></div>', false);
+    paintTracking('dashboard', (dashboardTrainer() ? '<div id="client-pick-wrap"></div>' : '') + '<div id="dashboard" aria-busy="true"><p class="mute">Loading…</p></div>', false);
     loadDashboard(token, true);
   }
   function renderTracking(token) {

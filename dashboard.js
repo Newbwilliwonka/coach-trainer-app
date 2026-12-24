@@ -2,8 +2,10 @@
    Browser: window.WBDashboard. Node: require.
    Numbers come from the signed-in person's saved sessions and sets.
    The standard set, and what Reset restores, is Hit the plan, Workouts
-   and streak, Total volume, Strength and Capacity, Consistency, Static
-   holds, Circuit, and Cardio. Stopwatch and pass-rate cards are not offered.
+   and streak, Total volume, and Consistency. Trainers and Master Trainers
+   can add Strength and Capacity, Static holds, Recent personal records,
+   and Cardio. Master Trainers can also add Circuit.
+   Stopwatch and pass-rate cards are not offered.
    A saved layout or a frozen share that still names them is shown without those cards. */
 (function (root) {
   'use strict';
@@ -1201,8 +1203,14 @@
     });
     return h + '</ul>';
   }
-  function circuitHtml(block) {
-    if (!block || !block.sessions) return '';
+  function circuitHtml(block, opts) {
+    opts = opts || {};
+    if (!block || !block.sessions) {
+      if (!opts.showEmpty) return '';
+      return '<section class="db-sec" id="dashboard-circuit" aria-labelledby="dashboard-circuit-title">' +
+        '<h2 class="db-label" id="dashboard-circuit-title">Circuit</h2>' +
+        '<p class="db-note" id="dashboard-circuit-empty">No group circuits yet.</p></section>';
+    }
     var noun = block.sessions === 1 ? 'group circuit' : 'group circuits';
     var h = '<section class="db-sec" id="dashboard-circuit" aria-labelledby="dashboard-circuit-title">';
     h += '<h2 class="db-label" id="dashboard-circuit-title">Circuit</h2>';
@@ -1244,8 +1252,14 @@
     });
     return h ? '<div id="' + id + '">' + h + '</div>' : '';
   }
-  function cardioHtml(block) {
-    if (!block || !block.sessions) return '';
+  function cardioHtml(block, opts) {
+    opts = opts || {};
+    if (!block || !block.sessions) {
+      if (!opts.showEmpty) return '';
+      return '<section class="db-sec" id="dashboard-cardio" aria-labelledby="dashboard-cardio-title">' +
+        '<h2 class="db-label" id="dashboard-cardio-title">Cardio</h2>' +
+        '<p class="db-note" id="dashboard-cardio-empty">No cardio workouts yet.</p></section>';
+    }
     var noun = block.sessions === 1 ? 'cardio workout' : 'cardio workouts';
     var h = '<section class="db-sec" id="dashboard-cardio" aria-labelledby="dashboard-cardio-title">';
     h += '<h2 class="db-label" id="dashboard-cardio-title">Cardio</h2>';
@@ -1288,13 +1302,21 @@
     circuit: 'Circuit',
     cardio: 'Cardio'
   };
-  var STANDARD = ['plan', 'workouts', 'volume', 'strength', 'calendar', 'holds', 'circuit', 'cardio'];
+  var STANDARD = ['plan', 'workouts', 'volume', 'calendar'];
   var CARD_ALL = ['plan', 'workouts', 'volume', 'strength', 'records', 'calendar', 'holds', 'circuit', 'cardio'];
-  function keptOrder(order) {
+  function cardsFor(membership) {
+    if (membership === 'master_trainer') return STANDARD.concat(['strength', 'holds', 'records', 'cardio', 'circuit']);
+    return STANDARD.concat(['strength', 'holds', 'records', 'cardio']);
+  }
+  function standardFor(membership) {
+    return STANDARD.slice();
+  }
+  function keptOrder(order, membership) {
+    var allow = cardsFor(membership);
     var seen = {};
     var out = [];
     (order || []).forEach(function (id) {
-      if (!CARD_LABEL[id] || seen[id]) return;
+      if (!CARD_LABEL[id] || seen[id] || allow.indexOf(id) < 0) return;
       seen[id] = 1;
       out.push(id);
     });
@@ -1302,6 +1324,7 @@
   }
   function cardSection(id, model, opts) {
     model = model || {};
+    opts = opts || {};
     if (id === 'stopwatch' || id === 'pass') return '';
     if (id === 'plan') return planHtml(model.plan || { total: 0, hits: 0, pct: null, rating: null });
     if (id === 'workouts') return workoutsHtml(model.workouts || { week: 0, month: 0, goal: 0, streak: null }, opts);
@@ -1312,8 +1335,8 @@
     if (id === 'holds') return holdsHtml(model.holds || []);
     if (id === 'stopwatch') return stopwatchHtml(model.stopwatch || []);
     if (id === 'pass') return passHtml(model.pass || { passes: 0, total: 0, pct: null });
-    if (id === 'circuit') return circuitHtml(model.circuit);
-    if (id === 'cardio') return cardioHtml(model.cardio);
+    if (id === 'circuit') return circuitHtml(model.circuit, opts);
+    if (id === 'cardio') return cardioHtml(model.cardio, opts);
     return '';
   }
   function passHtml(block) {
@@ -1400,7 +1423,7 @@
     var name = trainerLabel(meta.trainerName);
     var asOf = String(meta.asOf || '').slice(0, 10);
     var cards = [];
-    keptOrder(order).forEach(function (id) {
+    keptOrder(order, meta.membership).forEach(function (id) {
       if (id === 'plan') cards.push({ type: 'plan', plan: copyPlan(model.plan) });
       else if (id === 'workouts') {
         var block = model.workouts || { week: 0, month: 0, goal: 0, streak: null };
@@ -1440,6 +1463,7 @@
         var circuit = model.circuit || { sessions: 0, seconds: 0, minutes: 0, weeks: [], stations: [] };
         cards.push({
           type: 'circuit',
+          showEmpty: true,
           circuit: {
             sessions: circuit.sessions || 0,
             seconds: circuit.seconds || 0,
@@ -1456,6 +1480,7 @@
         var cardio = model.cardio || { sessions: 0, seconds: 0, minutes: 0, weeks: [], pace: [], levels: [], rpe: { rows: [] } };
         cards.push({
           type: 'cardio',
+          showEmpty: true,
           cardio: {
             sessions: cardio.sessions || 0,
             seconds: cardio.seconds || 0,
@@ -1511,7 +1536,9 @@
     if (!Array.isArray(cards)) cards = [];
     var inner = cards.map(function (card) {
       if (!card || !CARD_LABEL[card.type]) return '';
-      var opts = card.type === 'workouts' && card.scheduleNote ? { scheduleNote: true } : null;
+      var opts = {};
+      if (card.type === 'workouts' && card.scheduleNote) opts.scheduleNote = true;
+      if ((card.type === 'cardio' || card.type === 'circuit') && card.showEmpty) opts.showEmpty = true;
       return cardSection(card.type, snapshotModel(card), opts);
     }).join('');
     return '<p class="db-stamp" id="dashboard-stamp">' + esc(stampText(snap)) + '</p>' +
@@ -1532,16 +1559,20 @@
   }
   function editorHtml(model, order, opts) {
     opts = opts || {};
-    var ids = keptOrder(order);
+    var membership = opts.membership || '';
+    var ids = keptOrder(order, membership);
     var editing = !!opts.editing;
     var self = !!opts.self;
     var sections = ids.map(function (id, index) {
-      var cardOpts = id === 'workouts' ? { scheduleNote: !model || !model.workouts || model.workouts.streak == null } : null;
+      var cardOpts = {};
+      if (id === 'workouts') cardOpts.scheduleNote = !model || !model.workouts || model.workouts.streak == null;
+      if (id === 'cardio') cardOpts.showEmpty = true;
+      if (id === 'circuit' && membership === 'master_trainer') cardOpts.showEmpty = true;
       var section = cardSection(id, model, cardOpts);
       return editing ? withEdit(section, id, index, ids.length) : section;
     }).join('');
     if (!sections) sections = '<p class="db-note" id="dashboard-no-cards">' + (self ? 'Add a card.' : 'Add a card to share.') + '</p>';
-    var missing = CARD_ALL.filter(function (id) { return ids.indexOf(id) < 0; });
+    var missing = cardsFor(membership).filter(function (id) { return ids.indexOf(id) < 0; });
     var add = '';
     if (editing && missing.length) {
       add = '<div id="dash-add"><p class="db-note" id="dash-add-label">Add a card</p><div class="actions">';
@@ -1577,6 +1608,8 @@
     stampText: stampText,
     STANDARD: STANDARD,
     CARDS: CARD_ALL,
+    standardFor: standardFor,
+    cardsFor: cardsFor,
     CARD_LABEL: CARD_LABEL,
     RATINGS: RATINGS
   };

@@ -63,16 +63,15 @@ const model = Dash.build({
 assert.ok(model.circuit);
 assert.strictEqual(model.circuit.sessions, 1);
 assert.strictEqual(model.circuit.seconds, 40);
-const card = Dash.html(model);
+const card = Dash.editorHtml(model, ['circuit'], { self: true, membership: 'master_trainer' });
 assert.ok(card.indexOf('id="dashboard-circuit"') !== -1);
 assert.ok(card.indexOf('0:40') !== -1);
 assert.ok(card.indexOf('Latest session') !== -1);
 assert.ok(card.indexOf('dashboard-circuit-legend') !== -1);
 assert.ok(card.indexOf('Squat') !== -1);
-assert.ok(card.indexOf('Strength and Capacity') !== -1);
-const frozen = Dash.freeze(model, Dash.STANDARD, { asOf: '2026-11-25', trainerName: 'Coach Lee' });
+const frozen = Dash.freeze(model, ['circuit'], { asOf: '2026-11-25', trainerName: 'Coach Lee', membership: 'master_trainer' });
 assert.ok(frozen.cards.some(function (item) { return item.type === 'circuit' && item.circuit.seconds === 40; }));
-const trainer = Dash.editorHtml(model, Dash.STANDARD, { self: true });
+const trainer = Dash.editorHtml(model, ['circuit'], { self: true, membership: 'master_trainer' });
 assert.ok(trainer.indexOf('id="dashboard-circuit"') !== -1);
 assert.strictEqual(Dash.build({ now: new Date('2026-11-25T12:00:00Z'), sessions: [], sets: [] }).empty, true);
 

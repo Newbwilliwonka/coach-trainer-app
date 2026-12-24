@@ -6,18 +6,29 @@
   function isUuid(id) {
     return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(id || ''));
   }
-  function known() {
-    var dash = root.WBDashboard;
-    if (dash && Array.isArray(dash.CARDS) && dash.CARDS.length) return dash.CARDS;
-    return ['plan', 'workouts', 'volume', 'strength', 'records', 'calendar', 'holds', 'circuit', 'cardio'];
+  function withoutCircuit(list) {
+    return (list || []).filter(function (id) { return id !== 'circuit'; });
   }
-  function standard() {
+  function known(membership) {
     var dash = root.WBDashboard;
-    if (dash && Array.isArray(dash.STANDARD) && dash.STANDARD.length) return dash.STANDARD.slice();
-    return ['plan', 'workouts', 'volume', 'strength', 'calendar', 'holds'];
+    var list;
+    if (dash && typeof dash.cardsFor === 'function') list = dash.cardsFor(membership);
+    else if (dash && Array.isArray(dash.CARDS) && dash.CARDS.length) list = dash.CARDS.slice();
+    else list = ['plan', 'workouts', 'volume', 'strength', 'records', 'calendar', 'holds', 'circuit', 'cardio'];
+    if (membership !== 'master_trainer') return withoutCircuit(list);
+    return list;
   }
-  function orderOf(list) {
-    var allow = known();
+  function standard(membership) {
+    var dash = root.WBDashboard;
+    var list;
+    if (dash && typeof dash.standardFor === 'function') list = dash.standardFor(membership);
+    else if (dash && Array.isArray(dash.STANDARD) && dash.STANDARD.length) list = dash.STANDARD.slice();
+    else list = ['plan', 'workouts', 'volume', 'calendar'];
+    if (membership === 'trainer') return withoutCircuit(list);
+    return list;
+  }
+  function orderOf(list, membership) {
+    var allow = known(membership);
     var seen = {};
     var out = [];
     (list || []).forEach(function (id) {
@@ -27,17 +38,17 @@
     });
     return out;
   }
-  function addCard(list, id) {
-    var order = orderOf(list);
-    if (known().indexOf(id) < 0 || order.indexOf(id) >= 0) return order;
+  function addCard(list, id, membership) {
+    var order = orderOf(list, membership);
+    if (known(membership).indexOf(id) < 0 || order.indexOf(id) >= 0) return order;
     order.push(id);
     return order;
   }
-  function removeCard(list, id) {
-    return orderOf(list).filter(function (item) { return item !== id; });
+  function removeCard(list, id, membership) {
+    return orderOf(list, membership).filter(function (item) { return item !== id; });
   }
-  function moveCard(list, id, dir) {
-    var order = orderOf(list);
+  function moveCard(list, id, dir, membership) {
+    var order = orderOf(list, membership);
     var i = order.indexOf(id);
     var j = i + dir;
     if (i < 0 || j < 0 || j >= order.length) return order;
@@ -46,9 +57,9 @@
     order[j] = tmp;
     return order;
   }
-  function moveBefore(list, id, beforeId) {
-    if (known().indexOf(id) < 0) return orderOf(list);
-    var order = orderOf(list).filter(function (item) { return item !== id; });
+  function moveBefore(list, id, beforeId, membership) {
+    if (known(membership).indexOf(id) < 0) return orderOf(list, membership);
+    var order = orderOf(list, membership).filter(function (item) { return item !== id; });
     var at = order.indexOf(beforeId);
     if (at < 0) order.push(id);
     else order.splice(at, 0, id);

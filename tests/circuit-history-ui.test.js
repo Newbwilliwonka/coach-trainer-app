@@ -42,7 +42,7 @@ const CHROME = process.env.CHROME || (fs.existsSync('/usr/bin/google-chrome') ? 
     app.style.display = 'block';
     app.innerHTML =
       '<div id="history-shot">' + WBHistory.sessionHtml(view) + '</div>' +
-      '<div id="dash-shot">' + WBDashboard.editorHtml(model, WBDashboard.STANDARD, { self: true }) + '</div>';
+      '<div id="dash-shot">' + WBDashboard.editorHtml(model, ['circuit'], { self: true, membership: 'master_trainer' }) + '</div>';
   });
   const text = await page.$eval('#history-shot', function (el) { return el.innerText; });
   assert.ok(text.indexOf('Group circuit') !== -1);
