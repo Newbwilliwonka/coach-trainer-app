@@ -197,11 +197,18 @@
     try { return new URLSearchParams(location.search || '').get(name) || ''; }
     catch (e) { return ''; }
   }
-  function trialPickerWanted() {
-    if (searchParam('trial') !== '1') return false;
+  function trialRootHash() {
     var hash = '';
     try { hash = location.hash || ''; } catch (e) { return false; }
-    return hash === '' || hash === '#';
+    return hash === '' || hash === '#' || hash === '#/';
+  }
+  function trialPickerWanted() {
+    if (searchParam('trial') !== '1') return false;
+    return trialRootHash();
+  }
+  var trialPickerLive = false;
+  function trialPickerShowing() {
+    return trialPickerLive || !!document.getElementById('trial-picker');
   }
   var PLAN_PICK_KEY = 'wb.plan.pick';
   var TRIAL_PICK_KEY = 'wb.trial.pick';
@@ -257,7 +264,7 @@
     if (trialUrlOn()) return false;
     var hash = '';
     try { hash = location.hash || ''; } catch (e) { hash = ''; }
-    if (hash === '' || hash === '#') return true;
+    if (hash === '' || hash === '#' || hash === '#/') return true;
     var page = hashPage();
     return page === 'join' || page === 'signin';
   }
@@ -732,15 +739,24 @@
       history.replaceState(null, '', path + (search ? '?' + search : '') + (u.hash || ''));
     } catch (e) {}
   }
-  function signedOutHome() { return (linkInviteCode() || inviteArrival) ? '#/join' : ''; }
+  function signedOutHome() {
+    if (linkInviteCode() || inviteArrival) return '#/join';
+    if (searchParam('trial') === '1' && trialRootHash()) return '#/join';
+    return '';
+  }
+  function goTrialCreateAccount() {
+    rememberTrialFlow();
+    hideLanding();
+    if (hashPage() === 'join') {
+      renderSign('up');
+      return;
+    }
+    go('#/join');
+  }
   // Signed-out visitors, including right after sign-out, land on the marketing page.
   function goSignedOutHome() {
     if (linkInviteCode() || inviteArrival) return go('#/join');
-    if (trialPickerWanted()) {
-      hideLanding();
-      renderTrialPicker(null);
-      return;
-    }
+    if (trialPickerWanted()) return goTrialCreateAccount();
     if (location.hash === '' || location.hash === '#') {
       showLanding();
       syncChrome();
@@ -2288,8 +2304,8 @@
     if (message) h += '<div id="auth-error" class="' + (isError ? 'errs' : 'card') + '">' + esc(message) + '</div>';
     h += '<h2>' + (create ? 'Create your account' : 'Sign in') + '</h2>';
     if (trialAuth) {
-      h += '<p class="lede">' + (create
-        ? 'Create your account for your 2-week free trial. $0 today.'
+      h += '<p class="trial-callout">' + (create
+        ? 'Your 2-week free trial. Cancel anytime before it ends.'
         : 'Sign in to continue your 2-week free trial. $0 today.') + '</p>';
     } else {
       h += '<p class="lede">Built for trainers and the people they coach.</p>';
@@ -2301,7 +2317,7 @@
     if (create) h += '<label for="confirm-pass">Confirm password</label><input id="confirm-pass" type="password" autocomplete="new-password">';
     if (create && !trialAuth) h += '<label for="invite-code">Invite code</label><input id="invite-code" autocomplete="off" value="' + esc(WBInvites.formatCode(inviteCodeForForm())) + '">';
     h += captchaHtml();
-    h += '<div class="actions"><button class="pri" data-auth="' + (create ? 'up' : 'in') + '" style="width:100%"' + (authBusy || captchaBlocksSubmit() ? ' disabled' : '') + '>' + (create ? 'Create account' : 'Sign in') + '</button></div>';
+    h += '<div class="actions"><button class="pri" data-auth="' + (create ? 'up' : 'in') + '" style="width:100%"' + (authBusy || captchaBlocksSubmit() ? ' disabled' : '') + '>' + (create ? (trialAuth ? 'Create account / redeem trial' : 'Create account') : 'Sign in') + '</button></div>';
     if (!create) h += '<button class="linkish" data-auth="forgot">Forgot password?</button>';
     h += create
       ? '<button class="linkish" data-auth="switch" data-mode="in">Already have an account? Sign in</button>'
@@ -3476,7 +3492,7 @@
     syncTrialPage();
   }
   function trialPageOn() {
-    if (repeatTrialOn || trialPickerWanted()) return true;
+    if (repeatTrialOn || trialPickerShowing()) return true;
     if (accountSettingsPage() && cachedProfile && cachedProfile.billing_status === 'trialing') return true;
     if (ownAccountPage() && (trialReturnWanted() || pendingTrialSuccess)) return true;
     return false;
@@ -3491,8 +3507,8 @@
   function syncTrialPage() {
     var on = trialPageOn();
     document.body.classList.toggle('trial-page', on);
-    document.body.classList.toggle('trial-signed-out', on && ((!signedInNow && trialPickerWanted()) || (repeatTrialOn && repeatTrialBare())));
-    paintTrialBackground(on);
+    document.body.classList.toggle('trial-signed-out', on && ((!signedInNow && trialPickerShowing()) || (repeatTrialOn && repeatTrialBare())));
+    paintTrialBackground(on && !trialPickerShowing());
     syncR5Page();
   }
   function r5Batch2Kind() {
@@ -3566,6 +3582,7 @@
   function r5PageOn() {
     var page = hashPage();
     if (page === 'tracking' || page === 'history') return true;
+    if (trialPickerShowing()) return true;
     if (r5Batch2Kind() || r5Batch4Kind() || r5Batch6Kind()) return true;
     if (r5Batch5Kind() || r5Batch7Kind()) return true;
     if (page !== 'hub') return false;
@@ -4750,6 +4767,7 @@
     syncChrome();
   }
   function showRepeatTrialNotice() {
+    trialPickerLive = false;
     repeatTrialOn = true;
     finishTrialReturn();
     hideLanding();
@@ -4795,6 +4813,7 @@
     syncChrome();
   }
   function renderTrialPicker(session) {
+    trialPickerLive = true;
     if (session === undefined) {
       var pending = WBAuth.session ? WBAuth.session() : Promise.resolve(null);
       Promise.resolve(pending).then(function (found) { renderTrialPicker(found); }, function () { renderTrialPicker(null); });
@@ -4821,7 +4840,7 @@
       }
       if (trialPickerNotice) h += '<div class="errs" id="plan-note">' + esc(trialPickerNotice) + '</div>';
       h += '<h2>Choose how you want to train</h2>';
-      h += '<p class="lede">2-week free trial. $0 today. Nothing charged today — cancel anytime before your 2-week trial ends.</p>';
+      h += '<p class="trial-callout">Pay nothing during your trial. Cancel at any time.</p>';
       h += '<p class="beta-note">' + esc(betaNoteText()) + '</p>';
       WBMembership.TIERS.forEach(function (t) {
         if (t.id !== 'trainer' && t.id !== 'master_trainer') return;
@@ -9290,6 +9309,7 @@
   window.WBEnsureScripts = function (files) { return loadFiles(files); };
   window.WBPageScripts = pageNeeds;
   function route() {
+    trialPickerLive = false;
     clearStaleTrialFlags();
     profileOpenGen++;
     closeAccountMenu();
@@ -9417,7 +9437,7 @@
         if (!inviteVisitReading) finishInviteVisitCheck(null);
         if (trialPickerWanted()) {
           hideLanding();
-          return renderTrialPicker(null);
+          return goTrialCreateAccount();
         }
         if (publicRoot && !recoveryNow && (location.hash === '' || location.hash === '#')) return showLanding();
         hideLanding();
@@ -9476,7 +9496,7 @@
   });
   window.addEventListener('popstate', function () { closeLibStill(); });
   window.addEventListener('resize', function () {
-    if (document.body.classList.contains('trial-page')) paintTrialBackground(true);
+    if (document.body.classList.contains('trial-page') && !trialPickerShowing()) paintTrialBackground(true);
     if (document.body.classList.contains('r5-page')) paintR5Background(true);
   });
 

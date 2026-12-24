@@ -180,7 +180,7 @@ function trialSession(extraUser) {
     return {
       picker: !!picker,
       title: document.getElementById('title').textContent,
-      lede: picker && picker.querySelector('.lede') ? picker.querySelector('.lede').textContent : '',
+      lede: picker && picker.querySelector('.trial-callout') ? picker.querySelector('.trial-callout').textContent : '',
       names: Array.prototype.map.call(document.querySelectorAll('#trial-picker article.plan h3'), function (el) { return el.textContent; }),
       buttons: Array.prototype.map.call(document.querySelectorAll('#trial-picker [data-trial-plan]'), function (el) {
         return el.getAttribute('data-trial-plan') + ':' + el.textContent;
@@ -196,8 +196,7 @@ function trialSession(extraUser) {
   function assertTrialPicker(view, label) {
     assert.strictEqual(view.picker, true, label + ' shows the trial picker');
     assert.strictEqual(view.title, '2-week free trial', label + ' header');
-    assert.ok(view.lede.indexOf('$0 today') !== -1, label + ' $0 today');
-    assert.ok(view.lede.indexOf('Nothing charged today — cancel anytime before your 2-week trial ends') !== -1, label + ' cancel copy');
+    assert.strictEqual(view.lede, 'Pay nothing during your trial. Cancel at any time.', label + ' trial callout');
     assert.deepStrictEqual(view.names, ['Trainer', 'Master Trainer'], label + ' plans');
     assert.deepStrictEqual(view.buttons, ['trainer:Start 2-week free trial', 'master_trainer:Start 2-week free trial'], label + ' buttons');
     assert.strictEqual(view.invite, false, label + ' no invite field');
@@ -208,21 +207,90 @@ function trialSession(extraUser) {
     assert.strictEqual(view.text.indexOf('Subscribe'), -1, label + ' no Subscribe');
   }
 
+  const rootTrial = await open({ signedOut: true, url: URL + '?trial=1' });
+  await rootTrial.waitForSelector('[data-auth="up"]');
+  const rootTrialView = await rootTrial.evaluate(function () {
+    var callout = document.querySelector('.trial-callout');
+    var style = callout ? getComputedStyle(callout) : null;
+    var heading = document.querySelector('.gate h2');
+    var email = document.querySelector('label[for="acct-email"]');
+    var button = document.querySelector('[data-auth="up"]');
+    var btnStyle = button ? getComputedStyle(button) : null;
+    return {
+      hash: location.hash,
+      search: location.search,
+      heading: document.querySelector('h2').textContent,
+      lede: callout ? callout.textContent : '',
+      invite: !!document.getElementById('invite-code'),
+      title: document.getElementById('title').textContent,
+      button: button ? button.textContent : '',
+      picker: !!document.getElementById('trial-picker'),
+      flow: localStorage.getItem('wb.trial.flow'),
+      calloutBg: style ? style.backgroundColor : '',
+      calloutRadius: style ? style.borderRadius : '',
+      calloutWeight: style ? style.fontWeight : '',
+      calloutWrap: style ? style.textWrap || style.getPropertyValue('text-wrap') : '',
+      calloutMax: style ? style.maxWidth : '',
+      headingGap: heading && callout ? Math.round(callout.getBoundingClientRect().top - heading.getBoundingClientRect().bottom) : -1,
+      emailGap: callout && email ? Math.round(email.getBoundingClientRect().top - callout.getBoundingClientRect().bottom) : -1,
+      btnWidth: button ? Math.round(button.getBoundingClientRect().width) : 0,
+      gateWidth: document.querySelector('.gate') ? Math.round(document.querySelector('.gate').getBoundingClientRect().width) : 0,
+      btnHeight: btnStyle ? btnStyle.height : '',
+      btnRadius: btnStyle ? btnStyle.borderRadius : ''
+    };
+  });
+  assert.strictEqual(rootTrialView.hash, '#/join');
+  assert.ok(rootTrialView.search.indexOf('trial=1') !== -1);
+  assert.strictEqual(rootTrialView.heading, 'Create your account');
+  assert.strictEqual(rootTrialView.lede, 'Your 2-week free trial. Cancel anytime before it ends.');
+  assert.strictEqual(rootTrialView.invite, false);
+  assert.strictEqual(rootTrialView.title, '2-week free trial');
+  assert.strictEqual(rootTrialView.button, 'Create account / redeem trial');
+  assert.strictEqual(rootTrialView.picker, false);
+  assert.strictEqual(rootTrialView.flow, '1');
+  assert.strictEqual(rootTrialView.calloutBg, 'rgb(255, 255, 255)');
+  assert.strictEqual(rootTrialView.calloutRadius, '4px');
+  assert.strictEqual(rootTrialView.calloutWeight, '600');
+  assert.notStrictEqual(rootTrialView.calloutWrap, 'balance');
+  assert.ok(rootTrialView.calloutMax === 'none' || rootTrialView.calloutMax === '');
+  assert.strictEqual(rootTrialView.headingGap, 16);
+  assert.strictEqual(rootTrialView.emailGap, 16);
+  assert.strictEqual(rootTrialView.btnWidth, rootTrialView.gateWidth);
+  assert.strictEqual(rootTrialView.btnHeight, '48px');
+  assert.strictEqual(rootTrialView.btnRadius, '4px');
+  await rootTrial.click('[data-auth="switch"]');
+  await rootTrial.waitForFunction(function () {
+    return location.hash === '#/signin' && location.search.indexOf('trial=1') !== -1 && document.querySelector('[data-auth="in"]');
+  });
+  await rootTrial.close();
+
+  const slashTrial = await open({ signedOut: true, url: URL + '?trial=1#/' });
+  await slashTrial.waitForSelector('[data-auth="up"]');
+  assert.strictEqual(await slashTrial.evaluate(function () { return location.hash; }), '#/join');
+  assert.ok((await slashTrial.evaluate(function () { return location.search; })).indexOf('trial=1') !== -1);
+  assert.strictEqual(await slashTrial.$('#invite-code'), null);
+  await slashTrial.close();
+
   const join = await open({ signedOut: true, url: URL + '?trial=1#/join' });
   await join.waitForSelector('[data-auth="up"]');
   const joinView = await join.evaluate(function () {
     return {
       heading: document.querySelector('h2').textContent,
-      lede: document.querySelector('.lede').textContent,
+      lede: document.querySelector('.trial-callout') ? document.querySelector('.trial-callout').textContent : '',
       invite: !!document.getElementById('invite-code'),
-      title: document.getElementById('title').textContent
+      title: document.getElementById('title').textContent,
+      button: document.querySelector('[data-auth="up"]').textContent,
+      hash: location.hash,
+      search: location.search
     };
   });
   assert.strictEqual(joinView.heading, 'Create your account');
-  assert.ok(joinView.lede.indexOf('2-week free trial') !== -1);
-  assert.ok(joinView.lede.indexOf('$0 today') !== -1);
+  assert.strictEqual(joinView.lede, 'Your 2-week free trial. Cancel anytime before it ends.');
   assert.strictEqual(joinView.invite, false);
   assert.strictEqual(joinView.title, '2-week free trial');
+  assert.strictEqual(joinView.button, 'Create account / redeem trial');
+  assert.strictEqual(joinView.hash, '#/join');
+  assert.ok(joinView.search.indexOf('trial=1') !== -1);
   await join.evaluate(function () {
     window.__signUp = null;
     window.WBAuth.signUp = function () {
@@ -256,7 +324,7 @@ function trialSession(extraUser) {
   const signinView = await signin.evaluate(function () {
     return {
       heading: document.querySelector('h2').textContent,
-      lede: document.querySelector('.lede').textContent,
+      lede: document.querySelector('.trial-callout') ? document.querySelector('.trial-callout').textContent : '',
       invite: !!document.getElementById('invite-code'),
       title: document.getElementById('title').textContent
     };
@@ -303,7 +371,7 @@ function trialSession(extraUser) {
   await confirmSignin.waitForSelector('[data-auth="in"]');
   const confirmSigninView = await confirmSignin.evaluate(function () {
     return {
-      lede: document.querySelector('.lede').textContent,
+      lede: document.querySelector('.trial-callout') ? document.querySelector('.trial-callout').textContent : '',
       invite: !!document.getElementById('invite-code'),
       search: location.search
     };
@@ -345,7 +413,8 @@ function trialSession(extraUser) {
 
   // A leftover localStorage trial flag must not turn later regular visits into the trial flow.
   const stale = await open({ signedOut: true, url: URL + '?trial=1' });
-  await stale.waitForSelector('#trial-picker');
+  await stale.waitForSelector('[data-auth="up"]');
+  assert.strictEqual(await stale.evaluate(function () { return location.hash; }), '#/join');
   assert.strictEqual(await stale.evaluate(function () { return localStorage.getItem('wb.trial.flow'); }), '1');
   await stale.goto(URL + '#/join', { waitUntil: 'domcontentloaded' });
   await stale.waitForSelector('#invite-code');
@@ -482,7 +551,8 @@ function trialSession(extraUser) {
 
   // A trial plan query must not become a paid checkout pick after a regular sign-in in the same tab.
   const trialThenPaid = await open({ signedOut: true, clearStorage: true, url: URL + '?trial=1&plan=trainer' });
-  await trialThenPaid.waitForSelector('#trial-picker');
+  await trialThenPaid.waitForSelector('[data-auth="up"]');
+  assert.strictEqual(await trialThenPaid.evaluate(function () { return location.hash; }), '#/join');
   await trialThenPaid.goto(URL + '?trial=1&plan=trainer#/signin', { waitUntil: 'domcontentloaded' });
   await trialThenPaid.waitForSelector('[data-auth="in"]');
   assert.strictEqual(await trialThenPaid.evaluate(function () { return sessionStorage.getItem('wb.trial.pick'); }), 'trainer');
