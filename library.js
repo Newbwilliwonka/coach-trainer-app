@@ -490,53 +490,6 @@
     if (items.length) h += '<button type="button" class="pri" id="copy-run" style="width:100%">Start</button>';
     return h;
   }
-  function cardButtons(kind, id, edit, count) {
-    var h = '<div class="actions">';
-    if (edit) h += '<button type="button" class="pri sm" data-client-open="' + esc(id) + '" data-client-kind="' + kind + '">Open</button>';
-    if (count) h += '<button type="button" class="sm" data-client-run="' + esc(id) + '" data-client-kind="' + kind + '">Run</button>';
-    if (edit) h += '<button type="button" class="sm danger" data-client-del="' + esc(id) + '" data-client-kind="' + kind + '">Delete</button>';
-    return h + '</div>';
-  }
-  // Extra block under the existing client screen. Empty when there is nothing new to show.
-  function clientToolsHtml(model) {
-    model = model || {};
-    var permission = model.permission || 'hidden';
-    var workouts = Array.isArray(model.workouts) ? model.workouts : [];
-    var sent = Array.isArray(model.sent) ? model.sent : [];
-    if (permission === 'hidden' && !sent.length) return '';
-    if (permission !== 'edit' && permission !== 'view' && !sent.length) return '';
-    var h = '<div id="client-account">';
-    if (permission === 'view' || permission === 'edit') {
-      h += '<div class="name" style="margin:12px 0 8px">' + (permission === 'edit' ? 'Their workouts' : 'Run a workout') + '</div>';
-      if (permission === 'view') h += '<p class="mute">You can run these. You cannot edit or delete them.</p>';
-      if (permission === 'edit') h += '<p class="mute">You can view, run, and edit these workouts.</p>';
-      if (!workouts.length) h += '<p class="mute" id="client-account-empty">No workouts on this account yet.</p>';
-      workouts.forEach(function (w) {
-        if (!w || isDeleted(w) || !w.localId) return;
-        var n = shownItems(w).length;
-        h += '<div class="card" data-account-id="' + esc(w.localId) + '"><div class="name">' + esc(w.name || 'Workout') + '</div>';
-        h += '<div class="mute">' + n + ' exercise' + (n === 1 ? '' : 's') + '</div>';
-        h += cardButtons('account', w.localId, permission === 'edit', n);
-        h += '</div>';
-      });
-      if (permission === 'edit') {
-        h += '<button type="button" class="pri" id="client-account-new" data-client-new style="width:100%;margin-bottom:12px">+ New workout</button>';
-      }
-    }
-    if (sent.length) {
-      h += '<div class="name" style="margin:12px 0 8px">Workouts you sent</div>';
-      h += '<p class="mute">You can view, run, and edit a workout you sent.</p>';
-      sent.forEach(function (w) {
-        if (!w || !w.id) return;
-        var n = shownItems(w).length;
-        h += '<div class="card" data-sent-id="' + esc(w.id) + '"><div class="name">' + esc(w.name || 'Workout') + '</div>';
-        h += '<div class="mute">' + n + ' exercise' + (n === 1 ? '' : 's') + '</div>';
-        h += cardButtons('sent', w.id, true, n);
-        h += '</div>';
-      });
-    }
-    return h + '</div>';
-  }
   function guestFromAccount(row, ownerId, permission) {
     var at = ms(row && row.revisedAt) || Date.now();
     return {
@@ -617,7 +570,6 @@
     preferNotice: preferNotice,
     rowsFromPull: rowsFromPull,
     viewOnlyHtml: viewOnlyHtml,
-    clientToolsHtml: clientToolsHtml,
     guestFromAccount: guestFromAccount,
     guestFromCopy: guestFromCopy,
     queueUpsert: queueUpsert,

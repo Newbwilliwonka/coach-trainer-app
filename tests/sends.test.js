@@ -103,7 +103,8 @@ const unnamed = S.confirmation([{ email: 'ada@example.com', plan: 'Free Client' 
 assert.strictEqual(unnamed, 'Client gets a copy of Friday full body they can run. Your workout was not changed.');
 const locked = S.lockedHtml({ name: 'Friday', sourceTrainerEmail: 'coach@example.com', items: [] });
 assert.ok(locked.indexOf('From Trainer') === -1);
-assert.ok(locked.indexOf('Only an Enthusiast') !== -1);
+assert.ok(locked.indexOf('Only an Enthusiast') === -1);
+assert.ok(locked.indexOf('Workout details') === -1);
 assert.ok(locked.indexOf('@') === -1);
 const namedFrom = S.lockedHtml({ name: 'Friday', sourceTrainerName: 'Sam', sourceTrainerEmail: 'coach@example.com', items: [] });
 assert.ok(namedFrom.indexOf('From Sam') === -1);

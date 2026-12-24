@@ -25,7 +25,7 @@ const chosen = { membership: 'none', intended_plan: 'enthusiast' };
       window.__leak = false;
       var obs = new MutationObserver(function () {
         var t = document.body ? document.body.innerText : '';
-        if (document.querySelector('[data-a=new], [data-a=run], [data-a=play], .pl-screen, [data-b=name]') || t.indexOf('Hidden workout') !== -1) window.__leak = true;
+        if (document.querySelector('[data-a=new], [data-a=run], [data-details=run], .pl-screen, [data-b=name]') || t.indexOf('Hidden workout') !== -1) window.__leak = true;
       });
       obs.observe(document, { childList: true, subtree: true, characterData: true });
     });
@@ -41,7 +41,7 @@ const chosen = { membership: 'none', intended_plan: 'enthusiast' };
     await new Promise(r => setTimeout(r, 250));
     assert.strictEqual(await p.evaluate(() => location.hash), expectHash);
     assert.strictEqual(await p.evaluate(() => window.__leak), false, hash + ' showed the builder');
-    assert.ok(!(await p.$('[data-a=new], [data-a=run], [data-a=play], .pl-screen')));
+    assert.ok(!(await p.$('[data-a=new], [data-a=run], [data-details=run], .pl-screen')));
     if (shot) await p.screenshot({ path: shot });
   }
 
@@ -82,7 +82,7 @@ const chosen = { membership: 'none', intended_plan: 'enthusiast' };
   assert.strictEqual(await signedOut.evaluate(() => location.hash), '');
   assert.strictEqual(await signedOut.evaluate(() => window.__left), 0, 'header back left the landing');
   assert.strictEqual(await signedOut.evaluate(() => window.__leak), false, 'back button opened the builder');
-  await denied(signedOut, '#/w/' + w.id, '');
+  await denied(signedOut, '#/w/' + w.id + '/edit', '');
   await denied(signedOut, '#/w/' + w.id + '/ex/new', '');
   await denied(signedOut, '#/play/' + w.id, '');
   await signedOut.evaluate(() => { window.__left = 0; document.getElementById('back').click(); });
@@ -150,7 +150,7 @@ const chosen = { membership: 'none', intended_plan: 'enthusiast' };
   assert.strictEqual(await stranger.$('#redeem, #invite-code'), null);
   assert.ok(await stranger.$('#level-lock'));
   assert.strictEqual(await stranger.$eval('#nav-links', function (el) { return el.hidden; }), true);
-  await denied(stranger, '#/w/' + w.id, '#/subscriptions');
+  await denied(stranger, '#/w/' + w.id + '/edit', '#/subscriptions');
   await denied(stranger, '#/play/' + w.id, '#/subscriptions');
   assert.strictEqual(await stranger.$eval('#back', function (el) { return el.hidden; }), true);
   await stranger.evaluate(() => document.getElementById('back').click());

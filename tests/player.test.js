@@ -19,14 +19,14 @@ const data = M.emptyData(); data.workouts.push(w);
   await require('./allow.js')(p);
   const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.accept());
   await p.goto(URL); await p.evaluate((k, v) => localStorage.setItem(k, v), M.STORAGE_KEY, JSON.stringify(data));
-  await p.goto(URL + '#/w/' + w.id); await p.reload(); await p.waitForSelector('[data-a=play]');
+  await p.goto(URL + '#/w/' + w.id); await p.reload(); await p.waitForSelector('[data-details=run]');
   const wait = ms => new Promise(r => setTimeout(r, ms));
   const click = async s => { await p.click(s); await wait(80); };
   const adv = async ms => { await p.evaluate(ms => { window.__wbClockOffset = (window.__wbClockOffset || 0) + ms; }, ms); await wait(150); };
   const st = () => p.evaluate(() => { const S = window.__wbPlayer; const on = document.querySelector('.pl-info .pl-name') || document.querySelector('.pl-th b');
     return { idx: S.idx, phase: S.phase, rep: S.rep, beeps: S.beeps || 0, name: on && on.textContent,
     track: document.querySelector('.pl-th b') && document.querySelector('.pl-th b').textContent, ro: document.getElementById('ro') && document.getElementById('ro').textContent, results: S.results }; });
-  await click('[data-a=play]');
+  await click('[data-details=run]');
   let s = await st(); assert.strictEqual(s.name, 'Goblet squat');
   assert.strictEqual(await p.$eval('.pl-info .pl-meta', e => e.textContent), 'Current');
   assert.ok(!/Set \d+ of/.test(await p.$eval('.pl-info', e => e.textContent)));

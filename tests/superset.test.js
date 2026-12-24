@@ -14,7 +14,7 @@ const data = M.emptyData(); data.workouts.push(w);
   await require('./allow.js')(p);
   const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.accept());
   await p.goto(URL); await p.evaluate((k, v) => localStorage.setItem(k, v), M.STORAGE_KEY, JSON.stringify(data));
-  await p.goto(URL + '#/w/' + w.id); await p.reload(); await p.waitForSelector('[data-a=play]');
+  await p.goto(URL + '#/w/' + w.id + '/edit'); await p.reload(); await p.waitForSelector('[data-a=add]');
   const wait = ms => new Promise(r => setTimeout(r, ms));
   // Builder: chain icon, no A/B letters
   assert.ok(await p.$('.ss-head .chain-ico')); assert.ok(await p.$('.ss-chain .chain-ico'));
@@ -36,7 +36,8 @@ const data = M.emptyData(); data.workouts.push(w);
   assert.strictEqual(await p.$$eval('.time.is-off', a => a.length), 0); // final member: rest editable
   await click('[data-a=cancel]');
   // Player: Curl (non-final) skips its 45s rest; Press (final) takes 20s rest
-  await click('[data-a=play]');
+  await p.goto(URL + '#/w/' + w.id); await p.waitForSelector('[data-details=run]');
+  await click('[data-details=run]');
   assert.strictEqual(await p.$$eval('.pl-list .pl-chain', a => a.length), 0); assert.ok(await p.$('.pl-car .pl-chain')); assert.ok(!(await p.$('.pl-li em')));
   assert.strictEqual(await p.$eval('.pl-hint', e => e.textContent), 'Tap for next');
   // layout: one info frame for the current exercise, under the media

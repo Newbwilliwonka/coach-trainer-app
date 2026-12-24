@@ -267,7 +267,7 @@ function birthdayForAge(age) {
   assert.strictEqual(await page.$eval('#account-label', function (el) { return el.textContent; }), 'Ada Rivera');
   assert.strictEqual(await page.$eval('#client-account-plan', function (el) { return el.textContent; }), 'Enthusiast');
   assert.strictEqual(await page.$eval('#trainer-name', function (el) { return el.textContent; }), 'Jefe Alvarez');
-  assert.strictEqual(await page.$eval('#trainer-meta', function (el) { return el.textContent; }), 'Trainer · In Person and Online');
+  assert.strictEqual(await page.$eval('#trainer-meta', function (el) { return el.textContent; }), 'Trainer');
   const bodyText = await page.evaluate(function () { return document.body.innerText; });
   assert.strictEqual(bodyText.indexOf('@'), -1);
   assert.strictEqual(bodyText.indexOf('ada@example.com'), -1);
@@ -378,7 +378,7 @@ function birthdayForAge(age) {
       rhrDisabled: document.getElementById('bio-rhr').disabled
     };
   });
-  assert.strictEqual(bio.note, 'The following metrics should be filled out with the help of your trainer');
+  assert.strictEqual(bio.note, 'To be filled out with the help of your trainer.');
   assert.strictEqual(bio.save, true);
   assert.strictEqual(bio.gate, false);
   assert.strictEqual(bio.rhr, '62');
@@ -445,11 +445,10 @@ function birthdayForAge(age) {
   assert.strictEqual(await page.$('#your-plan'), null);
 
   await page.goto(URL + '#/client/' + ADA, { waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('#client-view');
-  assert.ok((await page.$eval('#client-view', function (el) { return el.textContent; })).indexOf('Saturday easy') !== -1);
-  assert.strictEqual(await page.$('#client-account'), null);
-  await page.click('#back');
   await page.waitForSelector('#invites');
+  assert.strictEqual(await page.evaluate(function () { return location.hash; }), '#/account');
+  assert.strictEqual(await page.$('#client-view'), null);
+  assert.strictEqual(await page.$('#client-account'), null);
 
   await boot({ who: 'trainer', shared: false, info: infoRow(), bio: bioRow() }, '#/account/client/' + ADA);
   await page.waitForSelector('#share-account');
@@ -468,7 +467,7 @@ function birthdayForAge(age) {
 
   await boot({ who: 'master', shared: true, info: infoRow(), bio: bioRow() }, '#/account/client/' + ADA);
   await page.waitForSelector('#trainer-meta');
-  assert.strictEqual(await page.$eval('#trainer-meta', function (el) { return el.textContent; }), 'Master Trainer · In Person and Online');
+  assert.strictEqual(await page.$eval('#trainer-meta', function (el) { return el.textContent; }), 'Master Trainer');
   assert.strictEqual(await page.$eval('#title', function (el) { return el.textContent; }), 'Ada Rivera');
   assert.strictEqual(await page.$('#level-note'), null);
 

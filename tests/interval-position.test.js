@@ -54,9 +54,9 @@ const mk = o => M.normalizeExercise(M.newExercise(o));
     await p.goto(URL);
     await p.evaluate((k, v) => localStorage.setItem(k, v), M.STORAGE_KEY, JSON.stringify(data));
     await p.goto(URL + '#/w/' + w.id); await p.reload();
-    await p.waitForSelector('[data-a=play]');
+    await p.waitForSelector('[data-details=run]');
     await p.evaluate(() => { window.__wbClockOffset = 0; });
-    await click('[data-a=play]');
+    await click('[data-details=run]');
     const ready = await p.evaluate(geom);
     assert.strictEqual(ready.pct, 52, vp.name + ' ready ' + ready.pct);
     assert.strictEqual(ready.color, 'rgb(17, 24, 39)', vp.name + ' ready color');
@@ -174,9 +174,9 @@ const mk = o => M.normalizeExercise(M.newExercise(o));
     await p.evaluate((k, v) => localStorage.setItem(k, v), M.STORAGE_KEY, JSON.stringify(dataF));
     await p.goto(URL + '#/w/' + wf.id);
     await p.reload();
-    await p.waitForSelector('[data-a=play]');
+    await p.waitForSelector('[data-details=run]');
     await p.evaluate(() => { window.__wbClockOffset = 0; });
-    await click('[data-a=play]');
+    await click('[data-details=run]');
   }
   function clockNow() {
     return p.evaluate(() => {

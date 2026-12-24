@@ -30,7 +30,7 @@ data.workouts.push(solo, pair, triple, quad);
   const click = async s => { await p.click(s); await wait(80); };
   const adv = async ms => { await p.evaluate(ms => { window.__wbClockOffset = (window.__wbClockOffset || 0) + ms; }, ms); await wait(150); };
   async function open(id) {
-    await p.goto(URL + '#/w/' + id); await p.reload(); await p.waitForSelector('[data-a=play]'); await wait(150);
+    await p.goto(URL + '#/w/' + id + '/edit'); await p.reload(); await p.waitForSelector('[data-a=add]'); await wait(150);
   }
   async function tick(indexes) {
     for (const i of indexes) {
@@ -39,7 +39,14 @@ data.workouts.push(solo, pair, triple, quad);
       await wait(80);
     }
   }
-  async function play() { await click('[data-a=play]'); await p.waitForSelector('.pl-screen'); await wait(80); }
+  async function play() {
+    const id = await p.evaluate(() => location.hash.split('/')[2]);
+    await p.goto(URL + '#/w/' + id);
+    await p.waitForSelector('[data-details=run]');
+    await click('[data-details=run]');
+    await p.waitForSelector('.pl-screen');
+    await wait(80);
+  }
   const state = () => p.evaluate(() => {
     const S = window.__wbPlayer, q = S.queue[S.idx];
     const ex = S.w.items.find(x => x.id === q.exerciseId);

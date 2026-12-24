@@ -285,16 +285,16 @@ function ex(over) {
 
   await page.goto(URL + '#/w/' + bad.id);
   await page.reload();
-  await page.waitForSelector('[data-a=play]');
-  await page.tap('[data-a=play]');
+  await page.waitForSelector('[data-details=run]');
+  await page.tap('[data-details=run]');
   await page.waitForFunction(function () { return document.getElementById('toast').textContent.indexOf('Fill in every number') !== -1; });
   assert.strictEqual(await page.$('.pl-screen'), null);
   assert.ok(page.url().indexOf('/play/') === -1);
 
   await page.goto(URL + '#/w/' + good.id);
   await page.reload();
-  await page.waitForSelector('[data-a=play]');
-  await page.tap('[data-a=play]');
+  await page.waitForSelector('[data-details=run]');
+  await page.tap('[data-details=run]');
   await page.waitForSelector('.pl-screen');
 
   assert.deepStrictEqual(errors, []);

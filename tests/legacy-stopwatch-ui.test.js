@@ -54,7 +54,7 @@ function profile(membership) {
   await page.evaluateOnNewDocument(function (key, raw) {
     localStorage.setItem(key, raw);
   }, M.STORAGE_KEY, JSON.stringify(stored));
-  await page.goto(URL + '#/w/' + workout.id, { waitUntil: 'domcontentloaded' });
+  await page.goto(URL + '#/w/' + workout.id + '/edit', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('[data-a=add]');
   const names = await page.$$eval('.card .name', function (els) { return els.map(function (el) { return el.textContent; }); });
   assert.deepStrictEqual(names, ['Goblet squat']);
@@ -63,7 +63,7 @@ function profile(membership) {
     return JSON.parse(localStorage.getItem(key)).workouts[0].items.map(function (it) { return it.mode; });
   }, M.STORAGE_KEY);
   assert.deepStrictEqual(kept, ['stopwatch', 'reps']);
-  await page.click('[data-a=play]');
+  await page.goto(URL + '#/play/' + workout.id, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('.pl-name');
   assert.strictEqual(await page.$eval('.pl-name', function (el) { return el.textContent; }), 'Goblet squat');
   assert.ok((await page.$eval('#app', function (el) { return el.innerText; })).indexOf('Shuttle') < 0);

@@ -214,16 +214,20 @@
     if (root.WB && root.WB.withoutStopwatch) return root.WB.withoutStopwatch(w).items;
     return (w && w.items || []).filter(function (it) { return it && it.mode !== 'stopwatch'; });
   }
-  function lockedHtml(w) {
-    var h = '<p class="mute" id="copy-note">You can run this copy. Only an Enthusiast can edit it. Your trainer\'s workout stays as it is.</p>';
+  function lockedHtml(w, canEdit) {
     var items = shownItems(w);
+    var h = '<div class="wo-details" id="wo-details">';
     items.forEach(function (it) {
       var line = '';
       try { if (root.WB && root.WB.summarize) line = root.WB.summarize(it); } catch (e) { line = ''; }
       h += '<div class="card"><div class="name">' + esc(it.name || 'Exercise') + '</div>' +
         (line ? '<div class="mute">' + esc(line) + '</div>' : '') + '</div>';
     });
-    if (items.length) h += '<button type="button" class="pri" id="copy-run" style="width:100%">Start</button>';
+    h += '<div class="wo-details-actions">';
+    if (canEdit) h += '<button type="button" class="pri" data-details="edit">Edit</button>';
+    if (items.length) h += '<button type="button" data-details="view">View</button>';
+    if (items.length) h += '<button type="button" data-details="run" id="copy-run">Run</button>';
+    h += '</div></div>';
     return h;
   }
 
@@ -608,7 +612,7 @@
       if (t.dataset.runCopy) return ctx.go('#/play/' + t.dataset.runCopy);
       var w = null;
       copies.forEach(function (item) { if (String(item.id) === t.dataset.openCopy) w = item; });
-      if (w && canEditCopy(profile, w)) return ctx.go('#/w/' + t.dataset.openCopy);
+      if (w && canEditCopy(profile, w)) return ctx.go('#/w/' + t.dataset.openCopy + '/edit');
       ctx.go('#/received/' + t.dataset.openCopy);
     };
   }
@@ -620,15 +624,18 @@
       ctx.app.onclick = null;
       return;
     }
-    if (canEditCopy(profileNow(), w)) {
-      try { sessionStorage.setItem('wb.copyReturn', '#/received'); } catch (e) {}
-      return ctx.go('#/w/' + w.id);
-    }
-    ctx.titleEl.textContent = w.name;
+    try { sessionStorage.setItem('wb.copyReturn', '#/received'); } catch (e) {}
+    if (ctx.renderDetails) return ctx.renderDetails(w);
+    ctx.titleEl.textContent = 'Workout details';
     ctx.backBtn.hidden = false;
-    ctx.app.innerHTML = lockedHtml(w);
+    ctx.app.innerHTML = lockedHtml(w, canEditCopy(profileNow(), w));
     ctx.app.onclick = function (e) {
-      if (e.target && e.target.closest && e.target.closest('#copy-run')) ctx.go('#/play/' + w.id);
+      var btn = e.target && e.target.closest && e.target.closest('[data-details]');
+      if (!btn) return;
+      var action = btn.getAttribute('data-details');
+      if (action === 'edit') return ctx.go('#/w/' + w.id + '/edit');
+      if (action === 'view') return ctx.go('#/view/' + w.id);
+      if (action === 'run') return ctx.go('#/play/' + w.id);
     };
   }
   function loadReceived() {

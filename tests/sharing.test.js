@@ -141,47 +141,9 @@ assert.ok(link.includes('Let your trainer view your workouts and tracking'));
 assert.ok(link.includes('avoid training conflicts'));
 assert.ok(!S.linkOption(false).includes(' checked'));
 
-var hidden = S.clientHtml({ ok: true, shared: false, enthusiast: true, linked: true, plan: 'Enthusiast' }, null, null);
-assert.ok(hidden.includes('id="client-private"'));
-assert.ok(hidden.includes('Not shared'));
-assert.ok(!hidden.includes('Saturday easy'));
-assert.ok(!hidden.includes('<button'));
-assert.ok(!hidden.includes('<input'));
-
-var free = S.clientHtml({ ok: true, shared: false, enthusiast: false, linked: true, plan: 'Free Client' }, [{ name: 'Saturday easy' }], []);
-assert.ok(free.includes('id="client-free"'));
-assert.ok(free.includes('Free Clients'));
-assert.ok(!free.includes('Saturday easy'));
-
-var unknown = S.clientHtml({ ok: false }, [{ name: 'Saturday easy' }], []);
-assert.ok(unknown.includes('id="client-error"'));
-assert.ok(!unknown.includes('Saturday easy'));
-assert.ok(!unknown.includes('Not shared'));
+assert.strictEqual(typeof S.clientHtml, 'undefined');
 assert.ok(S.unavailableHtml().includes('Not available yet'));
-
-var view = S.clientHtml(
-  { ok: true, shared: true, enthusiast: true, linked: true, plan: 'Enthusiast', email: 'fan@example.com' },
-  [{ name: 'Saturday easy', items: [{ name: 'Squat', sets: 3 }, { name: 'Plank', sets: 2 }] }],
-  [{ workoutName: 'Saturday easy', endedAt: Date.UTC(2026, 10, 11, 15, 4), results: [
-    { name: 'Squat', set: 1, of: 3, reps: 8, weight: 135, unit: 'lb', logged: true }
-  ] }]
-);
-assert.ok(view.includes('id="client-view"'));
-assert.ok(view.includes('data-readonly="true"'));
-assert.ok(view.includes('Read only'));
-assert.ok(view.includes('Saturday easy'));
-assert.ok(view.includes('Squat · 3 sets'));
-assert.ok(view.includes('Squat · set 1 of 3 · 8 reps · 135 lb'));
-assert.ok(!view.includes('<button'));
-assert.ok(!view.includes('<input'));
-assert.ok(!view.includes('<textarea'));
-var broken = S.clientHtml(
-  { ok: true, shared: true, enthusiast: true, linked: true, plan: 'Enthusiast' },
-  null,
-  []
-);
-assert.ok(broken.includes('id="client-error"'));
-assert.ok(!broken.includes('No workouts of their own yet.'));
+assert.ok(S.errorHtml('Could not load this client.').includes('Could not load this client.'));
 
 var data = {
   workouts: [
