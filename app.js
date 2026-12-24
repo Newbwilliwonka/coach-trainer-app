@@ -208,7 +208,7 @@
   }
   var trialPickerLive = false;
   function trialPickerShowing() {
-    return trialPickerLive || !!document.getElementById('trial-picker');
+    return !!trialPickerLive;
   }
   var PLAN_PICK_KEY = 'wb.plan.pick';
   var TRIAL_PICK_KEY = 'wb.trial.pick';
@@ -2419,6 +2419,7 @@
       });
     };
     mountCaptcha();
+    syncChrome();
   }
   function resetSendError(err) {
     var msg = (err && err.message) || '';

@@ -481,6 +481,42 @@ function trialSession(extraUser) {
   assert.strictEqual(menuView.menuText.indexOf('Change subscription'), -1);
   await menu.close();
 
+  // Leaving the signed-in trial picker must drop trial-page styling on Sign In and Create Account.
+  const leavePicker = await open({
+    session: { user: { id: 'payer', email: 'ada@example.com' } },
+    profile: noneProfile(),
+    url: URL + '?trial=1'
+  });
+  await leavePicker.waitForSelector('#trial-picker');
+  assert.strictEqual(await leavePicker.evaluate(function () { return document.body.classList.contains('trial-page'); }), true, 'signed-in trial picker uses trial-page');
+  await leavePicker.evaluate(function () { location.hash = '#/signin'; });
+  await leavePicker.waitForSelector('[data-auth="in"]');
+  const leaveSignin = await leavePicker.evaluate(function () {
+    return {
+      hash: location.hash,
+      picker: !!document.getElementById('trial-picker'),
+      trialPage: document.body.classList.contains('trial-page')
+    };
+  });
+  assert.strictEqual(leaveSignin.hash, '#/signin');
+  assert.strictEqual(leaveSignin.picker, false, 'signin unmounts the trial picker');
+  assert.strictEqual(leaveSignin.trialPage, false, 'signin clears trial-page after leaving the signed-in trial picker');
+  await leavePicker.evaluate(function () { location.hash = ''; });
+  await leavePicker.waitForSelector('#trial-picker');
+  await leavePicker.evaluate(function () { location.hash = '#/join'; });
+  await leavePicker.waitForSelector('[data-auth="up"]');
+  const leaveJoin = await leavePicker.evaluate(function () {
+    return {
+      hash: location.hash,
+      picker: !!document.getElementById('trial-picker'),
+      trialPage: document.body.classList.contains('trial-page')
+    };
+  });
+  assert.strictEqual(leaveJoin.hash, '#/join');
+  assert.strictEqual(leaveJoin.picker, false, 'join unmounts the trial picker');
+  assert.strictEqual(leaveJoin.trialPage, false, 'join clears trial-page after leaving the signed-in trial picker');
+  await leavePicker.close();
+
   // Returning member with leftover trial metadata is not trapped on the picker.
   const settled = await open({
     session: trialSession(),
