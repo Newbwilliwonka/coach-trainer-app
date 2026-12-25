@@ -6341,7 +6341,7 @@
     var btn = card.querySelector('.client-fold-h');
     if (body) body.hidden = !open;
     if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    if (id === 'bio' && !open) {
+    if (id === 'bio' && !open && !clientAccountView) {
       var resetBio = bioEditMode || cardDirty.bio;
       bioEditMode = false;
       if (resetBio) {
