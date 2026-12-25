@@ -78,17 +78,17 @@ insert into auth.users (id, email) values
   ('${TEMP}', 'temp@example.com'),
   ('${BANNED}', 'banned@example.com'),
   ('${WAIT}', 'wait@example.com');
-update public.profiles set access_approved = true, membership = 'trainer', display_name = 'Kim Alvarez',
+update public.profiles set access_approved = true, complimentary = true, membership = 'trainer', display_name = 'Kim Alvarez',
   bio = 'Coach', city = 'Austin', state = 'Texas', online_only = false, service_type = 'both', listed = true
   where id = '${TRAINER}';
-update public.profiles set access_approved = true, membership = 'master_trainer', display_name = 'Marco Reyes',
+update public.profiles set access_approved = true, complimentary = true, membership = 'master_trainer', display_name = 'Marco Reyes',
   bio = 'Strength coach', city = 'Austin', state = 'TX', online_only = false, service_type = 'in_person',
   listed = true, verified_until = current_date + 10
   where id = '${MASTER}';
 update public.profiles set access_approved = true, membership = 'free_client', display_name = 'Sam Patel',
   bio = 'First 10K', online_only = true, city = null, state = null
   where id = '${CLIENT}';
-update public.profiles set access_approved = true, membership = 'enthusiast', display_name = 'Jo Park',
+update public.profiles set access_approved = true, complimentary = true, membership = 'enthusiast', display_name = 'Jo Park',
   bio = null, city = 'Dallas', state = 'Texas', online_only = false
   where id = '${FAN}';
 update public.profiles set access_approved = true, membership = 'free_client', display_name = 'Temp Client',
