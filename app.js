@@ -5940,7 +5940,12 @@
       clientInfoReady = false;
       clientBioRow = null;
       clientInfoLoadGen++;
+      // A save still in flight for the previous client no longer owns the lock.
+      clientInfoSaving = false;
+      clientInfoSaveGen++;
     }
+    // Show the spinner until this client's saved info finishes loading.
+    clientInfoLoading = !clientInfoReady;
     var who = personLabel(status) || 'Client';
     titleEl.textContent = who;
     backBtn.hidden = false;
@@ -5949,7 +5954,9 @@
     h += faceButton('client-account-avatar', who, status && (status.avatarPath || status.avatar_path) || '', '', 'span');
     h += '<div class="grow"><div class="name" id="account-label">' + esc(who) + '</div>';
     if (status.plan) h += '<div id="client-account-plan">' + profileTierHtml(status.plan) + '</div>';
-    h += '</div></div></div>';
+    h += '</div></div>';
+    h += (window.WBSharing && WBSharing.clientPlaceHtml) ? WBSharing.clientPlaceHtml(status) : '';
+    h += '</div>';
     h += clientCardsHtml();
     var conn = trainerConnFrom(profile);
     h += redeemCard(conn, profile, true);
@@ -5977,6 +5984,8 @@
         setFold(foldBtn.getAttribute('data-fold'), !openFolds[foldBtn.getAttribute('data-fold')]);
         return;
       }
+      if (e.target.closest('#client-metrics-save')) return saveClientCard('metrics');
+      if (e.target.closest('#client-goals-save')) return saveClientCard('goals');
       if (e.target.closest('#client-bio-save')) return saveBiometricsFromForm();
     };
   }
@@ -6054,6 +6063,8 @@
   var clientInfoUser = '';
   var clientInfoRow = null;
   var clientInfoReady = false;
+  // Trainer Client view: true while the client's saved info is still loading.
+  var clientInfoLoading = false;
   var clientBioRow = null;
   var accountProfile = null;
   var clientInfoEditing = false;
@@ -6064,6 +6075,7 @@
   var clientInfoLoadGen = 0;
   var clientInfoSaveGen = 0;
   var clientBioSaveGen = 0;
+  var clientInfoSaving = false;
   var openFolds = { metrics: false, goals: false, bio: false };
   function syncCardDirty() {
     clientInfoDirty = !!(cardDirty.metrics || cardDirty.goals || cardDirty.bio);
@@ -6088,6 +6100,8 @@
     clientInfoLoadGen++;
     clientInfoSaveGen++;
     clientBioSaveGen++;
+    clientInfoSaving = false;
+    clientInfoLoading = false;
   }
   function cmFromFtIn(ft, inches) {
     var total = (Number(ft) || 0) * 12 + (Number(inches) || 0);
@@ -6138,7 +6152,7 @@
   function touchCard(node) {
     var which = cardOf(node);
     if (!which) return;
-    if (clientAccountView && which !== 'bio') return;
+    if (clientAccountView && which !== 'bio' && which !== 'metrics' && which !== 'goals') return;
     cardDirty[which] = true;
     clientInfoDirty = true;
   }
@@ -6272,9 +6286,10 @@
     var weight = '';
     var bdayEl = document.getElementById('client-birthday');
     if (bdayEl) {
-      birthday = bdayEl.value || '';
+      birthday = bdayEl.tagName === 'INPUT' ? (bdayEl.value || '') : (bdayEl.getAttribute('data-value') || '');
       var sexEl = document.querySelector('#client-metrics input[name="client-sex"]:checked');
-      sex = sexEl ? sexEl.value : '';
+      var sexBox = document.getElementById('client-sex');
+      sex = sexEl ? sexEl.value : (sexBox ? (sexBox.getAttribute('data-value') || '') : '');
       var ft = (document.getElementById('client-ft') || {}).value || '';
       var inches = (document.getElementById('client-in') || {}).value || '';
       if (String(ft).trim() !== '' || String(inches).trim() !== '') height = heightText(cmFromFtIn(ft, inches));
@@ -6639,7 +6654,33 @@
   function privateNoteHtml(id) {
     return '<p class="mute client-private-note"' + (id ? ' id="' + id + '"' : '') + '><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><rect x="5" y="11" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>Private to you and your trainer</span></p>';
   }
+  // Trainer Client view: if the client's saved info failed to load, the Height,
+  // Weight, and Goals controls stay disabled so a Save cannot write blanks over it.
+  function trainerInfoWaiting() {
+    return clientAccountView && !clientInfoReady;
+  }
+  function trainerMetricsFormHtml(row) {
+    row = row || {};
+    var bits = ftInFromCm(row.height_cm);
+    var pounds = lbFromKg(row.weight_kg);
+    var wait = trainerInfoWaiting() ? ' disabled' : '';
+    var birthdayText = window.WBSharing && WBSharing.birthdayDisplay ? WBSharing.birthdayDisplay(row.birthday) : '';
+    var sexText = window.WBSharing && WBSharing.sexDisplay ? WBSharing.sexDisplay(row.sex) : '';
+    var h = privateNoteHtml('client-info-private');
+    h += '<span class="client-k">Birthday</span>';
+    h += '<div class="client-ro" id="client-birthday" data-value="' + esc(row.birthday || '') + '">' + esc(birthdayText) + '</div>';
+    h += '<span class="client-k">Sex</span>';
+    h += '<div class="client-ro client-ro-sex" id="client-sex" data-value="' + esc(row.sex || '') + '">' + esc(sexText) + '</div>';
+    h += '<span class="client-k">Height</span><div class="client-measures">';
+    h += '<input id="client-ft" inputmode="numeric" aria-label="Feet" value="' + esc(bits.ft) + '"' + wait + '><span>ft</span>';
+    h += '<input id="client-in" inputmode="numeric" aria-label="Inches" value="' + esc(bits.inches) + '"' + wait + '><span>in</span></div>';
+    h += '<label for="client-lb">Weight</label><div class="client-measures">';
+    h += '<input id="client-lb" inputmode="decimal" value="' + esc(pounds) + '"' + wait + '><span>lb</span></div>';
+    h += '<button type="button" class="pri" id="client-metrics-save"' + wait + '>Save</button>';
+    return h;
+  }
   function metricsFormHtml(row, locked) {
+    if (clientAccountView) return trainerMetricsFormHtml(row);
     row = row || {};
     var bits = ftInFromCm(row.height_cm);
     var pounds = lbFromKg(row.weight_kg);
@@ -6659,19 +6700,23 @@
   function goalsFormHtml(row, locked) {
     row = row || {};
     var chosen = {};
-    var dis = locked ? ' disabled' : '';
+    var dis = (locked || trainerInfoWaiting()) ? ' disabled' : '';
     (row.goals || []).forEach(function (goal) { chosen[goal] = 1; });
     var h = privateNoteHtml('client-goals-private');
     CLIENT_GOALS.forEach(function (goal) {
       h += '<label class="client-goal"><input type="checkbox" name="client-goal" value="' + esc(goal) + '"' + (chosen[goal] ? ' checked' : '') + dis + '> ' + esc(goal) + '</label>';
     });
     h += '<input id="client-other" maxlength="120" aria-label="Other goal" value="' + esc(row.goals_other || '') + '"' + dis + '>';
-    if (!locked) h += '<button type="button" class="pri" id="client-goals-save">Save</button>';
+    if (!locked) h += '<button type="button" class="pri" id="client-goals-save"' + dis + '>Save</button>';
     return h;
   }
   function clientCardsHtml() {
+    if (clientAccountView && clientInfoLoading) {
+      var spin = window.WBSpinner ? WBSpinner.html({ label: 'Loading client info' }) : '';
+      return '<div id="client-info" style="display:flex;justify-content:center;padding:48px 0">' + spin + '</div>';
+    }
     var row = clientInfoRow || {};
-    var locked = !!clientAccountView;
+    var locked = false;
     var h = '<div id="client-info">';
     h += '<div class="card client-fold" id="client-metrics">' + foldHead('metrics', 'Basic metrics');
     h += '<div class="client-fold-body"' + (openFolds.metrics ? '' : ' hidden') + '>' + metricsFormHtml(row, locked) + '</div></div>';
@@ -6683,9 +6728,39 @@
     h += '</div></div></div>';
     return h;
   }
+  function trainerMetricsPayload() {
+    if (!document.getElementById('client-metrics')) return { error: 'Could not save client info.' };
+    var ft = (document.getElementById('client-ft') || {}).value || '';
+    var inches = (document.getElementById('client-in') || {}).value || '';
+    var lb = (document.getElementById('client-lb') || {}).value || '';
+    if (ft !== '' && !/^\d+$/.test(String(ft))) return { error: 'Enter feet from 0 to 9 and inches from 0 to 11.9.' };
+    if (inches !== '' && !/^\d+(\.\d)?$/.test(String(inches))) return { error: 'Enter feet from 0 to 9 and inches from 0 to 11.9.' };
+    var feetN = ft === '' ? 0 : Number(ft);
+    var inchN = inches === '' ? 0 : Number(inches);
+    if ((ft !== '' || inches !== '') && (feetN < 0 || feetN > 9 || inchN < 0 || inchN > 11.9)) {
+      return { error: 'Enter feet from 0 to 9 and inches from 0 to 11.9.' };
+    }
+    var heightEntered = ft !== '' || inches !== '';
+    var totalIn = heightEntered ? (feetN * 12 + inchN) : 0;
+    if (heightEntered && (totalIn < 12 || totalIn > 110)) {
+      return { error: 'Height must be between 1 ft and 9 ft 2 in.' };
+    }
+    var pounds = lb === '' ? null : Number(lb);
+    if (lb !== '' && (!isFinite(pounds) || pounds < 3 || pounds > 1100)) {
+      return { error: 'Weight must be between 3 and 1100 lb.' };
+    }
+    return {
+      error: '',
+      fields: {
+        heightCm: heightEntered ? cmFromFtIn(ft, inches) : null,
+        weightKg: pounds == null ? null : kgFromLb(pounds)
+      }
+    };
+  }
   function metricsPayload() {
     if (!document.getElementById('client-metrics')) return { error: 'Could not save client info.' };
-    var birthday = (document.getElementById('client-birthday') || {}).value || '';
+    var birthdayEl = document.getElementById('client-birthday');
+    var birthday = birthdayEl && birthdayEl.tagName === 'INPUT' ? (birthdayEl.value || '') : '';
     var sexEl = document.querySelector('#client-metrics input[name="client-sex"]:checked');
     var sex = sexEl ? sexEl.value : '';
     var ft = (document.getElementById('client-ft') || {}).value || '';
@@ -6841,11 +6916,13 @@
     };
   }
   function metricsDraft() {
-    if (!document.getElementById('client-birthday')) return null;
+    var birthdayEl = document.getElementById('client-birthday');
+    if (!birthdayEl) return null;
     var sexEl = document.querySelector('#client-metrics input[name="client-sex"]:checked');
+    var sexBox = document.getElementById('client-sex');
     return {
-      birthday: document.getElementById('client-birthday').value || '',
-      sex: sexEl ? sexEl.value : '',
+      birthday: birthdayEl.tagName === 'INPUT' ? (birthdayEl.value || '') : (birthdayEl.getAttribute('data-value') || ''),
+      sex: sexEl ? sexEl.value : (sexBox ? (sexBox.getAttribute('data-value') || '') : ''),
       ft: (document.getElementById('client-ft') || {}).value || '',
       inches: (document.getElementById('client-in') || {}).value || '',
       lb: (document.getElementById('client-lb') || {}).value || ''
@@ -6853,7 +6930,8 @@
   }
   function applyMetricsDraft(draft) {
     if (!draft || !document.getElementById('client-birthday')) return;
-    document.getElementById('client-birthday').value = draft.birthday;
+    var birthdayEl = document.getElementById('client-birthday');
+    if (birthdayEl.tagName === 'INPUT') birthdayEl.value = draft.birthday;
     document.getElementById('client-ft').value = draft.ft;
     document.getElementById('client-in').value = draft.inches;
     document.getElementById('client-lb').value = draft.lb;
@@ -6970,8 +7048,8 @@
     if (which === 'metrics') {
       return {
         userId: clientInfoUser,
-        birthday: col('birthday', fields.birthday || null),
-        sex: col('sex', fields.sex || null),
+        birthday: col('birthday', clientAccountView ? (prev.birthday || null) : (fields.birthday || null)),
+        sex: col('sex', clientAccountView ? (prev.sex || null) : (fields.sex || null)),
         height_cm: col('height_cm', fields.heightCm == null ? null : fields.heightCm),
         weight_kg: col('weight_kg', fields.weightKg == null ? null : fields.weightKg),
         goals: col('goals', prev.goals || []) || [],
@@ -6996,10 +7074,13 @@
     clientInfoEditing = false;
     if (which) cardDirty[which] = false;
     syncCardDirty();
+    clientInfoSaving = false;
     if (hashPage() !== 'account') return;
     // Close only the card that just saved. A failed save never reaches here.
-    if (which) openFolds[which] = false;
+    // Trainer Client view keeps the fold open so the refreshed values stay visible.
+    if (which && !clientAccountView) openFolds[which] = false;
     paintClientInfo(true);
+    syncBioGrid();
   }
   function cardPayload(which, fields) {
     var payload = { part: which };
@@ -7023,7 +7104,15 @@
     if (which === 'goals') return !(row.goals && row.goals.length) && !row.goals_other;
     return !row.birthday && !row.sex && row.height_cm == null && row.weight_kg == null;
   }
+  function markClientInfoSaving(which, on) {
+    clientInfoSaving = !!on;
+    var btn = document.getElementById(which === 'goals' ? 'client-goals-save' : 'client-metrics-save');
+    if (btn) btn.disabled = !!on;
+    var body = document.querySelector('#' + foldCardId(which) + ' .client-fold-body');
+    if (body) body.style.pointerEvents = on ? 'none' : '';
+  }
   function writeCard(which, fields, errId) {
+    if (clientAccountView) return writeTrainerCard(which, fields, errId);
     if (!window.WBAuth || !WBAuth.saveClientInfo) return showClientInfoError('Could not save client info.', errId);
     var saveGen = ++clientInfoSaveGen;
     dropClientInfoLoads();
@@ -7036,6 +7125,30 @@
       showClientInfoError((err && err.message) || 'Could not save client info.', errId);
     });
   }
+  function writeTrainerCard(which, fields, errId) {
+    if (!window.WBAuth || !WBAuth.trainerSaveClientInfo) return showClientInfoError('Could not save client info.', errId);
+    var clientId = accountClientId();
+    if (!clientId) return showClientInfoError('Could not save client info.', errId);
+    if (!clientInfoReady || clientInfoSaving) return;
+    var payload = which === 'goals'
+      ? { goals: fields.goals || [], goals_other: fields.goalsOther || null }
+      : { height_cm: fields.heightCm == null ? null : fields.heightCm, weight_kg: fields.weightKg == null ? null : fields.weightKg };
+    var saveGen = ++clientInfoSaveGen;
+    dropClientInfoLoads();
+    var uid = clientInfoUser;
+    openFolds[which] = true;
+    markClientInfoSaving(which, true);
+    WBAuth.trainerSaveClientInfo(clientId, payload).then(function (row) {
+      // A finish from a client the trainer has since left must not touch the new client's lock.
+      if (saveGen !== clientInfoSaveGen || uid !== clientInfoUser) return;
+      finishClientInfoWrite(saveGen, uid, savedInfoRow(row || {}, fields, which), which);
+    }, function (err) {
+      if (saveGen !== clientInfoSaveGen || uid !== clientInfoUser) return;
+      markClientInfoSaving(which, false);
+      if (hashPage() !== 'account') return;
+      showClientInfoError((err && err.message) || 'Could not save client info.', errId);
+    });
+  }
   function saveBlankCard(which, errId) {
     if (!clientInfoReady || !clientInfoRow || cardStoredBlank(which, clientInfoRow)) return;
     var empty = which === 'goals'
@@ -7044,10 +7157,19 @@
     writeCard(which, empty, errId);
   }
   function saveClientCard(which) {
-    if (clientAccountView) return;
-    var parsed = which === 'goals' ? goalsPayload() : metricsPayload();
+    if (clientInfoSaving) return;
+    var parsed = which === 'goals' ? goalsPayload() : (clientAccountView ? trainerMetricsPayload() : metricsPayload());
     var errId = which === 'goals' ? 'client-goals-err' : 'client-info-err';
     if (parsed.error) return showClientInfoError(parsed.error, errId);
+    if (clientAccountView) {
+      // Never save before the stored values are loaded; the blank form would wipe them.
+      if (!clientInfoReady) return;
+      if (which === 'metrics' && parsed.fields.heightCm == null && parsed.fields.weightKg == null
+          && clientInfoRow && clientInfoRow.height_cm == null && clientInfoRow.weight_kg == null) return;
+      if (which === 'goals' && cardFieldsBlank('goals', parsed.fields)
+          && (!clientInfoRow || cardStoredBlank('goals', clientInfoRow))) return;
+      return writeCard(which, parsed.fields, errId);
+    }
     if (cardFieldsBlank(which, parsed.fields)) return saveBlankCard(which, errId);
     writeCard(which, parsed.fields, errId);
   }
@@ -7094,16 +7216,21 @@
       var bioFresh = bioAt === clientBioSaveGen;
       if (!infoFresh && !bioFresh) return;
       var info = pair[0];
-      if (hashPage() === 'account' && clientInfoBusy()) {
+      // While the spinner is up the cards are not on the page, so this first load
+      // always paints, whether it succeeded or failed.
+      var firstLoad = clientAccountView && clientInfoLoading;
+      if (!firstLoad && hashPage() === 'account' && clientInfoBusy()) {
         if (infoFresh && info.ok && info.row) clientInfoRow = Object.assign({ userId: uid }, info.row);
         if (bioFresh && pair[1]) clientBioRow = pair[1];
         return;
       }
       if (infoFresh && !info.ok) {
         if (clientInfoRow && (!clientInfoRow.userId || clientInfoRow.userId === uid)) {
+          if (firstLoad) clientInfoLoading = false;
           if (hashPage() === 'account') paintClientInfo(true);
           return;
         }
+        if (firstLoad) clientInfoLoading = false;
         if (hashPage() !== 'account') return;
         clientInfoRow = null;
         if (bioFresh) clientBioRow = pair[1];
@@ -7111,6 +7238,7 @@
         showClientInfoError('Could not load client info.');
         return;
       }
+      if (firstLoad) clientInfoLoading = false;
       if (infoFresh) {
         clientInfoRow = info.row ? Object.assign({ userId: uid }, info.row) : null;
         clientInfoReady = true;
@@ -7694,7 +7822,10 @@
       clientInfoReady = false;
       clientBioRow = null;
       clientInfoLoadGen++;
+      clientInfoSaving = false;
+      clientInfoSaveGen++;
     }
+    clientInfoLoading = false;
     var note = takeInviteNotice();
     var returned = checkoutNotice('account', profile);
     var ent = WBMembership.entitlements(profile);

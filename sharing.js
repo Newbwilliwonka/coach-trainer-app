@@ -28,6 +28,62 @@
       linked: row.linked === true
     };
   }
+  var STATE_ABBR = {
+    alabama: 'AL', alaska: 'AK', arizona: 'AZ', arkansas: 'AR', california: 'CA',
+    colorado: 'CO', connecticut: 'CT', delaware: 'DE', 'district of columbia': 'DC',
+    florida: 'FL', georgia: 'GA', hawaii: 'HI', idaho: 'ID', illinois: 'IL',
+    indiana: 'IN', iowa: 'IA', kansas: 'KS', kentucky: 'KY', louisiana: 'LA',
+    maine: 'ME', maryland: 'MD', massachusetts: 'MA', michigan: 'MI', minnesota: 'MN',
+    mississippi: 'MS', missouri: 'MO', montana: 'MT', nebraska: 'NE', nevada: 'NV',
+    'new hampshire': 'NH', 'new jersey': 'NJ', 'new mexico': 'NM', 'new york': 'NY',
+    'north carolina': 'NC', 'north dakota': 'ND', ohio: 'OH', oklahoma: 'OK',
+    oregon: 'OR', pennsylvania: 'PA', 'rhode island': 'RI', 'south carolina': 'SC',
+    'south dakota': 'SD', tennessee: 'TN', texas: 'TX', utah: 'UT', vermont: 'VT',
+    virginia: 'VA', washington: 'WA', 'west virginia': 'WV', wisconsin: 'WI',
+    wyoming: 'WY'
+  };
+  function cleanText(s) {
+    return String(s == null ? '' : s).replace(/^\s+|\s+$/g, '');
+  }
+  function stateAbbrev(state) {
+    var text = cleanText(state);
+    if (!text) return '';
+    return STATE_ABBR[text.toLowerCase()] || text;
+  }
+  function clientPlaceText(status) {
+    status = status || {};
+    if (status.onlineOnly === true) return 'Online only';
+    var city = cleanText(status.city);
+    var state = stateAbbrev(status.state);
+    if (city && state) return city + ', ' + state;
+    return city || state;
+  }
+  function clientBioText(status) {
+    return cleanText(status && status.bio);
+  }
+  function clientPlaceHtml(status) {
+    var place = clientPlaceText(status);
+    var bio = clientBioText(status);
+    var h = '';
+    if (place) {
+      h += '<p class="client-place" id="client-account-place"><svg class="client-pin" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false">' +
+        '<path fill="none" stroke="#6b7280" stroke-width="1.8" stroke-linejoin="round" d="M12 21s6.5-5.2 6.5-10.2A6.5 6.5 0 0 0 5.5 10.8C5.5 15.8 12 21 12 21z"/>' +
+        '<circle cx="12" cy="10.6" r="2.1" fill="none" stroke="#6b7280" stroke-width="1.8"/></svg>' +
+        '<span>' + esc(place) + '</span></p>';
+    }
+    if (bio) h += '<p class="client-bio" id="client-account-bio">' + esc(bio) + '</p>';
+    return h;
+  }
+  function birthdayDisplay(iso) {
+    var m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return '';
+    return m[2] + '/' + m[3] + '/' + m[1];
+  }
+  function sexDisplay(sex) {
+    if (sex === 'female') return 'Female';
+    if (sex === 'male') return 'Male';
+    return '';
+  }
   function parseStatus(row) {
     if (!row || typeof row.shared !== 'boolean' || typeof row.enthusiast !== 'boolean' || typeof row.linked !== 'boolean') {
       return { ok: false };
@@ -39,7 +95,11 @@
       linked: row.linked,
       name: row.name || '',
       avatarPath: row.avatarPath || row.avatar_path || '',
-      plan: row.plan || ''
+      plan: row.plan || '',
+      bio: cleanText(row.bio),
+      city: cleanText(row.city),
+      state: cleanText(row.state),
+      onlineOnly: row.onlineOnly === true
     };
   }
   function stamp(state, patch, event) {
@@ -245,6 +305,8 @@
     LOG_KEY: LOG_KEY, NOTE: NOTE, UNAVAILABLE: UNAVAILABLE,
     esc: esc, initialState: initialState, isUnavailable: isUnavailable,
     parseSetting: parseSetting, parseStatus: parseStatus, reduce: reduce,
+    clientPlaceText: clientPlaceText, clientBioText: clientBioText, clientPlaceHtml: clientPlaceHtml,
+    birthdayDisplay: birthdayDisplay, sexDisplay: sexDisplay,
     shouldPush: shouldPush, showSwitch: showSwitch,
     linkOption: linkOption, accountCard: accountCard, unavailableHtml: unavailableHtml, errorHtml: errorHtml,
     setLine: setLine, whenLabel: whenLabel,

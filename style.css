@@ -2902,7 +2902,17 @@ body.r5-client #redeem:has(#trainer-id){
   padding:16px 14px 22px;
   box-shadow:0 -1px 0 rgba(17,24,39,.28)
 }
-body.r5-client #account-card{padding:12px 14px}
+body.r5-client #account-card{padding:12px 14px 16px;margin-bottom:0}
+body.r5-client #client-account-place{
+  display:flex;align-items:center;gap:6px;
+  margin:16px 0 0;font-size:14px;line-height:20px;color:#4b5563
+}
+body.r5-client #client-account-place .client-pin{flex:none;display:block}
+body.r5-client #client-account-bio{
+  margin:10px 0 0;font-size:15px;line-height:22px;color:#374151;
+  overflow-wrap:anywhere
+}
+body.r5-client #account-card .account-id + #client-account-bio{margin-top:16px}
 body.r5-client #share-card{
   position:relative;padding:16px 14px 16px
 }
@@ -2971,6 +2981,26 @@ body.r5-client #client-goals-save,
 body.r5-client #client-bio-save{
   background:#2563eb;color:#fff;border:0;border-radius:4px;
   box-shadow:0 1px 0 rgba(255,255,255,.35) inset,0 -3px 0 rgba(0,0,0,.28) inset,0 2px 4px rgba(17,24,39,.35)
+}
+body.r5-client #client-metrics-save,
+body.r5-client #client-goals-save{
+  height:44px;min-height:44px;margin-top:16px;font-size:15px;font-weight:700
+}
+body.r5-client #client-metrics .client-ro{
+  box-sizing:border-box;display:flex;align-items:center;
+  width:100%;height:44px;min-height:44px;padding:0 12px;
+  background:rgba(243,244,246,0.30);
+  border:1px solid rgba(15,23,42,0.12);
+  border-radius:4px;
+  box-shadow:0 1px 0 rgba(255,255,255,.45) inset;
+  font-size:15px;color:#374151
+}
+body.r5-client #client-metrics .client-ro-sex{
+  width:auto;min-width:96px;display:inline-flex
+}
+body.r5-client #client-metrics input:not([type=checkbox]):not([type=radio]):not([type=file]),
+body.r5-client #client-goals input:not([type=checkbox]):not([type=radio]):not([type=file]){
+  background:#ffffff;border:1px solid #6b7280;border-radius:4px
 }
 body.r5-client #account-card .mute,
 body.r5-client #trainer-meta,

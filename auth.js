@@ -535,6 +535,9 @@
     if (/Choose Male or Female/i.test(msg)) return new Error('Choose Male or Female.');
     if (/Choose a goal from the list/i.test(msg)) return new Error('Choose a goal from the list.');
     if (/Only you can change your client info/i.test(msg)) return new Error('Only you can change your client info.');
+    if (code === 'PGRST202' || /could not find the function|trainer_save_client_info/i.test(msg)) {
+      return new Error('Client info is not available yet. Apply the client info SQL in the Supabase SQL editor.');
+    }
     return new Error((err && err.message) || 'Could not save client info.');
   }
 
@@ -1133,6 +1136,29 @@
         if (res.error) throw clientInfoError(res.error);
         var rows = res.data || [];
         return rows.length ? rows[0] : null;
+      });
+    },
+    trainerSaveClientInfo: function (clientId, fields) {
+      fields = fields || {};
+      if (!isUuid(clientId)) return Promise.reject(new Error('Could not save client info.'));
+      var payload = {};
+      if (Object.prototype.hasOwnProperty.call(fields, 'height_cm')) {
+        payload.height_cm = fields.height_cm == null || fields.height_cm === '' ? null : fields.height_cm;
+      }
+      if (Object.prototype.hasOwnProperty.call(fields, 'weight_kg')) {
+        payload.weight_kg = fields.weight_kg == null || fields.weight_kg === '' ? null : fields.weight_kg;
+      }
+      if (Object.prototype.hasOwnProperty.call(fields, 'goals')) {
+        payload.goals = Array.isArray(fields.goals) ? fields.goals : [];
+      }
+      if (Object.prototype.hasOwnProperty.call(fields, 'goals_other')) {
+        payload.goals_other = fields.goals_other || null;
+      }
+      return db().then(function (c) {
+        return c.rpc('trainer_save_client_info', { p_client: clientId, p_fields: payload });
+      }).then(function (res) {
+        if (res.error) throw clientInfoError(res.error);
+        return res.data || null;
       });
     },
     deleteClientInfo: function () {
