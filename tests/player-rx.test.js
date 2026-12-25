@@ -84,7 +84,7 @@ data.workouts.push(rx);
       endBelow: Math.round(end.top - list.bottom)
     };
   });
-  assert.strictEqual(laid.track, 'rgb(229, 231, 235)', JSON.stringify(laid));
+  assert.strictEqual(laid.track, 'rgba(243, 244, 246, 0.3)', JSON.stringify(laid));
   assert.strictEqual(laid.radius, '4px');
   assert.strictEqual(laid.label, '700 13px rgb(17, 24, 39)');
   assert.ok(laid.narrow, JSON.stringify(laid));

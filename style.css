@@ -3130,3 +3130,66 @@ body.wp-account .switch i{border-radius:999px}
 body.wp-account .switch i{border-radius:50%}
 body.r5-workouts #saved-workouts .saved-meta{color:#374151}
 
+/* Background Sweep Batch 10: New/Edit exercise, Speed Skills setup,
+   and the Workout player/preview. Seamless r5 tiles reuse the shared
+   mirror. Player media window and carousel stay on the approved v2 look. */
+html.wb-app body.r5-page.playing::before,
+html.wb-app body.r5-page.playing::after{
+  content:none;background:none;background-image:none;
+  -webkit-mask-image:none;mask-image:none;height:0;transform:none
+}
+
+body.r5-exercise .ex-form input:not([type=checkbox]):not([type=file]),
+body.r5-exercise .ex-form select,
+body.r5-exercise .ex-form textarea,
+body.r5-exercise #lib-q,
+body.r5-exercise #lib-sheet select{
+  background:#ffffff;border-radius:4px
+}
+body.r5-exercise .ex-form .seg.sq{border-radius:4px}
+body.r5-exercise .lib-hit{
+  background:transparent;border:0;border-radius:0;
+  box-shadow:0 1px 0 rgba(17,24,39,.16);margin-top:0
+}
+body.r5-exercise .lib-thumb{
+  background:rgba(243,244,246,0.30);
+  border:1px solid rgba(15,23,42,0.12);
+  border-radius:4px;
+  box-shadow:0 1px 0 rgba(255,255,255,0.45) inset
+}
+
+body.r5-drillsetup .drill-canvas-wrap{border-radius:4px}
+body.r5-drillsetup #drill-setup input,
+body.r5-drillsetup #drill-setup textarea{
+  background:#ffffff
+}
+body.r5-drillsetup #drill-setup{
+  padding-bottom:96px
+}
+body.r5-drillsetup main:has(#drill-setup.ex-form){
+  padding-bottom:160px
+}
+
+body.r5-play .pl-track{
+  background:rgba(243,244,246,0.30);
+  border:1px solid rgba(15,23,42,0.12);
+  border-radius:4px;
+  box-shadow:0 1px 0 rgba(255,255,255,0.45) inset
+}
+body.r5-play .pl-track .pl-step,
+body.r5-play .pl-track .pl-step input,
+body.r5-play .pl-track-g.cd .pl-step{
+  background:#ffffff;border-radius:4px
+}
+body.r5-play .pl-notes-btn,
+body.r5-play .pl-notes,
+body.r5-play .pl-endw{
+  border-radius:4px
+}
+body.r5-play .pl-upnext,
+body.r5-play .pl-list,
+body.r5-play .pl-li,
+body.r5-play .pl-agenda{
+  background:transparent;border-radius:0;box-shadow:none
+}
+
