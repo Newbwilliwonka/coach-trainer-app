@@ -8,7 +8,7 @@ Nothing in this folder is a Stripe key. Keys live in Supabase function secrets.
 
 ## What each function does
 
-`create-checkout-session` starts a hosted subscription Checkout for Enthusiast, Trainer, or Master Trainer. The person must already be approved. A complimentary account is refused, and so is an account that already has an active or trialing subscription. Those people use Manage billing. A past-due or unpaid subscription is not a plan. That person subscribes again.
+`create-checkout-session` starts a hosted subscription Checkout for Enthusiast, Trainer, or Master Trainer. A banned account is refused. A complimentary account is refused, and so is an account that already has an active or trialing subscription. Those people use Manage billing. A past-due or unpaid subscription is not a plan. That person subscribes again.
 
 The price is chosen with a Stripe lookup key: `enthusiast_beta_monthly`, `trainer_beta_monthly`, `master_trainer_beta_monthly`, or the matching `_standard_monthly` key. Beta amounts are $9.99 / $19.99 / $29.99. Standard amounts are $19.99 / $39.99 / $59.99. A profile with a valid `beta_locked` flag (not past the 14-day grace) uses the Beta key. Otherwise the Beta key is used while `app_settings.beta_enabled` is true, and the standard key is used when Beta is off. Checkout also writes `lock_eligible` on the session and the subscription when fewer than 100 lifetime lock-in spots have been claimed. It does not hold a seat. A claimed spot is never returned to the pool. Tax is not turned on.
 

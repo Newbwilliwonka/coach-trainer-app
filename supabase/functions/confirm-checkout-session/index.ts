@@ -51,7 +51,7 @@ const authed = withSupabase({ auth: 'user', cors: 'disabled' }, async (req, ctx)
           loadProfile: async function (id: string) {
             const { data, error } = await admin
               .from('profiles')
-              .select('id, email, membership, access_approved, banned_at, beta_locked, plan_ended_at, stripe_customer_id, complimentary, stripe_subscription_id, billing_status, had_trainer_tier, trial_ends_at, trial_rejected_at')
+              .select('id, email, membership, banned_at, beta_locked, plan_ended_at, stripe_customer_id, complimentary, stripe_subscription_id, billing_status, had_trainer_tier, trial_ends_at, trial_rejected_at')
               .eq('id', id)
               .maybeSingle()
             if (error) throw new BillingError('Checkout could not be confirmed.', 500)

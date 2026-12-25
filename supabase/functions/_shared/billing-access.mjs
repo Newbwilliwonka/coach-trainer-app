@@ -1,21 +1,9 @@
-// The approval switch (public.app_settings.approval_removed) as the billing
-// functions see it. db.approvalRemoved reads public.approval_removed().
-// A missing reader or a failed read keeps the old approval gate.
-export async function approvalRemoved(db) {
-  if (!db || typeof db.approvalRemoved !== 'function') return false
-  try {
-    return (await db.approvalRemoved()) === true
-  } catch (_err) {
-    return false
-  }
-}
+// Billing access after sign-up approval was removed.
+// A banned account is blocked. Anyone else signed in may check out or manage billing.
+// Profile reads fail closed in the Edge Function before this check runs.
 
-// While approval is required, an account that is not approved is blocked.
-// Once approval is removed, anyone signed in may check out or manage billing.
-export function waitingForApproval(profile, removed) {
-  if (profile && profile.banned_at != null) return true
-  if (removed === true) return false
-  return !profile || profile.access_approved !== true
+export function bannedAccount(profile) {
+  return !!(profile && profile.banned_at != null)
 }
 
 const COUPON = /^[A-Za-z0-9_-]{1,200}$/

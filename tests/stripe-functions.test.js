@@ -163,20 +163,34 @@ async function main() {
   assert.strictEqual(checkout.planFromBody({ plan: 'trainer', price: 'price_from_browser' }), 'trainer');
   assert.strictEqual(checkout.planFromBody({ price: 'price_from_browser' }), '');
 
-  const unapproved = dbMock({ profile: { access_approved: false, beta_locked: false, stripe_customer_id: null } });
+  const banned = dbMock({ profile: { banned_at: '2026-12-20T00:00:00Z', beta_locked: false, stripe_customer_id: null } });
   const stripe = stripeMock();
   await assert.rejects(function () {
     return checkout.createCheckoutSession({
       stripe: stripe,
-      db: unapproved,
+      db: banned,
       userId: USER,
       plan: 'enthusiast',
       secretKey: TEST_KEY,
       testMode: 'true'
     });
-  }, /approves the account/);
+  }, /permanently banned/);
   assert.deepStrictEqual(stripe.calls, []);
-  assert.deepStrictEqual(names(unapproved.calls), ['loadProfile']);
+  assert.deepStrictEqual(names(banned.calls), ['loadProfile']);
+
+  const unpaidCheckout = dbMock({ profile: { banned_at: null, beta_locked: false, stripe_customer_id: null }, betaCount: 12 });
+  const unpaidStripe = stripeMock();
+  const unpaidCreated = await checkout.createCheckoutSession({
+    stripe: unpaidStripe,
+    db: unpaidCheckout,
+    userId: USER,
+    plan: 'enthusiast',
+    secretKey: TEST_KEY,
+    testMode: 'true',
+    waitMs: 0,
+    waitForMs: 0
+  });
+  assert.strictEqual(unpaidCreated.status, 200);
 
   await assert.rejects(function () {
     return checkout.createCheckoutSession({
@@ -932,9 +946,9 @@ async function main() {
       secretKey: TEST_KEY,
       testMode: 'true',
       userId: USER,
-      db: dbMock({ profile: { access_approved: false, stripe_customer_id: 'cus_Existing1', beta_locked: false } })
+      db: dbMock({ profile: { banned_at: '2026-12-20T00:00:00Z', stripe_customer_id: 'cus_Existing1', beta_locked: false } })
     });
-  }, /approves the account/);
+  }, /permanently banned/);
 
   const upgrade = eventDb();
   const lineEnd = Date.parse('2027-02-01T00:00:00Z') / 1000;
@@ -3765,12 +3779,12 @@ async function main() {
   assert.ok(fs.readFileSync(path.join(shared, 'billing-beta-mode.mjs'), 'utf8').indexOf("proration_behavior: 'none'") !== -1);
   assert.ok(checkoutSrc.indexOf('plan_ended_at') !== -1);
   assert.ok(changeSrc.indexOf('plan_ended_at') !== -1);
-  assert.ok(checkoutSrc.indexOf('profile.access_approved !== true') === -1);
-  // The approval check lives in billing-access.mjs and every billing entry point uses it.
-  assert.ok(fs.readFileSync(path.join(shared, 'billing-access.mjs'), 'utf8').indexOf('profile.access_approved !== true') !== -1);
-  assert.ok(fs.readFileSync(path.join(shared, 'billing-checkout.mjs'), 'utf8').indexOf('waitingForApproval(profile, await approvalRemoved(db))') !== -1);
-  assert.ok(fs.readFileSync(path.join(shared, 'billing-change.mjs'), 'utf8').indexOf('waitingForApproval(profile, await approvalRemoved(input.db))') !== -1);
-  assert.ok(fs.readFileSync(path.join(shared, 'billing-portal.mjs'), 'utf8').indexOf('waitingForApproval(profile, await approvalRemoved(input.db))') !== -1);
+  assert.ok(checkoutSrc.indexOf('access_approved') === -1);
+  assert.ok(fs.readFileSync(path.join(shared, 'billing-access.mjs'), 'utf8').indexOf('access_approved') === -1);
+  assert.ok(fs.readFileSync(path.join(shared, 'billing-access.mjs'), 'utf8').indexOf('approval_removed') === -1);
+  assert.ok(fs.readFileSync(path.join(shared, 'billing-checkout.mjs'), 'utf8').indexOf('bannedAccount(profile)') !== -1);
+  assert.ok(fs.readFileSync(path.join(shared, 'billing-change.mjs'), 'utf8').indexOf('bannedAccount(profile)') !== -1);
+  assert.ok(fs.readFileSync(path.join(shared, 'billing-portal.mjs'), 'utf8').indexOf('bannedAccount(profile)') !== -1);
   assert.ok(/\[functions\.set-beta-mode\][\s\S]*verify_jwt = true/.test(config));
 
   const webhookBody = fs.readFileSync(path.join(shared, 'billing-webhook.mjs'), 'utf8');
@@ -3783,38 +3797,34 @@ async function main() {
   assert.ok(!/pm_card_|tok_visa|card\[number\]/.test(webhookBody));
   assert.ok(!/pm_card_|tok_visa|card\[number\]/.test(emailBody));
 
-  // ---- Approval switch, private test discount, and $0 first-100 rule.
+  // ---- Ban gate, private test discount, and $0 first-100 rule.
   {
   const access = await import(path.join(shared, 'billing-access.mjs'));
-  assert.strictEqual(await access.approvalRemoved(null), false);
-  assert.strictEqual(await access.approvalRemoved({}), false);
-  assert.strictEqual(await access.approvalRemoved({ approvalRemoved: async function () { throw new Error('down'); } }), false);
-  assert.strictEqual(await access.approvalRemoved({ approvalRemoved: async function () { return 'true'; } }), false);
-  assert.strictEqual(await access.approvalRemoved({ approvalRemoved: async function () { return true; } }), true);
-  assert.strictEqual(access.waitingForApproval({ access_approved: false }, false), true);
-  assert.strictEqual(access.waitingForApproval({ access_approved: true }, false), false);
-  assert.strictEqual(access.waitingForApproval({ access_approved: false }, true), false);
+  assert.strictEqual(access.bannedAccount({ banned_at: '2026-12-20T00:00:00Z' }), true);
+  assert.strictEqual(access.bannedAccount({ banned_at: null }), false);
+  assert.strictEqual(access.bannedAccount({}), false);
+  assert.strictEqual(typeof access.approvalRemoved, 'undefined');
+  assert.strictEqual(typeof access.waitingForApproval, 'undefined');
 
   function withSwitch(db, on, coupon) {
-    db.approvalRemoved = async function () { db.calls.push(['approvalRemoved']); return on; };
     if (coupon !== undefined) {
       db.testCoupon = async function (id) { db.calls.push(['testCoupon', id]); return id === USER ? coupon : null; };
     }
     return db;
   }
-  // Switch OFF: an unapproved account is still blocked, before any Stripe call.
+  // A banned account is blocked before any Stripe call.
   const offStripe = stripeMock();
   await assert.rejects(function () {
     return checkout.createCheckoutSession({
       stripe: offStripe,
-      db: withSwitch(dbMock({ profile: { access_approved: false, beta_locked: false, stripe_customer_id: null } }), false),
+      db: withSwitch(dbMock({ profile: { banned_at: '2026-12-20T00:00:00Z', beta_locked: false, stripe_customer_id: null } }), false),
       userId: USER, plan: 'trainer', secretKey: TEST_KEY, testMode: 'true'
     });
-  }, /approves the account/);
+  }, /permanently banned/);
   assert.deepStrictEqual(offStripe.calls, []);
-  // Switch ON: the same unapproved account can check out and pay.
+  // An unpaid signed-in account can check out and pay.
   const onStripe = stripeMock();
-  const onDb = withSwitch(dbMock({ profile: { access_approved: false, beta_locked: false, stripe_customer_id: 'cus_Existing1' }, betaCount: 12 }), true, null);
+  const onDb = withSwitch(dbMock({ profile: { banned_at: null, beta_locked: false, stripe_customer_id: 'cus_Existing1' }, betaCount: 12 }), true, null);
   const onCreated = await checkout.createCheckoutSession({
     stripe: onStripe, db: onDb, userId: USER, plan: 'trainer', secretKey: TEST_KEY, testMode: 'true', waitMs: 0, waitForMs: 0
   });
@@ -3933,31 +3943,31 @@ async function main() {
   assert.strictEqual(freeChangeUpdate[2].metadata.lock_eligible, 'false');
   assert.strictEqual(names(freeChangeDb.calls).indexOf('beta_paid_count'), -1);
 
-  // Portal: blocked while OFF, open once approval is removed.
+  // Portal: banned accounts stay blocked; an unpaid account with a customer can open it.
   await assert.rejects(function () {
     return portal.createPortalSession({
       stripe: stripeMock(), secretKey: TEST_KEY, testMode: 'true', userId: USER,
-      db: withSwitch(dbMock({ profile: { access_approved: false, stripe_customer_id: 'cus_Existing1' } }), false)
+      db: withSwitch(dbMock({ profile: { banned_at: '2026-12-20T00:00:00Z', stripe_customer_id: 'cus_Existing1' } }), false)
     });
-  }, /approves the account/);
+  }, /permanently banned/);
   const portalOn = await portal.createPortalSession({
     stripe: stripeMock(), secretKey: TEST_KEY, testMode: 'true', userId: USER,
-    db: withSwitch(dbMock({ profile: { access_approved: false, stripe_customer_id: 'cus_Existing1' } }), true)
+    db: withSwitch(dbMock({ profile: { banned_at: null, stripe_customer_id: 'cus_Existing1' } }), true)
   });
   assert.strictEqual(portalOn.status, 200);
-  // Plan change: blocked while OFF; once ON the approval check is skipped.
+  // Plan change: banned accounts stay blocked.
   await assert.rejects(function () {
     return change.changeSubscription({
       stripe: stripeMock(), secretKey: TEST_KEY, testMode: 'true', userId: USER, plan: 'trainer',
-      db: withSwitch(dbMock({ profile: { access_approved: false, stripe_customer_id: null } }), false)
+      db: withSwitch(dbMock({ profile: { banned_at: '2026-12-20T00:00:00Z', stripe_customer_id: null } }), false)
     });
-  }, /approves the account/);
+  }, /permanently banned/);
   await assert.rejects(function () {
     return change.changeSubscription({
       stripe: stripeMock(), secretKey: TEST_KEY, testMode: 'true', userId: USER, plan: 'trainer',
-      db: withSwitch(dbMock({ profile: { access_approved: false, stripe_customer_id: null } }), true)
+      db: withSwitch(dbMock({ profile: { banned_at: null, stripe_customer_id: null } }), true)
     });
-  }, function (err) { return !/approves the account/.test(err.message); });
+  }, /Subscribe to a plan/);
 
   // Webhook: a $0 paid invoice never takes a first-100 seat. A paid one still can.
   async function grantFor(total) {
@@ -3979,7 +3989,18 @@ async function main() {
 
   const indexSrc = fs.readFileSync(path.join(__dirname, '..', 'supabase/functions/create-checkout-session/index.ts'), 'utf8');
   assert.ok(indexSrc.indexOf("rpc('billing_test_coupon'") !== -1);
-  assert.ok(indexSrc.indexOf("rpc('approval_removed')") !== -1);
+  assert.ok(indexSrc.indexOf("rpc('approval_removed')") === -1);
+  assert.ok(indexSrc.indexOf('access_approved') === -1);
+  assert.ok(indexSrc.indexOf('banned_at') !== -1);
+  const changeIdx = fs.readFileSync(path.join(__dirname, '..', 'supabase/functions/change-subscription/index.ts'), 'utf8');
+  const portalIdx = fs.readFileSync(path.join(__dirname, '..', 'supabase/functions/create-portal-session/index.ts'), 'utf8');
+  assert.ok(changeIdx.indexOf('approval_removed') === -1 && changeIdx.indexOf('access_approved') === -1);
+  assert.ok(portalIdx.indexOf('approval_removed') === -1 && portalIdx.indexOf('access_approved') === -1);
+  const gcalSrc = fs.readFileSync(path.join(shared, 'gcal-handlers.mjs'), 'utf8');
+  assert.ok(gcalSrc.indexOf('access_approved') === -1);
+  assert.ok(gcalSrc.indexOf('approval_removed') === -1);
+  assert.ok(gcalSrc.indexOf("rpc('access_allowed'") !== -1);
+  assert.ok(gcalSrc.indexOf('Choose a plan to continue.') !== -1);
   assert.ok(indexSrc.indexOf('allow_promotion_codes') === -1);
   assert.ok(fs.readFileSync(path.join(shared, 'billing-checkout.mjs'), 'utf8').indexOf('allow_promotion_codes:') === -1);
   }
