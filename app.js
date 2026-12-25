@@ -3795,6 +3795,32 @@
     if (page === 'drills' && (parts[1] === 'new' || parts[2] === 'setup') && !!document.querySelector('#drill-setup.ex-form')) return 'drill';
     return '';
   }
+  function r5Batch11Kind() {
+    var page = hashPage();
+    var parts = hashBody().split('/');
+    var playing = document.body.classList.contains('playing');
+    var bare = document.documentElement.classList.contains('wb-bare') || accessWaitOn;
+    if (playing || bare) return '';
+    if (page === 'programs' || page === 'preview') {
+      if (document.body.classList.contains('pv-on') || document.getElementById('pv-root')) return 'calendar';
+      return '';
+    }
+    if (page !== 'circuits') return '';
+    if (document.body.classList.contains('wp-plan') || document.getElementById('level-note')) return '';
+    var guest = parts[1] === 'guest' && parts[2] === 'view';
+    if (!guest) {
+      if (!cachedProfile || !circuitsAllowed(cachedProfile)) return '';
+    }
+    if (parts[1] === 'new' || (parts[1] && parts[1] !== 'guest' && !parts[2])) {
+      if (document.body.classList.contains('circuit-edit') || document.querySelector('main#app .circuit-setup')) return 'setup';
+      return '';
+    }
+    if (parts[1] && (parts[2] === 'run' || parts[2] === 'view')) {
+      if (document.body.classList.contains('circuit-run') && document.getElementById('circuit-live')) return 'live';
+      return '';
+    }
+    return '';
+  }
   function r5PageOn() {
     var page = hashPage();
     if (page === 'tracking' || page === 'history') return true;
@@ -3802,6 +3828,7 @@
     if (r5Batch2Kind() || r5Batch4Kind() || r5Batch6Kind()) return true;
     if (r5Batch5Kind() || r5Batch7Kind() || r5Batch8Kind() || r5Batch9Kind()) return true;
     if (r5Batch10Kind()) return true;
+    if (r5Batch11Kind()) return true;
     if (page !== 'hub') return false;
     var playing = document.body.classList.contains('playing');
     var bare = document.documentElement.classList.contains('wb-bare') || accessWaitOn;
@@ -3935,6 +3962,10 @@
     document.body.classList.toggle('r5-exercise', batch10 === 'exercise');
     document.body.classList.toggle('r5-drillsetup', batch10 === 'drill');
     document.body.classList.toggle('r5-play', batch10 === 'play');
+    var batch11 = r5Batch11Kind();
+    document.body.classList.toggle('r5-calendar', batch11 === 'calendar');
+    document.body.classList.toggle('r5-circuitsetup', batch11 === 'setup');
+    document.body.classList.toggle('r5-circuitlive', batch11 === 'live');
     paintR5Background(r5PageOn());
   }
   function paintTrialBackground(on) {
@@ -9156,7 +9187,8 @@
         app.innerHTML = '<div class="card" id="circuit-wait"><div class="name">Not available yet</div><p class="mute">Group circuits are not available yet.</p></div>';
         return;
       }
-      WBCircuitSession.mount({ app: app, titleEl: titleEl, backBtn: backBtn, go: go, toast: toast });
+      WBCircuitSession.mount({ app: app, titleEl: titleEl, backBtn: backBtn, go: go, toast: toast, onRendered: function () { syncChrome(); } });
+      syncChrome();
       return;
     }
     if (!window.WBCircuits) {
@@ -9164,7 +9196,8 @@
       app.innerHTML = '<div class="card" id="circuit-wait"><div class="name">Not available yet</div><p class="mute">Group circuits are not available yet.</p></div>';
       return;
     }
-    WBCircuits.mount({ app: app, titleEl: titleEl, backBtn: backBtn, go: go, toast: toast });
+    WBCircuits.mount({ app: app, titleEl: titleEl, backBtn: backBtn, go: go, toast: toast, onRendered: function () { syncChrome(); } });
+    syncChrome();
   }
   function guestStampOf(w) {
     var stamp = (w.name || '') + '|' + (w.updatedAt || 0);
@@ -9287,8 +9320,10 @@
         return WBAuth.circuitGuestPlacements ? WBAuth.circuitGuestPlacements(clientId) : Promise.resolve([]);
       },
       resetCalendar: function (zone) { return WBAuth.resetCalendarFeed ? WBAuth.resetCalendarFeed(zone) : Promise.reject(Object.assign(new Error('local'), { local: true })); },
-      onTracked: function () { capturePlayedSession(); }
+      onTracked: function () { capturePlayedSession(); },
+      onRendered: function () { syncChrome(); }
     });
+    syncChrome();
   }
   var scriptDone = {};
   var scriptJobs = {};

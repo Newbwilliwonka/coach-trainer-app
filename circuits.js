@@ -459,6 +459,7 @@
     ctx.app.onkeydown = null;
     ctx.app.onpointerdown = null;
     ctx.app.onclick = onClick;
+    if (typeof ctx.onRendered === 'function') ctx.onRendered();
   }
   var paintingTitle = false;
   function showCircuitTitleButton() {
@@ -589,6 +590,7 @@
     }
     if (list) stopArrows();
     else watchArrows();
+    if (ctx && typeof ctx.onRendered === 'function') ctx.onRendered();
   }
   function onTap(id) {
     if (!draft || busy || isList()) return;

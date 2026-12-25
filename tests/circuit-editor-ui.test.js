@@ -79,6 +79,8 @@ function workout(name) {
       clearDisabled: document.getElementById('circuit-clear').disabled,
       boardImage: boardStyle.backgroundImage,
       photo: before.backgroundImage,
+      r5: document.body.classList.contains('r5-page') && !!document.getElementById('r5-bg'),
+      tile: (document.querySelector('#r5-bg .r5-tile') && getComputedStyle(document.querySelector('#r5-bg .r5-tile')).backgroundImage) || '',
       editing: document.body.classList.contains('circuit-edit')
     };
   });
@@ -90,7 +92,9 @@ function workout(name) {
   assert.strictEqual(header.buttons, 'Grid List + Add station Clear order');
   assert.strictEqual(header.clearDisabled, true);
   assert.strictEqual(header.boardImage, 'none');
-  assert.ok(header.photo.indexOf('app-bg-phone') !== -1, header.photo);
+  assert.strictEqual(header.r5, true);
+  assert.ok(header.tile.indexOf('app-bg-phone') !== -1, header.tile);
+  assert.ok(header.photo === 'none' || header.photo.indexOf('app-bg-phone') === -1, header.photo);
   assert.strictEqual(header.editing, true);
   const pens = await page.evaluate(function () {
     return ['work', 'move', 'rounds'].map(function (kind) {
