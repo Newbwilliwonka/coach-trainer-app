@@ -31,7 +31,9 @@ assert.ok(/typeof options\.onRendered === 'function'/.test(previewSrc), 'Calenda
 assert.ok(/typeof ctx\.onRendered === 'function'/.test(circuitsSrc), 'Set up circuit calls onRendered after paint');
 assert.ok(/typeof ctx\.onRendered === 'function'/.test(sessionSrc), 'Live circuit calls onRendered after paint');
 assert.ok(/body\.r5-circuitlive\.circuit-run \.wb-tile \.circuit-num,[\s\S]*display:none/.test(cssSrc), 'Live circuit hides station number badges');
-assert.ok(/body\.r5-circuitlive\.circuit-run \.wb-tile \.circuit-tag\{[\s\S]*text-align:center/.test(cssSrc), 'Manual label is centered on live station cards');
+assert.ok(/html\.wb-app body\.r5-page\.r5-circuitsetup,[\s\S]*html\.wb-app body\.r5-page\.r5-circuitlive\{[\s\S]*background:transparent/.test(cssSrc), 'Circuit setup and live bodies are transparent so the mirrored r5 photo shows');
+assert.ok(cssSrc.indexOf('text-align:center') === -1 || !/body\.r5-circuitlive\.circuit-run \.wb-tile \.circuit-tag\{[\s\S]*text-align:center/.test(cssSrc), 'Live Manual centering rule is removed');
+assert.ok(/body\.r5-circuitlive \.circuit-tag\{[\s\S]*display:none/.test(cssSrc), 'Live circuit and preview hide the Manual label');
 assert.ok(/body\.circuit-on\.circuit-edit \.circuit-setup \.wb-tile \.circuit-num\{/.test(cssSrc), 'Set up circuit keeps station number badges');
 assert.ok(/body\.circuit-on \.circuit-toprow \.circuit-pill\{[^}]*border-radius:999px/.test(cssSrc), 'Work Move Rounds pills stay 999px');
 assert.ok(cssSrc.indexOf('body.r5-circuitsetup .circuit-toprow') === -1, 'Batch 11 does not restyle the setup top bar');

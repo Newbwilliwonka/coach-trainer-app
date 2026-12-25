@@ -297,6 +297,8 @@ async function r5State(page) {
   assert.strictEqual(setup.add, true);
   assert.strictEqual(setup.save, true);
   assert.strictEqual(setup.cancel, true);
+  const setupBg = await master.evaluate(function () { return getComputedStyle(document.body).backgroundColor; });
+  assert.strictEqual(setupBg, 'rgba(0, 0, 0, 0)', 'New circuit body is transparent so the r5 photo shows');
 
   await master.goto(URL + '#/circuits/' + CIRCUIT_ID);
   await master.waitForSelector('.wb-tile');
@@ -321,6 +323,20 @@ async function r5State(page) {
   assert.notStrictEqual(edit.numDisplay, 'none');
   assert.strictEqual(edit.num, '1');
   assert.strictEqual(edit.pencils, 3);
+  const editLook = await master.evaluate(function () {
+    var tag = document.querySelector('.wb-tile .circuit-tag');
+    var pill = document.querySelector('.circuit-toprow .circuit-pill, .circuit-pill');
+    return {
+      bodyBg: getComputedStyle(document.body).backgroundColor,
+      tagDisplay: tag ? getComputedStyle(tag).display : 'missing',
+      tag: tag ? tag.textContent : '',
+      pillRadius: pill ? getComputedStyle(pill).borderRadius : ''
+    };
+  });
+  assert.strictEqual(editLook.bodyBg, 'rgba(0, 0, 0, 0)', 'Edit circuit body is transparent so the r5 photo shows');
+  assert.notStrictEqual(editLook.tagDisplay, 'none', 'Set up circuit keeps the Manual label');
+  assert.strictEqual(editLook.tag, 'Manual');
+  assert.strictEqual(editLook.pillRadius, '999px');
 
   await master.click('[data-act=add]');
   await master.waitForSelector('#circuit-ex-name');
@@ -360,8 +376,9 @@ async function r5State(page) {
       tileBg: tile ? getComputedStyle(tile).backgroundColor : '',
       tileRadius: tile ? getComputedStyle(tile).borderRadius : '',
       numDisplay: num ? getComputedStyle(num).display : 'missing',
-      tagAlign: tag ? getComputedStyle(tag).textAlign : '',
+      tagDisplay: tag ? getComputedStyle(tag).display : 'missing',
       tag: tag ? tag.textContent : '',
+      bodyBg: getComputedStyle(document.body).backgroundColor,
       clientsBg: clients ? getComputedStyle(clients).backgroundColor : '',
       clientsRadius: clients ? getComputedStyle(clients).borderRadius : '',
       manualBtn: !!document.querySelector('[data-act=manual-open]'),
@@ -373,8 +390,8 @@ async function r5State(page) {
   assert.strictEqual(run.tileBg, 'rgb(255, 255, 255)');
   assert.strictEqual(run.tileRadius, '4px');
   assert.strictEqual(run.numDisplay, 'none');
-  assert.strictEqual(run.tag, 'Manual');
-  assert.strictEqual(run.tagAlign, 'center');
+  assert.strictEqual(run.tagDisplay, 'none', 'Run hides the Manual label');
+  assert.strictEqual(run.bodyBg, 'rgba(0, 0, 0, 0)', 'Run body is transparent so the r5 photo shows');
   assert.strictEqual(run.clientsBg, 'rgb(255, 255, 255)');
   assert.strictEqual(run.clientsRadius, '4px');
   assert.strictEqual(run.manualBtn, true);
@@ -399,6 +416,15 @@ async function r5State(page) {
   assert.strictEqual(view.numDisplay, 'none');
   assert.strictEqual(view.clients, 'Clients');
   assert.strictEqual(view.manualBtn, true);
+  const viewLook = await master.evaluate(function () {
+    var tag = document.querySelector('.wb-tile .circuit-tag, .circuit-run-list .circuit-tag');
+    return {
+      bodyBg: getComputedStyle(document.body).backgroundColor,
+      tagDisplay: tag ? getComputedStyle(tag).display : 'missing'
+    };
+  });
+  assert.strictEqual(viewLook.bodyBg, 'rgba(0, 0, 0, 0)', 'Trainer View body is transparent so the r5 photo shows');
+  assert.strictEqual(viewLook.tagDisplay, 'none', 'Trainer View hides the Manual label');
   await master.waitForSelector('[data-act=start]');
   await master.click('[data-act=start]');
   await master.waitForSelector('.circuit-bench, [data-act=end]');
@@ -417,6 +443,15 @@ async function r5State(page) {
   assert.strictEqual(bench.bg, 'rgb(255, 255, 255)');
   assert.strictEqual(bench.radius, '4px');
   assert.strictEqual(bench.numDisplay, 'none');
+  const benchLook = await master.evaluate(function () {
+    var tag = document.querySelector('.wb-tile .circuit-tag, .circuit-run-list .circuit-tag');
+    return {
+      bodyBg: getComputedStyle(document.body).backgroundColor,
+      tagDisplay: tag ? getComputedStyle(tag).display : 'missing'
+    };
+  });
+  assert.strictEqual(benchLook.bodyBg, 'rgba(0, 0, 0, 0)', 'After Start the body stays transparent');
+  assert.strictEqual(benchLook.tagDisplay, 'none', 'After Start the Manual label stays hidden');
 
   const guest = await browser.newPage();
   await openSigned(guest, {
@@ -450,6 +485,15 @@ async function r5State(page) {
   assert.strictEqual(you.preview, true);
   assert.strictEqual(you.manualBtn, false);
   assert.strictEqual(you.numDisplay, 'none');
+  const youLook = await guest.evaluate(function () {
+    var tag = document.querySelector('.wb-tile .circuit-tag, .circuit-run-list .circuit-tag');
+    return {
+      bodyBg: getComputedStyle(document.body).backgroundColor,
+      tagDisplay: tag ? getComputedStyle(tag).display : 'missing'
+    };
+  });
+  assert.strictEqual(youLook.bodyBg, 'rgba(0, 0, 0, 0)', 'Client View body is transparent so the r5 photo shows');
+  assert.strictEqual(youLook.tagDisplay, 'none', 'Client View hides the Manual label');
   assert.strictEqual(you.boxBg, 'rgb(255, 255, 255)');
   assert.strictEqual(you.boxRadius, '4px');
   you.names.forEach(function (name) {

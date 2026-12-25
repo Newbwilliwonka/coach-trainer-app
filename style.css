@@ -3259,8 +3259,11 @@ body.r5-circuitlive.circuit-run .wb-tile .circuit-num,
 body.r5-circuitlive.circuit-run .circuit-run-list .circuit-num{
   display:none
 }
-body.r5-circuitlive.circuit-run .wb-tile .circuit-tag{
-  position:absolute;top:4px;left:0;right:0;
-  margin:0;text-align:center
+html.wb-app body.r5-page.r5-circuitsetup,
+html.wb-app body.r5-page.r5-circuitlive{
+  background:transparent
+}
+body.r5-circuitlive .circuit-tag{
+  display:none
 }
 
