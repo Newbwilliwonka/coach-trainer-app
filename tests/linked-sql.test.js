@@ -90,7 +90,7 @@ ${people.map(function (row) { return `('${row[0]}', '${row[1]}')`; }).join(',\n'
 ${people.map(function (row) {
   const service = row[5] ? `'${row[5]}'` : 'null';
   const approved = row[0] === WAIT ? 'false' : 'true';
-  return `update public.profiles set access_approved = ${approved}, membership = '${row[3]}', display_name = '${row[2]}', listed = ${row[4]}, service_type = ${service} where id = '${row[0]}';`;
+  return `update public.profiles set access_approved = ${approved}, complimentary = ${approved}, membership = '${row[0] === WAIT ? 'none' : row[3]}', display_name = '${row[2]}', listed = ${row[4]}, service_type = ${service} where id = '${row[0]}';`;
 }).join('\n')}
 insert into public.trainer_clients (trainer_id, client_id, ended_at) values
   ('${OLD}', '${C1}', now());
@@ -110,6 +110,7 @@ begin
     insert into auth.users (id, email) values (pid, 'trainer' || i || '@example.com');
     update public.profiles
       set access_approved = true,
+          complimentary = true,
           membership = 'trainer',
           display_name = 'Trainer ' || lpad(i::text, 2, '0'),
           listed = true,
@@ -121,6 +122,7 @@ begin
     insert into auth.users (id, email) values (pid, 'near' || i || '@example.com');
     update public.profiles
       set access_approved = true,
+          complimentary = true,
           membership = 'trainer',
           display_name = 'Near ' || lpad(i::text, 2, '0'),
           listed = true,

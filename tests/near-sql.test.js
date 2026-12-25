@@ -92,7 +92,7 @@ ${people.map(function (row) {
   const service = row[5] ? `'${row[5]}'` : 'null';
   const until = row[6] ? 'current_date + 30' : 'null';
   const approved = row[0] === QUINN ? 'false' : 'true';
-  return `update public.profiles set access_approved = ${approved}, membership = '${row[3]}', display_name = '${row[2]}', online_only = true, listed = ${row[4]}, service_type = ${service}, verified_until = ${until} where id = '${row[0]}';`;
+  return `update public.profiles set access_approved = ${approved}, complimentary = ${approved}, membership = '${row[3]}', display_name = '${row[2]}', online_only = true, listed = ${row[4]}, service_type = ${service}, verified_until = ${until} where id = '${row[0]}';`;
 }).join('\n')}
 insert into public.trainer_clients (trainer_id, client_id) values ('${AMY}', '${C2}');
 
@@ -111,6 +111,7 @@ begin
     insert into auth.users (id, email) values (pid, 'near' || i || '@example.com');
     update public.profiles
       set access_approved = true,
+          complimentary = true,
           membership = 'trainer',
           display_name = 'Near ' || lpad(i::text, 2, '0'),
           online_only = true,
