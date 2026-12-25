@@ -260,6 +260,59 @@ function workout() {
   assert.ok(String(preview.chip).indexOf('Preview, not tracked') !== -1);
   assert.ok((await page.evaluate(function () { return document.body.innerText; })).indexOf('Not tracked') !== -1);
 
+  async function playClasses() {
+    return page.evaluate(function () {
+      return {
+        hash: location.hash,
+        r5: document.body.classList.contains('r5-page'),
+        play: document.body.classList.contains('r5-play'),
+        workouts: document.body.classList.contains('r5-workouts'),
+        playing: document.body.classList.contains('playing'),
+        mounted: !!document.querySelector('main#app .pl'),
+        list: !!document.getElementById('saved-workouts') || !!document.getElementById('home-tiles'),
+        text: (document.body.innerText || '').replace(/\s+/g, ' ').slice(0, 180)
+      };
+    });
+  }
+
+  await page.goto(URL + '#/play/' + w.id);
+  await page.waitForSelector('.pl-screen');
+  let playRoute = await playClasses();
+  assert.strictEqual(playRoute.r5, true, 'valid play keeps r5-page');
+  assert.strictEqual(playRoute.play, true, 'valid play keeps r5-play');
+  assert.strictEqual(playRoute.mounted, true);
+
+  await page.goto(URL + '#/view/' + w.id);
+  await page.waitForSelector('.pl-screen');
+  playRoute = await playClasses();
+  assert.strictEqual(playRoute.r5, true, 'valid preview keeps r5-page');
+  assert.strictEqual(playRoute.play, true, 'valid preview keeps r5-play');
+  assert.strictEqual(playRoute.mounted, true);
+
+  const empty = M.newWorkout('Empty workout');
+  await page.evaluate(function (key, raw) {
+    var data = JSON.parse(localStorage.getItem(key) || '{}');
+    data.workouts = (data.workouts || []).filter(function (item) { return item.id !== raw.id; });
+    data.workouts.push(raw);
+    localStorage.setItem(key, JSON.stringify(data));
+  }, M.STORAGE_KEY, empty);
+
+  async function expectListNotPlay(hash, label) {
+    await page.goto(URL + hash);
+    await page.waitForFunction(function () {
+      return !!document.getElementById('saved-workouts') || !!document.getElementById('home-tiles') || (document.body.innerText || '').indexOf('Saved workouts') !== -1;
+    });
+    const state = await playClasses();
+    assert.strictEqual(state.mounted, false, label + ' should not mount the player: ' + JSON.stringify(state));
+    assert.strictEqual(state.play, false, label + ' must not get r5-play: ' + JSON.stringify(state));
+    assert.strictEqual(state.playing, false, label + ' must not stay in playing: ' + JSON.stringify(state));
+    assert.strictEqual(state.list, true, label + ' should show the workouts list: ' + JSON.stringify(state));
+  }
+
+  await expectListNotPlay('#/play', 'empty #/play');
+  await expectListNotPlay('#/play/missing', 'missing #/play/missing');
+  await expectListNotPlay('#/play/' + empty.id, 'unplayable workout');
+
   assert.deepStrictEqual(errors, []);
   await browser.close();
   console.log('BATCH 10 UI OK');
