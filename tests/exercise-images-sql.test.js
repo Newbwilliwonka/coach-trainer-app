@@ -141,19 +141,19 @@ insert into auth.users (id, email) values
   ('${UM}', 'upgraded-master@example.com'),
   ('${FC}', 'free-owner@example.com'),
   ('${FR}', 'free-reader@example.com');
-update public.profiles set access_approved = true, membership = 'trainer', display_name = 'Coach' where id = '${T}';
-update public.profiles set access_approved = true, membership = 'master_trainer', display_name = 'Master' where id = '${M}';
+update public.profiles set access_approved = true, complimentary = true, membership = 'trainer', display_name = 'Coach' where id = '${T}';
+update public.profiles set access_approved = true, complimentary = true, membership = 'master_trainer', display_name = 'Master' where id = '${M}';
 update public.profiles set access_approved = true, membership = 'free_client', display_name = 'Free' where id = '${F}';
-update public.profiles set access_approved = true, membership = 'enthusiast', intended_plan = 'enthusiast', share_with_trainer = true, display_name = 'Fan' where id = '${E}';
-update public.profiles set access_approved = true, membership = 'enthusiast', intended_plan = 'enthusiast', share_with_trainer = false, display_name = 'Priv' where id = '${P}';
-update public.profiles set access_approved = true, membership = 'trainer', display_name = 'Other' where id = '${S}';
+update public.profiles set access_approved = true, complimentary = true, membership = 'enthusiast', intended_plan = 'enthusiast', share_with_trainer = true, display_name = 'Fan' where id = '${E}';
+update public.profiles set access_approved = true, complimentary = true, membership = 'enthusiast', intended_plan = 'enthusiast', share_with_trainer = false, display_name = 'Priv' where id = '${P}';
+update public.profiles set access_approved = true, complimentary = true, membership = 'trainer', display_name = 'Other' where id = '${S}';
 update public.profiles set access_approved = false, membership = 'enthusiast', display_name = 'Wait' where id = '${U}';
-update public.profiles set access_approved = true, membership = 'enthusiast', intended_plan = 'enthusiast', share_with_trainer = true, display_name = 'Nina' where id = '${N}';
-update public.profiles set access_approved = true, membership = 'none', intended_plan = 'enthusiast', display_name = 'Intended Fan' where id = '${IE}';
-update public.profiles set access_approved = true, membership = 'none', intended_plan = 'trainer', display_name = 'Intended Coach' where id = '${IT}';
-update public.profiles set access_approved = true, membership = 'enthusiast', intended_plan = 'enthusiast', share_with_trainer = true, display_name = 'Neo' where id = '${NE}';
-update public.profiles set access_approved = true, membership = 'trainer', intended_plan = 'enthusiast', display_name = 'Upgraded Trainer' where id = '${UT}';
-update public.profiles set access_approved = true, membership = 'master_trainer', intended_plan = 'enthusiast', display_name = 'Upgraded Master' where id = '${UM}';
+update public.profiles set access_approved = true, complimentary = true, membership = 'enthusiast', intended_plan = 'enthusiast', share_with_trainer = true, display_name = 'Nina' where id = '${N}';
+update public.profiles set access_approved = true, complimentary = true, membership = 'none', intended_plan = 'enthusiast', display_name = 'Intended Fan' where id = '${IE}';
+update public.profiles set access_approved = true, complimentary = true, membership = 'none', intended_plan = 'trainer', display_name = 'Intended Coach' where id = '${IT}';
+update public.profiles set access_approved = true, complimentary = true, membership = 'enthusiast', intended_plan = 'enthusiast', share_with_trainer = true, display_name = 'Neo' where id = '${NE}';
+update public.profiles set access_approved = true, complimentary = true, membership = 'trainer', intended_plan = 'enthusiast', display_name = 'Upgraded Trainer' where id = '${UT}';
+update public.profiles set access_approved = true, complimentary = true, membership = 'master_trainer', intended_plan = 'enthusiast', display_name = 'Upgraded Master' where id = '${UM}';
 update public.profiles set access_approved = true, membership = 'free_client', intended_plan = 'trainer', display_name = 'Free Owner' where id = '${FC}';
 update public.profiles set access_approved = true, membership = 'free_client', display_name = 'Free Reader' where id = '${FR}';
 insert into public.trainer_clients (trainer_id, client_id) values

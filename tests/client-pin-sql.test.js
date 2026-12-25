@@ -85,7 +85,7 @@ insert into auth.users (id, email) values
 ${people.map(function (row) { return `('${row[0]}', '${row[1]}')`; }).join(',\n')};
 ${people.map(function (row) {
   const intended = row[4] ? `'${row[4]}'` : 'null';
-  return `update public.profiles set access_approved = ${row[5]}, membership = '${row[3]}', intended_plan = ${intended}, display_name = '${row[2]}', listed = false, service_type = null where id = '${row[0]}';`;
+  return `update public.profiles set access_approved = ${row[5]}, complimentary = ${row[5]}, membership = '${row[0] === WAIT ? 'none' : row[3]}', intended_plan = ${intended}, display_name = '${row[2]}', listed = false, service_type = null where id = '${row[0]}';`;
 }).join('\n')}
 update public.profiles
   set listed = true, service_type = 'in_person', membership = 'trainer'

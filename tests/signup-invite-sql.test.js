@@ -66,7 +66,7 @@ psql('wb_signup_invite_test', null, path.join(root, migration));
 const out = psql('wb_signup_invite_test', `
 insert into auth.users (id, email) values ('${TRAINER}', 'coach@example.com');
 update public.profiles
-  set membership = 'trainer', access_approved = true, display_name = 'Coach Kim'
+  set membership = 'trainer', access_approved = true, complimentary = true, display_name = 'Coach Kim'
   where id = '${TRAINER}';
 
 set role authenticated;
@@ -128,7 +128,7 @@ begin
   perform public.invite_create();
   raise exception 'unapproved created an invite';
 exception when others then
-  if sqlerrm not like '%waiting for approval%' then raise exception 'create said %', sqlerrm; end if;
+  if sqlerrm not like '%Only a Trainer or Master Trainer can create invites.%' then raise exception 'create said %', sqlerrm; end if;
 end $$;
 reset role;
 select set_config('request.jwt.claim.sub', '', false);

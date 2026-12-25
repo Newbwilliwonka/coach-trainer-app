@@ -134,7 +134,7 @@ psql('wb_exercise_search_test', `
 insert into auth.users (id, email) values
   ('${APPROVED}', 'ada@example.com'),
   ('${WAITING}', 'wait@example.com');
-update public.profiles set access_approved = true, display_name = 'Ada' where id = '${APPROVED}';
+update public.profiles set access_approved = true, complimentary = true, display_name = 'Ada' where id = '${APPROVED}';
 update public.profiles set access_approved = false, display_name = 'Wait' where id = '${WAITING}';
 insert into public.exercises (id, name, body_part, equipment, target, description) values
 ${rows.map(function (row) { return '(' + row.map(sqlQuote).join(', ') + ')'; }).join(',\n')};
