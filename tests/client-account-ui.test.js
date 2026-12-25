@@ -646,7 +646,7 @@ function birthdayForAge(age) {
   assert.strictEqual(await page.$('#client-account'), null);
 
 
-  // Bugbot fix: trainer Client view waits for the client's saved info before allowing edits or Save.
+  // Trainer Client view shows the shared loading spinner until the client's saved info loads.
   function trainerControls() {
     return page.evaluate(function () {
       var boxes = document.querySelectorAll('#client-goals input[name="client-goal"]');
@@ -662,6 +662,12 @@ function birthdayForAge(age) {
       out.lb = (document.getElementById('client-lb') || {}).value;
       var checked = document.querySelector('#client-goals input[value="General health and fitness"]');
       out.goalChecked = checked ? checked.checked : null;
+      out.birthday = (document.getElementById('client-birthday') || {}).textContent || '';
+      out.sex = (document.getElementById('client-sex') || {}).textContent || '';
+      out.spinner = !!document.querySelector('#client-info .face-spin[role="status"][aria-label="Loading client info"]');
+      out.cards = ['client-metrics', 'client-goals', 'client-biometrics'].filter(function (id) {
+        return !!document.getElementById(id);
+      }).length;
       out.saves = window.__trainerSaves.length;
       return out;
     });
@@ -670,6 +676,7 @@ function birthdayForAge(age) {
     await page.evaluate(function () {
       ['client-metrics-save', 'client-goals-save'].forEach(function (id) {
         var btn = document.getElementById(id);
+        if (!btn) return;
         btn.disabled = false;
         btn.click();
       });
@@ -678,31 +685,30 @@ function birthdayForAge(age) {
   }
 
   await boot(Object.assign({ infoHold: true }, ada), '#/account/client/' + ADA);
-  await page.waitForSelector('#client-metrics-save');
+  await page.waitForSelector('#client-info .face-spin');
   await page.waitForFunction(function () { return (window.__infoWaiters || []).length > 0; });
-  await openFold('metrics');
-  await openFold('goals');
   var waiting = await trainerControls();
-  ['client-ft', 'client-in', 'client-lb', 'client-metrics-save', 'client-other', 'client-goals-save'].forEach(function (id) {
-    assert.strictEqual(waiting[id], true, id + ' should be disabled while client info loads');
-  });
-  assert.strictEqual(waiting.goalsDisabled, true);
-  await forceSaveClicks();
-  assert.strictEqual((await trainerControls()).saves, 0, 'Save before load must not write');
+  assert.strictEqual(waiting.spinner, true, 'spinner should show while client info loads');
+  assert.strictEqual(waiting.cards, 0, 'the 3 cards should not render while client info loads');
+  assert.strictEqual(await page.$('#client-metrics-save'), null);
+  assert.strictEqual(await page.$('#client-goals-save'), null);
+  assert.strictEqual(waiting.saves, 0);
 
-  // Focus in Biometrics while loading must not stop the loaded values from arriving.
-  await openFold('bio');
-  await page.focus('#bio-fat');
   await page.evaluate(function () {
     window.__infoHold = false;
     var w = window.__infoWaiters.splice(0);
     w.forEach(function (x) { x.resolve(x.row); });
   });
+  await page.waitForSelector('#client-metrics-save');
   await page.waitForFunction(function () {
     var btn = document.getElementById('client-metrics-save');
     return btn && !btn.disabled;
   });
+  await openFold('metrics');
+  await openFold('goals');
   var loaded = await trainerControls();
+  assert.strictEqual(loaded.spinner, false, 'spinner should disappear after client info loads');
+  assert.strictEqual(loaded.cards, 3, 'all 3 cards should render after client info loads');
   ['client-ft', 'client-in', 'client-lb', 'client-metrics-save', 'client-other', 'client-goals-save'].forEach(function (id) {
     assert.strictEqual(loaded[id], false, id + ' should be enabled after client info loads');
   });
@@ -710,14 +716,17 @@ function birthdayForAge(age) {
   assert.strictEqual(loaded.ft, '5');
   assert.strictEqual(loaded.lb, '142');
   assert.strictEqual(loaded.goalChecked, true);
-  assert.strictEqual(await page.evaluate(function () { return document.activeElement && document.activeElement.id; }), 'bio-fat');
+  assert.ok(/^\d{2}\/\d{2}\/\d{4}$/.test(loaded.birthday), 'Birthday should show the loaded value');
+  assert.strictEqual(loaded.sex, 'Female');
+  await openFold('bio');
+  assert.strictEqual(await page.$eval('#bio-rhr', function (el) { return el.value; }), '62');
   await page.$eval('#client-lb', function (el) { el.value = '150'; });
   await page.click('#client-metrics-save');
   await page.waitForFunction(function () { return window.__trainerSaves.length === 1; });
   const afterLoadSave = await page.evaluate(function () { return window.__trainerSaves[0]; });
   assert.ok(afterLoadSave.fields.height_cm > 0, 'loaded height is kept on save');
 
-  // A failed load keeps the trainer's controls disabled and blocks Save.
+  // A failed load removes the spinner, shows the error, and keeps the trainer's controls disabled.
   await boot(Object.assign({ infoFail: true }, ada), '#/account/client/' + ADA);
   await page.waitForSelector('#client-metrics-save');
   await page.waitForFunction(function () {
@@ -727,6 +736,8 @@ function birthdayForAge(age) {
   await openFold('metrics');
   await openFold('goals');
   var failed = await trainerControls();
+  assert.strictEqual(failed.spinner, false, 'spinner should disappear after a failed load');
+  assert.strictEqual(failed.cards, 3);
   ['client-ft', 'client-in', 'client-lb', 'client-metrics-save', 'client-other', 'client-goals-save'].forEach(function (id) {
     assert.strictEqual(failed[id], true, id + ' should stay disabled after a failed load');
   });

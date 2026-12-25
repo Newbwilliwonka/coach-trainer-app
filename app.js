@@ -5944,6 +5944,8 @@
       clientInfoSaving = false;
       clientInfoSaveGen++;
     }
+    // Show the spinner until this client's saved info finishes loading.
+    clientInfoLoading = !clientInfoReady;
     var who = personLabel(status) || 'Client';
     titleEl.textContent = who;
     backBtn.hidden = false;
@@ -6061,6 +6063,8 @@
   var clientInfoUser = '';
   var clientInfoRow = null;
   var clientInfoReady = false;
+  // Trainer Client view: true while the client's saved info is still loading.
+  var clientInfoLoading = false;
   var clientBioRow = null;
   var accountProfile = null;
   var clientInfoEditing = false;
@@ -6097,6 +6101,7 @@
     clientInfoSaveGen++;
     clientBioSaveGen++;
     clientInfoSaving = false;
+    clientInfoLoading = false;
   }
   function cmFromFtIn(ft, inches) {
     var total = (Number(ft) || 0) * 12 + (Number(inches) || 0);
@@ -6649,42 +6654,10 @@
   function privateNoteHtml(id) {
     return '<p class="mute client-private-note"' + (id ? ' id="' + id + '"' : '') + '><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><rect x="5" y="11" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>Private to you and your trainer</span></p>';
   }
-  // Trainer Client view: the Height, Weight, and Goals controls stay disabled until
-  // the client's saved info has loaded, so an early Save cannot write blanks over it.
+  // Trainer Client view: if the client's saved info failed to load, the Height,
+  // Weight, and Goals controls stay disabled so a Save cannot write blanks over it.
   function trainerInfoWaiting() {
     return clientAccountView && !clientInfoReady;
-  }
-  // Fill and unlock the trainer's Height, Weight, and Goals controls in place,
-  // without rebuilding the cards (keeps focus in Biometrics).
-  function unlockTrainerInfo() {
-    if (!clientAccountView || !clientInfoReady) return;
-    var row = clientInfoRow || {};
-    var bits = ftInFromCm(row.height_cm);
-    var fill = [
-      ['client-ft', bits.ft, !cardDirty.metrics],
-      ['client-in', bits.inches, !cardDirty.metrics],
-      ['client-lb', lbFromKg(row.weight_kg), !cardDirty.metrics],
-      ['client-other', row.goals_other || '', !cardDirty.goals]
-    ];
-    for (var i = 0; i < fill.length; i++) {
-      var el = document.getElementById(fill[i][0]);
-      if (!el) continue;
-      if (fill[i][2]) el.value = fill[i][1];
-      el.disabled = false;
-    }
-    var chosen = {};
-    (row.goals || []).forEach(function (goal) { chosen[goal] = 1; });
-    var boxes = document.querySelectorAll('#client-goals input[name="client-goal"]');
-    for (var b = 0; b < boxes.length; b++) {
-      if (!cardDirty.goals) boxes[b].checked = !!chosen[boxes[b].value];
-      boxes[b].disabled = false;
-    }
-    var saves = ['client-metrics-save', 'client-goals-save'];
-    for (var k = 0; k < saves.length; k++) {
-      var btn = document.getElementById(saves[k]);
-      // A save in flight keeps its own button disabled until it finishes.
-      if (btn && !clientInfoSaving) btn.disabled = false;
-    }
   }
   function trainerMetricsFormHtml(row) {
     row = row || {};
@@ -6738,6 +6711,10 @@
     return h;
   }
   function clientCardsHtml() {
+    if (clientAccountView && clientInfoLoading) {
+      var spin = window.WBSpinner ? WBSpinner.html({ label: 'Loading client info' }) : '';
+      return '<div id="client-info" style="display:flex;justify-content:center;padding:48px 0">' + spin + '</div>';
+    }
     var row = clientInfoRow || {};
     var locked = false;
     var h = '<div id="client-info">';
@@ -7239,23 +7216,21 @@
       var bioFresh = bioAt === clientBioSaveGen;
       if (!infoFresh && !bioFresh) return;
       var info = pair[0];
-      if (hashPage() === 'account' && clientInfoBusy()) {
+      // While the spinner is up the cards are not on the page, so this first load
+      // always paints, whether it succeeded or failed.
+      var firstLoad = clientAccountView && clientInfoLoading;
+      if (!firstLoad && hashPage() === 'account' && clientInfoBusy()) {
         if (infoFresh && info.ok && info.row) clientInfoRow = Object.assign({ userId: uid }, info.row);
         if (bioFresh && pair[1]) clientBioRow = pair[1];
-        // Trainer Client view: focus can only be in Biometrics while these controls are
-        // disabled, so record the loaded info and unlock them in place.
-        if (clientAccountView && infoFresh && info.ok && !clientInfoReady) {
-          if (!info.row) clientInfoRow = null;
-          clientInfoReady = true;
-          unlockTrainerInfo();
-        }
         return;
       }
       if (infoFresh && !info.ok) {
         if (clientInfoRow && (!clientInfoRow.userId || clientInfoRow.userId === uid)) {
+          if (firstLoad) clientInfoLoading = false;
           if (hashPage() === 'account') paintClientInfo(true);
           return;
         }
+        if (firstLoad) clientInfoLoading = false;
         if (hashPage() !== 'account') return;
         clientInfoRow = null;
         if (bioFresh) clientBioRow = pair[1];
@@ -7263,6 +7238,7 @@
         showClientInfoError('Could not load client info.');
         return;
       }
+      if (firstLoad) clientInfoLoading = false;
       if (infoFresh) {
         clientInfoRow = info.row ? Object.assign({ userId: uid }, info.row) : null;
         clientInfoReady = true;
@@ -7849,6 +7825,7 @@
       clientInfoSaving = false;
       clientInfoSaveGen++;
     }
+    clientInfoLoading = false;
     var note = takeInviteNotice();
     var returned = checkoutNotice('account', profile);
     var ent = WBMembership.entitlements(profile);
