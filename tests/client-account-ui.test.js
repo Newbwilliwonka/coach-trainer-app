@@ -105,7 +105,14 @@ function birthdayForAge(age) {
         window.__infoIds.push(clientId || '');
         if (!clientId) return Promise.resolve(null);
         var cfg = read();
-        return Promise.resolve(cfg.info || null);
+        var row = cfg.info || null;
+        if (window.__infoHold || cfg.infoHold) {
+          return new Promise(function (resolve, reject) {
+            (window.__infoWaiters = window.__infoWaiters || []).push({ resolve: resolve, reject: reject, row: row });
+          });
+        }
+        if (window.__infoFail || cfg.infoFail) return Promise.reject(new Error('Could not load client info.'));
+        return Promise.resolve(row);
       },
       biometrics: function (clientId) {
         window.__bioIds.push(clientId || '');
@@ -179,6 +186,11 @@ function birthdayForAge(age) {
         if (fields && Object.prototype.hasOwnProperty.call(fields, 'goals_other')) row.goals_other = fields.goals_other || null;
         cfg.info = row;
         localStorage.setItem('wb.clientaccount', JSON.stringify(cfg));
+        if (window.__trainerSaveHold) {
+          return new Promise(function (resolve, reject) {
+            (window.__trainerSaveWaiters = window.__trainerSaveWaiters || []).push({ resolve: resolve, reject: reject, row: row });
+          });
+        }
         if (window.__trainerSaveDelay) {
           return new Promise(function (resolve) {
             setTimeout(function () { resolve(row); }, window.__trainerSaveDelay);
@@ -632,6 +644,183 @@ function birthdayForAge(age) {
   await boot({ who: 'trainer', status: 'down' }, '#/account/client/' + ADA);
   await page.waitForSelector('#client-wait');
   assert.strictEqual(await page.$('#client-account'), null);
+
+
+  // Bugbot fix: trainer Client view waits for the client's saved info before allowing edits or Save.
+  function trainerControls() {
+    return page.evaluate(function () {
+      var boxes = document.querySelectorAll('#client-goals input[name="client-goal"]');
+      var goalsDisabled = boxes.length > 0;
+      for (var i = 0; i < boxes.length; i++) if (!boxes[i].disabled) goalsDisabled = false;
+      var ids = ['client-ft', 'client-in', 'client-lb', 'client-metrics-save', 'client-other', 'client-goals-save'];
+      var out = { goalsDisabled: goalsDisabled, goalBoxes: boxes.length };
+      ids.forEach(function (id) {
+        var el = document.getElementById(id);
+        out[id] = el ? el.disabled : null;
+      });
+      out.ft = (document.getElementById('client-ft') || {}).value;
+      out.lb = (document.getElementById('client-lb') || {}).value;
+      var checked = document.querySelector('#client-goals input[value="General health and fitness"]');
+      out.goalChecked = checked ? checked.checked : null;
+      out.saves = window.__trainerSaves.length;
+      return out;
+    });
+  }
+  async function forceSaveClicks() {
+    await page.evaluate(function () {
+      ['client-metrics-save', 'client-goals-save'].forEach(function (id) {
+        var btn = document.getElementById(id);
+        btn.disabled = false;
+        btn.click();
+      });
+    });
+    await new Promise(function (r) { setTimeout(r, 150); });
+  }
+
+  await boot(Object.assign({ infoHold: true }, ada), '#/account/client/' + ADA);
+  await page.waitForSelector('#client-metrics-save');
+  await page.waitForFunction(function () { return (window.__infoWaiters || []).length > 0; });
+  await openFold('metrics');
+  await openFold('goals');
+  var waiting = await trainerControls();
+  ['client-ft', 'client-in', 'client-lb', 'client-metrics-save', 'client-other', 'client-goals-save'].forEach(function (id) {
+    assert.strictEqual(waiting[id], true, id + ' should be disabled while client info loads');
+  });
+  assert.strictEqual(waiting.goalsDisabled, true);
+  await forceSaveClicks();
+  assert.strictEqual((await trainerControls()).saves, 0, 'Save before load must not write');
+
+  // Focus in Biometrics while loading must not stop the loaded values from arriving.
+  await openFold('bio');
+  await page.focus('#bio-fat');
+  await page.evaluate(function () {
+    window.__infoHold = false;
+    var w = window.__infoWaiters.splice(0);
+    w.forEach(function (x) { x.resolve(x.row); });
+  });
+  await page.waitForFunction(function () {
+    var btn = document.getElementById('client-metrics-save');
+    return btn && !btn.disabled;
+  });
+  var loaded = await trainerControls();
+  ['client-ft', 'client-in', 'client-lb', 'client-metrics-save', 'client-other', 'client-goals-save'].forEach(function (id) {
+    assert.strictEqual(loaded[id], false, id + ' should be enabled after client info loads');
+  });
+  assert.strictEqual(loaded.goalsDisabled, false);
+  assert.strictEqual(loaded.ft, '5');
+  assert.strictEqual(loaded.lb, '142');
+  assert.strictEqual(loaded.goalChecked, true);
+  assert.strictEqual(await page.evaluate(function () { return document.activeElement && document.activeElement.id; }), 'bio-fat');
+  await page.$eval('#client-lb', function (el) { el.value = '150'; });
+  await page.click('#client-metrics-save');
+  await page.waitForFunction(function () { return window.__trainerSaves.length === 1; });
+  const afterLoadSave = await page.evaluate(function () { return window.__trainerSaves[0]; });
+  assert.ok(afterLoadSave.fields.height_cm > 0, 'loaded height is kept on save');
+
+  // A failed load keeps the trainer's controls disabled and blocks Save.
+  await boot(Object.assign({ infoFail: true }, ada), '#/account/client/' + ADA);
+  await page.waitForSelector('#client-metrics-save');
+  await page.waitForFunction(function () {
+    var err = document.getElementById('client-info-err');
+    return err && !err.hidden && err.textContent.indexOf('Could not load client info.') !== -1;
+  });
+  await openFold('metrics');
+  await openFold('goals');
+  var failed = await trainerControls();
+  ['client-ft', 'client-in', 'client-lb', 'client-metrics-save', 'client-other', 'client-goals-save'].forEach(function (id) {
+    assert.strictEqual(failed[id], true, id + ' should stay disabled after a failed load');
+  });
+  assert.strictEqual(failed.goalsDisabled, true);
+  await forceSaveClicks();
+  assert.strictEqual((await trainerControls()).saves, 0, 'Save after a failed load must not write');
+  await page.evaluate(function () { window.__infoFail = false; });
+
+  // Bugbot fix: switching clients while a trainer save is in flight must not stick Save.
+  await boot(ada, '#/account/client/' + ADA);
+  await page.waitForFunction(function () {
+    var btn = document.getElementById('client-metrics-save');
+    return btn && !btn.disabled;
+  });
+  await openFold('metrics');
+  await page.evaluate(function () { window.__trainerSaveHold = true; window.__trainerSaveWaiters = []; });
+  await page.$eval('#client-lb', function (el) { el.value = '150'; });
+  await page.click('#client-metrics-save');
+  await page.waitForFunction(function () { return window.__trainerSaveWaiters.length === 1; });
+  assert.strictEqual(await page.$eval('#client-metrics-save', function (el) { return el.disabled; }), true);
+
+  await page.evaluate(function (id) { location.hash = '#/account/client/' + id; }, SAM);
+  await page.waitForFunction(function (id) {
+    return location.hash === '#/account/client/' + id && document.getElementById('client-account');
+  }, {}, SAM);
+  await page.waitForFunction(function () {
+    var btn = document.getElementById('client-metrics-save');
+    return btn && !btn.disabled;
+  });
+  await openFold('metrics');
+  await page.$eval('#client-lb', function (el) { el.value = '160'; });
+  await page.click('#client-metrics-save');
+  await page.waitForFunction(function () { return window.__trainerSaveWaiters.length === 2; });
+  assert.strictEqual((await page.evaluate(function () { return window.__trainerSaves[1].clientId; })), SAM);
+  assert.strictEqual(await page.$eval('#client-metrics-save', function (el) { return el.disabled; }), true);
+
+  // The old client's save lands late: it must not unlock the new client's in-flight save.
+  await page.evaluate(function () {
+    var first = window.__trainerSaveWaiters[0];
+    first.resolve(first.row);
+  });
+  await new Promise(function (r) { setTimeout(r, 200); });
+  assert.strictEqual(await page.$eval('#client-metrics-save', function (el) { return el.disabled; }), true, 'late finish from previous client unlocked the new save');
+  assert.strictEqual(await page.evaluate(function () { return location.hash; }), '#/account/client/' + SAM);
+  assert.strictEqual(await page.$eval('#client-lb', function (el) { return el.value; }), '160');
+
+  await page.evaluate(function () {
+    var second = window.__trainerSaveWaiters[1];
+    second.resolve(second.row);
+  });
+  await page.waitForFunction(function () {
+    var btn = document.getElementById('client-metrics-save');
+    return btn && !btn.disabled;
+  });
+  await page.$eval('#client-lb', function (el) { el.value = '161'; });
+  await page.click('#client-metrics-save');
+  await page.waitForFunction(function () { return window.__trainerSaves.length === 3; });
+  assert.strictEqual((await page.evaluate(function () { return window.__trainerSaves[2].clientId; })), SAM);
+  await page.evaluate(function () {
+    var third = window.__trainerSaveWaiters[2];
+    if (third) third.resolve(third.row);
+    window.__trainerSaveHold = false;
+  });
+
+  // Old client's save fails late after the switch: the new client's Save still works.
+  await boot(ada, '#/account/client/' + ADA);
+  await page.waitForFunction(function () {
+    var btn = document.getElementById('client-metrics-save');
+    return btn && !btn.disabled;
+  });
+  await openFold('metrics');
+  await page.evaluate(function () { window.__trainerSaveHold = true; window.__trainerSaveWaiters = []; });
+  await page.$eval('#client-lb', function (el) { el.value = '150'; });
+  await page.click('#client-metrics-save');
+  await page.waitForFunction(function () { return window.__trainerSaveWaiters.length === 1; });
+  await page.evaluate(function (id) { location.hash = '#/account/client/' + id; }, SAM);
+  await page.waitForFunction(function (id) {
+    return location.hash === '#/account/client/' + id && document.getElementById('client-account');
+  }, {}, SAM);
+  await page.waitForFunction(function () {
+    var btn = document.getElementById('client-metrics-save');
+    return btn && !btn.disabled;
+  });
+  await page.evaluate(function () {
+    window.__trainerSaveWaiters[0].reject(new Error('Could not save client info.'));
+  });
+  await new Promise(function (r) { setTimeout(r, 150); });
+  await openFold('metrics');
+  await page.evaluate(function () { window.__trainerSaveHold = false; });
+  await page.$eval('#client-lb', function (el) { el.value = '160'; });
+  await page.click('#client-metrics-save');
+  await page.waitForFunction(function () { return window.__trainerSaves.length === 2; });
+  assert.strictEqual((await page.evaluate(function () { return window.__trainerSaves[1].clientId; })), SAM);
+  assert.strictEqual(await page.$('#client-info-err:not([hidden])'), null);
 
   assert.deepStrictEqual(errs, []);
   console.log('CLIENT ACCOUNT UI OK');

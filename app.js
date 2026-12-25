@@ -5940,6 +5940,9 @@
       clientInfoReady = false;
       clientBioRow = null;
       clientInfoLoadGen++;
+      // A save still in flight for the previous client no longer owns the lock.
+      clientInfoSaving = false;
+      clientInfoSaveGen++;
     }
     var who = personLabel(status) || 'Client';
     titleEl.textContent = who;
@@ -6646,10 +6649,48 @@
   function privateNoteHtml(id) {
     return '<p class="mute client-private-note"' + (id ? ' id="' + id + '"' : '') + '><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><rect x="5" y="11" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>Private to you and your trainer</span></p>';
   }
+  // Trainer Client view: the Height, Weight, and Goals controls stay disabled until
+  // the client's saved info has loaded, so an early Save cannot write blanks over it.
+  function trainerInfoWaiting() {
+    return clientAccountView && !clientInfoReady;
+  }
+  // Fill and unlock the trainer's Height, Weight, and Goals controls in place,
+  // without rebuilding the cards (keeps focus in Biometrics).
+  function unlockTrainerInfo() {
+    if (!clientAccountView || !clientInfoReady) return;
+    var row = clientInfoRow || {};
+    var bits = ftInFromCm(row.height_cm);
+    var fill = [
+      ['client-ft', bits.ft, !cardDirty.metrics],
+      ['client-in', bits.inches, !cardDirty.metrics],
+      ['client-lb', lbFromKg(row.weight_kg), !cardDirty.metrics],
+      ['client-other', row.goals_other || '', !cardDirty.goals]
+    ];
+    for (var i = 0; i < fill.length; i++) {
+      var el = document.getElementById(fill[i][0]);
+      if (!el) continue;
+      if (fill[i][2]) el.value = fill[i][1];
+      el.disabled = false;
+    }
+    var chosen = {};
+    (row.goals || []).forEach(function (goal) { chosen[goal] = 1; });
+    var boxes = document.querySelectorAll('#client-goals input[name="client-goal"]');
+    for (var b = 0; b < boxes.length; b++) {
+      if (!cardDirty.goals) boxes[b].checked = !!chosen[boxes[b].value];
+      boxes[b].disabled = false;
+    }
+    var saves = ['client-metrics-save', 'client-goals-save'];
+    for (var k = 0; k < saves.length; k++) {
+      var btn = document.getElementById(saves[k]);
+      // A save in flight keeps its own button disabled until it finishes.
+      if (btn && !clientInfoSaving) btn.disabled = false;
+    }
+  }
   function trainerMetricsFormHtml(row) {
     row = row || {};
     var bits = ftInFromCm(row.height_cm);
     var pounds = lbFromKg(row.weight_kg);
+    var wait = trainerInfoWaiting() ? ' disabled' : '';
     var birthdayText = window.WBSharing && WBSharing.birthdayDisplay ? WBSharing.birthdayDisplay(row.birthday) : '';
     var sexText = window.WBSharing && WBSharing.sexDisplay ? WBSharing.sexDisplay(row.sex) : '';
     var h = privateNoteHtml('client-info-private');
@@ -6658,11 +6699,11 @@
     h += '<span class="client-k">Sex</span>';
     h += '<div class="client-ro client-ro-sex" id="client-sex" data-value="' + esc(row.sex || '') + '">' + esc(sexText) + '</div>';
     h += '<span class="client-k">Height</span><div class="client-measures">';
-    h += '<input id="client-ft" inputmode="numeric" aria-label="Feet" value="' + esc(bits.ft) + '"><span>ft</span>';
-    h += '<input id="client-in" inputmode="numeric" aria-label="Inches" value="' + esc(bits.inches) + '"><span>in</span></div>';
+    h += '<input id="client-ft" inputmode="numeric" aria-label="Feet" value="' + esc(bits.ft) + '"' + wait + '><span>ft</span>';
+    h += '<input id="client-in" inputmode="numeric" aria-label="Inches" value="' + esc(bits.inches) + '"' + wait + '><span>in</span></div>';
     h += '<label for="client-lb">Weight</label><div class="client-measures">';
-    h += '<input id="client-lb" inputmode="decimal" value="' + esc(pounds) + '"><span>lb</span></div>';
-    h += '<button type="button" class="pri" id="client-metrics-save">Save</button>';
+    h += '<input id="client-lb" inputmode="decimal" value="' + esc(pounds) + '"' + wait + '><span>lb</span></div>';
+    h += '<button type="button" class="pri" id="client-metrics-save"' + wait + '>Save</button>';
     return h;
   }
   function metricsFormHtml(row, locked) {
@@ -6686,14 +6727,14 @@
   function goalsFormHtml(row, locked) {
     row = row || {};
     var chosen = {};
-    var dis = locked ? ' disabled' : '';
+    var dis = (locked || trainerInfoWaiting()) ? ' disabled' : '';
     (row.goals || []).forEach(function (goal) { chosen[goal] = 1; });
     var h = privateNoteHtml('client-goals-private');
     CLIENT_GOALS.forEach(function (goal) {
       h += '<label class="client-goal"><input type="checkbox" name="client-goal" value="' + esc(goal) + '"' + (chosen[goal] ? ' checked' : '') + dis + '> ' + esc(goal) + '</label>';
     });
     h += '<input id="client-other" maxlength="120" aria-label="Other goal" value="' + esc(row.goals_other || '') + '"' + dis + '>';
-    if (!locked) h += '<button type="button" class="pri" id="client-goals-save">Save</button>';
+    if (!locked) h += '<button type="button" class="pri" id="client-goals-save"' + dis + '>Save</button>';
     return h;
   }
   function clientCardsHtml() {
@@ -7111,7 +7152,7 @@
     if (!window.WBAuth || !WBAuth.trainerSaveClientInfo) return showClientInfoError('Could not save client info.', errId);
     var clientId = accountClientId();
     if (!clientId) return showClientInfoError('Could not save client info.', errId);
-    if (clientInfoSaving) return;
+    if (!clientInfoReady || clientInfoSaving) return;
     var payload = which === 'goals'
       ? { goals: fields.goals || [], goals_other: fields.goalsOther || null }
       : { height_cm: fields.heightCm == null ? null : fields.heightCm, weight_kg: fields.weightKg == null ? null : fields.weightKg };
@@ -7121,10 +7162,13 @@
     openFolds[which] = true;
     markClientInfoSaving(which, true);
     WBAuth.trainerSaveClientInfo(clientId, payload).then(function (row) {
+      // A finish from a client the trainer has since left must not touch the new client's lock.
+      if (saveGen !== clientInfoSaveGen || uid !== clientInfoUser) return;
       finishClientInfoWrite(saveGen, uid, savedInfoRow(row || {}, fields, which), which);
     }, function (err) {
+      if (saveGen !== clientInfoSaveGen || uid !== clientInfoUser) return;
       markClientInfoSaving(which, false);
-      if (saveGen !== clientInfoSaveGen || uid !== clientInfoUser || hashPage() !== 'account') return;
+      if (hashPage() !== 'account') return;
       showClientInfoError((err && err.message) || 'Could not save client info.', errId);
     });
   }
@@ -7141,6 +7185,8 @@
     var errId = which === 'goals' ? 'client-goals-err' : 'client-info-err';
     if (parsed.error) return showClientInfoError(parsed.error, errId);
     if (clientAccountView) {
+      // Never save before the stored values are loaded; the blank form would wipe them.
+      if (!clientInfoReady) return;
       if (which === 'metrics' && parsed.fields.heightCm == null && parsed.fields.weightKg == null
           && clientInfoRow && clientInfoRow.height_cm == null && clientInfoRow.weight_kg == null) return;
       if (which === 'goals' && cardFieldsBlank('goals', parsed.fields)
@@ -7196,6 +7242,13 @@
       if (hashPage() === 'account' && clientInfoBusy()) {
         if (infoFresh && info.ok && info.row) clientInfoRow = Object.assign({ userId: uid }, info.row);
         if (bioFresh && pair[1]) clientBioRow = pair[1];
+        // Trainer Client view: focus can only be in Biometrics while these controls are
+        // disabled, so record the loaded info and unlock them in place.
+        if (clientAccountView && infoFresh && info.ok && !clientInfoReady) {
+          if (!info.row) clientInfoRow = null;
+          clientInfoReady = true;
+          unlockTrainerInfo();
+        }
         return;
       }
       if (infoFresh && !info.ok) {
@@ -7793,6 +7846,8 @@
       clientInfoReady = false;
       clientBioRow = null;
       clientInfoLoadGen++;
+      clientInfoSaving = false;
+      clientInfoSaveGen++;
     }
     var note = takeInviteNotice();
     var returned = checkoutNotice('account', profile);
