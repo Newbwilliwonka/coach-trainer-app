@@ -725,6 +725,21 @@ function read(rel) {
   assert.strictEqual(followResult.ok, false);
   assert.deepStrictEqual(followFailures, [{ id: followUser, dirtyAt: newerAt }]);
 
+  const deniedDb = memory();
+  deniedDb.bag.approved[user] = false;
+  const deniedStart = await handlers.startOauth({ db: deniedDb, env: env, userId: user, origin: 'https://coachtrainerapp.com' });
+  assert.strictEqual(deniedStart.status, 403);
+  assert.strictEqual(JSON.parse(await deniedStart.text()).error, 'Choose a plan to continue.');
+  const brokenAccess = memory();
+  brokenAccess.approved = async function () { throw new Error('Could not connect Google Calendar.'); };
+  await assert.rejects(function () {
+    return handlers.startOauth({ db: brokenAccess, env: env, userId: user, origin: 'https://coachtrainerapp.com' });
+  }, /Could not connect Google Calendar/);
+  const gcalSrc = read('supabase/functions/_shared/gcal-handlers.mjs');
+  assert.ok(gcalSrc.indexOf('access_approved') === -1);
+  assert.ok(gcalSrc.indexOf('approval_removed') === -1);
+  assert.ok(gcalSrc.indexOf("fail(mode.error, 'Could not connect Google Calendar.')") !== -1);
+
   console.log('gcal ok');
 })().catch(function (err) {
   console.error(err);

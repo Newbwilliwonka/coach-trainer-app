@@ -48,12 +48,6 @@ const authed = withSupabase({ auth: 'user', cors: 'disabled' }, async (req, ctx)
         plan: planFromBody(body),
         endTrialNow: endTrialNowFromBody(body),
         db: {
-          approvalRemoved: async function () {
-            // public.approval_removed() is false until the approval switch is turned on.
-            const { data, error } = await admin.rpc('approval_removed')
-            if (error) return false
-            return data === true
-          },
           testCoupon: async function (id: string) {
             const { data, error } = await admin.rpc('billing_test_coupon', { p_profile: id })
             if (error) return null
@@ -62,7 +56,7 @@ const authed = withSupabase({ auth: 'user', cors: 'disabled' }, async (req, ctx)
           loadProfile: async function (id: string) {
             const { data, error } = await admin
               .from('profiles')
-              .select('id, access_approved, banned_at, beta_locked, plan_ended_at, stripe_customer_id, complimentary, billing_status, trial_ends_at, membership')
+              .select('id, banned_at, beta_locked, plan_ended_at, stripe_customer_id, complimentary, billing_status, trial_ends_at, membership')
               .eq('id', id)
               .maybeSingle()
             if (error) throw new BillingError('That plan could not be changed.', 500)

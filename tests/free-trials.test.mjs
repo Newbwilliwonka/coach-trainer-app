@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 
 import { normalizeTrialEmail, isTrialPlan, trialFromBody, endTrialNowFromBody } from '../supabase/functions/_shared/trial-utils.mjs'
 import { sendTrialEndingEmail, FROM, TRIAL_ENDING_SUBJECT, ACCOUNT_LINK } from '../supabase/functions/_shared/plan-end-email.mjs'
-import { waitingForApproval } from '../supabase/functions/_shared/billing-access.mjs'
+import { bannedAccount } from '../supabase/functions/_shared/billing-access.mjs'
 import { createCheckoutSession } from '../supabase/functions/_shared/billing-checkout.mjs'
 import { changeSubscription } from '../supabase/functions/_shared/billing-change.mjs'
 import { handleWebhook } from '../supabase/functions/_shared/billing-webhook.mjs'
@@ -253,8 +253,8 @@ test('PR #228 Round 3 banned_at protection is preserved in all 3 Edge Functions 
   assert.match(checkoutIdx, /banned_at/)
   assert.match(changeIdx, /banned_at/)
   assert.match(webhookIdx, /banned_at/)
-  assert.equal(waitingForApproval({ access_approved: true, banned_at: '2026-12-20T00:00:00Z' }, true), true)
-  assert.equal(waitingForApproval({ access_approved: true, banned_at: null }, true), false)
+  assert.equal(bannedAccount({ banned_at: '2026-12-20T00:00:00Z' }), true)
+  assert.equal(bannedAccount({ banned_at: null }), false)
 })
 
 // 2. Email normalization & body parsers

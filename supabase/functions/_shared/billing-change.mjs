@@ -3,7 +3,7 @@ import { betaLockValid, isPlan, lookupKey } from './billing-plans.mjs'
 import { priceOffer } from './billing-checkout.mjs'
 import { resolvePricePlan } from './billing-price.mjs'
 import { syncAppliedSubscription } from './billing-webhook.mjs'
-import { approvalRemoved, testCoupon, waitingForApproval } from './billing-access.mjs'
+import { bannedAccount, testCoupon } from './billing-access.mjs'
 import { isTrialPlan } from './trial-utils.mjs'
 
 // Stripe allows four properties in an expand path. Prefixing the payment
@@ -317,8 +317,8 @@ export async function changeSubscription(input) {
 
   const profile = await input.db.loadProfile(userId)
   if (!profile) throw new BillingError('That account was not found.', 404)
-  if (waitingForApproval(profile, await approvalRemoved(input.db))) {
-    throw new BillingError('Plan changes open after an admin approves the account.', 403)
+  if (bannedAccount(profile)) {
+    throw new BillingError('This account has been permanently banned.', 403)
   }
   if (profile.complimentary === true) {
     throw new BillingError('This account keeps its current plan. Checkout is not used.', 403)
