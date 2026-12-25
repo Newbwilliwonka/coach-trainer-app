@@ -561,10 +561,11 @@
     if (!list.length) return '<div class="empty" id="request-empty">No requests waiting.</div>';
     return list.map(function (row) {
       var person = personBits(row);
+      var clientId = row.clientId || row.client_id || '';
       var note = clean(row.note || '');
       var h = '<article class="card" data-request-card="' + esc(row.id) + '">';
-      h += '<div class="request-head">' + faceTapHtml(person.name, person.avatarPath, person.id);
-      h += '<div class="grow">' + profileTap(person.id, person.name, '<b>' + nameHtml(person) + '</b>', 'pp-name-hit') + profileTierHtml(person.role) + '</div></div>';
+      h += '<div class="request-head">' + faceTapHtml(person.name, person.avatarPath, clientId);
+      h += '<div class="grow">' + profileTap(clientId, person.name, '<b>' + nameHtml(person) + '</b>', 'pp-name-hit') + profileTierHtml(person.role) + '</div></div>';
       if (note) h += '<div class="mute request-note">' + esc(note) + '</div>';
       h += '<div class="req-actions">';
       h += '<button type="button" class="pri sm" data-request-approve="' + esc(row.id) + '">Approve</button>';

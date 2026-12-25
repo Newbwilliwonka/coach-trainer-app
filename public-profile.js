@@ -132,7 +132,7 @@
     if (person.system) return '';
     var name = publicName(person.name || person.display_name, person.plan || person.role);
     var role = roleOf(person.plan || person.role);
-    var linked = !person.temporary && role !== 'Trainer' && role !== 'Member';
+    var linked = !person.temporary && role !== 'Trainer' && role !== 'Master Trainer' && role !== 'Member';
     var path = person.avatarPath || person.avatar_path || '';
     var id = person.id || '';
     var h = '<button type="button" class="pp-bundle" id="with" data-public-profile="' + esc(id) + '" aria-label="' + esc(ariaFor(name)) + '">';

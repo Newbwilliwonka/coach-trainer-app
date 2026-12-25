@@ -81,10 +81,8 @@ begin
 
   city_val := nullif(btrim(coalesce(pin_city, '')), '');
   state_val := nullif(btrim(coalesce(pin_region, '')), '');
-  if city_val is null then
+  if city_val is null and state_val is null then
     city_val := nullif(btrim(coalesce(person.city, '')), '');
-  end if;
-  if state_val is null then
     state_val := nullif(btrim(coalesce(person.state, '')), '');
   end if;
 

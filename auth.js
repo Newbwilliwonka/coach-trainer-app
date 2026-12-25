@@ -1699,7 +1699,9 @@
         return pair;
       }).then(function (pair) {
         var postRes = pair[0];
-        if (postRes && postRes.error && /welcome_pinned_at|author_id|schema cache|could not find|PGRST204/i.test(String((postRes.error && (postRes.error.message || postRes.error.code)) || ''))) {
+        var replyRes = pair[1];
+        var err = (postRes && postRes.error) || (replyRes && replyRes.error);
+        if (err && /welcome_pinned_at|author_id|schema cache|could not find|PGRST204/i.test(String((err && (err.message || err.code)) || ''))) {
           return load(cols, replyCols);
         }
         return pair;

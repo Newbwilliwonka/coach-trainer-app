@@ -135,4 +135,12 @@ assert.ok(banned.indexOf('Banned Person') === -1);
 const feed = asUser(FAN, "select author_id from public.hub_feed where id = '" + POST + "';");
 assert.ok(feed.indexOf(MASTER) !== -1);
 
+assert.ok(sqlText.indexOf('if city_val is null and state_val is null then') !== -1);
+
+psql('wb_public_profile_test', "alter table private.trainer_locations drop constraint if exists trainer_locations_region;");
+psql('wb_public_profile_test', "update private.trainer_locations set region = '   ' where trainer_id = '" + MASTER + "';");
+const paired = asUser(FAN, "select public.public_profile('" + MASTER + "'::uuid);");
+assert.ok(paired.indexOf('Austin') !== -1);
+assert.ok(paired.indexOf('"state": null') !== -1 || paired.indexOf('"state":null') !== -1);
+
 console.log('PUBLIC PROFILE SQL OK');

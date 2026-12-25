@@ -86,6 +86,15 @@ assert.ok(linked.indexOf('LINKED') !== -1);
 
 assert.strictEqual(P.bundleHtml({ system: true, name: 'Coach Trainer App' }), '');
 
+const masterBundle = P.bundleHtml({
+  id: '66666666-6666-4666-8666-666666666666',
+  name: 'Marco Reyes',
+  plan: 'Master Trainer',
+  temporary: false
+});
+assert.ok(masterBundle.indexOf('MASTER TRAINER') !== -1);
+assert.ok(masterBundle.indexOf('LINKED') === -1);
+
 const hit = P.hitHtml('33333333-3333-4333-8333-333333333333', 'Sam Patel', '<span class="av">SP</span>');
 assert.ok(hit.indexOf('role="button"') !== -1);
 assert.ok(hit.indexOf('tabindex="0"') !== -1);
@@ -122,6 +131,16 @@ const inbox = H.requestCardsHtml([{
 assert.ok(inbox.indexOf('data-public-profile="55555555-5555-4555-8555-555555555555"') !== -1);
 assert.ok(inbox.indexOf('data-request-approve="r1"') !== -1);
 
+const inboxMissingClient = H.requestCardsHtml([{
+  id: '99999999-9999-4999-8999-999999999999',
+  name: 'Jordan Hale',
+  role: 'Free Client',
+  note: 'Hi'
+}]);
+assert.ok(inboxMissingClient.indexOf('data-public-profile="99999999-9999-4999-8999-999999999999"') === -1);
+assert.ok(inboxMissingClient.indexOf('data-public-profile=') === -1);
+assert.ok(inboxMissingClient.indexOf('data-request-approve="99999999-9999-4999-8999-999999999999"') !== -1);
+
 const mig = fs.readFileSync(path.join(__dirname, '..', 'supabase/migrations/20261225180000_public_profile.sql'), 'utf8');
 [
   'public.public_profile',
@@ -138,6 +157,9 @@ const mig = fs.readFileSync(path.join(__dirname, '..', 'supabase/migrations/2026
 ].forEach(function (bit) {
   assert.ok(mig.indexOf(bit) !== -1, bit);
 });
+assert.ok(mig.indexOf('if city_val is null and state_val is null then') !== -1);
+assert.ok(mig.indexOf('if city_val is null then') === -1);
+assert.ok(mig.indexOf('if state_val is null then') === -1);
 assert.ok(mig.indexOf('latitude') === -1);
 assert.ok(mig.indexOf('longitude') === -1);
 assert.ok(!/email|phone|birthday/i.test(mig.split('jsonb_build_object')[1] || ''));
@@ -146,5 +168,8 @@ const auth = fs.readFileSync(path.join(__dirname, '..', 'auth.js'), 'utf8');
 assert.ok(auth.indexOf('publicProfile: function') !== -1);
 assert.ok(auth.indexOf("rpc('public_profile'") !== -1);
 assert.ok(auth.indexOf('author_id') !== -1);
+const hubPostFn = auth.slice(auth.indexOf('hubPost: function'), auth.indexOf('hubSavePost: function'));
+assert.ok(hubPostFn.indexOf('(postRes && postRes.error) || (replyRes && replyRes.error)') !== -1);
+assert.ok(hubPostFn.indexOf('if (postRes && postRes.error && /welcome_pinned_at') === -1);
 
 console.log('PUBLIC PROFILE UNIT OK');
