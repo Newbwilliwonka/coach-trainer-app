@@ -172,4 +172,176 @@ const hubPostFn = auth.slice(auth.indexOf('hubPost: function'), auth.indexOf('hu
 assert.ok(hubPostFn.indexOf('(postRes && postRes.error) || (replyRes && replyRes.error)') !== -1);
 assert.ok(hubPostFn.indexOf('if (postRes && postRes.error && /welcome_pinned_at') === -1);
 
-console.log('PUBLIC PROFILE UNIT OK');
+// Leaving the page (hashchange) closes the card, cancels a still-loading
+// lookup, and never focuses a trigger that navigation already removed.
+const vm = require('vm');
+
+function makeProfileEnv(publicProfile) {
+  const winListeners = {};
+  const body = {
+    children: [],
+    appendChild: function (child) {
+      child.parentNode = this;
+      this.children.push(child);
+      return child;
+    }
+  };
+  function makeEl() {
+    return {
+      id: '',
+      className: '',
+      hidden: false,
+      innerHTML: '',
+      parentNode: null,
+      onclick: null,
+      addEventListener: function () {},
+      focus: function () {}
+    };
+  }
+  const closeBtn = { focus: function () {} };
+  const document = {
+    body: body,
+    activeElement: null,
+    createElement: function () { return makeEl(); },
+    getElementById: function (id) {
+      const scrim = body.children.filter(function (c) { return c.id === 'pp-scrim'; })[0];
+      if (!scrim) return null;
+      if (id === 'pp-scrim') return scrim;
+      if (id === 'pp-close' && String(scrim.innerHTML).indexOf('id="pp-close"') !== -1) return closeBtn;
+      return null;
+    },
+    addEventListener: function () {}
+  };
+  const win = {
+    document: document,
+    location: { hash: '#/messages' },
+    WBProfile: global.WBProfile,
+    WBAuth: { publicProfile: publicProfile },
+    addEventListener: function (type, fn) {
+      (winListeners[type] = winListeners[type] || []).push(fn);
+    }
+  };
+  win.window = win;
+  const moduleObj = { exports: {} };
+  const context = {
+    window: win,
+    document: document,
+    module: moduleObj,
+    exports: moduleObj.exports,
+    Promise: Promise,
+    console: console
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public-profile.js'), 'utf8'), context);
+  return {
+    api: moduleObj.exports,
+    win: win,
+    scrim: function () {
+      return body.children.filter(function (c) { return c.id === 'pp-scrim'; })[0] || null;
+    },
+    fireHash: function () {
+      (winListeners.hashchange || []).forEach(function (fn) { fn({ type: 'hashchange' }); });
+    },
+    hashListeners: function () { return (winListeners.hashchange || []).length; }
+  };
+}
+
+function tick() {
+  return new Promise(function (resolve) { setImmediate(resolve); });
+}
+
+(async function () {
+  const ID = '11111111-1111-4111-8111-111111111111';
+
+  // hashchange while the card is open closes #pp-scrim.
+  const openEnv = makeProfileEnv(function () {
+    return Promise.resolve({
+      id: ID, name: 'Kim Alvarez', role: 'Trainer', isLinkedClient: false
+    });
+  });
+  assert.strictEqual(openEnv.hashListeners(), 1);
+  await openEnv.api.open(ID, { isConnected: true, focus: function () {} });
+  await tick();
+  const openScrim = openEnv.scrim();
+  assert.ok(openScrim);
+  assert.strictEqual(openScrim.hidden, false);
+  assert.ok(openScrim.innerHTML.indexOf('Kim Alvarez') !== -1);
+  openEnv.fireHash();
+  assert.strictEqual(openScrim.hidden, true);
+  assert.strictEqual(openScrim.innerHTML, '');
+
+  // hashchange while the lookup is still loading cancels the late response,
+  // so it neither repaints the card nor opens the linked client view.
+  let releaseLinked = null;
+  const loadEnv = makeProfileEnv(function () {
+    return new Promise(function (resolve) { releaseLinked = resolve; });
+  });
+  const pending = loadEnv.api.open(ID, { isConnected: true, focus: function () {} });
+  await tick();
+  const loadScrim = loadEnv.scrim();
+  assert.ok(loadScrim);
+  assert.strictEqual(loadScrim.hidden, false);
+  assert.ok(loadScrim.innerHTML.indexOf('Loading') !== -1);
+  loadEnv.fireHash();
+  assert.strictEqual(loadScrim.hidden, true);
+  assert.strictEqual(loadScrim.innerHTML, '');
+  releaseLinked({ id: ID, name: 'Ada Lee', role: 'Enthusiast', isLinkedClient: true });
+  await pending;
+  await tick();
+  assert.strictEqual(loadScrim.hidden, true);
+  assert.strictEqual(loadScrim.innerHTML, '');
+  assert.strictEqual(loadEnv.win.location.hash, '#/messages');
+
+  let releasePlain = null;
+  const plainEnv = makeProfileEnv(function () {
+    return new Promise(function (resolve) { releasePlain = resolve; });
+  });
+  const plainPending = plainEnv.api.open(ID, { isConnected: true, focus: function () {} });
+  await tick();
+  plainEnv.fireHash();
+  releasePlain({ id: ID, name: 'Kim Alvarez', role: 'Trainer', isLinkedClient: false });
+  await plainPending;
+  await tick();
+  const plainScrim = plainEnv.scrim();
+  assert.strictEqual(plainScrim.hidden, true);
+  assert.strictEqual(plainScrim.innerHTML, '');
+
+  // A detached trigger (isConnected === false) is not focused and does not throw.
+  let focusCalls = 0;
+  const detached = {
+    isConnected: false,
+    focus: function () { focusCalls += 1; }
+  };
+  const detachEnv = makeProfileEnv(function () {
+    return Promise.resolve({
+      id: ID, name: 'Kim Alvarez', role: 'Trainer', isLinkedClient: false
+    });
+  });
+  await detachEnv.api.open(ID, detached);
+  await tick();
+  assert.strictEqual(detachEnv.scrim().hidden, false);
+  detachEnv.api.close();
+  assert.strictEqual(focusCalls, 0);
+  assert.strictEqual(detachEnv.scrim().hidden, true);
+
+  // A still-connected trigger keeps the existing focus restore.
+  let keptFocus = 0;
+  const attached = {
+    isConnected: true,
+    focus: function () { keptFocus += 1; }
+  };
+  const keepEnv = makeProfileEnv(function () {
+    return Promise.resolve({
+      id: ID, name: 'Kim Alvarez', role: 'Trainer', isLinkedClient: false
+    });
+  });
+  await keepEnv.api.open(ID, attached);
+  await tick();
+  keepEnv.api.close();
+  assert.strictEqual(keptFocus, 1);
+
+  console.log('PUBLIC PROFILE UNIT OK');
+})().catch(function (err) {
+  console.error(err);
+  process.exit(1);
+});
+

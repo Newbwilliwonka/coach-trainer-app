@@ -173,7 +173,7 @@
     }
     var trigger = lastTrigger;
     lastTrigger = null;
-    if (trigger && typeof trigger.focus === 'function') {
+    if (trigger && trigger.isConnected !== false && typeof trigger.focus === 'function') {
       try { trigger.focus(); } catch (e) {}
     }
   }
@@ -257,6 +257,7 @@
       if (!hit) return;
       handleEvent(e);
     });
+    root.addEventListener('hashchange', function () { close(); });
   }
   bindDoc();
 
