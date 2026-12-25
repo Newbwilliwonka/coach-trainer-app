@@ -1,0 +1,213 @@
+// Batch 10 r5 backgrounds and approved surfaces. No live database.
+// node tests/batch10-ui.test.js [url]
+const assert = require('assert');
+const pp = require('puppeteer-core');
+const M = require('../model.js');
+
+const URL = process.argv[2] || 'http://127.0.0.1:8787/';
+
+function workout() {
+  const w = M.newWorkout('Upper Body Strength');
+  const mk = function (o) { return M.normalizeExercise(M.newExercise(o)); };
+  w.items = [
+    mk({ name: 'Dumbbell bench press', sets: 3, weight: { unit: 'lb', value: 40 }, mode: 'reps', modeConfig: { repsType: 'number', count: 8, restSec: 90 } }),
+    mk({ name: 'One-arm dumbbell row', sets: 3, weight: { unit: 'lb', value: 45 }, mode: 'reps', modeConfig: { repsType: 'number', count: 10, restSec: 60 } })
+  ];
+  return w;
+}
+
+(async () => {
+  const browser = await pp.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', function (err) { errors.push(String(err)); });
+  await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+  await require('./allow.js').stubAuth(page, {
+    session: { user: { id: 'allow-test', email: 'kinisiathletics@gmail.com' } },
+    profile: { id: 'allow-test', email: 'kinisiathletics@gmail.com', membership: 'master_trainer', intended_plan: 'master_trainer', display_name: 'Coach Lee' }
+  });
+
+  const w = workout();
+  const data = M.emptyData();
+  data.workouts.push(w);
+  await page.goto(URL);
+  await page.evaluate(function (key, raw) { localStorage.setItem(key, raw); }, M.STORAGE_KEY, JSON.stringify(data));
+  await page.reload();
+
+  async function r5State() {
+    return page.evaluate(function () {
+      var tiles = document.querySelectorAll('#r5-bg .r5-tile');
+      var last = tiles[tiles.length - 1];
+      var host = document.getElementById('r5-bg');
+      return {
+        r5: document.body.classList.contains('r5-page') && !!host,
+        exercise: document.body.classList.contains('r5-exercise'),
+        drill: document.body.classList.contains('r5-drillsetup'),
+        play: document.body.classList.contains('r5-play'),
+        tiles: tiles.length,
+        covers: !!(host && last && (last.offsetTop + last.offsetHeight) >= Math.max(document.body.scrollHeight, document.documentElement.clientHeight) - 2)
+      };
+    });
+  }
+
+  await page.goto(URL + '#/w/' + w.id + '/ex/new');
+  await page.waitForSelector('.ex-form');
+  let r5 = await r5State();
+  assert.strictEqual(r5.r5, true);
+  assert.strictEqual(r5.exercise, true);
+  assert.ok(r5.tiles >= 1);
+  assert.strictEqual(r5.covers, true);
+  await page.waitForSelector('#lib-q');
+  const lib = await page.evaluate(function () {
+    var thumb = document.querySelector('.lib-thumb');
+    var hit = document.querySelector('.lib-hit');
+    var equip = document.querySelector('label[for=lib-equip]');
+    var target = document.querySelector('label[for=lib-target]');
+    var name = document.querySelector('[data-b=name]');
+    return {
+      thumbBg: thumb ? getComputedStyle(thumb).backgroundColor : '',
+      thumbRadius: thumb ? getComputedStyle(thumb).borderRadius : '',
+      hitBg: hit ? getComputedStyle(hit).backgroundColor : '',
+      hitRadius: hit ? getComputedStyle(hit).borderRadius : '',
+      equip: equip ? equip.textContent : '',
+      target: target ? target.textContent : '',
+      body: !!document.getElementById('lib-body'),
+      nameBg: name ? getComputedStyle(name).backgroundColor : '',
+      nameRadius: name ? getComputedStyle(name).borderRadius : ''
+    };
+  });
+  if (lib.thumbBg) {
+    assert.strictEqual(lib.thumbBg, 'rgba(243, 244, 246, 0.3)');
+    assert.strictEqual(lib.thumbRadius, '4px');
+  }
+  if (lib.hitBg) {
+    assert.ok(lib.hitBg === 'rgba(0, 0, 0, 0)' || lib.hitBg === 'transparent');
+    assert.strictEqual(lib.hitRadius, '0px');
+  }
+  assert.strictEqual(lib.equip, 'Equipment used');
+  assert.strictEqual(lib.target, 'Target muscle');
+  assert.strictEqual(lib.body, false);
+  assert.strictEqual(lib.nameBg, 'rgb(255, 255, 255)');
+  assert.strictEqual(lib.nameRadius, '4px');
+
+  await page.click('[data-seg=source][data-v=custom]');
+  await page.waitForSelector('[data-b=notes]');
+  const manual = await page.evaluate(function () {
+    var name = document.querySelector('[data-b=name]');
+    var notes = document.querySelector('[data-b=notes]');
+    return {
+      nameBg: name ? getComputedStyle(name).backgroundColor : '',
+      nameRadius: name ? getComputedStyle(name).borderRadius : '',
+      notesBg: notes ? getComputedStyle(notes).backgroundColor : '',
+      notesRadius: notes ? getComputedStyle(notes).borderRadius : '',
+      save: (document.querySelector('[data-a=save]') || {}).textContent || '',
+      cancel: (document.querySelector('[data-a=cancel]') || {}).textContent || '',
+      image: document.body.innerText
+    };
+  });
+  assert.strictEqual(manual.nameBg, 'rgb(255, 255, 255)');
+  assert.strictEqual(manual.nameRadius, '4px');
+  assert.strictEqual(manual.notesBg, 'rgb(255, 255, 255)');
+  assert.strictEqual(manual.notesRadius, '4px');
+  assert.strictEqual(manual.save.indexOf('Save exercise') !== -1, true);
+  assert.strictEqual(manual.cancel, 'Cancel');
+  assert.ok(manual.image.indexOf('Optional image') !== -1);
+  assert.ok(manual.image.indexOf('Optional photo') === -1);
+
+  await page.goto(URL + '#/w/' + w.id + '/ex/' + w.items[0].id);
+  await page.waitForSelector('.ex-form');
+  r5 = await r5State();
+  assert.strictEqual(r5.exercise, true);
+  assert.strictEqual(await page.$eval('[data-a=save]', function (el) { return el.textContent; }), 'Save exercise');
+
+  await page.goto(URL + '#/drills/new');
+  await page.waitForSelector('#drill-setup.ex-form, #level-note');
+  r5 = await r5State();
+  assert.strictEqual(r5.r5, true);
+  assert.strictEqual(r5.drill, true);
+  const drill = await page.evaluate(function () {
+    var bar = document.querySelector('#drill-setup .drill-savebar');
+    var canvas = document.querySelector('.drill-canvas-wrap');
+    var name = document.getElementById('drill-name');
+    var setup = document.getElementById('drill-setup');
+    return {
+      barBg: bar ? getComputedStyle(bar).backgroundColor : '',
+      barShadow: bar ? getComputedStyle(bar).boxShadow : '',
+      canvasRadius: canvas ? getComputedStyle(canvas).borderRadius : '',
+      nameBg: name ? getComputedStyle(name).backgroundColor : '',
+      setupPad: setup ? getComputedStyle(setup).paddingBottom : '',
+      fit: !!document.getElementById('drill-fit'),
+      save: bar ? bar.innerText : ''
+    };
+  });
+  assert.strictEqual(drill.barBg, 'rgba(243, 244, 246, 0.3)');
+  assert.strictEqual(drill.barShadow, 'none');
+  assert.strictEqual(drill.canvasRadius, '4px');
+  assert.strictEqual(drill.nameBg, 'rgb(255, 255, 255)');
+  assert.ok(parseFloat(drill.setupPad) >= 96);
+  assert.strictEqual(drill.fit, true);
+  assert.ok(drill.save.indexOf('Save') !== -1);
+
+  await page.goto(URL + '#/play/' + w.id);
+  await page.waitForSelector('.pl-screen');
+  r5 = await r5State();
+  assert.strictEqual(r5.r5, true);
+  assert.strictEqual(r5.play, true);
+  assert.ok(r5.tiles >= 1);
+  const play = await page.evaluate(function () {
+    var screen = document.querySelector('.pl-screen');
+    var still = document.querySelector('.pl-stillbox');
+    var track = document.querySelector('.pl-track');
+    var step = document.querySelector('.pl-track .pl-step');
+    var notes = document.querySelector('.pl-notes-btn');
+    var end = document.querySelector('.pl-endw');
+    var after = getComputedStyle(document.body, '::after');
+    return {
+      playing: document.body.classList.contains('playing'),
+      screenBg: getComputedStyle(screen).backgroundColor,
+      screenRadius: getComputedStyle(screen).borderRadius,
+      stillBg: still ? getComputedStyle(still).backgroundColor : '',
+      stillRadius: still ? getComputedStyle(still).borderRadius : '',
+      trackBg: getComputedStyle(track).backgroundColor,
+      trackRadius: getComputedStyle(track).borderRadius,
+      stepBg: step ? getComputedStyle(step).backgroundColor : '',
+      notesRadius: notes ? getComputedStyle(notes).borderRadius : '',
+      endRadius: end ? getComputedStyle(end).borderRadius : '',
+      endW: end ? getComputedStyle(end).width : '',
+      afterContent: after.content,
+      afterH: after.height
+    };
+  });
+  assert.strictEqual(play.playing, true);
+  assert.strictEqual(play.screenBg, 'rgb(255, 255, 255)');
+  assert.strictEqual(play.screenRadius, '16px');
+  assert.strictEqual(play.stillBg, 'rgb(229, 231, 235)');
+  assert.strictEqual(play.stillRadius, '12px');
+  assert.strictEqual(play.trackBg, 'rgba(243, 244, 246, 0.3)');
+  assert.strictEqual(play.trackRadius, '4px');
+  assert.strictEqual(play.stepBg, 'rgb(255, 255, 255)');
+  assert.strictEqual(play.notesRadius, '4px');
+  assert.strictEqual(play.endRadius, '4px');
+  assert.strictEqual(play.endW, '117px');
+  assert.ok(play.afterContent === 'none' || play.afterH === '0px');
+
+  await page.goto(URL + '#/view/' + w.id);
+  await page.waitForSelector('.pl-screen');
+  r5 = await r5State();
+  assert.strictEqual(r5.play, true);
+  const preview = await page.evaluate(function () {
+    return {
+      chip: (document.getElementById('pv-not-tracked') || {}).textContent || document.body.innerText,
+      track: (document.querySelector('.pl-untracked, .pl-th') || {}).textContent || ''
+    };
+  });
+  assert.ok(String(preview.chip).indexOf('Preview, not tracked') !== -1);
+  assert.ok((await page.evaluate(function () { return document.body.innerText; })).indexOf('Not tracked') !== -1);
+
+  assert.deepStrictEqual(errors, []);
+  await browser.close();
+  console.log('BATCH 10 UI OK');
+})().catch(function (err) {
+  console.error(err);
+  process.exit(1);
+});

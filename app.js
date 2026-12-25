@@ -3781,12 +3781,25 @@
     if (page === 'w' && parts[1] && parts[2] === 'edit') return 'builder';
     return '';
   }
+  function r5Batch10Kind() {
+    var page = hashPage();
+    var parts = hashBody().split('/');
+    var bare = document.documentElement.classList.contains('wb-bare') || accessWaitOn;
+    if (bare) return '';
+    if (page === 'play' || page === 'view') return 'play';
+    var playing = document.body.classList.contains('playing');
+    if (playing) return '';
+    if (page === 'w' && parts[1] && parts[2] === 'ex' && !!document.querySelector('main#app .ex-form')) return 'exercise';
+    if (page === 'drills' && (parts[1] === 'new' || parts[2] === 'setup') && !!document.querySelector('#drill-setup.ex-form')) return 'drill';
+    return '';
+  }
   function r5PageOn() {
     var page = hashPage();
     if (page === 'tracking' || page === 'history') return true;
     if (trialPickerShowing()) return true;
     if (r5Batch2Kind() || r5Batch4Kind() || r5Batch6Kind()) return true;
     if (r5Batch5Kind() || r5Batch7Kind() || r5Batch8Kind() || r5Batch9Kind()) return true;
+    if (r5Batch10Kind()) return true;
     if (page !== 'hub') return false;
     var playing = document.body.classList.contains('playing');
     var bare = document.documentElement.classList.contains('wb-bare') || accessWaitOn;
@@ -3916,6 +3929,10 @@
     var batch9 = r5Batch9Kind();
     document.body.classList.toggle('r5-account', batch9 === 'account');
     document.body.classList.toggle('r5-workouts', batch9 === 'workouts');
+    var batch10 = r5Batch10Kind();
+    document.body.classList.toggle('r5-exercise', batch10 === 'exercise');
+    document.body.classList.toggle('r5-drillsetup', batch10 === 'drill');
+    document.body.classList.toggle('r5-play', batch10 === 'play');
     paintR5Background(r5PageOn());
   }
   function paintTrialBackground(on) {
@@ -8986,6 +9003,7 @@
     // Calendar View: WBPreview.openView mounts the real player with track off.
     // Leaving it, including Back, returns to the workout list.
     if (!window.WBPreview || !viewed || !WBPreview.openView(app, viewed, function () { goWorkouts(); })) return goWorkouts();
+    syncChrome();
   }
   function showBuilder() {
     ensureShare();
@@ -9012,13 +9030,15 @@
         return go('#/w/' + current.id);
       }
       titleEl.textContent = current.name; backBtn.hidden = false;
-      return WBPlayer.mount(app, current, data, persist, function () { go('#/w/' + current.id); }, {
+      WBPlayer.mount(app, current, data, persist, function () { go('#/w/' + current.id); }, {
         reschedule: {
           role: function () { return window.WBPrograms ? WBPrograms.roleOf(cachedProfile) : 'none'; },
           entries: function () { return data.programs || []; },
           go: go
         }
       });
+      syncChrome();
+      return;
     }
     if (p[0] === 'w' && current) {
       if (p[2] === 'ex') {

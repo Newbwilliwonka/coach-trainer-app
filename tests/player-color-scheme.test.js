@@ -1,6 +1,5 @@
 // The player stays on its light design in every color scheme.
-// The page behind it is the approved photo plate (wash on top, flipped top
-// half at the bottom, fading on a short page). No prefers-color-scheme
+// #/play uses the seamless r5 mirror. No prefers-color-scheme
 // override may restyle the player.
 // node tests/player-color-scheme.test.js [url] [screenshotDir]
 const assert = require('assert');
@@ -86,20 +85,32 @@ function plateOf() {
   var htmlBg = getComputedStyle(document.documentElement).backgroundColor;
   var bodyBg = getComputedStyle(document.body).backgroundColor;
   var name = document.querySelector('.pl-name, .cd-head b');
+  var tile = document.querySelector('#r5-bg .r5-tile');
+  var screen = document.querySelector('.pl-screen');
+  var still = document.querySelector('.pl-stillbox');
+  var track = document.querySelector('.pl-track');
+  var step = document.querySelector('.pl-track .pl-step');
   return {
     app: document.documentElement.classList.contains('wb-app'),
     playing: document.body.classList.contains('playing'),
+    r5: document.body.classList.contains('r5-page') && document.body.classList.contains('r5-play') && !!document.getElementById('r5-bg'),
+    tiles: document.querySelectorAll('#r5-bg .r5-tile').length,
+    tileImg: tile ? getComputedStyle(tile).backgroundImage : '',
     htmlBg: htmlBg,
     bodyBg: bodyBg,
     beforeImg: before.backgroundImage,
-    beforeColor: before.backgroundColor,
-    beforePos: before.position,
-    beforeMask: before.maskImage || before.webkitMaskImage,
+    beforeContent: before.content,
+    afterContent: after.content,
     afterH: after.height,
-    afterTransform: after.transform,
-    afterMask: after.maskImage || after.webkitMaskImage,
-    afterFilter: after.filter,
-    name: name ? getComputedStyle(name).color : ''
+    name: name ? getComputedStyle(name).color : '',
+    screenBg: screen ? getComputedStyle(screen).backgroundColor : '',
+    screenRadius: screen ? getComputedStyle(screen).borderRadius : '',
+    stillBg: still ? getComputedStyle(still).backgroundColor : '',
+    stillRadius: still ? getComputedStyle(still).borderRadius : '',
+    trackBg: track ? getComputedStyle(track).backgroundColor : '',
+    trackRadius: track ? getComputedStyle(track).borderRadius : '',
+    stepBg: step ? getComputedStyle(step).backgroundColor : '',
+    stepRadius: step ? getComputedStyle(step).borderRadius : ''
   };
 }
 
@@ -137,18 +148,22 @@ function plateOf() {
   function assertPlate(info, scheme) {
     assert.strictEqual(info.app, true, scheme);
     assert.strictEqual(info.playing, true, scheme);
+    assert.strictEqual(info.r5, true, scheme + ' r5 mirror');
+    assert.ok(info.tiles >= 1, scheme + ' r5 tiles ' + info.tiles);
+    assert.ok(info.tileImg.indexOf('app-bg-phone') !== -1, scheme + ' ' + info.tileImg);
     assert.strictEqual(info.htmlBg, 'rgb(197, 212, 230)', scheme + ' page field ' + info.htmlBg);
     assert.strictEqual(info.bodyBg, 'rgba(0, 0, 0, 0)', scheme + ' body ' + info.bodyBg);
-    assert.ok(info.beforeImg.indexOf('app-bg-phone') !== -1, scheme + ' ' + info.beforeImg);
-    assert.ok(info.beforeImg.indexOf('linear-gradient') !== -1, scheme);
-    assert.strictEqual(info.beforeColor, 'rgb(197, 212, 230)', scheme);
-    assert.strictEqual(info.beforePos, 'absolute', scheme);
-    assert.ok(info.beforeMask && info.beforeMask !== 'none', scheme + ' top fade missing');
-    assert.strictEqual(info.afterH, '560px', scheme + ' flipped half ' + info.afterH);
-    assert.ok(/matrix\(1,\s*0,\s*0,\s*-1,/.test(info.afterTransform), scheme + ' ' + info.afterTransform);
-    assert.ok(info.afterMask && info.afterMask !== 'none', scheme + ' bottom fade missing');
-    assert.strictEqual(info.afterFilter, 'none', scheme);
+    assert.ok(!info.beforeImg || info.beforeImg === 'none' || info.beforeImg.indexOf('app-bg-phone') === -1, scheme + ' old plate still painted');
+    assert.ok(info.afterContent === 'none' || info.afterH === '0px', scheme + ' old flipped plate still painted');
     assert.strictEqual(info.name, 'rgb(17, 24, 39)', scheme + ' title ' + info.name);
+    assert.strictEqual(info.screenBg, 'rgb(255, 255, 255)', scheme + ' media window');
+    assert.strictEqual(info.screenRadius, '16px', scheme + ' media corners');
+    assert.strictEqual(info.stillBg, 'rgb(229, 231, 235)', scheme + ' carousel fill');
+    assert.strictEqual(info.stillRadius, '12px', scheme + ' carousel corners');
+    assert.strictEqual(info.trackBg, 'rgba(243, 244, 246, 0.3)', scheme + ' tracking box ' + info.trackBg);
+    assert.strictEqual(info.trackRadius, '4px', scheme + ' tracking corners');
+    assert.strictEqual(info.stepBg, 'rgb(255, 255, 255)', scheme + ' stepper');
+    assert.strictEqual(info.stepRadius, '4px', scheme + ' stepper corners');
   }
 
   await openPlayer('dark');
@@ -198,10 +213,11 @@ function plateOf() {
   await openPlayer('light');
   const light = await page.evaluate(plateOf);
   assertPlate(light, 'light');
-  assert.strictEqual(light.beforeImg, dark.beforeImg);
-  assert.strictEqual(light.afterH, dark.afterH);
-  assert.strictEqual(light.afterTransform, dark.afterTransform);
+  assert.strictEqual(light.tileImg, dark.tileImg);
+  assert.strictEqual(light.tiles, dark.tiles);
   assert.strictEqual(light.htmlBg, dark.htmlBg);
+  assert.strictEqual(light.screenRadius, dark.screenRadius);
+  assert.strictEqual(light.stillRadius, dark.stillRadius);
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'player-light-strength.png'), fullPage: true });
 
   assert.deepStrictEqual(errors, []);
