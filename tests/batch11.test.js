@@ -39,4 +39,9 @@ assert.ok(/body\.circuit-on \.circuit-toprow \.circuit-pill\{[^}]*border-radius:
 assert.ok(cssSrc.indexOf('body.r5-circuitsetup .circuit-toprow') === -1, 'Batch 11 does not restyle the setup top bar');
 assert.ok(cssSrc.indexOf('body.r5-circuitlive .circuit-toprow') === -1, 'Batch 11 does not restyle the live top bar');
 
+assert.ok(/body\.r5-calendar button\.pv-cell\.today:not\(\.pv-over\)\{box-shadow:0 0 0 2px var\(--pri\)\}/.test(cssSrc), 'Today ring does not override the green drop highlight');
+assert.ok(/button\.pv-cell\.today\.pv-over\{box-shadow:0 0 0 2px #0b5c3e\}/.test(cssSrc), 'Today drop target stays green');
+assert.ok(/body\.r5-circuitlive\.circuit-on\.circuit-run \.circuit-top::before\{[\s\S]*content:""[\s\S]*background-image:[\s\S]*app-bg-phone/.test(cssSrc), 'Live clock bar keeps a photo backdrop so scrolled stations cannot show through');
+assert.ok(!/body\.r5-circuitlive\.circuit-on\.circuit-run \.circuit-top::before\{[\s\S]*content:none/.test(cssSrc), 'Live clock bar backdrop is not removed');
+
 console.log('BATCH 11 SOURCE OK');

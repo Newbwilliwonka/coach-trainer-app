@@ -194,6 +194,20 @@ async function r5State(page) {
   if (month.out) assert.strictEqual(month.out, '0.4');
   if (month.today) assert.ok(month.today.indexOf('37, 99, 235') !== -1 || month.today.indexOf('rgb(37, 99, 235)') !== -1);
   assert.strictEqual(month.hint, 'Drag a workout or tap a day to schedule.');
+  const todayDrop = await trainer.evaluate(function () {
+    var today = document.querySelector('button.pv-cell.today');
+    if (!today) return null;
+    var before = getComputedStyle(today).boxShadow;
+    today.classList.add('pv-over');
+    var over = getComputedStyle(today).boxShadow;
+    today.classList.remove('pv-over');
+    var after = getComputedStyle(today).boxShadow;
+    return { before: before, over: over, after: after };
+  });
+  assert.ok(todayDrop, 'Month view has a today cell');
+  assert.ok(todayDrop.before.indexOf('37, 99, 235') !== -1, 'today ring stays blue when not a drop target: ' + todayDrop.before);
+  assert.ok(todayDrop.over.indexOf('11, 92, 62') !== -1, 'dragging over today shows the green drop highlight: ' + todayDrop.over);
+  assert.ok(todayDrop.after.indexOf('37, 99, 235') !== -1, 'today ring returns to blue after the drop highlight: ' + todayDrop.after);
 
   await trainer.reload();
   await trainer.waitForSelector('#pv-cal');
@@ -398,6 +412,22 @@ async function r5State(page) {
   assert.strictEqual(run.start, true);
   assert.strictEqual(run.pillRadius, '999px');
   assert.strictEqual(run.editPen, false);
+  const clockBar = await master.evaluate(function () {
+    var top = document.querySelector('.circuit-top');
+    var before = getComputedStyle(top, '::before');
+    return {
+      content: before.content,
+      height: parseFloat(before.height) || 0,
+      bg: before.backgroundImage,
+      position: getComputedStyle(top).position,
+      overflow: getComputedStyle(top).overflow
+    };
+  });
+  assert.strictEqual(clockBar.position, 'sticky');
+  assert.strictEqual(clockBar.overflow, 'hidden');
+  assert.notStrictEqual(clockBar.content, 'none', 'sticky Work / Move / Round bar keeps its scroll backdrop');
+  assert.ok(clockBar.height > 100, 'scroll backdrop is tall enough to cover the sticky bar: ' + clockBar.height);
+  assert.ok(clockBar.bg.indexOf('app-bg-phone') !== -1, 'scroll backdrop uses the r5 photo: ' + clockBar.bg);
 
   await master.goto(URL + '#/circuits/' + CIRCUIT_ID + '/view');
   await master.waitForSelector('#circuit-live');
