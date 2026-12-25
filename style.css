@@ -2322,8 +2322,7 @@ button.hub-card .hub-reply-meta .mute{margin-left:0;font-size:12px;font-weight:4
    Forgot password, Set a new password, Waiting for access, and the
    Profile name-required sheet.
    Seamless r5 mirror tiles, 4px controls, and the approved page surfaces.
-   Scoped so Landing, Trial, Account, Workouts, Calendar, and other
-   Circuits views stay put. */
+   Scoped so Landing, Trial, and pages outside each batch stay put. */
 html.wb-app:has(body.r5-page){background:#c5d4e6;min-height:100dvh}
 html.wb-app body.r5-page{position:relative;background:transparent;min-height:100dvh}
 html.wb-app body.r5-page::before{background:transparent;background-image:none}
@@ -3191,5 +3190,89 @@ body.r5-play .pl-list,
 body.r5-play .pl-li,
 body.r5-play .pl-agenda{
   background:transparent;border-radius:0;box-shadow:none
+}
+
+/* Background Sweep Batch 11: Calendar, Set up circuit, and Live circuit
+   class / Preview. Seamless r5 tiles reuse the shared mirror. Work / Move /
+   Rounds and Work / Move / Round stay on the approved 999px pills. */
+html.wb-app body.r5-page.pv-on:not(.playing)::before,
+html.wb-app body.r5-page.pv-on:not(.playing)::after,
+html.wb-app body.r5-page.circuit-on.circuit-edit::before,
+html.wb-app body.r5-page.circuit-on.circuit-edit::after,
+html.wb-app body.r5-page.circuit-on.circuit-run::before,
+html.wb-app body.r5-page.circuit-on.circuit-run::after{
+  content:none;background:none;background-image:none;
+  -webkit-mask-image:none;mask-image:none;height:0;transform:none
+}
+body.r5-calendar main,
+body.r5-circuitsetup.circuit-on main,
+body.r5-circuitlive.circuit-on main{
+  background:transparent
+}
+
+body.r5-calendar #pv-role-note,
+body.r5-calendar #pv-schedule-hint{
+  background:rgba(243,244,246,0.30);
+  border:1px solid rgba(15,23,42,0.12);
+  box-shadow:0 1px 0 rgba(255,255,255,0.45) inset;
+  border-radius:4px;
+  padding:12px 14px;
+  font-size:15px;
+  color:#111827
+}
+body.r5-calendar #pv-schedule-hint{margin:20px 0 0;line-height:1.4}
+body.r5-calendar #pv-role-note p{margin:0;font-size:15px;color:#111827}
+body.r5-calendar .client-pill{
+  background:#ffffff;border-radius:4px
+}
+body.r5-calendar .pv-day{
+  background:#ffffff;border:0;border-radius:4px
+}
+body.r5-calendar button.pv-cell{
+  background:#ffffff;border:1px solid #e5e7eb;border-radius:4px
+}
+body.r5-calendar button.pv-cell.is-out{opacity:.4}
+body.r5-calendar button.pv-cell.today:not(.pv-over){box-shadow:0 0 0 2px var(--pri)}
+body.r5-calendar .pv-day .pv-session,
+body.r5-calendar .pv-day .card.pv-session{
+  background:#ffffff;border-radius:4px;
+  box-shadow:0 1px 2px rgba(0,0,0,.06)
+}
+body.r5-calendar .pv-pick-card,
+body.r5-calendar .pv-rail .pv-pick-card{
+  background:#ffffff;border-radius:4px;
+  box-shadow:0 1px 2px rgba(0,0,0,.06)
+}
+
+body.r5-circuitsetup .wb-tile,
+body.r5-circuitlive .wb-tile{
+  background:#ffffff;border-radius:4px
+}
+body.r5-circuitlive .circuit-clients,
+body.r5-circuitlive .circuit-bench{
+  background:#ffffff;border-radius:4px
+}
+body.r5-circuitlive.circuit-on.circuit-run .circuit-top::before{
+  content:"";position:absolute;left:0;right:0;top:-52px;height:var(--r5-h, 936px);
+  z-index:0;pointer-events:none;
+  background-color:#c5d4e6;
+  background-image:
+    linear-gradient(180deg,rgba(197,212,230,.25) 0%,rgba(197,212,230,.12) 48%,#c5d4e6 100%),
+    image-set(url("assets/bg/app-bg-phone.webp") type("image/webp"),url("assets/bg/app-bg-phone.jpg") type("image/jpeg"));
+  background-repeat:no-repeat;
+  background-size:100% calc(1120 / 936 * 100%),135% auto;
+  background-position:center top,center top;
+  -webkit-mask-image:none;mask-image:none;transform:none
+}
+body.r5-circuitlive.circuit-run .wb-tile .circuit-num,
+body.r5-circuitlive.circuit-run .circuit-run-list .circuit-num{
+  display:none
+}
+html.wb-app body.r5-page.r5-circuitsetup,
+html.wb-app body.r5-page.r5-circuitlive{
+  background:transparent
+}
+body.r5-circuitlive .circuit-tag{
+  display:none
 }
 

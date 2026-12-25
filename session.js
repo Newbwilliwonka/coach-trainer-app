@@ -539,6 +539,7 @@
       stopArrows();
       paintFaces(ctx.app);
       warmFaces().then(function () { if (ctx && mode === 'summary') paintFaces(ctx.app); });
+      if (typeof ctx.onRendered === 'function') ctx.onRendered();
       return;
     }
     var h = '<div class="circuit-live" id="circuit-live"' + (tracking ? '' : ' data-track="0"') + '>';
@@ -563,6 +564,7 @@
     if (plusKey) requestAnimationFrame(placePlus);
     paintFaces(ctx.app);
     warmFaces().then(function () { if (ctx && ctx.app) paintFaces(ctx.app); });
+    if (typeof ctx.onRendered === 'function') ctx.onRendered();
   }
   function boardPoint(el, board) {
     var rect = el.getBoundingClientRect();
@@ -1244,6 +1246,7 @@
     ctx.backBtn.hidden = false;
     ctx.app.innerHTML = '<div class="errs">' + esc(message) + '</div><button type="button" id="circuit-back-miss">Back</button>';
     ctx.app.onclick = function () { if (ctx) ctx.go(fromCalendar() ? '#/programs' : '#/circuits'); };
+    if (typeof ctx.onRendered === 'function') ctx.onRendered();
   }
   function queryValue(name) {
     var q = '';

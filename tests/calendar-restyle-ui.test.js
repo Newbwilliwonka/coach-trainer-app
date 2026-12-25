@@ -91,7 +91,7 @@ function hintState() {
   await openCalendar(trainer, data);
   await trainer.waitForSelector('#pv-client');
   const trainerWeek = await trainer.evaluate(hintState);
-  assert.strictEqual(trainerWeek.text, 'Drag a workout to the calendar or tap a day to schedule.');
+  assert.strictEqual(trainerWeek.text, 'Drag a workout or tap a day to schedule.');
   assert.strictEqual(trainerWeek.inCal, true);
   assert.strictEqual(trainerWeek.lastInCal, true);
   assert.strictEqual(trainerWeek.afterDays, true);
@@ -106,7 +106,7 @@ function hintState() {
   await trainer.click('[data-cal=month]');
   await trainer.waitForSelector('.pv-month');
   const trainerMonth = await trainer.evaluate(hintState);
-  assert.strictEqual(trainerMonth.text, 'Drag a workout to the calendar or tap a day to schedule.');
+  assert.strictEqual(trainerMonth.text, 'Drag a workout or tap a day to schedule.');
   assert.strictEqual(trainerMonth.lastInCal, true);
   assert.strictEqual(trainerMonth.afterDays, true);
   assert.strictEqual(trainerMonth.workouts, true);
@@ -123,7 +123,7 @@ function hintState() {
   });
   await openCalendar(enthusiast, data);
   const enthusiastWeek = await enthusiast.evaluate(hintState);
-  assert.strictEqual(enthusiastWeek.text, 'Drag a workout to the calendar or tap a day to schedule.');
+  assert.strictEqual(enthusiastWeek.text, 'Drag a workout or tap a day to schedule.');
   assert.strictEqual(enthusiastWeek.lastInCal, true);
   assert.strictEqual(enthusiastWeek.afterDays, true);
   assert.strictEqual(enthusiastWeek.workouts, true);
@@ -182,7 +182,7 @@ function hintState() {
     });
     assert.strictEqual(await page.$eval('#pv-client', function (el) { return el.value; }), '');
     assert.ok(await page.$('#pv-workouts'));
-    assert.strictEqual((await page.$eval('#pv-schedule-hint', function (el) { return el.textContent; })), 'Drag a workout to the calendar or tap a day to schedule.');
+    assert.strictEqual((await page.$eval('#pv-schedule-hint', function (el) { return el.textContent; })), 'Drag a workout or tap a day to schedule.');
   }
 
   await assertEmptyTrainer(await browser.newPage(), 'trainer', 'trainer');

@@ -671,9 +671,9 @@ async function shot(page, name) {
       circuitEdit: document.body.classList.contains('circuit-edit')
     };
   });
-  assert.strictEqual(setupLook.r5Page, false);
+  assert.strictEqual(setupLook.r5Page, true);
   assert.strictEqual(setupLook.r5Circuits, false);
-  assert.strictEqual(setupLook.r5Bg, false);
+  assert.strictEqual(setupLook.r5Bg, true);
   assert.strictEqual(setupLook.circuitOn, true);
   assert.strictEqual(setupLook.circuitEdit, true);
   await page.click('#back');

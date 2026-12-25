@@ -701,7 +701,7 @@
   }
   function scheduleHintHtml() {
     var text = canEditHere()
-      ? 'Drag a workout to the calendar or tap a day to schedule.'
+      ? 'Drag a workout or tap a day to schedule.'
       : 'Tap a day to view scheduled workouts.';
     return '<p id="pv-schedule-hint">' + text + '</p>';
   }
@@ -1457,6 +1457,7 @@
       openRealPlayer(state.playerMode !== 'view');
       applyChrome();
       if (state.screen === 'player') syncHistory();
+      if (options && typeof options.onRendered === 'function') options.onRendered();
       return;
     }
     closeRealPlayer();
@@ -1471,6 +1472,7 @@
     bindSheetDrag();
     syncHistory();
     restoreSheetScroll(kept);
+    if (options && typeof options.onRendered === 'function') options.onRendered();
   }
   function clearDrag() {
     if (drag) {
@@ -2834,6 +2836,7 @@
     if (state && state.playerLive && window.WBPlayer) WBPlayer.unmount();
     document.body.classList.remove('playing');
     document.body.classList.remove('pv-on');
+    if (options && typeof options.onRendered === 'function') options.onRendered();
     if (app) {
       app.onpointerdown = null;
       app.onclick = null;
