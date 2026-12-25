@@ -25,6 +25,11 @@ const sqlText = fs.readFileSync(path.join(root, migration), 'utf8');
 ].forEach(function (bit) {
   assert.ok(sqlText.indexOf(bit) !== -1, bit);
 });
+assert.ok(sqlText.indexOf("if not private.is_approved(uid) then raise exception 'Choose a plan to continue.'; end if;") !== -1);
+assert.ok(/function public\.share_status[\s\S]*if uid is null then raise exception 'Sign in first\.'; end if;\s*if not private\.is_approved\(uid\) then raise exception 'Choose a plan to continue\.'; end if;/.test(sqlText));
+assert.ok(sqlText.indexOf("nullif(btrim(p_fields->>'height_cm'), '')::numeric") !== -1);
+assert.ok(sqlText.indexOf("nullif(btrim(p_fields->>'weight_kg'), '')::numeric") !== -1);
+assert.ok(sqlText.indexOf('if not (has_height or has_weight or has_goals or has_other) then') !== -1);
 assert.ok(sqlText.indexOf('from public.trainer_temp_links') === -1);
 assert.ok(sqlText.indexOf('join public.trainer_temp_links') === -1);
 assert.ok(sqlText.indexOf('loc.latitude') === -1);
@@ -197,6 +202,10 @@ begin
   end;
   begin
     perform public.trainer_save_client_info('${E}', '{"birthday":"1990-01-01"}'::jsonb);
+    raise exception 'birthday-only payload was accepted';
+  exception when others then
+    if SQLERRM like '%birthday-only payload was accepted%' then raise; end if;
+    if SQLERRM not like '%Could not save client info.%' then raise; end if;
   end;
   if (select birthday from public.client_info where user_id = '${E}') is distinct from '1991-03-14' then
     raise exception 'birthday written by trainer rpc';
@@ -249,6 +258,69 @@ do $$
 begin
   if public.client_info_trainer_can_write('${E}') then
     raise exception 'unapproved trainer can write';
+  end if;
+end $$;
+`);
+
+
+asUser(WAIT, `
+do $$
+declare
+  msg text;
+begin
+  begin
+    perform public.share_status('${E}');
+    raise exception 'unapproved trainer read status';
+  exception when others then
+    get stacked diagnostics msg = MESSAGE_TEXT;
+    if msg like '%unapproved trainer read status%' then raise; end if;
+    if msg is distinct from 'Choose a plan to continue.' then
+      raise exception 'unapproved share_status message %', msg;
+    end if;
+  end;
+end $$;
+`);
+
+asUser(T, `
+do $$
+declare
+  saved jsonb;
+  before_at timestamptz;
+  after_at timestamptz;
+begin
+  saved := public.trainer_save_client_info('${E}', '{"height_cm":171.5,"weight_kg":66.2}'::jsonb);
+  saved := public.trainer_save_client_info('${E}', '{"height_cm":"","weight_kg":"  "}'::jsonb);
+  if saved->>'height_cm' is not null then
+    raise exception 'blank height was not cleared %', saved;
+  end if;
+  if saved->>'weight_kg' is not null then
+    raise exception 'blank weight was not cleared %', saved;
+  end if;
+
+  select updated_at into before_at from public.client_info where user_id = '${E}';
+  begin
+    perform public.trainer_save_client_info('${E}', '{"birthday":"1990-01-01","sex":"male"}'::jsonb);
+    raise exception 'disallowed-only payload was accepted';
+  exception when others then
+    if SQLERRM like '%disallowed-only payload was accepted%' then raise; end if;
+    if SQLERRM not like '%Could not save client info.%' then raise; end if;
+  end;
+  begin
+    perform public.trainer_save_client_info('${E}', '{}'::jsonb);
+    raise exception 'empty payload was accepted';
+  exception when others then
+    if SQLERRM like '%empty payload was accepted%' then raise; end if;
+    if SQLERRM not like '%Could not save client info.%' then raise; end if;
+  end;
+  select updated_at into after_at from public.client_info where user_id = '${E}';
+  if after_at is distinct from before_at then
+    raise exception 'rejected payload bumped updated_at';
+  end if;
+  if (select birthday from public.client_info where user_id = '${E}') is distinct from '1991-03-14' then
+    raise exception 'rejected payload changed birthday';
+  end if;
+  if (select sex from public.client_info where user_id = '${E}') is distinct from 'female' then
+    raise exception 'rejected payload changed sex';
   end if;
 end $$;
 `);

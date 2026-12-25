@@ -152,6 +152,7 @@ declare
   online_flag boolean := false;
 begin
   if uid is null then raise exception 'Sign in first.'; end if;
+  if not private.is_approved(uid) then raise exception 'Choose a plan to continue.'; end if;
   select * into me from public.profiles where id = uid;
   if not found or public.invite_role(me) is null then
     raise exception 'Only a trainer can view a client.';
@@ -243,7 +244,7 @@ begin
     if jsonb_typeof(p_fields->'height_cm') = 'null' then
       v_height := null;
     else
-      v_height := (p_fields->>'height_cm')::numeric;
+      v_height := nullif(btrim(p_fields->>'height_cm'), '')::numeric;
     end if;
   end if;
   if p_fields ? 'weight_kg' then
@@ -251,7 +252,7 @@ begin
     if jsonb_typeof(p_fields->'weight_kg') = 'null' then
       v_weight := null;
     else
-      v_weight := (p_fields->>'weight_kg')::numeric;
+      v_weight := nullif(btrim(p_fields->>'weight_kg'), '')::numeric;
     end if;
   end if;
   if p_fields ? 'goals' then
@@ -273,6 +274,10 @@ begin
     else
       v_other := p_fields->>'goals_other';
     end if;
+  end if;
+
+  if not (has_height or has_weight or has_goals or has_other) then
+    raise exception 'Could not save client info.';
   end if;
 
   insert into public.client_info as info (
