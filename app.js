@@ -11086,7 +11086,8 @@
         var known = drillById(drillId);
         if (known) return Promise.resolve(known);
         return readDrills().then(function () { return drillById(drillId) || null; });
-      }
+      },
+      onRendered: function () { syncChrome(); }
     });
     syncChrome();
   }

@@ -1516,6 +1516,9 @@
     rootEl.addEventListener('input', onInput);
     paint();
     schedulePlay(400);
+    // Existing setup can finish after the route already synced chrome,
+    // including a direct open or reload while the drill list is still loading.
+    if (ctx && typeof ctx.onRendered === 'function') ctx.onRendered();
   }
   function mount(opts) {
     ctx = opts || {};

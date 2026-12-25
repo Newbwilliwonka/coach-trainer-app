@@ -27,4 +27,7 @@ assert.ok(/\.pl-stillbox\{[^}]*border-radius:12px;[^}]*background:#e5e7eb/.test(
 assert.ok(cssSrc.indexOf('body.r5-play .pl-screen') === -1, 'Batch 10 does not restyle the media window');
 assert.ok(cssSrc.indexOf('body.r5-play .pl-stillbox') === -1, 'Batch 10 does not restyle the carousel');
 
+assert.ok(/onRendered: function \(\) \{ syncChrome\(\); \}/.test(appSrc), 'drill setup syncs chrome after the form renders');
+assert.ok(/ctx\.onRendered/.test(fs.readFileSync(path.join(root, 'drills.js'), 'utf8')), 'drill setup calls onRendered after paint');
+
 console.log('BATCH 10 SOURCE OK');

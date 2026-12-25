@@ -148,6 +148,62 @@ function workout() {
   assert.strictEqual(drill.fit, true);
   assert.ok(drill.save.indexOf('Save') !== -1);
 
+  // Direct open and reload of an existing drill setup must apply the r5 background
+  // after the async load finishes, same as New drill and in-app navigation.
+  const setupId = 'dddddddd-dddd-4ddd-8ddd-000000000099';
+  await page.evaluateOnNewDocument(function (id) {
+    var desc = Object.getOwnPropertyDescriptor(window, 'WBAuth');
+    if (!desc || !desc.set) return;
+    var prev = desc.set;
+    Object.defineProperty(window, 'WBAuth', {
+      configurable: true,
+      enumerable: true,
+      get: desc.get,
+      set: function (value) {
+        prev(value);
+        if (!value) return;
+        value.drills = function () {
+          return Promise.resolve([{
+            id: id,
+            name: '5-10-5 Pro Agility',
+            unit: 'imperial',
+            sort_order: 1,
+            created_at: '2026-12-06T00:00:01Z',
+            updated_at: '2026-12-06T01:00:00Z',
+            data: {
+              start: 'right',
+              cones: [{ n: 1, x: 40, y: 27.5 }, { n: 2, x: 45, y: 27.5 }, { n: 3, x: 35, y: 27.5 }],
+              segments: [
+                { from: 1, to: 2, distance: 5, distanceUnit: 'yd', event: 'Touch line', move: 'sprint', turn: 'auto' },
+                { from: 2, to: 3, distance: 10, distanceUnit: 'yd', event: 'Touch line', move: 'sprint', turn: 'auto' }
+              ]
+            }
+          }]);
+        };
+      }
+    });
+  }, setupId);
+  await page.goto(URL + '#/drills/' + setupId + '/setup');
+  await page.reload();
+  await page.waitForSelector('#drill-setup.ex-form');
+  await page.waitForFunction(function () {
+    return document.body.classList.contains('r5-drillsetup') && document.body.classList.contains('r5-page');
+  });
+  r5 = await r5State();
+  assert.strictEqual(r5.r5, true, 'direct open of drill setup gets the seamless r5 background');
+  assert.strictEqual(r5.drill, true, 'direct open of drill setup gets r5-drillsetup');
+  assert.ok(r5.tiles >= 1, 'direct open of drill setup paints r5 tiles');
+
+  await page.reload();
+  await page.waitForSelector('#drill-setup.ex-form');
+  await page.waitForFunction(function () {
+    return document.body.classList.contains('r5-drillsetup') && document.body.classList.contains('r5-page');
+  });
+  r5 = await r5State();
+  assert.strictEqual(r5.r5, true, 'reload of drill setup keeps the seamless r5 background');
+  assert.strictEqual(r5.drill, true, 'reload of drill setup keeps r5-drillsetup');
+  assert.ok(r5.tiles >= 1, 'reload of drill setup paints r5 tiles');
+
   await page.goto(URL + '#/play/' + w.id);
   await page.waitForSelector('.pl-screen');
   r5 = await r5State();
