@@ -36,6 +36,7 @@
     var nested = row.author || {};
     var path = nested.avatarPath || nested.avatar_path || row.avatarPath || row.avatar_path || row.authorAvatarPath || row.author_avatar_path || '';
     return {
+      id: nested.id || row.authorId || row.author_id || '',
       name: publicName(nested.name != null ? nested.name : row.authorName, nested.role != null ? nested.role : row.authorRole),
       role: roleOf(nested.role != null ? nested.role : row.authorRole),
       verified: !!(nested.verified != null ? nested.verified : row.authorVerified),
@@ -70,7 +71,7 @@
     if (value === 'both') return 'In Person and Online';
     return '';
   }
-  // Search result cards only. The profile picker and the request form stay "Online".
+  // Search result cards and the request form. The profile picker stays "Online".
   function searchServiceLabel(value) {
     var label = serviceLabel(value);
     if (label === 'Online') return 'Online only';
@@ -220,15 +221,27 @@
     }
     return '<span class="av ' + toneOf(name) + '" aria-hidden="true">' + esc(initialsOf(name)) + '</span>';
   }
+  function profileTap(personId, name, inner, extraClass) {
+    if (root.WBPublicProfile && WBPublicProfile.hitHtml) {
+      return WBPublicProfile.hitHtml(personId, name, inner, extraClass);
+    }
+    return inner;
+  }
+  function faceTapHtml(name, path, personId) {
+    return profileTap(personId, name, faceHtml(name, path));
+  }
   function bylineHtml(author) {
     author = author || {};
     return '<span class="hub-by">' + faceHtml(author.name, author.avatarPath) + '<span class="name">' + nameHtml(author) + '</span>' + badgeHtml(author.role) + '</span>';
   }
   // Settled profile block: tier under the name, avatar centered between the two lines.
-  function profileHeadHtml(author, when) {
+  function profileHeadHtml(author, when, personId) {
     author = author || {};
-    var h = '<span class="hub-head">' + faceHtml(author.name, author.avatarPath);
-    h += '<span class="grow"><span class="hub-head-line"><span class="name">' + nameHtml(author) + '</span>';
+    var id = personId || author.id || '';
+    var face = id ? faceTapHtml(author.name, author.avatarPath, id) : faceHtml(author.name, author.avatarPath);
+    var name = id ? profileTap(id, author.name, '<span class="name">' + nameHtml(author) + '</span>', 'pp-name-hit') : ('<span class="name">' + nameHtml(author) + '</span>');
+    var h = '<span class="hub-head">' + face;
+    h += '<span class="grow"><span class="hub-head-line">' + name;
     if (when) h += '<span class="mute hub-when">' + esc(when) + '</span>';
     h += '</span><span class="hub-head-line hub-tier-line">' + profileTierHtml(author.role) + '</span></span></span>';
     return h;
@@ -281,7 +294,7 @@
       if (welcomePinned(row)) {
         h += '<span class="hub-pin"><svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><path fill="currentColor" d="M9.7 1.4 14.6 6.3l-1.2 1.2-.8-.3-2.2 2.2.3 2.5-1.2 1.2-2.6-2.6-3.5 3.5-.9-.9 3.5-3.5-2.6-2.6 1.2-1.2 2.5.3 2.2-2.2-.3-.8z"/></svg>Pinned</span>';
       }
-      h += '<span class="hub-head">' + faceHtml(author.name, author.avatarPath);
+      h += '<span class="hub-head">' + faceTapHtml(author.name, author.avatarPath, author.id);
       h += '<span class="grow"><span class="hub-head-line"><b>' + nameHtml(author) + '</b>';
       h += '<span class="mute hub-when">' + esc(when.date) + '</span></span>';
       h += '<span class="hub-head-line hub-tier-line">' + profileTierHtml(author.role);
@@ -316,7 +329,7 @@
   function replyCardHtml(reply, editingId) {
     var author = authorOf(reply);
     var h = '<article class="card hub-reply" data-reply="' + esc(reply.id) + '">';
-    h += profileHeadHtml(author, whenLabel(reply.createdAt));
+    h += profileHeadHtml(author, whenLabel(reply.createdAt), author.id);
     if (editingId && editingId === reply.id) {
       h += '<label for="hub-reply-edit">Reply</label>';
       h += '<textarea id="hub-reply-edit" maxlength="' + REPLY_MAX + '" rows="4">' + esc(reply.body || '') + '</textarea>';
@@ -346,7 +359,7 @@
   function postHtml(post, replies, editingId) {
     var author = authorOf(post);
     var h = '<article class="card" id="hub-post">';
-    h += profileHeadHtml(author, whenLabel(post.createdAt));
+    h += profileHeadHtml(author, whenLabel(post.createdAt), author.id);
     h += '<h2 class="hub-title">' + esc(post.title || '') + '</h2>';
     h += '<p class="hub-body">' + esc(post.body || '') + '</p><div class="actions">';
     if (post.mine) {
@@ -374,12 +387,14 @@
   }
   function personBits(row) {
     row = row || {};
-    return authorOf({
+    var bits = authorOf({
       authorName: row.name != null ? row.name : row.authorName,
       authorRole: row.role != null ? row.role : row.authorRole,
       authorVerified: row.verified != null ? row.verified : row.authorVerified,
       avatarPath: row.avatarPath || row.avatar_path || ''
     });
+    bits.id = row.clientId || row.client_id || row.id || bits.id || '';
+    return bits;
   }
   function distanceLabel(row) {
     if (!row || (row.distanceMiles == null && row.distance == null)) return '';
@@ -460,14 +475,14 @@
     if (linked) {
       h += '<button type="button" class="card find-person find-linked" data-message="' + esc(row.id) + '">';
       h += '<span class="tag find-yours">Your trainer</span>';
-    h += profileHeadHtml(person);
+    h += profileHeadHtml(person, '', person.id);
     h += metaLine(row, near);
       h += '</button>';
       return h;
     }
     var state = row.request || 'none';
     h += '<article class="card find-person" data-trainer="' + esc(row.id) + '">';
-    h += profileHeadHtml(person);
+    h += profileHeadHtml(person, '', person.id);
     h += metaLine(row, near);
     if (state === 'open') {
       h += '<button type="button" class="pri" disabled>Requested</button>';
@@ -526,10 +541,10 @@
   function requestFormHtml(trainer) {
     trainer = trainer || {};
     var person = personBits(trainer);
-    var service = serviceLabel(trainer.serviceType || trainer.service_type);
+    var service = searchServiceLabel(trainer.serviceType || trainer.service_type);
     var h = '<form id="find-request" data-trainer="' + esc(trainer.id || '') + '">';
-    h += '<div class="card find-ask"><div class="find-ask-head">' + faceHtml(person.name, person.avatarPath);
-    h += '<div class="grow"><span class="name">' + nameHtml(person) + '</span>' + profileTierHtml(person.role) + '</div></div>';
+    h += '<div class="card find-ask"><div class="find-ask-head">' + faceTapHtml(person.name, person.avatarPath, person.id || trainer.id);
+    h += '<div class="grow">' + profileTap(person.id || trainer.id, person.name, '<span class="name">' + nameHtml(person) + '</span>', 'pp-name-hit') + profileTierHtml(person.role) + '</div></div>';
     if (service) h += '<p class="mute">' + esc(service) + '</p>';
     h += placeLine(trainer, false);
     h += '</div>';
@@ -548,8 +563,8 @@
       var person = personBits(row);
       var note = clean(row.note || '');
       var h = '<article class="card" data-request-card="' + esc(row.id) + '">';
-      h += '<div class="request-head">' + faceHtml(person.name, person.avatarPath);
-      h += '<div class="grow"><b>' + nameHtml(person) + '</b>' + profileTierHtml(person.role) + '</div></div>';
+      h += '<div class="request-head">' + faceTapHtml(person.name, person.avatarPath, person.id);
+      h += '<div class="grow">' + profileTap(person.id, person.name, '<b>' + nameHtml(person) + '</b>', 'pp-name-hit') + profileTierHtml(person.role) + '</div></div>';
       if (note) h += '<div class="mute request-note">' + esc(note) + '</div>';
       h += '<div class="req-actions">';
       h += '<button type="button" class="pri sm" data-request-approve="' + esc(row.id) + '">Approve</button>';
@@ -1334,6 +1349,7 @@
   }
   function onClick(e) {
     if (!ctx || !e.target || !e.target.closest) return;
+    if (root.WBPublicProfile && WBPublicProfile.handleEvent && WBPublicProfile.handleEvent(e)) return;
     var t = e.target.closest('#hub-new, #hub-save, #hub-edit, #hub-delete, #hub-report, #hub-reply-send, #hub-find, #hub-requests, #find-send, #find-online, #find-near, #find-locate, [data-message], [data-request], [data-request-approve], [data-request-decline], [data-post], [data-reply-edit], [data-reply-save], [data-reply-cancel], [data-reply-delete], [data-reply-report]');
     if (!t) return;
     if (t.id === 'hub-find') return ctx.go('#/hub/find');

@@ -217,7 +217,8 @@ function install(page, who) {
 
   await trainer.click('[data-thread="' + E + '"]');
   await trainer.waitForFunction(function () { return document.body.innerText.indexOf('Can we move Thursday to Friday morning?') !== -1 && document.getElementById('msg-send'); });
-  assert.strictEqual(await trainer.$eval('#with', function (el) { return el.textContent; }), 'Enthusiast · Linked');
+  assert.ok((await trainer.$eval('.pp-bundle', function (el) { return el.textContent; })).toUpperCase().indexOf('ENTHUSIAST') !== -1);
+  assert.ok((await trainer.$eval('.pp-bundle', function (el) { return el.textContent; })).toUpperCase().indexOf('LINKED') !== -1);
   assert.strictEqual(await trainer.$eval('#title', function (el) { return el.textContent; }), 'Enthusiast');
   await trainer.type('#msg-text', 'Friday at 8 works.');
   await trainer.click('#msg-send');
@@ -265,9 +266,9 @@ function install(page, who) {
   assert.strictEqual(await client.$('#sample-role, [data-role]'), null);
   await client.click('[data-thread="' + T + '"]');
   await client.waitForFunction(function (id) {
-    return location.hash.indexOf(id) !== -1 && document.getElementById('with') && document.getElementById('msg-send');
+    return location.hash.indexOf(id) !== -1 && document.querySelector('.pp-bundle') && document.getElementById('msg-send');
   }, {}, T);
-  assert.strictEqual(await client.$eval('#with', function (el) { return el.textContent; }), 'Trainer');
+  assert.ok((await client.$eval('.pp-bundle', function (el) { return el.textContent; })).toUpperCase().indexOf('TRAINER') !== -1);
   assert.strictEqual(await client.$eval('#title', function (el) { return el.textContent; }), 'Trainer');
   assert.ok((await client.evaluate(function () { return document.getElementById('app').innerText + document.getElementById('title').innerText; })).indexOf('@') === -1);
   assert.ok(await client.$('.bubble.me'));
@@ -277,7 +278,10 @@ function install(page, who) {
   await client.waitForSelector('#thread-list');
 
   await trainer.evaluate(function (id) { location.hash = '#/messages/' + id; }, C);
-  await trainer.waitForFunction(function () { return document.getElementById('with') && document.getElementById('with').textContent === 'Free Client · Linked'; });
+  await trainer.waitForFunction(function () {
+    var bundle = document.querySelector('.pp-bundle');
+    return bundle && bundle.textContent.toUpperCase().indexOf('FREE CLIENT') !== -1 && bundle.textContent.toUpperCase().indexOf('LINKED') !== -1;
+  });
   await trainer.evaluate(function () {
     var el = document.getElementById('msg-text');
     el.focus();

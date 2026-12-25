@@ -273,7 +273,8 @@ const onlineRequest = H.requestFormHtml({
   state: 'Texas'
 });
 assert.ok(onlineRequest.indexOf('Dallas') === -1);
-assert.ok(onlineRequest.indexOf('>Online<') !== -1);
+assert.ok(onlineRequest.indexOf('>Online only<') !== -1);
+assert.ok(onlineRequest.indexOf('>Online<') === -1);
 
 const linkedOnly = H.findResultsHtml({
   mode: 'online',
