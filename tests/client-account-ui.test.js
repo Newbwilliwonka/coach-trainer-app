@@ -81,14 +81,25 @@ function birthdayForAge(age) {
         if (cfg.status === 'missing') return Promise.reject(new Error('There is no connection.'));
         if (cfg.status === 'bad') return Promise.resolve({ shared: 'yes' });
         var enthusiast = id !== SAM;
-        return Promise.resolve({
+        var row = {
           linked: true,
           enthusiast: enthusiast,
           shared: cfg.shared !== false && enthusiast,
           name: id === ADA ? 'Ada Rivera' : (id === SAM ? 'Sam Pike' : ''),
           plan: enthusiast ? 'Enthusiast' : 'Free Client',
           email: id === ADA ? 'ada@example.com' : 'sam@example.com'
-        });
+        };
+        if (cfg.place !== false) {
+          if (id === SAM) {
+            row.onlineOnly = true;
+            row.bio = 'New to strength training. Looking for simple workouts I can do at home three days a week.';
+          } else if (id === ADA) {
+            row.city = 'Austin';
+            row.state = 'TX';
+            row.bio = 'Training for my first half marathon. I want to build endurance and get stronger without getting injured.';
+          }
+        }
+        return Promise.resolve(row);
       },
       clientInfo: function (clientId) {
         window.__infoIds.push(clientId || '');
@@ -149,6 +160,32 @@ function birthdayForAge(age) {
         window.__infoSaves += 1;
         return Promise.resolve(null);
       },
+      trainerSaveClientInfo: function (clientId, fields) {
+        window.__trainerSaves.push({ clientId: clientId, fields: fields });
+        if (window.__trainerSaveFail) return Promise.reject(new Error(window.__trainerSaveFail));
+        var cfg = read();
+        var prev = cfg.info || {};
+        var row = {
+          birthday: prev.birthday || null,
+          sex: prev.sex || null,
+          height_cm: prev.height_cm == null ? null : prev.height_cm,
+          weight_kg: prev.weight_kg == null ? null : prev.weight_kg,
+          goals: prev.goals || [],
+          goals_other: prev.goals_other || null
+        };
+        if (fields && Object.prototype.hasOwnProperty.call(fields, 'height_cm')) row.height_cm = fields.height_cm;
+        if (fields && Object.prototype.hasOwnProperty.call(fields, 'weight_kg')) row.weight_kg = fields.weight_kg;
+        if (fields && Object.prototype.hasOwnProperty.call(fields, 'goals')) row.goals = fields.goals || [];
+        if (fields && Object.prototype.hasOwnProperty.call(fields, 'goals_other')) row.goals_other = fields.goals_other || null;
+        cfg.info = row;
+        localStorage.setItem('wb.clientaccount', JSON.stringify(cfg));
+        if (window.__trainerSaveDelay) {
+          return new Promise(function (resolve) {
+            setTimeout(function () { resolve(row); }, window.__trainerSaveDelay);
+          });
+        }
+        return Promise.resolve(row);
+      },
       setShare: function () {
         window.__shareCalls += 1;
         return Promise.resolve({ on: false, enthusiast: true, linked: true });
@@ -168,6 +205,7 @@ function birthdayForAge(age) {
     window.__bioIds = [];
     window.__bioSave = null;
     window.__infoSaves = 0;
+    window.__trainerSaves = [];
     window.__shareCalls = 0;
     window.__ended = 0;
     Object.defineProperty(window, 'WBAuth', {
@@ -224,6 +262,7 @@ function birthdayForAge(age) {
       window.__bioIds = [];
       window.__bioSave = null;
       window.__infoSaves = 0;
+      window.__trainerSaves = [];
       window.__shareCalls = 0;
       window.__ended = 0;
     }, cfg);
@@ -273,6 +312,9 @@ function birthdayForAge(age) {
   assert.strictEqual(await page.$eval('#client-account-avatar', function (el) { return el.tagName + ' ' + el.textContent; }), 'SPAN AR');
   assert.strictEqual(await page.$eval('#account-label', function (el) { return el.textContent; }), 'Ada Rivera');
   assert.strictEqual(await page.$eval('#client-account-plan', function (el) { return el.textContent; }), 'Enthusiast');
+  assert.strictEqual(await page.$eval('#client-account-place', function (el) { return el.textContent; }), 'Austin, TX');
+  assert.ok((await page.$eval('#client-account-bio', function (el) { return el.textContent; })).indexOf('half marathon') !== -1);
+  assert.strictEqual((await page.evaluate(function () { return document.body.innerText; })).indexOf('Online only'), -1);
   assert.strictEqual(await page.$eval('#trainer-name', function (el) { return el.textContent; }), 'Jefe Alvarez');
   assert.strictEqual(await page.$eval('#trainer-meta', function (el) { return el.textContent; }), 'Trainer');
   const bodyText = await page.evaluate(function () { return document.body.innerText; });
@@ -334,37 +376,80 @@ function birthdayForAge(age) {
 
   await openFold('metrics');
   const metrics = await page.$eval('#client-metrics', function (el) {
+    var birthday = document.getElementById('client-birthday');
+    var sex = document.getElementById('client-sex');
     return {
       note: document.getElementById('client-info-private').innerText,
       save: !!document.getElementById('client-metrics-save'),
-      birthday: document.getElementById('client-birthday').disabled,
-      sex: document.querySelector('#client-metrics input[name="client-sex"]').disabled,
-      weight: document.getElementById('client-lb').disabled
+      birthdayTag: birthday && birthday.tagName,
+      birthdayText: birthday && birthday.textContent,
+      birthdayInput: !!(birthday && birthday.tagName === 'INPUT'),
+      sexTag: sex && sex.tagName,
+      sexText: sex && sex.textContent,
+      sexRadios: el.querySelectorAll('input[name="client-sex"]').length,
+      heightDisabled: document.getElementById('client-ft').disabled,
+      weightDisabled: document.getElementById('client-lb').disabled,
+      heightBg: getComputedStyle(document.getElementById('client-ft')).backgroundColor,
+      birthdayBg: getComputedStyle(birthday).backgroundColor
     };
   });
   assert.strictEqual(metrics.note, 'Private to you and your trainer');
-  assert.strictEqual(metrics.save, false);
-  assert.strictEqual(metrics.birthday, true);
-  assert.strictEqual(metrics.sex, true);
-  assert.strictEqual(metrics.weight, true);
+  assert.strictEqual(metrics.save, true);
+  assert.strictEqual(metrics.birthdayTag, 'DIV');
+  assert.strictEqual(metrics.birthdayInput, false);
+  assert.ok(/^\d{2}\/\d{2}\/\d{4}$/.test(metrics.birthdayText));
+  assert.strictEqual(metrics.sexTag, 'DIV');
+  assert.strictEqual(metrics.sexText, 'Female');
+  assert.strictEqual(metrics.sexRadios, 0);
+  assert.strictEqual(metrics.heightDisabled, false);
+  assert.strictEqual(metrics.weightDisabled, false);
+  assert.strictEqual(metrics.heightBg, 'rgb(255, 255, 255)');
+  assert.ok(metrics.birthdayBg.indexOf('243, 244, 246') !== -1);
+
+  await page.$eval('#client-lb', function (el) { el.value = '150'; });
+  await page.click('#client-metrics-save');
+  await page.waitForFunction(function () { return window.__trainerSaves.length === 1; });
+  const metricsSave = await page.evaluate(function () { return window.__trainerSaves[0]; });
+  assert.strictEqual(metricsSave.clientId, ADA);
+  assert.ok(metricsSave.fields.height_cm > 0);
+  assert.ok(metricsSave.fields.weight_kg > 0);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(metricsSave.fields, 'birthday'), false);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(metricsSave.fields, 'sex'), false);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(metricsSave.fields, 'goals'), false);
+  await page.waitForFunction(function () { return document.getElementById('client-lb') && document.getElementById('client-lb').value === '150'; });
+
+  await page.evaluate(function () { window.__trainerSaveFail = 'Weight must be between 3 and 1100 lb.'; });
+  await page.click('#client-metrics-save');
+  await page.waitForFunction(function () {
+    var err = document.getElementById('client-info-err');
+    return err && err.textContent.indexOf('Weight must be between 3 and 1100 lb.') !== -1;
+  });
+  await page.evaluate(function () { window.__trainerSaveFail = ''; });
 
   await openFold('goals');
   const goals = await page.$eval('#client-goals', function (el) {
     var box = el.querySelector('input[value="General health and fitness"]');
     var boxes = el.querySelectorAll('input[type="checkbox"]');
-    var allDisabled = true;
-    for (var i = 0; i < boxes.length; i++) if (!boxes[i].disabled) allDisabled = false;
+    var anyDisabled = false;
+    for (var i = 0; i < boxes.length; i++) if (boxes[i].disabled) anyDisabled = true;
     return {
       save: !!document.getElementById('client-goals-save'),
       checked: box.checked,
-      disabled: allDisabled,
+      disabled: anyDisabled,
       other: document.getElementById('client-other').disabled
     };
   });
-  assert.strictEqual(goals.save, false);
+  assert.strictEqual(goals.save, true);
   assert.strictEqual(goals.checked, true);
-  assert.strictEqual(goals.disabled, true);
-  assert.strictEqual(goals.other, true);
+  assert.strictEqual(goals.disabled, false);
+  assert.strictEqual(goals.other, false);
+  await page.click('#client-goals input[value="Athletic performance"]');
+  await page.click('#client-goals-save');
+  await page.waitForFunction(function () { return window.__trainerSaves.length === 3; });
+  const goalsSave = await page.evaluate(function () { return window.__trainerSaves[2]; });
+  assert.strictEqual(goalsSave.clientId, ADA);
+  assert.ok(goalsSave.fields.goals.indexOf('Athletic performance') !== -1);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(goalsSave.fields, 'height_cm'), false);
   assert.strictEqual(await page.evaluate(function () { return window.__infoSaves; }), 0);
 
   await openFold('bio');
@@ -400,7 +485,7 @@ function birthdayForAge(age) {
   assert.strictEqual(bio.age, '32');
   assert.strictEqual(bio.sex, 'Female');
   assert.strictEqual(bio.height, '5 ft 6 in');
-  assert.strictEqual(bio.weight, '142 lb');
+  assert.strictEqual(bio.weight, '150 lb');
   assert.strictEqual(bio.rhrDisabled, false);
 
   await page.setViewport({ width: 390, height: 1820, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
@@ -427,7 +512,7 @@ function birthdayForAge(age) {
   assert.strictEqual(await page.evaluate(function () { return window.__bioSave.clientId; }), ADA);
   assert.strictEqual(await page.$eval('#title', function (el) { return el.textContent; }), 'Ada Rivera');
   assert.strictEqual(await page.evaluate(function () { return location.hash; }), '#/account/client/' + ADA);
-  assert.strictEqual(await page.$('#client-metrics-save'), null);
+  assert.strictEqual(await page.$eval('#client-birthday', function (el) { return el.tagName; }), 'DIV');
 
   await openFold('bio');
   await page.$eval('#bio-rhr', function (el) {
@@ -513,6 +598,14 @@ function birthdayForAge(age) {
   await page.waitForFunction(function () { return document.getElementById('client-account-plan') && document.getElementById('client-account-plan').textContent === 'Free Client'; });
   assert.strictEqual(await page.$('#share-card'), null);
   assert.strictEqual(await page.$('#your-plan'), null);
+  assert.strictEqual(await page.$eval('#client-account-place', function (el) { return el.textContent; }), 'Online only');
+  assert.ok((await page.$eval('#client-account-bio', function (el) { return el.textContent; })).indexOf('strength training') !== -1);
+  assert.strictEqual((await page.evaluate(function () { return document.body.innerText; })).indexOf('\nOnline\n'), -1);
+
+  await boot({ who: 'trainer', place: false, info: infoRow(), bio: bioRow() }, '#/account/client/' + ADA);
+  await page.waitForSelector('#client-account');
+  assert.strictEqual(await page.$('#client-account-place'), null);
+  assert.strictEqual(await page.$('#client-account-bio'), null);
   await openFold('bio');
   assert.ok(await page.$('#client-bio-save'));
   assert.strictEqual(await page.$('#bio-gate'), null);
