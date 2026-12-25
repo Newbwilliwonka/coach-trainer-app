@@ -1,6 +1,8 @@
 // Batch 10 r5 backgrounds and approved surfaces. No live database.
 // node tests/batch10-ui.test.js [url]
 const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
 const pp = require('puppeteer-core');
 const M = require('../model.js');
 
@@ -19,6 +21,12 @@ function workout() {
 (async () => {
   const browser = await pp.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   const page = await browser.newPage();
+  const cdp = await page.target().createCDPSession();
+  await cdp.send('Debugger.enable');
+  let appScriptId = null;
+  cdp.on('Debugger.scriptParsed', function (script) {
+    if ((script.url || '').split('?')[0].endsWith('/app.js')) appScriptId = script.scriptId;
+  });
   const errors = [];
   page.on('pageerror', function (err) { errors.push(String(err)); });
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
@@ -288,6 +296,66 @@ function workout() {
   assert.strictEqual(playRoute.r5, true, 'valid preview keeps r5-page');
   assert.strictEqual(playRoute.play, true, 'valid preview keeps r5-play');
   assert.strictEqual(playRoute.mounted, true);
+
+  await page.goto(URL + '#/play/' + w.id);
+  await page.waitForSelector('.pl-screen');
+  page.once('dialog', function (dialog) { dialog.accept(); });
+  await page.click('.pl-endw');
+  await page.waitForSelector('main#app .pl-done');
+  const doneBefore = await page.evaluate(function () {
+    return {
+      hash: location.hash,
+      playing: document.body.classList.contains('playing'),
+      done: !!document.querySelector('main#app .pl-done'),
+      pl: !!document.querySelector('main#app .pl'),
+      r5: document.body.classList.contains('r5-page'),
+      play: document.body.classList.contains('r5-play')
+    };
+  });
+  assert.ok(String(doneBefore.hash).indexOf('#/play/') === 0, 'finished workout keeps the play hash: ' + JSON.stringify(doneBefore));
+  assert.strictEqual(doneBefore.playing, true, 'finished workout stays in playing');
+  assert.strictEqual(doneBefore.done, true);
+  // Resize repaints the r5 background but does not recompute page classes.
+  // Pause inside that paint, then call the app's own syncChrome() so the
+  // finished summary is checked after chrome actually resyncs.
+  assert.ok(appScriptId, 'app.js script id');
+  const paintLine = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8').split('\n').findIndex(function (line) {
+    return line.indexOf('function paintR5Background') !== -1;
+  });
+  assert.ok(paintLine >= 0, 'paintR5Background line');
+  await cdp.send('Debugger.setBreakpoint', { location: { scriptId: appScriptId, lineNumber: paintLine } });
+  const paused = new Promise(function (resolve) { cdp.once('Debugger.paused', resolve); });
+  await page.setViewport({ width: 390, height: 780, isMobile: true, hasTouch: true });
+  page.evaluate(function () { window.dispatchEvent(new Event('resize')); }).catch(function () {});
+  const hit = await Promise.race([paused, new Promise(function (resolve) { setTimeout(function () { resolve(null); }, 5000); })]);
+  assert.ok(hit, 'resize reached the r5 background paint');
+  let synced = false;
+  for (const frame of hit.callFrames) {
+    const kind = await cdp.send('Debugger.evaluateOnCallFrame', { callFrameId: frame.callFrameId, expression: 'typeof syncChrome' });
+    if (kind.result && kind.result.value === 'function') {
+      await cdp.send('Debugger.evaluateOnCallFrame', { callFrameId: frame.callFrameId, expression: 'syncChrome()' });
+      synced = true;
+      break;
+    }
+  }
+  assert.ok(synced, 'syncChrome ran after the finished summary');
+  await cdp.send('Debugger.resume');
+  await cdp.send('Debugger.disable');
+  const doneAfter = await page.evaluate(function () {
+    return {
+      hash: location.hash,
+      playing: document.body.classList.contains('playing'),
+      done: !!document.querySelector('main#app .pl-done'),
+      pl: !!document.querySelector('main#app .pl'),
+      r5: document.body.classList.contains('r5-page'),
+      play: document.body.classList.contains('r5-play'),
+      bg: !!document.getElementById('r5-bg')
+    };
+  });
+  assert.strictEqual(doneAfter.done, true, 'summary stays mounted');
+  assert.strictEqual(doneAfter.playing, true);
+  assert.strictEqual(doneAfter.r5, true, 'finished workout keeps r5-page: ' + JSON.stringify(doneAfter));
+  assert.strictEqual(doneAfter.play, true, 'finished workout keeps r5-play: ' + JSON.stringify(doneAfter));
 
   const empty = M.newWorkout('Empty workout');
   await page.evaluate(function (key, raw) {

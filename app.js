@@ -3788,7 +3788,7 @@
     if (bare) return '';
     // Only the mounted player or preview. A missing, empty, or unplayable
     // #/play route falls through to the workouts list without changing the hash.
-    if ((page === 'play' || page === 'view') && document.body.classList.contains('playing') && document.querySelector('main#app .pl')) return 'play';
+    if ((page === 'play' || page === 'view') && document.body.classList.contains('playing') && document.querySelector('main#app .pl, main#app .pl-done, main#app #play-empty')) return 'play';
     var playing = document.body.classList.contains('playing');
     if (playing) return '';
     if (page === 'w' && parts[1] && parts[2] === 'ex' && !!document.querySelector('main#app .ex-form')) return 'exercise';

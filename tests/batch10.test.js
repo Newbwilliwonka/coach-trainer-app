@@ -30,6 +30,6 @@ assert.ok(cssSrc.indexOf('body.r5-play .pl-stillbox') === -1, 'Batch 10 does not
 assert.ok(/onRendered: function \(\) \{ syncChrome\(\); \}/.test(appSrc), 'drill setup syncs chrome after the form renders');
 assert.ok(/ctx\.onRendered/.test(fs.readFileSync(path.join(root, 'drills.js'), 'utf8')), 'drill setup calls onRendered after paint');
 
-assert.ok(/page === 'play' \|\| page === 'view'\) && document\.body\.classList\.contains\('playing'\) && document\.querySelector\('main#app \.pl'\)/.test(appSrc), 'play background waits until the player or preview is mounted');
+assert.ok(/page === 'play' \|\| page === 'view'\) && document\.body\.classList\.contains\('playing'\) && document\.querySelector\('main#app \.pl, main#app \.pl-done, main#app #play-empty'\)/.test(appSrc), 'play background stays for the mounted player, finished summary, and empty player');
 
 console.log('BATCH 10 SOURCE OK');
