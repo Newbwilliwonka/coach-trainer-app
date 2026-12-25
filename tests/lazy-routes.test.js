@@ -34,7 +34,7 @@ assert.ok(html.indexOf('leaflet.css') === -1);
 assert.ok(app.indexOf('function showModuleSpinner') !== -1);
 assert.ok(app.indexOf('WBSpinner.html') !== -1);
 assert.ok(spinner.indexOf('img/spinner-face.png') !== -1);
-['messages.js', 'hub.js', 'player.js', 'preview.js', 'circuits.js', 'tracking.js', 'vendor/leaflet/leaflet.js', 'places.js', 'drills.js', 'drill-math.js', 'drills.css'].forEach(function (file) {
+['public-profile.js', 'messages.js', 'hub.js', 'player.js', 'preview.js', 'circuits.js', 'tracking.js', 'vendor/leaflet/leaflet.js', 'places.js', 'drills.js', 'drill-math.js', 'drills.css'].forEach(function (file) {
   assert.ok(app.indexOf("'" + file + "'") !== -1, file);
   assert.ok(scripts.indexOf(file) === -1, file + ' is not on the first screen');
 });

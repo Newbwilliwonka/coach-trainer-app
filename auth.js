@@ -1602,12 +1602,30 @@
         return true;
       }, function (err) { throw accessError(err); });
     },
+    publicProfile: function (id) {
+      if (!isUuid(id)) return Promise.resolve(null);
+      return db().then(function (c) {
+        return c.rpc('public_profile', { p_id: id });
+      }).then(function (res) {
+        if (!res || res.error || res.data == null) return null;
+        return res.data;
+      }, function () { return null; });
+    },
     hubPosts: function () {
       var cols = 'id,title,body,created_at,updated_at,activity_at,author_name,author_role,author_verified,author_avatar_path,reply_count,reported,mine';
       function load(selectCols) {
         return db().then(function (c) {
           return c.from('hub_feed').select(selectCols).order('activity_at', { ascending: false }).limit(200);
         });
+      }
+      function feedCols(withWelcome, withAuthor) {
+        var selectCols = cols;
+        if (withWelcome) selectCols += ',welcome_pinned_at';
+        if (withAuthor) selectCols += ',author_id';
+        return selectCols;
+      }
+      function missingHubCol(err) {
+        return /welcome_pinned_at|author_id|schema cache|could not find|PGRST204/i.test(String((err && (err.message || err.code)) || ''));
       }
       // Also fetch the Welcome pin itself, so it still reaches the feed (and
       // can be pinned with its unread badge) when 200 newer posts push it out
@@ -1633,10 +1651,16 @@
           return { data: rows, error: null };
         });
       }
-      return loadRecent(cols + ',welcome_pinned_at').then(function (res) {
-        if (res.error && /welcome_pinned_at|schema cache|could not find|PGRST204/i.test(String((res.error && (res.error.message || res.error.code)) || ''))) {
+      return loadRecent(feedCols(true, true)).then(function (res) {
+        if (res && res.error && missingHubCol(res.error)) {
+          var msg = String((res.error && (res.error.message || res.error.code)) || '');
+          if (/author_id/i.test(msg) && !/welcome_pinned_at/i.test(msg)) return loadRecent(feedCols(true, false));
+          if (/welcome_pinned_at/i.test(msg) && !/author_id/i.test(msg)) return load(feedCols(false, true));
           return load(cols);
         }
+        return res;
+      }).then(function (res) {
+        if (res && res.error && missingHubCol(res.error)) return load(cols);
         return res;
       }).then(function (res) {
         if (res.error) throw hubError(res.error);
@@ -1646,18 +1670,39 @@
     hubPost: function (id) {
       if (!isUuid(id)) return Promise.reject(new Error('That post is not available.'));
       var cols = 'id,title,body,created_at,updated_at,activity_at,author_name,author_role,author_verified,author_avatar_path,reply_count,reported,mine';
-      function load(selectCols) {
+      var replyCols = 'id,post_id,body,created_at,updated_at,author_name,author_role,author_verified,author_avatar_path,reported,mine';
+      function load(selectCols, replySelect) {
         return db().then(function (c) {
           return Promise.all([
             c.from('hub_feed').select(selectCols).eq('id', id).maybeSingle(),
-            c.from('hub_reply_feed').select('id,post_id,body,created_at,updated_at,author_name,author_role,author_verified,author_avatar_path,reported,mine').eq('post_id', id).order('created_at', { ascending: true })
+            c.from('hub_reply_feed').select(replySelect || replyCols).eq('post_id', id).order('created_at', { ascending: true })
           ]);
         });
       }
-      return load(cols + ',welcome_pinned_at').then(function (pair) {
+      function missingHubCol(err) {
+        return /welcome_pinned_at|author_id|schema cache|could not find|PGRST204/i.test(String((err && (err.message || err.code)) || ''));
+      }
+      return load(cols + ',welcome_pinned_at,author_id', replyCols + ',author_id').then(function (pair) {
         var postRes = pair[0];
-        if (postRes && postRes.error && /welcome_pinned_at|schema cache|could not find|PGRST204/i.test(String((postRes.error && (postRes.error.message || postRes.error.code)) || ''))) {
-          return load(cols);
+        var replyRes = pair[1];
+        var err = (postRes && postRes.error) || (replyRes && replyRes.error);
+        if (err && missingHubCol(err)) {
+          var msg = String((err && (err.message || err.code)) || '');
+          if (/author_id/i.test(msg) && !/welcome_pinned_at/i.test(msg)) {
+            return load(cols + ',welcome_pinned_at', replyCols);
+          }
+          if (/welcome_pinned_at/i.test(msg) && !/author_id/i.test(msg)) {
+            return load(cols + ',author_id', replyCols + ',author_id');
+          }
+          return load(cols, replyCols);
+        }
+        return pair;
+      }).then(function (pair) {
+        var postRes = pair[0];
+        var replyRes = pair[1];
+        var err = (postRes && postRes.error) || (replyRes && replyRes.error);
+        if (err && /welcome_pinned_at|author_id|schema cache|could not find|PGRST204/i.test(String((err && (err.message || err.code)) || ''))) {
+          return load(cols, replyCols);
         }
         return pair;
       }).then(function (pair) {
@@ -3207,6 +3252,7 @@
       mine: !!row.mine,
       welcomePinnedAt: row.welcome_pinned_at || row.welcomePinnedAt || null,
       author: {
+        id: row.author_id || row.authorId || '',
         name: hubText(row.author_name),
         role: hubText(row.author_role),
         verified: !!row.author_verified,
@@ -3225,6 +3271,7 @@
       reported: !!row.reported,
       mine: !!row.mine,
       author: {
+        id: row.author_id || row.authorId || '',
         name: hubText(row.author_name),
         role: hubText(row.author_role),
         verified: !!row.author_verified,

@@ -9429,9 +9429,9 @@
     if (accountSettingsPage()) addFiles(files, ['billing.js', 'download-data.js', 'sheet-drag.js']);
     else if (accountClientId()) addFiles(files, ['programs.js']);
     else if (page === 'subscriptions' || trialPickerWanted() || searchParam('trial') === '1') addFiles(files, ['billing.js']);
-    else if (page === 'messages') addFiles(files, ['messages.js', 'hub.js']);
+    else if (page === 'messages') addFiles(files, ['public-profile.js', 'messages.js', 'hub.js']);
     else if (page === 'hub') {
-      addFiles(files, ['hub.js']);
+      addFiles(files, ['public-profile.js', 'hub.js']);
       if (hashBody().split('/')[1] === 'find') {
         addFiles(styles, PLACE_CSS);
         addFiles(files, PLACE_FILES);

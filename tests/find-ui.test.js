@@ -645,7 +645,7 @@ const QUINN = '66666666-6666-4666-8666-666666666666';
     };
   });
   assert.strictEqual(live.days, '6 days left');
-  assert.strictEqual(live.with, 'Free Client');
+  assert.ok(String(live.with || '').toUpperCase().indexOf('FREE CLIENT') !== -1);
   assert.ok(live.note.indexOf('link code') !== -1);
   assert.strictEqual(live.send, true);
   assert.ok(live.body.indexOf('Hello <b>coach</b>') !== -1);

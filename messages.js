@@ -282,6 +282,13 @@
       if (last && last.scrollIntoView) last.scrollIntoView({ block: 'end' });
     }
   }
+  function profileTap(personId, name, inner) {
+    if (!personId || (root.WBPublicProfile && !WBPublicProfile.hitHtml)) return inner;
+    if (root.WBPublicProfile && WBPublicProfile.hitHtml) {
+      return WBPublicProfile.hitHtml(personId, name, inner);
+    }
+    return inner;
+  }
   function personFace(title, path) {
     if (root.WBProfile && WBProfile.avatarMarkup) {
       return WBProfile.avatarMarkup({
@@ -308,9 +315,12 @@
     var unread = Number(p.unread) || 0;
     var title = personTitle(p);
     var when = whenParts(p.at);
+    var system = !!(p.system || isSystemThread(p.id));
+    var face = personFace(title, p.avatarPath || '');
+    if (!system) face = profileTap(p.id, title, face);
     return '<button type="button" class="person" data-thread="' + esc(p.id) + '">' +
       '<span class="person-head">' +
-      personFace(title, p.avatarPath || '') +
+      face +
       '<span class="grow"><span class="person-line"><span class="name">' + (root.WBProfile ? WBProfile.nameHtml(title, !!p.verified) : esc(title)) + '</span>' +
       '<span class="mute person-when">' + esc(when.date) + '</span></span>' +
       '<span class="person-line person-tier-line">' + personPlanHtml(p) +
@@ -346,8 +356,10 @@
     });
   }
   function onClick(e) {
-    var t = e.target && e.target.closest ? e.target.closest('#msg-send, #temp-end, [data-thread-back], [data-thread], [data-request-approve], [data-request-decline]') : null;
+    if (root.WBPublicProfile && WBPublicProfile.handleEvent && WBPublicProfile.handleEvent(e)) return;
+    var t = e.target && e.target.closest ? e.target.closest('#msg-send, #temp-end, [data-thread-back], [data-thread], [data-request-approve], [data-request-decline], [data-public-profile]') : null;
     if (!t || !ctx) return;
+    if (t.hasAttribute('data-public-profile')) return;
     if (t.id === 'msg-send') return sendCurrent();
     if (t.id === 'temp-end') return endTemporary();
     if (t.hasAttribute('data-thread-back')) return ctx.go('#/messages');
@@ -470,8 +482,25 @@
     paintTitle();
     ctx.backBtn.hidden = false;
     var h = muteBannerHtml() + '<div id="talk" data-person="' + esc(id) + '" data-send="' + (canSend ? '1' : '0') + '">';
-    if (heading.sub) h += '<p class="mute" id="with">' + esc(heading.sub) + '</p>';
-    if (heading.life) h += '<p id="days-left">' + esc(heading.life) + '</p>';
+    if (!system && root.WBPublicProfile && WBPublicProfile.bundleHtml) {
+      h += WBPublicProfile.bundleHtml({
+        id: person.id || id,
+        name: title,
+        plan: person.plan || heading.sub,
+        role: person.plan,
+        verified: !!person.verified,
+        avatarPath: path,
+        temporary: !!person.temporary,
+        system: false
+      });
+      if (heading.life) h += '<p id="days-left">' + esc(heading.life) + '</p>';
+      if (WBPublicProfile.talkRuleHtml) h += WBPublicProfile.talkRuleHtml();
+    } else if (heading.sub) {
+      h += '<p class="mute" id="with">' + esc(heading.sub) + '</p>';
+      if (heading.life) h += '<p id="days-left">' + esc(heading.life) + '</p>';
+    } else if (heading.life) {
+      h += '<p id="days-left">' + esc(heading.life) + '</p>';
+    }
     if (person.temporary) {
       h += '<button type="button" id="temp-end">End conversation</button>';
       if (canSend && heading.sub && heading.sub !== 'Trainer') {
@@ -491,6 +520,7 @@
     }
     ctx.app.innerHTML = h;
     ctx.app.onclick = onClick;
+    if (root.WBProfile) WBProfile.fillAvatars(ctx.app);
     var box = document.getElementById('msg-text');
     if (box) {
       box.value = drafts[id] || '';
