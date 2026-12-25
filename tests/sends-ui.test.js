@@ -714,7 +714,7 @@ function armSlow() {
     return document.body.innerText.indexOf('From Trainer') === -1 &&
       document.body.innerText.indexOf('Friday full body') !== -1 &&
       document.body.innerText.indexOf('kinisiathletics@gmail.com') === -1 &&
-      document.body.innerText.indexOf('You can edit it') !== -1 &&
+      document.body.innerText.indexOf('You can edit it') === -1 &&
       document.body.innerText.indexOf('Saturday easy') !== -1;
   });
   const copyId = box.copies.filter(function (c) { return c.ownerId === E; })[0].id;
@@ -756,7 +756,7 @@ function armSlow() {
     return document.body.innerText.indexOf('From Trainer') === -1 &&
       document.body.innerText.indexOf('Friday full body') !== -1 &&
       document.body.innerText.indexOf('@') === -1 &&
-      document.body.innerText.indexOf('You can run it') !== -1 &&
+      document.body.innerText.indexOf('You can run it') === -1 &&
       document.body.innerText.indexOf('You can edit it') === -1;
   });
   const clientCopy = box.copies.filter(function (c) { return c.ownerId === C && c.name === 'Friday full body'; })[0];
@@ -807,7 +807,7 @@ function armSlow() {
   await unknown.evaluate(function () { location.hash = '#/workouts'; });
   await unknown.waitForFunction(function () {
     var text = document.body.innerText;
-    return text.indexOf('Local edit') !== -1 && text.indexOf('You can edit it') !== -1 && text.indexOf('Server copy') === -1;
+    return text.indexOf('Local edit') !== -1 && text.indexOf('You can edit it') === -1 && text.indexOf('Server copy') === -1;
   });
 
   const PENDING = 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1';
@@ -823,7 +823,7 @@ function armSlow() {
   await pending.goto(URL + '#/workouts');
   await pending.waitForFunction(function () {
     var text = document.body.innerText;
-    return text.indexOf('Pending edit') !== -1 && text.indexOf('You can edit it') !== -1 && text.indexOf('Server name') === -1;
+    return text.indexOf('Pending edit') !== -1 && text.indexOf('You can edit it') === -1 && text.indexOf('Server name') === -1;
   });
   const pendingDeadline = Date.now() + 4000;
   while (!box.saves.length && Date.now() < pendingDeadline) await new Promise(function (r) { setTimeout(r, 30); });

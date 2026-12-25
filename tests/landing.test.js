@@ -568,6 +568,7 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
         account: document.body.classList.contains('wp-account'),
         field: document.body.classList.contains('field-page'),
         pad: getComputedStyle(document.querySelector('main#app')).padding,
+        r5: document.body.classList.contains('r5-page') && document.body.classList.contains('r5-account') && !!document.getElementById('r5-bg'),
         before: before.backgroundImage.indexOf('app-bg-phone') !== -1,
         after: after.content,
         blur: after.filter
@@ -576,8 +577,9 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
       account: true,
       field: true,
       pad: '12px 12px 120px',
-      before: true,
-      after: '""',
+      r5: true,
+      before: false,
+      after: 'none',
       blur: 'none'
     });
 

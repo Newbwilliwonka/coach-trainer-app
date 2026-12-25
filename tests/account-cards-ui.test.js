@@ -100,6 +100,10 @@ function birthdayIso() {
       api.avatarUrl = function (path) {
         return Promise.resolve(path ? 'https://example.test/avatar.jpg' : '');
       };
+      api.avatarUrlSync = function (path) {
+        return path ? 'https://example.test/avatar.jpg' : '';
+      };
+      api.avatarKnown = function (path) { return !!path; };
       api.shareSetting = function () {
         return Promise.resolve({ on: false, enthusiast: false, linked: true });
       };
@@ -174,8 +178,11 @@ function birthdayIso() {
   const up = await page.$eval('#client-biometrics .chev', function (el) { return getComputedStyle(el).transform; });
   assert.notStrictEqual(down, up);
   const freeText = await page.$eval('#client-biometrics', function (el) { return el.innerText; });
-  assert.ok(freeText.indexOf('The following metrics should be filled out with the help of your trainer') !== -1);
-  assert.ok(freeText.indexOf('Editing biometrics is for Enthusiasts and above.') !== -1);
+  assert.ok(freeText.indexOf('To be filled out with the help of your trainer.') !== -1);
+  assert.ok(freeText.indexOf('Private to you and your trainer') !== -1);
+  assert.strictEqual(freeText.indexOf('Editing biometrics is for'), -1);
+  assert.strictEqual(await page.$('#bio-gate'), null);
+  assert.ok(await page.$('#bio-close'));
   assert.ok(freeText.indexOf('62 BPM · Seated') !== -1);
   assert.strictEqual(freeText.indexOf('Heart Rate Recovery'), -1);
   assert.strictEqual(freeText.indexOf('VO2 Max'), -1);
@@ -188,11 +195,9 @@ function birthdayIso() {
   assert.ok(freeText.indexOf('150 lb') !== -1);
   assert.strictEqual(await page.$('#bio-rhr'), null);
   assert.strictEqual(await page.$('#client-bio-save'), null);
-  await page.click('#bio-not-now');
+  assert.strictEqual(await page.$('#bio-saved'), null);
+  await page.click('#bio-close');
   assert.strictEqual(await page.$eval('#client-biometrics .client-fold-body', function (el) { return el.hidden; }), true);
-  await openFold('bio');
-  await page.click('#bio-upgrade');
-  await page.waitForFunction(function () { return location.hash === '#/subscriptions'; });
 
   await openAccount('free_client', { info: info, bio: full });
   await openFold('bio');
@@ -213,20 +218,35 @@ function birthdayIso() {
   });
   assert.strictEqual(sectionOrder, 'Body Composition|Cardio metrics|Cardiovascular');
   assert.ok(tiles.indexOf('118 / 76 mmHg') !== -1);
-  const gateBefore = await page.$eval('#bio-gate', function (el) {
+  assert.strictEqual(await page.$('#bio-gate'), null);
+  const noteThenBody = await page.$eval('#client-biometrics', function () {
     var note = document.getElementById('bio-trainer-note');
-    return note.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING;
+    var body = document.querySelector('#client-biometrics .bio-section');
+    return note.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING;
   });
-  assert.ok(gateBefore);
+  assert.ok(noteThenBody);
 
-  await openAccount('enthusiast', { info: info, bio: null });
+  await openAccount('enthusiast', { info: info, bio: full });
+  await openFold('bio');
+  assert.strictEqual(await page.$('#bio-gate'), null);
+  assert.strictEqual(await page.$('#bio-rhr'), null);
+  assert.strictEqual(await page.$('#client-bio-save'), null);
+  assert.strictEqual(await page.$('#bio-mode-seg'), null);
+  assert.ok(await page.$('#bio-close'));
+  assert.ok((await page.$eval('#client-biometrics', function (el) { return el.innerText; })).indexOf('62 BPM · Seated') !== -1);
+
+  await openAccount('trainer', { info: info, bio: null });
   await page.waitForFunction(function () {
     var el = document.getElementById('client-lb');
     return el && el.value === '150';
   });
   await openFold('bio');
   assert.strictEqual(await page.$('#bio-gate'), null);
-  assert.ok(await page.$('#bio-rhr'));
+  assert.ok(await page.$('#bio-mode-seg'));
+  assert.strictEqual(await page.$eval('[data-bio-mode="view"]', function (el) { return el.classList.contains('on'); }), true);
+  assert.strictEqual(await page.$('#bio-rhr'), null);
+  await page.click('[data-bio-mode="edit"]');
+  await page.waitForSelector('#bio-rhr');
   assert.ok(await page.$('#client-bio-save'));
   const bioHtml = await page.$eval('#client-biometrics', function (el) { return el.innerHTML; });
   assert.strictEqual(bioHtml.indexOf('*'), -1);
@@ -325,7 +345,9 @@ function birthdayIso() {
   await openAccount('free_client', { email: 'kinisiathletics@gmail.com', info: null, bio: null });
   await openFold('bio');
   assert.strictEqual(await page.$('#bio-gate'), null);
-  assert.ok(await page.$('#client-bio-save'));
+  assert.ok(await page.$('#bio-mode-seg'));
+  await page.click('[data-bio-mode="edit"]');
+  await page.waitForSelector('#client-bio-save');
 
   await openAccount('free_client', {});
   await page.waitForSelector('#invite-code');
@@ -337,7 +359,7 @@ function birthdayIso() {
   assert.strictEqual(await page.$('[data-invite=end-self]'), null);
   assert.strictEqual(await page.$eval('#trainer-avatar', function (el) { return el.textContent; }), 'CK');
   assert.strictEqual(await page.$eval('#trainer-name', function (el) { return el.textContent; }), 'Coach Kim');
-  assert.strictEqual(await page.$eval('#trainer-meta', function (el) { return el.textContent; }), 'Trainer · In person');
+  assert.strictEqual(await page.$eval('#trainer-meta', function (el) { return el.textContent; }), 'Trainer');
   const sw = await page.$eval('#trainer-connected', function (el) {
     return { on: el.classList.contains('on') && el.classList.contains('switch'), checked: el.getAttribute('aria-checked'), role: el.getAttribute('role'), label: el.getAttribute('aria-label') };
   });
@@ -371,7 +393,7 @@ function birthdayIso() {
 
   await openAccount('enthusiast', { conn: { trainerId: 't1', trainerName: 'Coach Kim', membership: 'master_trainer', service_type: 'online_only', avatarPath: 't1/avatar.jpg', verified: true } });
   await page.waitForSelector('#trainer-meta');
-  assert.strictEqual(await page.$eval('#trainer-meta', function (el) { return el.textContent; }), 'Master Trainer · Online');
+  assert.strictEqual(await page.$eval('#trainer-meta', function (el) { return el.textContent; }), 'Master Trainer');
   await page.waitForSelector('#trainer-avatar img');
   assert.strictEqual(await page.$eval('#trainer-avatar img', function (el) { return el.getAttribute('src'); }), 'https://example.test/avatar.jpg');
   await page.waitForSelector('#share-account');
@@ -383,9 +405,9 @@ function birthdayIso() {
   await page.click('#trainer-end-no');
 
   await openAccount('enthusiast', { conn: { trainerId: 't1', trainerName: 'Coach Kim', membership: 'trainer', service_type: 'both' } });
-  assert.strictEqual(await page.$eval('#trainer-meta', function (el) { return el.textContent; }), 'Trainer · In Person and Online');
+  assert.strictEqual(await page.$eval('#trainer-meta', function (el) { return el.textContent; }), 'Trainer');
   await openAccount('enthusiast', { conn: { trainerId: 't1', trainerName: 'Coach Kim', membership: 'trainer', service_type: 'online' } });
-  assert.strictEqual(await page.$eval('#trainer-meta', function (el) { return el.textContent; }), 'Trainer · Online');
+  assert.strictEqual(await page.$eval('#trainer-meta', function (el) { return el.textContent; }), 'Trainer');
 
   assert.deepStrictEqual(errors, []);
   await browser.close();

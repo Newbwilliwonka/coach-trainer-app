@@ -103,7 +103,14 @@ function birthdayForAge(age) {
         return Promise.resolve(cfg.bio || null);
       },
       saveBiometrics: function (fields, clientId) {
-        if (window.__bioFail) return Promise.reject(new Error(window.__bioFail));
+        if (window.__bioFail) {
+          var failMsg = window.__bioFail;
+          var failDelay = window.__bioFailDelay || 0;
+          if (!failDelay) return Promise.reject(new Error(failMsg));
+          return new Promise(function (_, reject) {
+            setTimeout(function () { reject(new Error(failMsg)); }, failDelay);
+          });
+        }
         window.__bioSave = { clientId: clientId || '', restingHr: fields && fields.restingHr };
         var row = {
           saved_at: '2026-11-29T12:00:00',
@@ -366,6 +373,8 @@ function birthdayForAge(age) {
       note: document.getElementById('bio-trainer-note').textContent,
       save: !!document.getElementById('client-bio-save'),
       gate: !!document.getElementById('bio-gate'),
+      mode: !!document.getElementById('bio-mode-seg'),
+      close: !!document.getElementById('bio-close'),
       rhr: document.getElementById('bio-rhr').value,
       other: document.getElementById('bio-recovery-other').value,
       vo2: document.getElementById('bio-vo2-note').value,
@@ -381,6 +390,8 @@ function birthdayForAge(age) {
   assert.strictEqual(bio.note, 'To be filled out with the help of your trainer.');
   assert.strictEqual(bio.save, true);
   assert.strictEqual(bio.gate, false);
+  assert.strictEqual(bio.mode, false);
+  assert.strictEqual(bio.close, false);
   assert.strictEqual(bio.rhr, '62');
   assert.strictEqual(bio.other, 'Walk test');
   assert.strictEqual(bio.vo2, 'Treadmill Bruce protocol');
@@ -436,6 +447,47 @@ function birthdayForAge(age) {
       && window.__bioSave && window.__bioSave.restingHr === 70;
   });
   await page.evaluate(function () { window.__bioFail = ''; });
+
+  // Collapsing a client's Biometrics by its header must keep the trainer's unsaved edits.
+  await page.$eval('#bio-rhr', function (el) {
+    el.value = '81';
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  assert.strictEqual(await page.evaluate(function () { return window.WBShellBlocked(); }), true, 'client biometrics edit should mark the card dirty');
+  await page.click('[data-fold="bio"]');
+  await page.waitForFunction(function () {
+    var body = document.querySelector('#client-biometrics .client-fold-body');
+    return body && body.hidden;
+  });
+  assert.strictEqual(await page.$eval('[data-fold="bio"]', function (el) { return el.getAttribute('aria-expanded'); }), 'false');
+  assert.strictEqual(await page.evaluate(function () { return window.WBShellBlocked(); }), true, 'collapsing a client biometrics header should keep unsaved edits');
+  await openFold('bio');
+  assert.strictEqual(await page.$eval('#bio-rhr', function (el) { return el.value; }), '81', 'reopened client biometrics should keep the unsaved resting heart rate');
+  assert.ok(await page.$('#client-bio-save'));
+  assert.strictEqual(await page.$('#bio-mode-seg'), null);
+  assert.strictEqual(await page.evaluate(function () { return location.hash; }), '#/account/client/' + ADA);
+
+  // A save that fails after the header collapse should reopen with the typed values, not the last saved ones.
+  await page.evaluate(function () {
+    window.__bioFail = 'Could not save biometrics.';
+    window.__bioFailDelay = 400;
+  });
+  await page.click('#client-bio-save');
+  await page.click('[data-fold="bio"]');
+  await page.waitForFunction(function () {
+    var body = document.querySelector('#client-biometrics .client-fold-body');
+    return body && body.hidden;
+  });
+  await page.waitForFunction(function () {
+    var err = document.getElementById('client-bio-err');
+    var body = document.querySelector('#client-biometrics .client-fold-body');
+    return err && err.textContent.indexOf('Could not save biometrics.') !== -1 && body && !body.hidden;
+  });
+  assert.strictEqual(await page.$eval('#bio-rhr', function (el) { return el.value; }), '81', 'failed save after header collapse should keep the unsaved client biometrics');
+  await page.evaluate(function () {
+    window.__bioFail = '';
+    window.__bioFailDelay = 0;
+  });
 
   await page.click('#back');
   await page.waitForSelector('#invites');
