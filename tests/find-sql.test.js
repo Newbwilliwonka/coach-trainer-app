@@ -124,6 +124,7 @@ ${people.map(function (row) {
   return `update public.profiles set access_approved = true, membership = '${row[3]}', display_name = '${row[2]}', online_only = true, listed = ${row[4]}, service_type = ${service}, verified_until = ${until} where id = '${row[0]}';`;
 }).join('\n')}
 update public.profiles set access_approved = false where id = '${WAIT}';
+update public.profiles set complimentary = true where id = '${QUINN}';
 insert into public.trainer_clients (trainer_id, client_id) values
   ('${AMY}', '${C2}'),
   ('${AMY}', '${F1}'),

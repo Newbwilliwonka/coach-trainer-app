@@ -66,7 +66,7 @@ psql('wb_signup_invite_test', null, path.join(root, migration));
 const out = psql('wb_signup_invite_test', `
 insert into auth.users (id, email) values ('${TRAINER}', 'coach@example.com');
 update public.profiles
-  set membership = 'trainer', access_approved = true, display_name = 'Coach Kim'
+  set membership = 'trainer', complimentary = true, access_approved = true, display_name = 'Coach Kim'
   where id = '${TRAINER}';
 
 set role authenticated;
