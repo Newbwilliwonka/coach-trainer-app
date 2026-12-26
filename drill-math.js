@@ -1276,6 +1276,18 @@
           // Incoming lane is on the other side. Step back before the cone,
           // cross to the entry side, then come forward to the entry point.
           var back = radius + 8;
+          var prevCone = list[i];
+          var legLen = prevCone ? Math.hypot(cone.x - prevCone.x, cone.y - prevCone.y) : back;
+          // Never step back past the previous cone when the incoming leg is short.
+          if (back > legLen) back = legLen;
+          // Keep the crossover off the previous cone's base when the leg allows it.
+          var clearGap = 8;
+          if (legLen >= clearGap * 2) {
+            if (legLen - back < clearGap) back = legLen - clearGap;
+            if (back < clearGap) back = Math.min(clearGap, legLen / 2);
+          } else if (legLen > 0) {
+            back = legLen / 2;
+          }
           var here = { x: cone.x + lane.x, y: cone.y + lane.y };
           pushClear({ x: here.x - dir.x * back, y: here.y - dir.y * back }, cone);
           pushClear({

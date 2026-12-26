@@ -1234,7 +1234,18 @@
     var geomSide = null;
     if (signed != null && geomDeg > 0.0005 && geomDeg < 179.5) geomSide = signed > 0 ? 'left' : 'right';
     var reversal = geomDeg >= 179.5;
-    if (reversal && (pick === 'left' || pick === 'right')) {
+    var straight = geomDeg <= 0.01;
+    var chosen = seg.turnChoice && seg.turnChoice !== 'auto' ? seg.turnChoice : natural;
+    if (pick === chosen && (pick === 'left' || pick === 'right' || pick === 'back')) {
+      // Tapping the already selected turn never moves cones.
+      seg.turnChoice = pick;
+      if (pick === 'left' || pick === 'right') seg.lastTurnSide = pick;
+    } else if (straight && (pick === 'left' || pick === 'right')) {
+      // A straight corner stays straight. Around left / Around right only
+      // change which side the route uses, the same way 180° keeps 180°.
+      seg.turnChoice = pick;
+      seg.lastTurnSide = pick;
+    } else if (reversal && (pick === 'left' || pick === 'right')) {
       // Around left / Around right at 180° keep the cones where they are.
       seg.turnChoice = pick;
       seg.lastTurnSide = pick;
