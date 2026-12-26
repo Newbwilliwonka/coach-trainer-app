@@ -995,9 +995,17 @@
     var input = document.getElementById('drill-name-input');
     if (!input) { renaming = false; return; }
     var done = false;
+    var renameDraft = draft;
+    var renameLife = life;
     function finish(saveIt) {
       if (done) return;
       done = true;
+      // Leaving setup while the header rename is focused blurs the input after
+      // stop() cleared the draft, or after the next drill already opened.
+      if (!draft || draft !== renameDraft || life !== renameLife || !input.isConnected) {
+        if (life === renameLife) renaming = false;
+        return;
+      }
       if (saveIt) draft.name = String(input.value == null ? '' : input.value).slice(0, 80);
       else draft.name = renameBase;
       renaming = false;
@@ -1056,10 +1064,15 @@
     if (signed == null) return 'That turn cannot be changed.';
     var pivot = coneByN(nums[index + 1]);
     var mag = Math.abs(signed);
+    var segSide = draft.segments[index];
     var side;
     if (forceSide === 'left' || forceSide === 'right') side = forceSide;
     else if (mag > 0.0005 && mag < 179.9995) side = signed > 0 ? 'left' : 'right';
+    else if (segSide && (segSide.lastTurnSide === 'left' || segSide.lastTurnSide === 'right') &&
+        !(segSide.turnChoice === 'left' || segSide.turnChoice === 'right')) side = segSide.lastTurnSide;
     else side = rotationSide(index);
+    // Remember the last left/right side so leaving 180° (or 0°) reopens on it.
+    if (segSide && (side === 'left' || side === 'right') && (mag > 0.0005 && mag < 179.9995)) segSide.lastTurnSide = side;
     var currentSigned = signed;
     if (mag > 179.9995) currentSigned = side === 'right' ? -180 : 180;
     if (mag < 0.0005) currentSigned = 0;
@@ -1106,6 +1119,7 @@
       cone.y = round6(c.y);
     });
     var seg = draft.segments[index];
+    if (seg && (side === 'left' || side === 'right')) seg.lastTurnSide = side;
     if (seg && seg.turnChoice && seg.turnChoice !== 'auto') {
       var after = buildPlan(!!cam);
       var t = after && after.turns ? after.turns[index + 1] : null;
@@ -1228,15 +1242,21 @@
     paint();
     schedulePlay(700);
   }
+  var degCommittedOnEnter = false;
   function onFocusIn(e) {
     var t = e.target;
     if (!t || t.id !== 'drill-deg-input') return;
+    degCommittedOnEnter = false;
     t.value = String(t.value || '').replace(/°/g, '');
     try { t.select(); } catch (err) {}
   }
   function onFocusOut(e) {
     var t = e.target;
     if (!t || t.id !== 'drill-deg-input' || busy) return;
+    if (degCommittedOnEnter) {
+      degCommittedOnEnter = false;
+      return;
+    }
     commitTypedDegrees();
   }
   function onKeyDown(e) {
@@ -1245,7 +1265,9 @@
     if (e.key === 'Enter') {
       e.preventDefault();
       commitTypedDegrees();
+      degCommittedOnEnter = true;
       t.blur();
+      degCommittedOnEnter = false;
     }
   }
 

@@ -331,7 +331,8 @@ async function layout(page) {
   await owner.click('#speed-skills-open');
   await owner.waitForSelector('#drill-canvas');
   assert.strictEqual(await owner.evaluate(function () { return location.hash; }), '#/drills/new');
-  assert.strictEqual(await owner.$eval('#title', function (el) { return el.textContent; }), 'New drill');
+  assert.strictEqual(await owner.$eval('#title .drill-bar-name-text', function (el) { return el.textContent.trim(); }), 'New drill');
+  assert.strictEqual(await owner.$eval('#title #drill-name-btn .name-pen', function (el) { return el.textContent.trim(); }), '✎');
   assert.strictEqual(await owner.$('#level-note'), null);
   assert.strictEqual(await owner.$('#drill-save-new'), null);
   assert.ok(await owner.$('#drill-save'));

@@ -347,6 +347,100 @@ async function typeDegrees(page, value) {
   assert.deepStrictEqual(page.__errors, []);
   await page.close();
 
+
+  function sideAt(cones, a, b, c) {
+    function by(n) { return cones.filter(function (x) { return x.n === n; })[0]; }
+    return G.turn(by(a), by(b), by(c)).side;
+  }
+
+  // Bugbot 1: leaving setup while the header rename is focused must not throw
+  // or carry the abandoned name into the next drill.
+  page = await openSetup(browser, '#/drills/' + DRILL_ID + '/setup');
+  await page.click('#drill-name-btn');
+  await page.waitForSelector('#drill-name-input');
+  await page.evaluate(function () { document.getElementById('drill-name-input').value = ''; });
+  await page.keyboard.type('Abandoned name');
+  // Moving straight to another setup keeps the header, so the old rename blur lands there.
+  await page.evaluate(function () { location.hash = '#/drills/new'; });
+  await page.waitForSelector('#drill-name-btn');
+  await new Promise(function (r) { setTimeout(r, 800); });
+  assert.deepStrictEqual(page.__errors, [], 'leaving during rename does not throw');
+  await page.evaluate(function () { location.hash = '#/drills/new'; });
+  await page.waitForSelector('#drill-name-btn');
+  await page.waitForFunction(function () { return window.WBDrills && WBDrills.snapshot && WBDrills.snapshot().zoom > 0; });
+  await new Promise(function (r) { setTimeout(r, 300); });
+  assert.strictEqual((await snap(page)).name, '', 'abandoned rename does not reach the next drill');
+  assert.strictEqual(await page.$eval('#title .drill-bar-name-text', function (el) { return el.textContent.trim(); }), 'New drill');
+  assert.deepStrictEqual(page.__errors, []);
+  // Rename still works afterwards.
+  await page.click('#drill-name-btn');
+  await page.waitForSelector('#drill-name-input');
+  await page.keyboard.type('Kept');
+  await page.evaluate(function () { document.getElementById('drill-name-input').blur(); });
+  await page.waitForSelector('#drill-name-btn');
+  assert.strictEqual((await snap(page)).name, 'Kept');
+  await page.close();
+
+  // Bugbot 2: Enter followed by blur keeps the failure note visible.
+  page = await openSetup(browser, '#/drills/new');
+  await page.tap('#drill-tool-cone');
+  async function tapYard2(x, y) {
+    await page.$eval('#drill-canvas', function (el) { el.scrollIntoView({ block: 'center' }); });
+    const p = await page.evaluate(function (x, y) { return WBDrills.yardToClient(x, y); }, x, y);
+    await page.touchscreen.tap(p.x, p.y);
+    await new Promise(function (r) { setTimeout(r, 200); });
+  }
+  const box2 = G.bounds();
+  const cx2 = (box2.minX + box2.maxX) / 2;
+  const cy2 = (box2.minY + box2.maxY) / 2;
+  await tapYard2(cx2 - 30, cy2);
+  await tapYard2(cx2, cy2);
+  await tapYard2(cx2 - 30, cy2 + 0.01);
+  let snapNow = await snap(page);
+  assert.strictEqual(snapNow.segments.length, 2, 'revisit makes a there-and-back lap');
+  await openSheet(page, 0);
+  await page.click('#drill-deg-input');
+  await page.evaluate(function () { document.getElementById('drill-deg-input').value = ''; });
+  await page.keyboard.type('62');
+  await page.keyboard.press('Enter');
+  await new Promise(function (r) { setTimeout(r, 200); });
+  let note = await page.$eval('#drill-sheet-note', function (el) { return { text: el.textContent, hidden: el.hidden }; });
+  assert.strictEqual(note.hidden, false, 'failed degrees edit shows a note after Enter');
+  assert.ok(note.text.length > 0, 'note has text');
+  assert.ok(Math.abs(angleAt((await snap(page)).cones, 1, 2, 1) - 180) < 0.01, 'cones stay put');
+  // Invalid typed text on Enter also keeps its note.
+  await page.click('#drill-deg-input');
+  await page.evaluate(function () { document.getElementById('drill-deg-input').value = 'abc'; });
+  await page.keyboard.press('Enter');
+  await new Promise(function (r) { setTimeout(r, 200); });
+  note = await page.$eval('#drill-sheet-note', function (el) { return { text: el.textContent, hidden: el.hidden }; });
+  assert.strictEqual(note.hidden, false, 'invalid degrees note stays after Enter');
+  assert.strictEqual(note.text, 'Enter degrees from 0 to 180.');
+  assert.deepStrictEqual(page.__errors, []);
+  await page.close();
+
+  // Bugbot 3: going to 180 and back keeps the same left/right side.
+  for (const pick of ['right', 'left']) {
+    page = await openSetup(browser, '#/drills/' + DRILL_ID + '/setup');
+    await openSheet(page, 0);
+    await page.click('[data-set-turn="' + pick + '"]');
+    await new Promise(function (r) { setTimeout(r, 200); });
+    let side = sideAt((await snap(page)).cones, 1, 2, 3);
+    assert.strictEqual(side, pick, 'chosen side ' + pick + ' got ' + side);
+    await typeDegrees(page, '180');
+    assert.ok(Math.abs(angleAt((await snap(page)).cones, 1, 2, 3) - 180) < 0.01, 'reaches 180');
+    await typeDegrees(page, '60');
+    let conesNow = (await snap(page)).cones;
+    assert.ok(Math.abs(angleAt(conesNow, 1, 2, 3) - 60) < 0.01, 'back to 60');
+    side = sideAt(conesNow, 1, 2, 3);
+    assert.strictEqual(side, pick, 'side stays ' + pick + ' after leaving 180, got ' + side);
+    await page.click('#drill-deg-minus');
+    await new Promise(function (r) { setTimeout(r, 100); });
+    assert.strictEqual(sideAt((await snap(page)).cones, 1, 2, 3), pick, 'step keeps side');
+    assert.deepStrictEqual(page.__errors, []);
+    await page.close();
+  }
+
   await browser.close();
   console.log('speed-skills-header-turn-edit: ok');
 })().catch(function (err) {
