@@ -151,7 +151,7 @@ function workout() {
   assert.strictEqual(drill.barBg, 'rgba(243, 244, 246, 0.3)');
   assert.strictEqual(drill.barShadow, 'none');
   assert.strictEqual(drill.canvasRadius, '4px');
-  assert.strictEqual(drill.nameBg, 'rgb(255, 255, 255)');
+  assert.strictEqual(drill.nameBg, '', 'Drill name field moved to the header');
   assert.ok(parseFloat(drill.setupPad) >= 96);
   assert.strictEqual(drill.fit, true);
   assert.ok(drill.save.indexOf('Save') !== -1);
