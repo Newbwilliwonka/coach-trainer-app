@@ -676,27 +676,43 @@ async function typeDegrees(page, value) {
     assert.ok(left.lane.length > 2 && right.lane.length > 2, 'straight routes draw');
   })();
 
-  // Short incoming leg into a 180° Around turn that switches sides stays between the cones.
+  // Side-switch into a 180° Around turn advances forward and does not step back.
   (function () {
-    const pts = [{ n: 1, x: 0, y: 0 }, { n: 2, x: 12, y: 0 }, { n: 3, x: -40, y: 0 }];
-    const plan = G.runnerPlan(pts, 'right', [null, 'right'], 24);
-    const prev = pts[0];
-    const cone = pts[1];
-    const legLen = Math.hypot(cone.x - prev.x, cone.y - prev.y);
-    assert.ok(legLen < 23, 'incoming leg is shorter than the old 23px step');
-    const beside = plan.lane.findIndex(function (p) { return Math.abs(p.x - cone.x) < 0.6 && p.y > 6; });
-    assert.ok(beside >= 0, 'route reaches the incoming side of the turn cone');
-    const cross = [];
-    for (let i = beside; i < plan.lane.length; i++) {
-      const p = plan.lane[i];
-      if (p.x > cone.x + 1) break;
-      cross.push(p);
+    function check(pts, start, pick, label) {
+      const plan = G.runnerPlan(pts, start, [null, pick], 24);
+      const prev = pts[0];
+      const cone = pts[1];
+      const len = Math.hypot(cone.x - prev.x, cone.y - prev.y);
+      const dir = { x: (cone.x - prev.x) / len, y: (cone.y - prev.y) / len };
+      const along = function (p) { return (p.x - prev.x) * dir.x + (p.y - prev.y) * dir.y; };
+      // Start of the incoming leg: first point beside the previous cone on the lane.
+      let startIdx = 0;
+      for (let i = 0; i < plan.lane.length; i++) {
+        if (Math.abs(along(plan.lane[i])) < 1.2) startIdx = i;
+      }
+      let endIdx = plan.lane.length - 1;
+      for (let i = startIdx; i < plan.lane.length; i++) {
+        if (along(plan.lane[i]) > len + 1) { endIdx = i; break; }
+      }
+      let prevAlong = along(plan.lane[startIdx]);
+      for (let i = startIdx; i <= endIdx; i++) {
+        const a = along(plan.lane[i]);
+        assert.ok(a >= -0.6, label + ' stays ahead of previous cone: ' + JSON.stringify(plan.lane[i]));
+        assert.ok(a + 0.6 >= prevAlong, label + ' does not step back along the leg: ' + prevAlong.toFixed(2) + ' -> ' + a.toFixed(2) + ' at ' + JSON.stringify(plan.lane[i]));
+        if (a < len + 1) assert.ok(a <= len + 1.2, label + ' stays before the far side');
+        prevAlong = Math.max(prevAlong, a);
+      }
+      return plan;
     }
-    assert.ok(cross.length >= 2, 'crossover points exist');
-    cross.forEach(function (p) {
-      assert.ok(p.x >= prev.x - 0.6, 'crossover stays ahead of the previous cone: ' + JSON.stringify(p));
-      assert.ok(p.x <= cone.x + 0.6, 'crossover stays before the turn cone: ' + JSON.stringify(p));
-    });
+    const short = [{ n: 1, x: 0, y: 0 }, { n: 2, x: 12, y: 0 }, { n: 3, x: -40, y: 0 }];
+    check(short, 'right', 'right', 'short leg');
+    const long = [{ n: 1, x: 0, y: 0 }, { n: 2, x: 100, y: 0 }, { n: 3, x: -80, y: 0 }];
+    const right = check(long, 'right', 'right', 'long Around right');
+    const left = check(long, 'right', 'left', 'long Around left');
+    assert.notStrictEqual(JSON.stringify(left.lane), JSON.stringify(right.lane), 'Around left and Around right stay distinct');
+    assert.ok(Math.sign(left.finish.y) !== Math.sign(right.finish.y), 'finish dots stay on opposite sides');
+    const beforeArc = right.lane.filter(function (p) { return p.x > 1 && p.x < 99 && p.y > 6; });
+    assert.strictEqual(beforeArc.length, 0, 'diagonal crossover leaves the old side before reaching the cone: ' + JSON.stringify(beforeArc));
   })();
 
   await browser.close();

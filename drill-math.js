@@ -1226,8 +1226,27 @@
       }
       var cone = list[i + 1];
       var at = { x: cone.x + lane.x, y: cone.y + lane.y };
-      push(at);
       var turn = turns[i + 1];
+      var nextDir = dirs[i + 1];
+      var reversalDot = nextDir ? dir.x * nextDir.x + dir.y * nextDir.y : 1;
+      var around180 = !!(turn && (turn.kind === 'left' || turn.kind === 'right') && reversalDot < -0.999);
+      var radius = 15;
+      var entryUnit = null;
+      var exitUnit = null;
+      var entryLane = null;
+      var endLane = null;
+      var onEntry = true;
+      if (around180) {
+        entryUnit = turn.kind === 'left' ? rightPerp(dir) : leftPerp(dir);
+        exitUnit = turn.kind === 'left' ? rightPerp(nextDir) : leftPerp(nextDir);
+        entryLane = { x: entryUnit.x * radius, y: entryUnit.y * radius };
+        endLane = { x: exitUnit.x * radius, y: exitUnit.y * radius };
+        var laneLen = Math.hypot(lane.x, lane.y) || 1;
+        onEntry = (lane.x * entryUnit.x + lane.y * entryUnit.y) > 0.5 * laneLen;
+      }
+      // A 180° Around turn that must change sides crosses diagonally on the
+      // way up, so do not first run beside the cone on the old side.
+      if (!(around180 && !onEntry)) push(at);
       if (!turn) {
         var leadN = Math.max(14, coneSupport(dir) + 8);
         var past = Math.min(leadN, square);
@@ -1257,44 +1276,52 @@
         push({ x: at.x + dir.x * 10, y: at.y + dir.y * 10 });
         continue;
       }
-      var nextDir = dirs[i + 1];
-      var reversalDot = dir.x * nextDir.x + dir.y * nextDir.y;
-      if ((turn.kind === 'left' || turn.kind === 'right') && reversalDot < -0.999) {
+      if (around180) {
         // 180° around the cone, on the coach's chosen side.
         // Left keeps the cone on the runner's left: enter on rightPerp(dir),
         // pass the far side (+dir), exit on rightPerp(nextDir).
         // Right keeps the cone on the runner's right: enter on leftPerp(dir),
         // pass the far side, exit on leftPerp(nextDir).
-        var radius = 15;
-        var entryUnit = turn.kind === 'left' ? rightPerp(dir) : leftPerp(dir);
-        var exitUnit = turn.kind === 'left' ? rightPerp(nextDir) : leftPerp(nextDir);
-        var entryLane = { x: entryUnit.x * radius, y: entryUnit.y * radius };
-        var endLane = { x: exitUnit.x * radius, y: exitUnit.y * radius };
-        var laneLen = Math.hypot(lane.x, lane.y) || 1;
-        var onEntry = (lane.x * entryUnit.x + lane.y * entryUnit.y) > 0.5 * laneLen;
         if (!onEntry) {
-          // Incoming lane is on the other side. Step back before the cone,
-          // cross to the entry side, then come forward to the entry point.
-          var back = radius + 8;
+          // Cross diagonally from the previous point on the way up to the
+          // entry side, then loop around the far side. Do not step backward.
+          var entryAt = { x: cone.x + entryLane.x, y: cone.y + entryLane.y };
+          var fromPt = pts[pts.length - 1];
           var prevCone = list[i];
-          var legLen = prevCone ? Math.hypot(cone.x - prevCone.x, cone.y - prevCone.y) : back;
-          // Never step back past the previous cone when the incoming leg is short.
-          if (back > legLen) back = legLen;
-          // Keep the crossover off the previous cone's base when the leg allows it.
-          var clearGap = 8;
-          if (legLen >= clearGap * 2) {
-            if (legLen - back < clearGap) back = legLen - clearGap;
-            if (back < clearGap) back = Math.min(clearGap, legLen / 2);
-          } else if (legLen > 0) {
-            back = legLen / 2;
+          function hitsEither(a, b) {
+            if (!a || !b) return false;
+            return (prevCone && segmentHitsLowerHalf(a, b, prevCone)) || segmentHitsLowerHalf(a, b, cone);
           }
-          var here = { x: cone.x + lane.x, y: cone.y + lane.y };
-          pushClear({ x: here.x - dir.x * back, y: here.y - dir.y * back }, cone);
-          pushClear({
-            x: cone.x - dir.x * back + entryLane.x,
-            y: cone.y - dir.y * back + entryLane.y
-          }, cone);
-          pushClear({ x: cone.x + entryLane.x, y: cone.y + entryLane.y }, cone);
+          function pathClear(path) {
+            var n;
+            for (n = 1; n < path.length; n++) if (hitsEither(path[n - 1], path[n])) return false;
+            return true;
+          }
+          var chosen = null;
+          if (fromPt && pathClear([fromPt, entryAt])) {
+            chosen = [entryAt];
+          } else if (fromPt && prevCone) {
+            var legLen = Math.hypot(cone.x - prevCone.x, cone.y - prevCone.y);
+            var best = null;
+            var trial;
+            for (trial = 1; trial <= 8; trial++) {
+              var along = legLen * trial / 9;
+              var sideA = {
+                x: prevCone.x + dir.x * along + lane.x,
+                y: prevCone.y + dir.y * along + lane.y
+              };
+              var sideB = {
+                x: prevCone.x + dir.x * along + entryLane.x,
+                y: prevCone.y + dir.y * along + entryLane.y
+              };
+              var path = [fromPt, sideA, sideB, entryAt];
+              if (pathClear(path)) { best = [sideA, sideB, entryAt]; break; }
+            }
+            chosen = best;
+          }
+          if (!chosen) chosen = [entryAt];
+          var ci;
+          for (ci = 0; ci < chosen.length; ci++) push(chosen[ci]);
         }
         var fromAngR = Math.atan2(entryLane.y, entryLane.x);
         var toAngR = Math.atan2(endLane.y, endLane.x);
