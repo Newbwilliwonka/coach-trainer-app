@@ -789,12 +789,6 @@
   function reducedMotion() {
     return !!(root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches);
   }
-  function highlightLap(index) {
-    var rows = document.querySelectorAll('#drill-setup .drill-lap-group');
-    Array.prototype.forEach.call(rows, function (row, i) {
-      row.classList.toggle('is-run', i === index);
-    });
-  }
   function lapMs(seg) {
     var n = parseDistance(seg.distanceText);
     var yards = n == null ? 10 : (seg.distanceUnit === 'ft' ? n / 3 : (draft.unit === 'metric' ? n / 0.9144 : n));
@@ -812,7 +806,6 @@
     playRaf = 0;
     dotLap = -1;
     dotU = 0;
-    highlightLap(-1);
   }
   function startPlay(manual) {
     if (!draft || !draft.segments.length || (reducedMotion() && !manual)) return;
@@ -847,12 +840,10 @@
         playing = false;
         dotLap = -1;
         draw();
-        highlightLap(-1);
         syncReplay();
         return;
       }
       draw();
-      highlightLap(dotLap);
       syncReplay();
       playRaf = requestAnimationFrame(frame);
     }
@@ -1007,7 +998,7 @@
         var turn = shown && shown.turns ? shown.turns[i + 1] : null;
         var label = turnLabel(turn);
         var move = seg.move === 'shuffle' || seg.move === 'backpedal' ? seg.move : 'sprint';
-        h += '<div class="drill-lap-group' + (dotLap === i ? ' is-run' : '') + '">';
+        h += '<div class="drill-lap-group">';
         h += '<div class="drill-lap">';
         h += '<span class="drill-lap-name">' + esc(seg.from) + ' → ' + esc(seg.to) + '</span>';
         h += '<span class="drill-lap-dist"><input class="' + distCls + '" id="drill-dist-' + i + '" data-dist="' + i + '" inputmode="numeric" maxlength="3" autocomplete="off" aria-label="Distance from cone ' + esc(seg.from) + ' to cone ' + esc(seg.to) + '" value="' + esc(seg.distanceText) + '">';
@@ -1439,7 +1430,6 @@
       var count = draft.segments.length;
       if (t.id === 'drill-step-next') stepLap = Math.min(count - 1, stepLap + 1);
       else stepLap = Math.max(-1, stepLap - 1);
-      highlightLap(stepLap);
       draw();
       syncReplay();
       return;
