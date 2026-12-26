@@ -13,6 +13,19 @@ assert.strictEqual(Inv.capFor(master), 30);
 assert.strictEqual(Inv.capFor(newbie), 0);
 assert.strictEqual(Inv.trainerRole(trainer), 'trainer');
 assert.strictEqual(Inv.trainerRole({ membership: 'trainer', intended_plan: 'enthusiast' }), 'trainer');
+assert.strictEqual(Inv.trainerRole({ membership: 'free_client', intended_plan: 'trainer' }), null);
+assert.strictEqual(Inv.trainerRole({ membership: 'enthusiast', intended_plan: 'master_trainer' }), null);
+assert.strictEqual(Inv.trainerRole({ membership: 'none', intended_plan: 'trainer' }), 'trainer');
+(function () {
+  var now = 1_700_000_000_000;
+  var invite = { code: 'ABCD2345', expires_at: now + Inv.TTL_MS, used_at: null, used_by: null, canceled_at: null };
+  var staleFree = Inv.redeemDecision({ membership: 'free_client', intended_plan: 'trainer' }, invite, trainer, [], null, now);
+  assert.strictEqual(staleFree.ok, true);
+  assert.notStrictEqual(staleFree.message, Inv.MSG.trainerClient);
+  var staleFan = Inv.redeemDecision({ membership: 'enthusiast', intended_plan: 'master_trainer' }, invite, trainer, [], null, now);
+  assert.strictEqual(staleFan.ok, true);
+  assert.notStrictEqual(staleFan.message, Inv.MSG.trainerClient);
+})();
 assert.strictEqual(Inv.canCreate(newbie, [], [], 0).message, Inv.MSG.notTrainer);
 assert.strictEqual(Inv.canCreate(trainer, [], [], 0).ok, true);
 
