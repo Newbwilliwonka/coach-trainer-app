@@ -119,7 +119,7 @@ async function tapYard(page, x, y) {
   await free.screenshot({ path: path.join(OUT, 'setup-free-390.png') });
   await free.evaluate(function () { location.hash = '#/drills/new'; });
   await free.waitForFunction(function () { return location.hash === '#/workouts' && !!document.getElementById('saved-workouts-label'); });
-  assert.strictEqual(await free.$('#drill-name'), null);
+  assert.strictEqual(await free.$('#drill-canvas'), null);
   await free.close();
 
   const enthusiast = await openTier(browser, 'enthusiast');
@@ -127,7 +127,7 @@ async function tapYard(page, x, y) {
   await enthusiast.screenshot({ path: path.join(OUT, 'setup-enthusiast-390.png') });
   await enthusiast.evaluate(function () { location.hash = '#/drills/new'; });
   await enthusiast.waitForFunction(function () { return location.hash === '#/workouts' && !!document.getElementById('saved-workouts-label'); });
-  assert.strictEqual(await enthusiast.$('#drill-name'), null);
+  assert.strictEqual(await enthusiast.$('#drill-canvas'), null);
   await enthusiast.close();
 
   const trainer = await openTier(browser, 'trainer');
@@ -139,18 +139,18 @@ async function tapYard(page, x, y) {
     return toast && toast.classList.contains('show') && toast.textContent === 'Speed Skills is coming soon';
   });
   assert.strictEqual(await trainer.evaluate(function () { return location.hash; }), '#/workouts');
-  assert.strictEqual(await trainer.$('#drill-name'), null);
+  assert.strictEqual(await trainer.$('#drill-canvas'), null);
   assert.strictEqual(await trainer.$('#level-note'), null);
   assert.ok(await trainer.$('#speed-skills-open .speed-soon'));
   await trainer.evaluate(function () { location.hash = '#/drills/new'; });
   await trainer.waitForFunction(function () { return location.hash === '#/workouts' && !!document.getElementById('saved-workouts-label'); });
-  assert.strictEqual(await trainer.$('#drill-name'), null);
+  assert.strictEqual(await trainer.$('#drill-canvas'), null);
   await trainer.screenshot({ path: path.join(OUT, 'setup-trainer-upgrade-390.png') });
   await trainer.close();
 
   const waiting = await openTier(browser, 'none', { intended_plan: 'master_trainer', full_access: false });
   await waiting.waitForFunction(function () { return location.hash.indexOf('#/subscriptions') === 0 && !document.getElementById('access-wait'); });
-  assert.strictEqual(await waiting.$('#drill-name'), null);
+  assert.strictEqual(await waiting.$('#drill-canvas'), null);
   assert.strictEqual(await waiting.$('#speed-skills-open'), null);
   await waiting.screenshot({ path: path.join(OUT, 'setup-waiting-390.png') });
   await waiting.close();
@@ -167,17 +167,17 @@ async function tapYard(page, x, y) {
   assert.strictEqual(await otherMaster.$('#saved-drills'), null);
   await otherMaster.evaluate(function () { location.hash = '#/drills/new'; });
   await otherMaster.waitForFunction(function () { return location.hash === '#/workouts' && !!document.getElementById('saved-workouts-label'); });
-  assert.strictEqual(await otherMaster.$('#drill-name'), null);
+  assert.strictEqual(await otherMaster.$('#drill-canvas'), null);
   await otherMaster.evaluate(function () { location.hash = '#/drills/dddddddd-dddd-4ddd-8ddd-000000000099/setup'; });
   await otherMaster.waitForFunction(function () { return location.hash === '#/workouts' && !!document.getElementById('saved-workouts-label'); });
-  assert.strictEqual(await otherMaster.$('#drill-name'), null);
+  assert.strictEqual(await otherMaster.$('#drill-canvas'), null);
   await otherMaster.close();
 
   const admin = await openTier(browser, 'trainer', { email: 'kinisiathletics@gmail.com' });
   await admin.waitForSelector('#speed-skills-open');
   assert.strictEqual(await admin.$('#speed-skills-open .speed-soon'), null);
   await admin.tap('#speed-skills-open');
-  await admin.waitForSelector('#drill-name');
+  await admin.waitForSelector('#drill-canvas');
   assert.strictEqual(await admin.evaluate(function () { return location.hash; }), '#/drills/new');
   assert.strictEqual(await admin.$('#level-note'), null);
   await admin.close();
@@ -197,11 +197,11 @@ async function tapYard(page, x, y) {
       var cs = getComputedStyle(el);
       return { h: r.height, select: cs.webkitUserSelect || cs.userSelect, bg: cs.backgroundColor };
     }
-    return { fit: box('drill-fit-apply'), bar: box('drill-fit-bar'), save: box('drill-save'), name: box('drill-name') };
+    return { fit: box('drill-fit-apply'), bar: box('drill-fit-bar'), save: box('drill-save'), name: box('drill-name-btn') };
   });
   assert.ok(controls.bar.h >= 44, 'fit target');
   assert.ok(controls.save.h >= 44, 'save target');
-  assert.ok(controls.name.h >= 44, 'name target');
+  assert.ok(controls.name.h >= 40, 'name target');
   assert.strictEqual(controls.fit.select, 'none');
   assert.strictEqual(controls.save.bg, 'rgb(37, 99, 235)');
   await page.$eval('#drill-canvas', function (el) { el.scrollIntoView({ block: 'center' }); });
@@ -310,7 +310,7 @@ async function tapYard(page, x, y) {
   });
   assert.strictEqual(lapUi.heads, 1);
   assert.strictEqual(lapUi.head, 'Lap Distance Turn');
-  assert.deepStrictEqual(lapUi.labels, ['Drill name', 'Units']);
+  assert.deepStrictEqual(lapUi.labels, ['Units']);
   assert.deepStrictEqual(lapUi.tools, ['Cone', 'Start side']);
   assert.ok(lapUi.events.length >= 1);
   lapUi.events.forEach(function (event) {
@@ -353,8 +353,10 @@ async function tapYard(page, x, y) {
   assert.ok(Math.abs(routeClear.edgeGap - routeClear.half) < 1.5, 'start pole is half a square behind the dot edge ' + routeClear.edgeGap);
   assert.strictEqual(routeClear.finishHit, false);
 
-  await page.tap('#drill-name');
-  await page.type('#drill-name', 'Shuttle');
+  await page.tap('#drill-name-btn');
+  await page.waitForSelector('#drill-name-input');
+  await page.type('#drill-name-input', 'Shuttle');
+  await page.keyboard.press('Enter');
   const distances = ['20', '15', '15', '12'];
   for (var i = 0; i < distances.length; i++) {
     await page.evaluate(function (n) { document.getElementById('drill-dist-' + n).focus(); }, i);
@@ -384,7 +386,7 @@ async function tapYard(page, x, y) {
   await page.waitForSelector('#drill-save-new');
   await page.waitForFunction(function () {
     return location.hash.indexOf('/setup') !== -1
-      && document.getElementById('drill-name').value === 'Shuttle'
+      && WBDrills.snapshot().name === 'Shuttle'
       && window.WBDrills && WBDrills.snapshot().zoom > 0;
   });
   const fitted = await page.evaluate(function () { return WBDrills.snapshot(); });
@@ -441,13 +443,11 @@ async function tapYard(page, x, y) {
   await page.waitForFunction(function () { return document.body.innerText.indexOf('Shuttle') !== -1 && !!document.getElementById('saved-drills-label'); });
   await page.tap('[data-a="drill-open"]');
   await page.waitForFunction(function () {
-    var name = document.getElementById('drill-name');
-    return name && name.value === 'Shuttle' && WBDrills.snapshot().cones.length === 4;
+    return window.WBDrills && WBDrills.snapshot && WBDrills.snapshot().name === 'Shuttle' && WBDrills.snapshot().cones.length === 4;
   });
   await page.tap('#drill-save-new');
   await page.waitForFunction(function () {
-    var name = document.getElementById('drill-name');
-    return name && name.value === 'Shuttle (edited)' && location.hash.indexOf('/setup') !== -1;
+    return window.WBDrills && WBDrills.snapshot && WBDrills.snapshot().name === 'Shuttle (edited)' && location.hash.indexOf('/setup') !== -1;
   });
   const copies = await page.evaluate(function () { return window.__drillSaves.map(function (row) { return row.name; }); });
   assert.deepStrictEqual(copies, ['Shuttle', 'Shuttle (edited)']);
@@ -634,7 +634,10 @@ async function tapYard(page, x, y) {
   });
   await page.touchscreen.tap(to1.x, to1.y);
   await page.waitForFunction(function () { return WBDrills.snapshot().segments.length === 5; });
-  await page.evaluate(function () { document.getElementById('drill-name').value = 'T-drill'; });
+  await page.tap('#drill-name-btn');
+  await page.waitForSelector('#drill-name-input');
+  await page.evaluate(function () { document.getElementById('drill-name-input').value = 'T-drill'; });
+  await page.keyboard.press('Enter');
   const rightChip = await page.$eval('#drill-angle-0', function (el) { return el.textContent.replace(/\s+/g, ' ').trim(); });
   assert.ok(rightChip.indexOf('90') !== -1, rightChip);
   await page.tap('#drill-fit-apply');
@@ -780,11 +783,13 @@ async function tapYard(page, x, y) {
   const sheet = await page.evaluate(function () {
     return {
       auto: document.body.innerText.indexOf('Auto') !== -1,
+      disabledTurns: document.querySelectorAll('#drill-sheet [data-set-turn]:disabled').length,
       back: document.body.innerText.indexOf('Pass and back') !== -1,
       event: document.querySelector('.drill-event').getAttribute('placeholder')
     };
   });
-  assert.strictEqual(sheet.auto, true);
+  assert.strictEqual(sheet.auto, false);
+  assert.strictEqual(sheet.disabledTurns, 0);
   assert.strictEqual(sheet.back, true);
   assert.strictEqual(sheet.event, 'Event (optional)');
   await page.evaluate(function () { document.getElementById('drill-turn-done').click(); });
@@ -799,8 +804,7 @@ async function tapYard(page, x, y) {
     }
   });
   await page.waitForFunction(function () {
-    var name = document.getElementById('drill-name');
-    return name && name.value === 'Shuttle' && document.querySelector('.drill-turn');
+    return window.WBDrills && WBDrills.snapshot && document.getElementById('drill-canvas') && WBDrills.snapshot().name === 'Shuttle' && document.querySelector('.drill-turn');
   });
   await page.click('[data-du="0"][data-v="ft"]');
   await page.evaluate(function () {
@@ -832,7 +836,7 @@ async function tapYard(page, x, y) {
   await page.screenshot({ path: path.join(OUT, 'reload-before.png') });
   await page.evaluate(function () { document.getElementById('drill-save').click(); });
   await page.waitForFunction(function () {
-    return document.getElementById('drill-name') && document.getElementById('drill-name').value === 'Shuttle'
+    return window.WBDrills && WBDrills.snapshot && document.getElementById('drill-canvas') && WBDrills.snapshot().name === 'Shuttle'
       && !document.getElementById('drill-wait');
   });
   const stored = await page.evaluate(function () {

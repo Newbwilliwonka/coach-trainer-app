@@ -239,7 +239,7 @@ async function layout(page) {
   });
   assert.strictEqual(await trainer.evaluate(function () { return location.hash; }), '#/workouts');
   assert.strictEqual(await trainer.$('#level-note'), null);
-  assert.strictEqual(await trainer.$('#drill-name'), null);
+  assert.strictEqual(await trainer.$('#drill-canvas'), null);
   await trainer.evaluate(function () {
     var toast = document.getElementById('toast');
     toast.classList.remove('show');
@@ -303,15 +303,15 @@ async function layout(page) {
     return toast && toast.classList.contains('show') && toast.textContent === 'Speed Skills is coming soon';
   });
   assert.strictEqual(await master.evaluate(function () { return location.hash; }), '#/workouts');
-  assert.strictEqual(await master.$('#drill-name'), null);
+  assert.strictEqual(await master.$('#drill-canvas'), null);
   assert.strictEqual(await master.$('#level-note'), null);
   assert.strictEqual(await master.$('#saved-drills'), null);
   await master.evaluate(function () { location.hash = '#/drills/new'; });
   await master.waitForFunction(function () { return location.hash === '#/workouts' && !!document.getElementById('saved-workouts-label'); });
-  assert.strictEqual(await master.$('#drill-name'), null);
+  assert.strictEqual(await master.$('#drill-canvas'), null);
   await master.evaluate(function () { location.hash = '#/drills/dddddddd-dddd-4ddd-8ddd-000000000099/setup'; });
   await master.waitForFunction(function () { return location.hash === '#/workouts' && !!document.getElementById('saved-workouts-label'); });
-  assert.strictEqual(await master.$('#drill-name'), null);
+  assert.strictEqual(await master.$('#drill-canvas'), null);
   await master.click('#circuits-open');
   await master.waitForFunction(function () { return location.hash.indexOf('#/circuits') === 0; });
   assert.strictEqual(master.__errors.length, 0, master.__errors.join('\n'));
@@ -329,7 +329,7 @@ async function layout(page) {
   assert.ok(live.drillsTop > live.cardBottom);
   await owner.screenshot({ path: path.join(OUT, 'workouts-owner-412.png') });
   await owner.click('#speed-skills-open');
-  await owner.waitForSelector('#drill-name');
+  await owner.waitForSelector('#drill-canvas');
   assert.strictEqual(await owner.evaluate(function () { return location.hash; }), '#/drills/new');
   assert.strictEqual(await owner.$eval('#title', function (el) { return el.textContent; }), 'New drill');
   assert.strictEqual(await owner.$('#level-note'), null);
