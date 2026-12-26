@@ -97,7 +97,13 @@ async function openTier(browser, membership, extra) {
   return page;
 }
 
+async function enableCone(page) {
+  const on = await page.$eval('#drill-tool-cone', function (el) { return el.getAttribute('aria-pressed') === 'true'; });
+  if (!on) await page.tap('#drill-tool-cone');
+}
+
 async function tapYard(page, x, y) {
+  await enableCone(page);
   const point = await page.evaluate(function (x, y) { return WBDrills.yardToClient(x, y); }, x, y);
   assert.ok(point, 'yard is on screen');
   await page.touchscreen.tap(point.x, point.y);
@@ -191,9 +197,9 @@ async function tapYard(page, x, y) {
       var cs = getComputedStyle(el);
       return { h: r.height, select: cs.webkitUserSelect || cs.userSelect, bg: cs.backgroundColor };
     }
-    return { fit: box('drill-fit'), save: box('drill-save'), name: box('drill-name') };
+    return { fit: box('drill-fit-apply'), bar: box('drill-fit-bar'), save: box('drill-save'), name: box('drill-name') };
   });
-  assert.ok(controls.fit.h >= 44, 'fit target');
+  assert.ok(controls.bar.h >= 44, 'fit target');
   assert.ok(controls.save.h >= 44, 'save target');
   assert.ok(controls.name.h >= 44, 'name target');
   assert.strictEqual(controls.fit.select, 'none');
@@ -213,6 +219,7 @@ async function tapYard(page, x, y) {
   const draggedTo = await page.evaluate(function (x, y) {
     return WBDrills.yardToClient(x, y);
   }, draggedFrom.cone.x + 8, draggedFrom.cone.y + 5);
+  await enableCone(page);
   await page.touchscreen.touchStart(draggedFrom.point.x, draggedFrom.point.y);
   for (var step = 1; step <= 6; step++) {
     await page.touchscreen.touchMove(
@@ -252,8 +259,6 @@ async function tapYard(page, x, y) {
   await page.waitForFunction(function (before) {
     return WBDrills.snapshot().zoom > before + 0.2;
   }, {}, zoomBefore);
-  await page.tap('#drill-fit');
-  await page.waitForSelector('#drill-fit-apply');
   await page.tap('#drill-fit-apply');
 
   await tapYard(page, 40, 28);
@@ -632,8 +637,6 @@ async function tapYard(page, x, y) {
   await page.evaluate(function () { document.getElementById('drill-name').value = 'T-drill'; });
   const rightChip = await page.$eval('#drill-angle-0', function (el) { return el.textContent.replace(/\s+/g, ' ').trim(); });
   assert.ok(rightChip.indexOf('90') !== -1, rightChip);
-  await page.tap('#drill-fit');
-  await page.waitForSelector('#drill-fit-apply');
   await page.tap('#drill-fit-apply');
   await page.evaluate(function () {
     WBDrills.showDot('finish');
@@ -941,6 +944,7 @@ async function tapYard(page, x, y) {
     };
   });
   assert.notStrictEqual(slip.expect, slip.before, 'finish-flag drag aims at the other side');
+  await enableCone(page);
   await page.mouse.move(slip.fromX, slip.fromY);
   await page.mouse.down();
   await page.mouse.move(slip.toX, slip.toY, { steps: 6 });

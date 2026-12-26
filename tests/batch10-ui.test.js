@@ -144,7 +144,7 @@ function workout() {
       canvasRadius: canvas ? getComputedStyle(canvas).borderRadius : '',
       nameBg: name ? getComputedStyle(name).backgroundColor : '',
       setupPad: setup ? getComputedStyle(setup).paddingBottom : '',
-      fit: !!document.getElementById('drill-fit'),
+      fit: !!document.getElementById('drill-fit-apply'),
       save: bar ? bar.innerText : ''
     };
   });

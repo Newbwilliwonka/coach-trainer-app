@@ -114,7 +114,13 @@ async function openSetup(browser, viewport) {
   return page;
 }
 
+async function enableCone(page) {
+  const on = await page.$eval('#drill-tool-cone', function (el) { return el.getAttribute('aria-pressed') === 'true'; });
+  if (!on) await page.tap('#drill-tool-cone');
+}
+
 async function tapYard(page, x, y) {
+  await enableCone(page);
   await page.$eval('#drill-canvas', function (el) { el.scrollIntoView({ block: 'center' }); });
   const p = await page.evaluate(function (x, y) { return WBDrills.yardToClient(x, y); }, x, y);
   await page.touchscreen.tap(p.x, p.y);
@@ -144,7 +150,7 @@ function layout(page) {
     return {
       units: (function () { var b = units[0].getBoundingClientRect(); return { bottom: b.bottom }; })(),
       row: r('.drill-fit-row'),
-      closed: r('#drill-fit'),
+      play: r('#drill-replay'),
       bar: r('#drill-fit-bar'),
       apply: r('#drill-fit-apply'),
       left: r('#drill-rotate-left'),
@@ -185,39 +191,28 @@ function turnChips(page) {
   await page.waitForFunction(function () { return WBDrills.snapshot().unit === 'metric'; });
   let L = await layout(page);
   assert.strictEqual(L.oldInside, false, 'old inside-grid Fit removed');
-  assert.ok(L.closed, 'single Fit button shown when closed');
-  assert.strictEqual(L.bar, null, 'bar hidden when closed');
-  near(L.closed.w, 88, 1, 'closed Fit width');
-  near(L.closed.h, 44, 0.5, 'closed Fit height');
-  near(L.row.h, 44, 0.5, 'row height closed');
+  assert.strictEqual(await page.$('#drill-fit'), null, 'solo Fit button removed');
+  assert.strictEqual(L.close, null, 'Close removed');
+  assert.ok(L.bar, 'permanent Fit bar shown');
+  assert.ok(await page.$('.drill-fit-bar #drill-replay'), 'Play sits in the Fit bar');
+  assert.strictEqual(await page.$('.drill-canvas-wrap #drill-replay'), null, 'in-grid Play removed');
+  near(L.bar.w, 266, 1, 'bar width');
+  near(L.bar.h, 44, 0.5, 'bar height');
+  near(L.row.h, 44, 0.5, 'row height');
   near(L.row.y - L.units.bottom, 14, 1, '14px below Units');
   near(L.wrap.y - L.row.bottom, 12, 1, '12px above grid');
-  near(L.closed.x + L.closed.w / 2, L.wrap.x + L.wrap.w / 2, 1, 'closed Fit centered over grid');
-  assert.strictEqual(L.closed.bg, 'rgb(255, 255, 255)');
-  assert.strictEqual(L.closed.radius, '4px');
-  assert.ok(L.replay && L.tools && L.save, 'replay, tools, save kept');
-
-  await placeCones(page, [[cx - 20, cy - 30], [cx - 20, cy + 10]]);
-  await page.evaluate(function () { window.scrollTo(0, 0); });
-  const wrapBefore = (await layout(page)).wrap.y;
-  await page.tap('#drill-fit');
-  await page.waitForSelector('#drill-fit-bar');
-  L = await layout(page);
-  assert.strictEqual(L.closed, null, 'single Fit replaced by bar');
-  near(L.bar.w, 290, 1, 'bar width');
-  near(L.bar.h, 44, 0.5, 'bar height');
-  near(L.row.h, 44, 0.5, 'row height open');
-  await page.evaluate(function () { window.scrollTo(0, 0); });
-  L = await layout(page);
-  near(L.wrap.y, wrapBefore, 0.5, 'opening causes no layout shift');
   near(L.bar.x + L.bar.w / 2, L.wrap.x + L.wrap.w / 2, 1, 'bar centered over grid');
+  near(L.play.w, 60, 1, 'Play width');
   near(L.apply.w, 84, 1, 'Fit option width');
   near(L.left.w, 60, 1, 'rotate left width');
   near(L.right.w, 60, 1, 'rotate right width');
-  near(L.close.w, 84, 1, 'Close width');
-  assert.ok(L.apply.x < L.left.x && L.left.x < L.right.x && L.right.x < L.close.x, 'order Fit, left, right, Close');
-  assert.strictEqual(L.close.bg, 'rgb(229, 231, 235)', 'Close gray');
+  assert.ok(L.play.x < L.apply.x && L.apply.x < L.left.x && L.left.x < L.right.x, 'order Play, Fit, left, right');
+  assert.strictEqual(L.bar.bg, 'rgb(255, 255, 255)');
   assert.strictEqual(L.bar.radius, '4px');
+  assert.ok(L.replay && L.tools && L.save, 'replay, tools, save kept');
+
+  await placeCones(page, [[cx - 20, cy - 30], [cx - 20, cy + 10]]);
+  L = await layout(page);
   assert.strictEqual(L.labels.left, 'Rotate left 90 degrees');
   assert.strictEqual(L.labels.right, 'Rotate right 90 degrees');
   // Opening does not move the drill.
@@ -276,9 +271,7 @@ function turnChips(page) {
   await cyc.tap('button[data-unit="metric"]');
   await cyc.waitForFunction(function () { return WBDrills.snapshot().unit === 'metric'; });
   await placeCones(cyc, [[cx - 30, cy - 10], [cx + 10, cy - 10], [cx + 10, cy + 12]]);
-  await cyc.tap('#drill-fit');
-  await cyc.waitForSelector('#drill-fit-bar');
-  await cyc.$eval('#drill-dist-0', function (el) { el.value = '30'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+    await cyc.$eval('#drill-dist-0', function (el) { el.value = '30'; el.dispatchEvent(new Event('input', { bubbles: true })); });
   await cyc.$eval('#drill-dist-1', function (el) { el.value = '20'; el.dispatchEvent(new Event('input', { bubbles: true })); });
   await cyc.tap('#drill-fit-apply');
   await new Promise(function (r) { setTimeout(r, 150); });
@@ -323,17 +316,9 @@ function turnChips(page) {
   s = await snap(cyc);
   page = cyc;
 
-  // Close collapses to the single button without moving the drill, no jump.
-  const beforeClose = JSON.stringify(s.cones);
-  L = await layout(page);
-  const wrapOpen = L.wrap.y;
-  await page.tap('#drill-fit-close');
-  await page.waitForSelector('#drill-fit');
-  L = await layout(page);
-  assert.strictEqual(L.bar, null, 'Close hides bar');
-  near(L.wrap.y, wrapOpen, 0.5, 'closing causes no layout shift');
-  s = await snap(page);
-  assert.strictEqual(JSON.stringify(s.cones), beforeClose, 'Close does not move drill');
+  // The bar stays permanent. There is no Close.
+  assert.ok(await page.$('#drill-fit-bar'), 'bar stays permanent');
+  assert.strictEqual(await page.$('#drill-fit-close'), null, 'Close is gone');
   assert.strictEqual(page.__errors.length, 0, page.__errors.join('\n'));
   await page.close();
 
@@ -342,9 +327,7 @@ function turnChips(page) {
   await big.tap('button[data-unit="metric"]');
   await big.waitForFunction(function () { return WBDrills.snapshot().unit === 'metric'; });
   await placeCones(big, [[cx - 20, cy - 30], [cx - 20, cy + 10]]);
-  await big.tap('#drill-fit');
-  await big.waitForSelector('#drill-fit-bar');
-  await big.$eval('#drill-dist-0', function (el) { el.value = '200'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+    await big.$eval('#drill-dist-0', function (el) { el.value = '200'; el.dispatchEvent(new Event('input', { bubbles: true })); });
   const bigBefore = JSON.stringify((await snap(big)).cones);
   for (const sel of ['#drill-fit-apply', '#drill-rotate-left', '#drill-rotate-right']) {
     await big.evaluate(function () { var e = document.getElementById('drill-error'); if (e) { e.hidden = true; e.textContent = ''; } });
@@ -376,9 +359,7 @@ function turnChips(page) {
   const side0 = sideOfFlag(e0);
   const start0 = e0.start;
   assert.notStrictEqual(side0, 0, 'flag is off the path line');
-  await ell.tap('#drill-fit');
-  await ell.waitForSelector('#drill-fit-bar');
-  await ell.tap('#drill-rotate-left');
+    await ell.tap('#drill-rotate-left');
   await new Promise(function (r) { setTimeout(r, 150); });
   let e1 = await snap(ell);
   near(norm(heading(e1.cones) - heading(e0.cones)), 90, 0.5, 'L drill turned CCW');
@@ -417,9 +398,7 @@ function turnChips(page) {
   await fitp.tap('button[data-unit="metric"]');
   await fitp.waitForFunction(function () { return WBDrills.snapshot().unit === 'metric'; });
   await placeCones(fitp, [[cx - 50, cy + 20], [cx - 20, cy + 20]]);
-  await fitp.tap('#drill-fit');
-  await fitp.waitForSelector('#drill-fit-bar');
-  await fitp.$eval('#drill-dist-0', function (el) { el.value = '40'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+    await fitp.$eval('#drill-dist-0', function (el) { el.value = '40'; el.dispatchEvent(new Event('input', { bubbles: true })); });
   await fitp.tap('#drill-fit-apply');
   await new Promise(function (r) { setTimeout(r, 150); });
   const fitted = await snap(fitp);
@@ -427,26 +406,25 @@ function turnChips(page) {
   near(meters(byN(fitted.cones, 1), byN(fitted.cones, 2)), 40, 0.05, 'Fit scales to 40 m');
   near(fsp.cx, cx, 0.01, 'Fit centers x');
   near(fsp.cy, cy, 0.01, 'Fit centers y');
-  assert.ok(await fitp.$('#drill-fit-bar'), 'bar stays open after Fit');
+  assert.ok(await fitp.$('#drill-fit-bar'), 'bar stays after Fit');
   near(norm(heading(fitted.cones)), 0, 0.5, 'Fit keeps direction');
   await fitp.close();
 
   // Landscape / wide: row sits in the grid column, centered on it.
   const wide = await openSetup(browser, { width: 1180, height: 820, isMobile: false, hasTouch: false, deviceScaleFactor: 1 });
   const W = await layout(wide);
-  near(W.closed.x + W.closed.w / 2, W.wrap.x + W.wrap.w / 2, 1.5, 'landscape Fit centered over grid column');
+  near(W.bar.x + W.bar.w / 2, W.wrap.x + W.wrap.w / 2, 1.5, 'landscape Fit bar centered over grid column');
   assert.ok(W.row.bottom <= W.wrap.y + 0.5, 'landscape row above grid');
   await wide.close();
 
-  // Leaving and reopening the page resets to closed.
+  // Leaving and reopening the page still shows the permanent bar, and Cone starts off.
   const reset = await openSetup(browser, null);
-  await reset.tap('#drill-fit');
-  await reset.waitForSelector('#drill-fit-bar');
   await reset.goto(URL + '#/workouts');
   await new Promise(function (r) { setTimeout(r, 200); });
   await reset.goto(URL + '#/drills/new');
-  await reset.waitForSelector('#drill-fit');
-  assert.strictEqual(await reset.$('#drill-fit-bar'), null, 'reopening resets to closed');
+  await reset.waitForSelector('#drill-fit-bar');
+  assert.ok(await reset.$('#drill-fit-bar'), 'reopening keeps the permanent bar');
+  assert.strictEqual(await reset.$eval('#drill-tool-cone', function (el) { return el.getAttribute('aria-pressed'); }), 'false', 'Cone starts off');
   await reset.close();
 
   await browser.close();

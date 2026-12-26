@@ -585,7 +585,7 @@ function cardInfo(page) {
   const fitPage = await openTier(browser, 'master_trainer', triangle, owner);
   await fitPage.waitForSelector('#saved-drills [data-a="drill-open"]');
   await fitPage.click('#saved-drills [data-a="drill-open"]');
-  await fitPage.waitForSelector('#drill-fit');
+  await fitPage.waitForSelector('#drill-fit-apply');
   await fitPage.waitForFunction(function () {
     return document.querySelectorAll('#drill-setup button.drill-turn').length === 2;
   });
@@ -606,8 +606,6 @@ function cardInfo(page) {
   assert.ok(beforeFit[1].text.indexOf('120') !== -1, 'turn at cone 3 before Fit: ' + beforeFit[1].text);
   const distBefore = await fitPage.$eval('#drill-dist-0', function (el) { return el.value; });
   assert.strictEqual(distBefore, '20');
-  await fitPage.tap('#drill-fit');
-  await fitPage.waitForSelector('#drill-fit-apply');
   await fitPage.tap('#drill-fit-apply');
   await fitPage.waitForFunction(function () {
     var snap = WBDrills.snapshot();

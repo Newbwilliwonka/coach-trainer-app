@@ -7,8 +7,8 @@
   var G = null;
   var ctx = null;
   var draft = null;
-  // The Fit row shows the single Fit button until it is tapped open.
-  var fitOpen = false;
+  // Cone starts unselected so one thumb can pan the grid. Tapping Cone turns editing on.
+  var coneMode = false;
   var originalName = '';
   var editingId = '';
   var preferCones = false;
@@ -311,7 +311,7 @@
     }
     pullContent();
     // If a cone, number, dot, or flag would touch the canvas edge or sit
-    // under Fit, play, the scale bar, or the size label, pad that side.
+    // under the reduced-motion stepper, the scale bar, or the size label, pad that side.
     // Padding zooms out. It never zooms in.
     var pass;
     for (pass = 0; pass < 6; pass++) {
@@ -406,9 +406,13 @@
     var edge = 8;
     var blocks = [
       { x0: w - 8 - 76 - 4, y0: 0, x1: w, y1: 8 + 44 + 4, east: true, north: true },
-      { x0: 0, y0: h - 8 - 44 - 4, x1: 8 + (reducedMotion() ? 132 : 44) + 4, y1: h, west: true, south: true },
-      { x0: w - 100, y0: h - 28, x1: w, y1: h, east: true, south: true }
     ];
+    // Play/Stop now lives in the Fit bar. Only the reduced-motion lap stepper
+    // still sits in the bottom-left of the grid.
+    if (reducedMotion()) {
+      blocks.push({ x0: 0, y0: h - 8 - 44 - 4, x1: 8 + 132 + 4, y1: h, west: true, south: true });
+    }
+    blocks.push({ x0: w - 100, y0: h - 28, x1: w, y1: h, east: true, south: true });
     var bar = scaleBarBox(w, px);
     if (bar) blocks.push({ x0: 0, y0: 0, x1: bar.right, y1: bar.bottom, west: true, north: true });
     return { left: edge, top: edge, right: w - edge, bottom: h - edge, blocks: blocks };
@@ -765,7 +769,7 @@
     var index = playing ? dotLap : (reducedMotion() ? Math.max(stepLap, -1) : -1);
     if (index < 0) return plan.start;
     var leg = legs[Math.min(index, legs.length - 1)] || [];
-    if (!playing || dotU >= 1 || reducedMotion()) return leg[leg.length - 1] || plan.finish;
+    if (!playing || dotU >= 1) return leg[leg.length - 1] || plan.finish;
     var u = dotU;
     var eased = -(Math.cos(Math.PI * Math.max(0, Math.min(1, u))) - 1) / 2;
     var travel = 0;
@@ -785,12 +789,6 @@
   function reducedMotion() {
     return !!(root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches);
   }
-  function highlightLap(index) {
-    var rows = document.querySelectorAll('#drill-setup .drill-lap-group');
-    Array.prototype.forEach.call(rows, function (row, i) {
-      row.classList.toggle('is-run', i === index);
-    });
-  }
   function lapMs(seg) {
     var n = parseDistance(seg.distanceText);
     var yards = n == null ? 10 : (seg.distanceUnit === 'ft' ? n / 3 : (draft.unit === 'metric' ? n / 0.9144 : n));
@@ -808,10 +806,9 @@
     playRaf = 0;
     dotLap = -1;
     dotU = 0;
-    highlightLap(-1);
   }
-  function startPlay() {
-    if (!draft || !draft.segments.length || reducedMotion()) return;
+  function startPlay(manual) {
+    if (!draft || !draft.segments.length || (reducedMotion() && !manual)) return;
     holdDot = '';
     stopPlay();
     playing = true;
@@ -843,12 +840,10 @@
         playing = false;
         dotLap = -1;
         draw();
-        highlightLap(-1);
         syncReplay();
         return;
       }
       draw();
-      highlightLap(dotLap);
       syncReplay();
       playRaf = requestAnimationFrame(frame);
     }
@@ -864,7 +859,7 @@
     var btn = document.getElementById('drill-replay');
     var step = document.getElementById('drill-stepper');
     if (btn) {
-      btn.hidden = reducedMotion();
+      btn.hidden = false;
       btn.setAttribute('aria-label', playing ? 'Stop' : 'Replay');
       btn.innerHTML = playing ? stopIcon() : playIcon();
     }
@@ -976,26 +971,20 @@
     h += '<button type="button" data-unit="imperial"' + (draft.unit === 'imperial' ? ' class="on"' : '') + '>Imperial (yards, feet)</button>';
     h += '<button type="button" data-unit="metric"' + (draft.unit === 'metric' ? ' class="on"' : '') + '>Metric (meters)</button></div>';
     h += '<div class="drill-fit-row">';
-    if (fitOpen) {
-      h += '<div class="drill-fit-bar" id="drill-fit-bar" role="group" aria-label="Fit options">';
-      h += '<button type="button" id="drill-fit-apply">' + fitIcon() + 'Fit</button>';
-      h += '<button type="button" id="drill-rotate-left" aria-label="Rotate left 90 degrees">' + rotateIcon('left') + '</button>';
-      h += '<button type="button" id="drill-rotate-right" aria-label="Rotate right 90 degrees">' + rotateIcon('right') + '</button>';
-      h += '<button type="button" id="drill-fit-close">Close</button>';
-      h += '</div>';
-    } else {
-      h += '<button type="button" id="drill-fit" aria-expanded="false" aria-controls="drill-fit-bar">' + fitIcon() + 'Fit</button>';
-    }
-    h += '</div>';
+    h += '<div class="drill-fit-bar" id="drill-fit-bar" role="group" aria-label="Replay, Fit and rotate">';
+    h += '<button type="button" id="drill-replay" aria-label="Replay">' + playIcon() + '</button>';
+    h += '<button type="button" id="drill-fit-apply">' + fitIcon() + 'Fit</button>';
+    h += '<button type="button" id="drill-rotate-left" aria-label="Rotate left 90 degrees">' + rotateIcon('left') + '</button>';
+    h += '<button type="button" id="drill-rotate-right" aria-label="Rotate right 90 degrees">' + rotateIcon('right') + '</button>';
+    h += '</div></div>';
     h += '<div class="drill-canvas-wrap">';
     h += '<canvas id="drill-canvas" aria-label="Drill grid"></canvas>';
-    h += '<button type="button" id="drill-replay" aria-label="Replay">' + playIcon() + '</button>';
     h += '<div id="drill-stepper" class="drill-stepper"' + (reducedMotion() ? '' : ' hidden') + '>';
     h += '<button type="button" id="drill-step-prev" aria-label="Previous lap">‹</button>';
     h += '<span id="drill-step-count">0/0</span>';
     h += '<button type="button" id="drill-step-next" aria-label="Next lap">›</button></div></div>';
     h += '<div class="seg sq drill-tools" role="group" aria-label="Tools">';
-    h += '<button type="button" id="drill-tool-cone" class="on" aria-pressed="true">' + toolIcon('cone') + '<span>Cone</span></button>';
+    h += '<button type="button" id="drill-tool-cone"' + (coneMode ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') + '>' + toolIcon('cone') + '<span>Cone</span></button>';
     h += '<button type="button" id="drill-start-side">' + toolIcon('flag') + '<span>Start side</span></button>';
     h += '</div>';
     var shown = buildPlan(!!cam);
@@ -1009,7 +998,7 @@
         var turn = shown && shown.turns ? shown.turns[i + 1] : null;
         var label = turnLabel(turn);
         var move = seg.move === 'shuffle' || seg.move === 'backpedal' ? seg.move : 'sprint';
-        h += '<div class="drill-lap-group' + (dotLap === i ? ' is-run' : '') + '">';
+        h += '<div class="drill-lap-group">';
         h += '<div class="drill-lap">';
         h += '<span class="drill-lap-name">' + esc(seg.from) + ' → ' + esc(seg.to) + '</span>';
         h += '<span class="drill-lap-dist"><input class="' + distCls + '" id="drill-dist-' + i + '" data-dist="' + i + '" inputmode="numeric" maxlength="3" autocomplete="off" aria-label="Distance from cone ' + esc(seg.from) + ' to cone ' + esc(seg.to) + '" value="' + esc(seg.distanceText) + '">';
@@ -1139,6 +1128,14 @@
       kind = 'cone';
       coneN = hit.n;
     }
+    if (!coneMode) {
+      // Cone off: one finger pans the view, even if it starts on a cone or flag.
+      active = {
+        id: e.pointerId, x: p.x, y: p.y, kind: 'pan', moved: false, coneN: 0,
+        originX: cam.originX, originY: cam.originY
+      };
+      return;
+    }
     active = { id: e.pointerId, x: p.x, y: p.y, kind: kind, moved: false, coneN: coneN };
   }
   function applyPinch() {
@@ -1187,7 +1184,11 @@
     var p = pointers[e.pointerId];
     if (Math.hypot(p.x - active.x, p.y - active.y) >= 8) active.moved = true;
     if (!active.moved) return;
-    if (active.kind === 'cone') moveCone(active.coneN, p.x, p.y);
+    if (active.kind === 'pan') {
+      cam.originX = active.originX + (p.x - active.x);
+      cam.originY = active.originY + (p.y - active.y);
+      draw();
+    } else if (active.kind === 'cone') moveCone(active.coneN, p.x, p.y);
     else if (active.kind === 'start' || active.kind === 'finish') {
       draft.start = sideFromPoint(p.x, p.y);
       draw();
@@ -1256,6 +1257,10 @@
     active = null;
     dragging = 0;
     if (!draft) return;
+    if (act.kind === 'pan') {
+      draw();
+      return;
+    }
     if (act.moved) {
       draw();
       schedulePlay(700);
@@ -1313,18 +1318,6 @@
     }
     var t = e.target.closest('button');
     if (!t) return;
-    if (t.id === 'drill-fit') {
-      syncFromDom();
-      fitOpen = true;
-      paint();
-      return;
-    }
-    if (t.id === 'drill-fit-close') {
-      syncFromDom();
-      fitOpen = false;
-      paint();
-      return;
-    }
     if (t.id === 'drill-fit-apply' || t.id === 'drill-rotate-left' || t.id === 'drill-rotate-right') {
       var turn = t.id === 'drill-rotate-left' ? 'left' : (t.id === 'drill-rotate-right' ? 'right' : '');
       syncFromDom();
@@ -1389,6 +1382,19 @@
     }
     if (t.id === 'drill-save') return save(false);
     if (t.id === 'drill-save-new') return save(true);
+    if (t.id === 'drill-tool-cone') {
+      syncFromDom();
+      coneMode = !coneMode;
+      // Turning Cone off ends a cone or flag drag so it cannot keep editing.
+      active = null;
+      dragging = 0;
+      var coneBtn = document.getElementById('drill-tool-cone');
+      if (coneBtn) {
+        coneBtn.classList.toggle('on', coneMode);
+        coneBtn.setAttribute('aria-pressed', coneMode ? 'true' : 'false');
+      }
+      return;
+    }
     if (t.id === 'drill-start-side') {
       syncFromDom();
       var c1 = draft.cones[0];
@@ -1416,14 +1422,14 @@
     }
     if (t.id === 'drill-replay') {
       if (playing) { stopPlay(); draw(); syncReplay(); }
-      else startPlay();
+      else startPlay(true);
       return;
     }
     if (t.id === 'drill-step-prev' || t.id === 'drill-step-next') {
+      if (playing) stopPlay();
       var count = draft.segments.length;
       if (t.id === 'drill-step-next') stepLap = Math.min(count - 1, stepLap + 1);
       else stepLap = Math.max(-1, stepLap - 1);
-      highlightLap(stepLap);
       draw();
       syncReplay();
       return;
@@ -1593,7 +1599,7 @@
     if (token !== life || !math()) return;
     cleanup();
     draft = row ? fromRow(row) : blank();
-    fitOpen = false;
+    coneMode = false;
     originalName = row && row.name ? trim(row.name) : '';
     editingId = row && row.id ? String(row.id) : '';
     preferCones = !!(row && draft.cones.length);
