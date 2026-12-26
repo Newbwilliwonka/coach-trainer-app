@@ -607,6 +607,8 @@ function cardInfo(page) {
   const distBefore = await fitPage.$eval('#drill-dist-0', function (el) { return el.value; });
   assert.strictEqual(distBefore, '20');
   await fitPage.tap('#drill-fit');
+  await fitPage.waitForSelector('#drill-fit-apply');
+  await fitPage.tap('#drill-fit-apply');
   await fitPage.waitForFunction(function () {
     var snap = WBDrills.snapshot();
     if (!snap || snap.segments.length < 3) return false;

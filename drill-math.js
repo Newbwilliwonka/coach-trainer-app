@@ -499,6 +499,41 @@
     return { cones: placed, segments: matched, start: start, scaled: false, mismatch: mismatch };
   }
 
+  // Turn every cone 90 degrees about the center of the cone box.
+  // World y increases upward, and the canvas draws larger y higher on the
+  // screen, so a counter-clockwise turn here is counter-clockwise on screen.
+  // direction 'left' turns counter-clockwise; 'right' turns clockwise.
+  // Start side is relative to the cone 1 to cone 2 direction, so turning
+  // every cone together carries the start side around with the drill.
+  function rotateCones(cones, direction) {
+    var source = Array.isArray(cones) ? cones : [];
+    var kept = [];
+    source.forEach(function (cone) {
+      if (!cone || !finite(cone.x) || !finite(cone.y)) return;
+      kept.push(cone);
+    });
+    if (!kept.length) return [];
+    var minX = Infinity;
+    var maxX = -Infinity;
+    var minY = Infinity;
+    var maxY = -Infinity;
+    kept.forEach(function (cone) {
+      minX = Math.min(minX, cone.x);
+      maxX = Math.max(maxX, cone.x);
+      minY = Math.min(minY, cone.y);
+      maxY = Math.max(maxY, cone.y);
+    });
+    var cx = (minX + maxX) / 2;
+    var cy = (minY + maxY) / 2;
+    var clockwise = direction === 'right';
+    return kept.map(function (cone) {
+      var dx = cone.x - cx;
+      var dy = cone.y - cy;
+      if (clockwise) return { n: cone.n, x: cx + dy, y: cy - dx };
+      return { n: cone.n, x: cx - dy, y: cy + dx };
+    });
+  }
+
   // The drawn cone used to be 18px wide and 20px tall (tip 12 above the
   // anchor, base 8 below, half-width 9). It is now 62.5% of that, 37.5%
   // smaller: 11.25 by 12.5. The tip is the point a route may touch.
@@ -1525,6 +1560,7 @@
     mirrorCones: mirrorCones,
     layoutDrill: layoutDrill,
     fitDrill: fitDrill,
+    rotateCones: rotateCones,
     coneShape: coneShape,
     iconSize: iconSize,
     coneCoversDot: coneCoversDot,
