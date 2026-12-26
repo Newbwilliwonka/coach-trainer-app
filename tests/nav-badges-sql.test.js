@@ -101,9 +101,9 @@ insert into auth.users (id, email) values
   ('${C}', 'ada@example.com'),
   ('${O}', 'other@example.com'),
   ('${S}', 'stranger@example.com');
-update public.profiles set access_approved = true, membership = 'trainer', display_name = 'Coach Kim', listed = true, service_type = 'online' where id = '${T}';
+update public.profiles set access_approved = true, complimentary = true, membership = 'trainer', display_name = 'Coach Kim', listed = true, service_type = 'online' where id = '${T}';
 update public.profiles set access_approved = true, membership = 'free_client', display_name = 'Ada Client' where id = '${C}';
-update public.profiles set access_approved = true, membership = 'enthusiast', display_name = 'Other Person' where id = '${O}';
+update public.profiles set access_approved = true, complimentary = true, membership = 'enthusiast', display_name = 'Other Person' where id = '${O}';
 update public.profiles set access_approved = true, membership = 'free_client', display_name = 'Stranger' where id = '${S}';
 insert into public.trainer_clients (trainer_id, client_id) values ('${T}', '${C}');
 

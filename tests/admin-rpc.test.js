@@ -7,7 +7,8 @@ const path = require('path');
 const root = path.join(__dirname, '..');
 const auth = fs.readFileSync(path.join(root, 'auth.js'), 'utf8');
 assert.ok(auth.indexOf("c.rpc('admin_verification_queue').order('created_at', { ascending: true })") !== -1);
-assert.ok(auth.indexOf("c.rpc('admin_access_accounts').order('created_at', { ascending: false })") !== -1);
+assert.ok(auth.indexOf("c.rpc('admin_access_accounts')") === -1);
+assert.ok(auth.indexOf('setAccess:') === -1);
 assert.ok(auth.indexOf("c.from('verification_queue')") === -1);
 assert.ok(auth.indexOf("c.from('access_accounts')") === -1);
 

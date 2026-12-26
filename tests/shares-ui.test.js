@@ -748,7 +748,7 @@ async function openPage(browser, cfg) {
   const pending = await openPage(browser, {
     id: '14141414-1414-4414-8414-141414141414',
     email: 'pending@example.com',
-    membership: 'none',
+    membership: 'free_client',
     intendedPlan: 'enthusiast',
     name: 'Pending Chooser',
     shares: [{

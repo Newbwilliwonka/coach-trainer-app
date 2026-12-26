@@ -317,14 +317,15 @@ const TIERS = ['free_client', 'enthusiast', 'trainer', 'master_trainer'];
   });
   await stripe.close();
 
-  const pending = await boot(base('free_client', { access_approved: false }));
+  const pending = await boot(base('none', { access_approved: false, intended_plan: 'enthusiast', full_access: false }));
   await locked(pending);
   assert.strictEqual(await pending.$('#access-wait'), null);
   await pending.type('#profile-name', 'Late');
   await pending.click('#profile-save');
-  await pending.waitForSelector('#access-wait');
-  assert.strictEqual(await pending.$('#profile-sheet'), null);
-  assert.strictEqual(await pending.$eval('#title', function (el) { return el.textContent; }), 'Waiting for access');
+  await pending.waitForFunction(function () {
+    return location.hash.indexOf('#/subscriptions') === 0 && !document.getElementById('access-wait') && !document.getElementById('profile-sheet');
+  });
+  assert.strictEqual(await pending.evaluate(function () { return document.body.innerText.indexOf('Waiting for access') !== -1; }), false);
   await pending.close();
 
   const coach = await boot(base('trainer', { listed: true, service_type: 'in_person' }));

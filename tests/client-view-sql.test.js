@@ -93,17 +93,17 @@ insert into auth.users (id, email) values
   ('${S}', 'stranger@example.com'),
   ('${TEMP}', 'temp@example.com'),
   ('${WAIT}', 'wait@example.com');
-update public.profiles set access_approved = true, membership = 'trainer', display_name = 'Kim Alvarez'
+update public.profiles set access_approved = true, complimentary = true, membership = 'trainer', display_name = 'Kim Alvarez'
   where id = '${T}';
-update public.profiles set access_approved = true, membership = 'master_trainer', display_name = 'Marco Reyes'
+update public.profiles set access_approved = true, complimentary = true, membership = 'master_trainer', display_name = 'Marco Reyes'
   where id = '${M}';
 update public.profiles set access_approved = true, membership = 'free_client', display_name = 'Sam Pike',
   bio = 'New to strength training.', city = 'Dallas', state = 'Texas', online_only = true
   where id = '${C}';
-update public.profiles set access_approved = true, membership = 'enthusiast', display_name = 'Ada Rivera',
+update public.profiles set access_approved = true, complimentary = true, membership = 'enthusiast', display_name = 'Ada Rivera',
   bio = 'Training for my first half marathon.', city = 'Houston', state = 'TX', online_only = false
   where id = '${E}';
-update public.profiles set access_approved = true, membership = 'enthusiast', display_name = 'Stranger'
+update public.profiles set access_approved = true, complimentary = true, membership = 'enthusiast', display_name = 'Stranger'
   where id = '${S}';
 update public.profiles set access_approved = true, membership = 'free_client', display_name = 'Temp Client',
   city = 'Austin', state = 'TX'

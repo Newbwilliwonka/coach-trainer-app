@@ -90,13 +90,12 @@ export function supabaseDb(admin) {
       return data || null
     },
     async approved(userId) {
-      // Once approval is removed, access is the same full-access rule the
-      // database uses (paid, complimentary, or Free Client by invite).
+      // Full access is the same rule the database uses: admin, or not banned
+      // and paid (including an active trial), complimentary, or Free Client.
       const mode = await admin.rpc('access_allowed', { p_user: userId })
-      if (!mode.error && mode.data && mode.data.approval_removed === true) return mode.data.allowed === true
-      const { data, error } = await admin.from('profiles').select('access_approved, banned_at').eq('id', userId).maybeSingle()
-      fail(error, 'Could not connect Google Calendar.')
-      return !!(data && data.access_approved === true && !data.banned_at)
+      fail(mode.error, 'Could not connect Google Calendar.')
+      const data = rpcJson(mode.data)
+      return data.allowed === true
     },
     async getConnection(userId) {
       const { data, error } = await admin.from('gcal_connections').select('*').eq('user_id', userId).maybeSingle()
@@ -260,7 +259,7 @@ export async function startOauth(ctx) {
   const userId = ctx.userId
   if (!userId) return json(401, { error: 'Sign in first.' })
   const approved = await ctx.db.approved(userId)
-  if (!approved) return json(403, { error: 'Your account is waiting for approval.' })
+  if (!approved) return json(403, { error: 'Choose a plan to continue.' })
   const state = await randomState(ctx.randomBytes)
   const origin = safeOrigin(ctx.origin)
   await ctx.db.insertState({
