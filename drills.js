@@ -769,7 +769,7 @@
     var index = playing ? dotLap : (reducedMotion() ? Math.max(stepLap, -1) : -1);
     if (index < 0) return plan.start;
     var leg = legs[Math.min(index, legs.length - 1)] || [];
-    if (!playing || dotU >= 1 || reducedMotion()) return leg[leg.length - 1] || plan.finish;
+    if (!playing || dotU >= 1) return leg[leg.length - 1] || plan.finish;
     var u = dotU;
     var eased = -(Math.cos(Math.PI * Math.max(0, Math.min(1, u))) - 1) / 2;
     var travel = 0;
@@ -814,8 +814,8 @@
     dotU = 0;
     highlightLap(-1);
   }
-  function startPlay() {
-    if (!draft || !draft.segments.length || reducedMotion()) return;
+  function startPlay(manual) {
+    if (!draft || !draft.segments.length || (reducedMotion() && !manual)) return;
     holdDot = '';
     stopPlay();
     playing = true;
@@ -868,7 +868,7 @@
     var btn = document.getElementById('drill-replay');
     var step = document.getElementById('drill-stepper');
     if (btn) {
-      btn.hidden = reducedMotion();
+      btn.hidden = false;
       btn.setAttribute('aria-label', playing ? 'Stop' : 'Replay');
       btn.innerHTML = playing ? stopIcon() : playIcon();
     }
@@ -1431,10 +1431,11 @@
     }
     if (t.id === 'drill-replay') {
       if (playing) { stopPlay(); draw(); syncReplay(); }
-      else startPlay();
+      else startPlay(true);
       return;
     }
     if (t.id === 'drill-step-prev' || t.id === 'drill-step-next') {
+      if (playing) stopPlay();
       var count = draft.segments.length;
       if (t.id === 'drill-step-next') stepLap = Math.min(count - 1, stepLap + 1);
       else stepLap = Math.max(-1, stepLap - 1);

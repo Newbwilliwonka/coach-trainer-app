@@ -260,6 +260,34 @@ function anchor(s, n) {
     return b && b.getAttribute('aria-label') === 'Replay';
   });
 
+  // Under Reduce Motion, Play/Stop stays visible in the permanent 4-button Fit bar and works on manual tap while auto-play stays off.
+  await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+  await page.click('#drill-replay');
+  await page.waitForFunction(function () {
+    var b = document.getElementById('drill-replay');
+    return b && b.getAttribute('aria-label') === 'Stop';
+  });
+  var rmState = await page.evaluate(function () {
+    var b = document.getElementById('drill-replay');
+    var s = document.getElementById('drill-stepper');
+    var bar = document.getElementById('drill-fit-bar');
+    return {
+      replayHidden: !b || b.hidden || getComputedStyle(b).display === 'none',
+      barButtons: bar ? Array.from(bar.querySelectorAll('button')).filter(function (x) { return !x.hidden && getComputedStyle(x).display !== 'none'; }).length : 0,
+      stepperVisible: !!(s && !s.hidden && getComputedStyle(s).display !== 'none')
+    };
+  });
+  assert.strictEqual(rmState.replayHidden, false, 'Play/Stop stays visible under Reduce Motion');
+  assert.strictEqual(rmState.barButtons, 4, 'Fit bar keeps all 4 buttons under Reduce Motion');
+  assert.strictEqual(rmState.stepperVisible, true, 'reduced-motion lap stepper stays visible');
+  await page.click('#drill-step-next');
+  await page.waitForFunction(function () {
+    var b = document.getElementById('drill-replay');
+    var c = document.getElementById('drill-step-count');
+    return b && b.getAttribute('aria-label') === 'Replay' && c && c.textContent.startsWith('1/');
+  });
+  await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
+
   assert.strictEqual(page.__errors.length, 0, page.__errors.join('\n'));
   await page.close();
 

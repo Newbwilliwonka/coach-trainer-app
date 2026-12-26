@@ -96,7 +96,6 @@
 #drill-setup input.drill-event{width:278px;margin:0;height:44px;min-height:44px}
 #drill-setup .drill-lap-group.is-run{box-shadow:inset 3px 0 0 #2563eb}
 #drill-setup .drill-lap-group.is-run .drill-lap-name{color:#1d4ed8}
-#drill-replay[hidden]{display:none !important}
 .drill-stepper{
   position:absolute;left:8px;bottom:8px;z-index:2;width:132px;height:44px;display:flex;align-items:center;
   background:#fff;border:1px solid #6b7280;border-radius:4px;overflow:hidden
