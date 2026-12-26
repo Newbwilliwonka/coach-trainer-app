@@ -560,6 +560,72 @@ function cardInfo(page) {
   await shotPage.screenshot({ path: path.join(OUT, 'saved-drills-390.png'), fullPage: true });
   await shotPage.close();
 
+  // Fit refreshes the lap turn labels. A revisit triangle changes the corner
+  // at cone 3 when the first lap is stretched from 10 yd to 20 yd.
+  const triangle = [{
+    id: A,
+    name: 'Triangle',
+    unit: 'imperial',
+    sort_order: 0,
+    created_at: '2026-12-01T00:00:00Z',
+    data: {
+      start: 'left',
+      cones: [
+        { n: 1, x: 20, y: 15 },
+        { n: 2, x: 30, y: 15 },
+        { n: 3, x: 25, y: 15 + Math.sqrt(75) }
+      ],
+      segments: [
+        { from: 1, to: 2, distance: 20, distanceUnit: 'yd', event: '' },
+        { from: 2, to: 3, distance: null, distanceUnit: 'yd', event: '' },
+        { from: 3, to: 1, distance: null, distanceUnit: 'yd', event: '' }
+      ]
+    }
+  }];
+  const fitPage = await openTier(browser, 'master_trainer', triangle, owner);
+  await fitPage.waitForSelector('#saved-drills [data-a="drill-open"]');
+  await fitPage.click('#saved-drills [data-a="drill-open"]');
+  await fitPage.waitForSelector('#drill-fit');
+  await fitPage.waitForFunction(function () {
+    return document.querySelectorAll('#drill-setup button.drill-turn').length === 2;
+  });
+  function turnChips(page) {
+    return page.evaluate(function () {
+      return Array.prototype.map.call(document.querySelectorAll('#drill-setup button.drill-turn'), function (el) {
+        return {
+          turn: el.getAttribute('data-turn'),
+          text: (el.textContent || '').replace(/\s+/g, ' ').trim(),
+          label: el.getAttribute('aria-label') || ''
+        };
+      });
+    });
+  }
+  const beforeFit = await turnChips(fitPage);
+  assert.strictEqual(beforeFit.length, 2, JSON.stringify(beforeFit));
+  assert.ok(beforeFit[0].text.indexOf('120') !== -1, 'turn at cone 2 before Fit: ' + beforeFit[0].text);
+  assert.ok(beforeFit[1].text.indexOf('120') !== -1, 'turn at cone 3 before Fit: ' + beforeFit[1].text);
+  const distBefore = await fitPage.$eval('#drill-dist-0', function (el) { return el.value; });
+  assert.strictEqual(distBefore, '20');
+  await fitPage.tap('#drill-fit');
+  await fitPage.waitForFunction(function () {
+    var snap = WBDrills.snapshot();
+    if (!snap || snap.segments.length < 3) return false;
+    return Math.abs(snap.segments[2].degrees - 90) < 1;
+  });
+  const afterFit = await turnChips(fitPage);
+  const fitted = await fitPage.evaluate(function () {
+    return WBDrills.snapshot().segments.map(function (seg) {
+      return { from: seg.from, to: seg.to, degrees: seg.degrees, side: seg.side };
+    });
+  });
+  assert.ok(Math.abs(fitted[1].degrees - 120) < 1, JSON.stringify(fitted));
+  assert.ok(Math.abs(fitted[2].degrees - 90) < 1, JSON.stringify(fitted));
+  assert.ok(afterFit[0].text.indexOf('120') !== -1, 'turn at cone 2 after Fit: ' + afterFit[0].text);
+  assert.ok(afterFit[1].text.indexOf('90') !== -1, 'turn label at cone 3 stayed stale after Fit: ' + afterFit[1].text);
+  assert.strictEqual(afterFit[1].label, 'Turn 90°');
+  assert.strictEqual(fitPage.__errors.length, 0, fitPage.__errors.join('\n'));
+  await fitPage.close();
+
   await browser.close();
   console.log('drills ui ok');
 })().catch(function (err) {

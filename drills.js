@@ -1297,9 +1297,63 @@
     var t = e.target.closest('button');
     if (!t) return;
     if (t.id === 'drill-fit') {
-      if (draft.cones.length) fitCones();
-      else fitField();
+      syncFromDom();
+      if (!draft.cones.length) {
+        fitField();
+        draw();
+        return;
+      }
+      var parsedFit = [];
+      var invalidFit = false;
+      draft.segments.forEach(function (seg) {
+        var text = trim(seg.distanceText);
+        var distance = null;
+        if (text !== '') {
+          distance = parseDistance(seg.distanceText);
+          if (distance == null) invalidFit = true;
+        }
+        parsedFit.push({
+          from: seg.from,
+          to: seg.to,
+          distance: distance,
+          distanceUnit: draft.unit === 'metric' ? 'm' : (seg.distanceUnit === 'ft' ? 'ft' : 'yd'),
+          event: seg.event,
+          move: seg.move === 'shuffle' || seg.move === 'backpedal' ? seg.move : 'sprint',
+          turn: seg.turnChoice === 'left' || seg.turnChoice === 'right' || seg.turnChoice === 'back' ? seg.turnChoice : 'auto'
+        });
+      });
+      if (invalidFit) return fail('Enter a valid distance.');
+      var laid = math().fitDrill(draft.cones, parsedFit, draft.start);
+      if (!laid) return fail('Move the cones apart.');
+      if (laid.mismatch) return fail('That return does not match the cones.');
+      if (laid.scaled) return fail('That drill does not fit on the field.');
+      draft.cones.forEach(function (cone) {
+        var spot = null;
+        var i;
+        for (i = 0; i < laid.cones.length; i++) {
+          if (laid.cones[i] && laid.cones[i].n === cone.n) spot = laid.cones[i];
+        }
+        if (!spot) return;
+        cone.x = spot.x;
+        cone.y = spot.y;
+      });
+      draft.error = '';
+      draft.segments.forEach(function (seg) { seg.bad = false; });
+      if (playing) {
+        stopPlay();
+        syncReplay();
+      }
+      var errEl = document.getElementById('drill-error');
+      if (errEl) {
+        errEl.textContent = '';
+        errEl.hidden = true;
+      }
+      Array.prototype.forEach.call(document.querySelectorAll('.drill-dist.is-empty'), function (el) {
+        el.classList.remove('is-empty');
+      });
+      fitCones();
       draw();
+      paintAngles();
       return;
     }
     if (t.id === 'drill-save') return save(false);

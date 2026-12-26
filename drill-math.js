@@ -383,6 +383,122 @@
     return { cones: placed, segments: matched, start: start, scaled: fit < 1, mismatch: mismatch };
   }
 
+  // Fit keeps the direction the drill was drawn in. Typed distances set the
+  // lap length; a blank distance keeps the length the lap was drawn at.
+  // The figure is then centered on the inner field. scaled is true when the
+  // true distances do not fit in that field, and the drawn cones come back
+  // unchanged instead of being shrunk.
+  function fitDrill(cones, segments, startSide) {
+    var start = normalizeStart(startSide);
+    var source = Array.isArray(cones) ? cones : [];
+    if (!source.length) {
+      return { cones: [], segments: [], start: start, scaled: false, mismatch: false };
+    }
+    if (source.length === 1 || !segments || !segments.length) {
+      var kept = [];
+      source.forEach(function (cone) {
+        if (!cone || !finite(cone.x) || !finite(cone.y)) return;
+        kept.push({ n: cone.n, x: cone.x, y: cone.y });
+      });
+      var box0 = bounds();
+      var destX0 = (box0.minX + box0.maxX) / 2;
+      var destY0 = (box0.minY + box0.maxY) / 2;
+      var minX0 = Infinity;
+      var maxX0 = -Infinity;
+      var minY0 = Infinity;
+      var maxY0 = -Infinity;
+      kept.forEach(function (cone) {
+        minX0 = Math.min(minX0, cone.x);
+        maxX0 = Math.max(maxX0, cone.x);
+        minY0 = Math.min(minY0, cone.y);
+        maxY0 = Math.max(maxY0, cone.y);
+      });
+      var cx0 = (minX0 + maxX0) / 2;
+      var cy0 = (minY0 + maxY0) / 2;
+      var placed0 = kept.map(function (cone) {
+        var spot = clampCone(destX0 + (cone.x - cx0), destY0 + (cone.y - cy0));
+        return { n: cone.n, x: spot.x, y: spot.y };
+      });
+      placed0.sort(function (a, b) { return a.n - b.n; });
+      return { cones: placed0, segments: [], start: start, scaled: false, mismatch: false };
+    }
+    var firstFrom = coneByNumber(source, segments[0].from);
+    var firstTo = coneByNumber(source, segments[0].to);
+    if (!firstFrom || !firstTo) return null;
+    if (firstFrom.x === firstTo.x && firstFrom.y === firstTo.y) return null;
+    var heading = Math.atan2(firstTo.y - firstFrom.y, firstTo.x - firstFrom.x);
+    var annotated = annotateSegments(source, segments, start);
+    if (!annotated) return null;
+    var pos = {};
+    var mismatch = false;
+    pos[annotated[0].from] = { x: 0, y: 0 };
+    var s;
+    for (s = 0; s < annotated.length; s++) {
+      var seg = annotated[s];
+      // The first lap already points the way it was drawn. Later laps turn
+      // from that heading by the angle stored for the corner.
+      if (s !== 0) {
+        var deg = seg.angle;
+        if (deg > 0 && seg.side === 'left') heading += deg * Math.PI / 180;
+        else if (deg > 0 && seg.side === 'right') heading -= deg * Math.PI / 180;
+      }
+      var yards;
+      if (seg.distance != null && seg.distance > 0) {
+        yards = toYards(seg.distance, seg.distanceUnit);
+      } else if (seg.distance == null) {
+        yards = yardsBetween(coneByNumber(source, seg.from), coneByNumber(source, seg.to));
+      } else {
+        return null;
+      }
+      var from = pos[seg.from];
+      if (!from || yards == null) return null;
+      if (!Object.prototype.hasOwnProperty.call(pos, seg.to)) {
+        pos[seg.to] = {
+          x: from.x + yards * Math.cos(heading),
+          y: from.y + yards * Math.sin(heading)
+        };
+      } else {
+        var dx = pos[seg.to].x - from.x;
+        var dy = pos[seg.to].y - from.y;
+        var gap = Math.sqrt(dx * dx + dy * dy);
+        // A revisit stays on the cone already placed. Only a typed return
+        // length has to match that gap. A blank return keeps the drawn cones.
+        if (seg.distance != null && Math.abs(gap - yards) > 0.05) mismatch = true;
+        if (dx !== 0 || dy !== 0) heading = Math.atan2(dy, dx);
+      }
+    }
+    var keys = Object.keys(pos);
+    var minX = Infinity;
+    var maxX = -Infinity;
+    var minY = Infinity;
+    var maxY = -Infinity;
+    keys.forEach(function (key) {
+      minX = Math.min(minX, pos[key].x);
+      maxX = Math.max(maxX, pos[key].x);
+      minY = Math.min(minY, pos[key].y);
+      maxY = Math.max(maxY, pos[key].y);
+    });
+    var bw = maxX - minX;
+    var bh = maxY - minY;
+    var box = bounds();
+    var availW = box.maxX - box.minX;
+    var availH = box.maxY - box.minY;
+    if (bw > availW + EDGE || bh > availH + EDGE) {
+      return { cones: source, segments: annotated, start: start, scaled: true, mismatch: mismatch };
+    }
+    var cx = (minX + maxX) / 2;
+    var cy = (minY + maxY) / 2;
+    var destX = (box.minX + box.maxX) / 2;
+    var destY = (box.minY + box.maxY) / 2;
+    var placed = keys.map(function (key) {
+      var spot = clampCone(destX + (pos[key].x - cx), destY + (pos[key].y - cy));
+      return { n: Number(key), x: spot.x, y: spot.y };
+    });
+    placed.sort(function (a, b) { return a.n - b.n; });
+    var matched = annotateSegments(placed, annotated, start) || annotated;
+    return { cones: placed, segments: matched, start: start, scaled: false, mismatch: mismatch };
+  }
+
   // The drawn cone used to be 18px wide and 20px tall (tip 12 above the
   // anchor, base 8 below, half-width 9). It is now 62.5% of that, 37.5%
   // smaller: 11.25 by 12.5. The tip is the point a route may touch.
@@ -1408,6 +1524,7 @@
     annotateSegments: annotateSegments,
     mirrorCones: mirrorCones,
     layoutDrill: layoutDrill,
+    fitDrill: fitDrill,
     coneShape: coneShape,
     iconSize: iconSize,
     coneCoversDot: coneCoversDot,
