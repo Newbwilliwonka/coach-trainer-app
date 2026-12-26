@@ -1353,6 +1353,7 @@
       });
       fitCones();
       draw();
+      paintAngles();
       return;
     }
     if (t.id === 'drill-save') return save(false);
