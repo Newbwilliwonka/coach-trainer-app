@@ -875,7 +875,7 @@
     var outgoing = unitVec(c.x - b.x, c.y - b.y);
     var cross = incoming.x * outgoing.y - incoming.y * outgoing.x;
     var dot = incoming.x * outgoing.x + incoming.y * outgoing.y;
-    var degrees = Math.round(Math.abs(Math.atan2(cross, dot)) * 180 / Math.PI);
+    var degrees = snapDegrees(Math.abs(Math.atan2(cross, dot)) * 180 / Math.PI);
     if (degrees > 180) degrees = 180;
     var natural = degrees >= 150 ? 'back' : (cross < 0 ? 'left' : 'right');
     return { degrees: degrees, natural: natural };
@@ -1226,6 +1226,159 @@
     };
   }
 
+
+  var SNAP_STEP_DEG = 7.5;
+
+  function coneByNumberSafe(cones, n) {
+    var list = cones || [];
+    var i;
+    for (i = 0; i < list.length; i++) if (list[i] && list[i].n === n) return list[i];
+    return null;
+  }
+
+  function pathNumbers(segments) {
+    var list = segments || [];
+    if (!list.length) return [];
+    var nums = [list[0].from];
+    var i;
+    for (i = 0; i < list.length; i++) nums.push(list[i].to);
+    return nums;
+  }
+
+  function headingRad(from, to) {
+    return Math.atan2(to.y - from.y, to.x - from.x);
+  }
+
+  function snapSignedDegrees(deg) {
+    var sign = deg < 0 ? -1 : 1;
+    return sign * Math.round(Math.abs(deg) / SNAP_STEP_DEG) * SNAP_STEP_DEG;
+  }
+
+  function normDeg(deg) {
+    var d = deg;
+    while (d > 180) d -= 360;
+    while (d <= -180) d += 360;
+    return d;
+  }
+
+  // Longest distance from anchor along (ux, uy) that stays inside the field,
+  // capped at wanted. Keeps the ray direction, so a snapped angle is not skewed.
+  function reachInside(anchor, ux, uy, wanted) {
+    var box = bounds();
+    var tMax = wanted;
+    if (!(tMax > 0) || !finite(tMax)) return 0;
+    if (ux > 1e-12) tMax = Math.min(tMax, (box.maxX - anchor.x) / ux);
+    else if (ux < -1e-12) tMax = Math.min(tMax, (box.minX - anchor.x) / ux);
+    else if (anchor.x < box.minX - EDGE || anchor.x > box.maxX + EDGE) return 0;
+    if (uy > 1e-12) tMax = Math.min(tMax, (box.maxY - anchor.y) / uy);
+    else if (uy < -1e-12) tMax = Math.min(tMax, (box.minY - anchor.y) / uy);
+    else if (anchor.y < box.minY - EDGE || anchor.y > box.maxY + EDGE) return 0;
+    if (!finite(tMax) || tMax < 0) return 0;
+    return tMax;
+  }
+
+  function clampSpot(x, y) {
+    var box = bounds();
+    var cx = Math.min(box.maxX, Math.max(box.minX, x));
+    var cy = Math.min(box.maxY, Math.max(box.minY, y));
+    return { x: round6(cx), y: round6(cy) };
+  }
+
+  // Place `point` on the ray from `anchor` whose heading is the nearest 7.5°
+  // step away from `referenceDeg` (degrees). Keeps the distance from anchor
+  // to point, shortened along that ray if the field edge is in the way.
+  function snapAround(anchor, point, referenceDeg) {
+    if (!anchor || !point || !finite(anchor.x) || !finite(anchor.y) || !finite(point.x) || !finite(point.y)) {
+      return point && finite(point.x) && finite(point.y) ? clampSpot(point.x, point.y) : null;
+    }
+    var dx = point.x - anchor.x;
+    var dy = point.y - anchor.y;
+    var dist = Math.hypot(dx, dy);
+    if (!(dist > 1e-9)) return clampSpot(point.x, point.y);
+    var heading = Math.atan2(dy, dx) * 180 / Math.PI;
+    var rel = normDeg(heading - referenceDeg);
+    var snapped = referenceDeg + snapSignedDegrees(rel);
+    var rad = snapped * Math.PI / 180;
+    var ux = Math.cos(rad);
+    var uy = Math.sin(rad);
+    var reach = reachInside(anchor, ux, uy, dist);
+    return { x: round6(anchor.x + ux * reach), y: round6(anchor.y + uy * reach) };
+  }
+
+  function incomingReferenceDeg(cones, nums, anchorIndex) {
+    // Heading of the segment that arrives at nums[anchorIndex], or the field
+    // +x axis when that cone is the start of the path.
+    if (anchorIndex <= 0) return 0;
+    var prev = coneByNumberSafe(cones, nums[anchorIndex - 1]);
+    var anchor = coneByNumberSafe(cones, nums[anchorIndex]);
+    if (!prev || !anchor) return 0;
+    if (prev.x === anchor.x && prev.y === anchor.y) return 0;
+    return headingRad(prev, anchor) * 180 / Math.PI;
+  }
+
+  // Snap a cone being dropped (movingN omitted) or dragged (movingN set)
+  // onto the nearest 7.5° turn. Cone 2, and the first segment, snap to the
+  // field axis. Later cones snap the turn at the cone the segment leaves.
+  function snapConeSpot(cones, segments, point, movingN) {
+    var list = cones || [];
+    var segs = segments || [];
+    if (!point || !finite(point.x) || !finite(point.y)) return point;
+    if (movingN == null) {
+      if (!list.length) return clampSpot(point.x, point.y);
+      var fromN = segs.length ? segs[segs.length - 1].to : list[0].n;
+      var anchor = coneByNumberSafe(list, fromN);
+      if (!anchor) return clampSpot(point.x, point.y);
+      var nums = pathNumbers(segs);
+      var anchorIndex = 0;
+      if (nums.length) {
+        var k;
+        for (k = nums.length - 1; k >= 0; k--) {
+          if (nums[k] === fromN) { anchorIndex = k; break; }
+        }
+      }
+      var ref = nums.length ? incomingReferenceDeg(list, nums, anchorIndex) : 0;
+      return snapAround(anchor, point, ref);
+    }
+    var path = pathNumbers(segs);
+    if (!path.length) {
+      if (list.length >= 2 && list[0].n !== movingN) {
+        var other = list[0];
+        return snapAround(other, point, 0);
+      }
+      if (list.length >= 2 && list[0].n === movingN) {
+        var second = null;
+        var j;
+        for (j = 0; j < list.length; j++) if (list[j].n !== movingN) { second = list[j]; break; }
+        if (second) return snapAround(second, point, 0);
+      }
+      return clampSpot(point.x, point.y);
+    }
+    var endIndex = path.length - 1;
+    if (path[endIndex] === movingN && endIndex >= 1) {
+      var prevEnd = coneByNumberSafe(list, path[endIndex - 1]);
+      if (!prevEnd) return clampSpot(point.x, point.y);
+      return snapAround(prevEnd, point, incomingReferenceDeg(list, path, endIndex - 1));
+    }
+    if (path[0] === movingN && path.length >= 2) {
+      var next = coneByNumberSafe(list, path[1]);
+      if (!next) return clampSpot(point.x, point.y);
+      // Keep the first segment on a 7.5° field-axis heading by moving the
+      // start cone along the ray from the next cone.
+      return snapAround(next, point, 0);
+    }
+    var mid = -1;
+    var m;
+    for (m = 1; m < path.length - 1; m++) {
+      if (path[m] === movingN) { mid = m; break; }
+    }
+    if (mid > 0) {
+      var before = coneByNumberSafe(list, path[mid - 1]);
+      if (!before) return clampSpot(point.x, point.y);
+      return snapAround(before, point, incomingReferenceDeg(list, path, mid - 1));
+    }
+    return clampSpot(point.x, point.y);
+  }
+
   var api = {
     GRID_LENGTH_YD: GRID_LENGTH_YD,
     GRID_WIDTH_YD: GRID_WIDTH_YD,
@@ -1273,7 +1426,8 @@
     coneLabelAt: coneLabelAt,
     labelDirs: labelDirs,
     runnerPlan: runnerPlan,
-    turnBetween: turnBetween
+    turnBetween: turnBetween,
+    snapConeSpot: snapConeSpot
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.WBDrillMath = api;
