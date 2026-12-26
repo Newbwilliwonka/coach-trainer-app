@@ -1297,39 +1297,11 @@
     if (!(dist > 1e-9)) return clampSpot(point.x, point.y);
     var heading = Math.atan2(dy, dx) * 180 / Math.PI;
     var rel = normDeg(heading - referenceDeg);
-    var nearest = snapSignedDegrees(rel);
-    var chosen = nearest;
-    var rad = (referenceDeg + chosen) * Math.PI / 180;
+    var snapped = referenceDeg + snapSignedDegrees(rel);
+    var rad = snapped * Math.PI / 180;
     var ux = Math.cos(rad);
     var uy = Math.sin(rad);
     var reach = reachInside(anchor, ux, uy, dist);
-    if (!(reach > 1e-6)) {
-      // Nearest step points out of the field (anchor on an edge or corner).
-      // Use the closest 7.5° step that still has room inside the field.
-      var steps = [];
-      var k;
-      for (k = -24; k <= 24; k++) {
-        var candidate = k * SNAP_STEP_DEG;
-        if (candidate === nearest) continue;
-        steps.push({ rel: candidate, off: Math.abs(normDeg(candidate - rel)) });
-      }
-      steps.sort(function (a, b) { return a.off - b.off || Math.abs(a.rel) - Math.abs(b.rel); });
-      var s;
-      for (s = 0; s < steps.length; s++) {
-        var tryRad = (referenceDeg + steps[s].rel) * Math.PI / 180;
-        var tryUx = Math.cos(tryRad);
-        var tryUy = Math.sin(tryRad);
-        var tryReach = reachInside(anchor, tryUx, tryUy, dist);
-        if (tryReach > 1e-6) {
-          chosen = steps[s].rel;
-          ux = tryUx;
-          uy = tryUy;
-          reach = tryReach;
-          break;
-        }
-      }
-    }
-    if (!(reach > 1e-6)) return clampSpot(point.x, point.y);
     return { x: round6(anchor.x + ux * reach), y: round6(anchor.y + uy * reach) };
   }
 
@@ -1382,17 +1354,17 @@
       return clampSpot(point.x, point.y);
     }
     var endIndex = path.length - 1;
-    // A route that returns to the start cone ends on cone 1. Check the start
-    // first so dragging cone 1 still snaps the opening segment to the field axis.
-    if (path[0] === movingN && path.length >= 2) {
-      var nextStart = coneByNumberSafe(list, path[1]);
-      if (!nextStart) return clampSpot(point.x, point.y);
-      return snapAround(nextStart, point, 0);
-    }
     if (path[endIndex] === movingN && endIndex >= 1) {
       var prevEnd = coneByNumberSafe(list, path[endIndex - 1]);
       if (!prevEnd) return clampSpot(point.x, point.y);
       return snapAround(prevEnd, point, incomingReferenceDeg(list, path, endIndex - 1));
+    }
+    if (path[0] === movingN && path.length >= 2) {
+      var next = coneByNumberSafe(list, path[1]);
+      if (!next) return clampSpot(point.x, point.y);
+      // Keep the first segment on a 7.5° field-axis heading by moving the
+      // start cone along the ray from the next cone.
+      return snapAround(next, point, 0);
     }
     var mid = -1;
     var m;

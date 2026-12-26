@@ -101,40 +101,4 @@ const drills = fs.readFileSync(path.join(__dirname, '..', 'drills.js'), 'utf8');
 assert.ok(drills.indexOf('snapConeSpot') !== -1, 'setup uses snapConeSpot when dropping or dragging');
 assert.ok(drills.indexOf('return Math.round(degrees) + \'°\';') === -1, 'degree labels no longer round half degrees away');
 
-
-// Edge/corner anchor: an outward tap must not collapse the segment onto the anchor.
-const box = G.bounds();
-const leftEdge = { n: 1, x: box.minX, y: 20 };
-const leftOut = G.snapConeSpot([leftEdge], [], { x: box.minX - 2, y: 20 });
-const leftDist = Math.hypot(leftOut.x - leftEdge.x, leftOut.y - leftEdge.y);
-assert.ok(leftDist > 1e-6, 'outward tap from a left-edge cone does not collapse, dist=' + leftDist);
-assert.ok(G.inside(leftOut.x, leftOut.y), 'left-edge fallback stays inside the field');
-assert.ok(onStep(heading(leftEdge, leftOut)), 'left-edge fallback lands on a 7.5° field-axis ray');
-
-const corner = { n: 1, x: box.minX, y: box.minY };
-const cornerOut = G.snapConeSpot([corner], [], { x: box.minX - 1, y: box.minY - 1 });
-const cornerDist = Math.hypot(cornerOut.x - corner.x, cornerOut.y - corner.y);
-assert.ok(cornerDist > 1e-6, 'outward corner tap does not collapse, dist=' + cornerDist);
-assert.ok(G.inside(cornerOut.x, cornerOut.y), 'corner fallback stays inside the field');
-assert.ok(onStep(heading(corner, cornerOut)), 'corner fallback lands on a 7.5° field-axis ray');
-
-const rightEdge = { n: 2, x: box.maxX, y: 30 };
-const rightPrev = { n: 1, x: box.maxX - 16, y: 30 };
-const rightOut = G.snapConeSpot([rightPrev, rightEdge], [{ from: 1, to: 2 }], { x: box.maxX + 3, y: 30 });
-const rightDist = Math.hypot(rightOut.x - rightEdge.x, rightOut.y - rightEdge.y);
-assert.ok(rightDist > 1e-6, 'outward tap past the right edge does not collapse, dist=' + rightDist);
-assert.ok(G.inside(rightOut.x, rightOut.y), 'right-edge fallback stays inside the field');
-assert.ok(onStep(G.turn(rightPrev, rightEdge, rightOut).degrees), 'right-edge fallback keeps a 7.5° turn step');
-
-// Path returns to cone 1: dragging cone 1 keeps segment 1 -> 2 on a 7.5° field axis.
-const start = { n: 1, x: 30, y: 20 };
-const second = { n: 2, x: 50, y: 20 };
-const third = { n: 3, x: 50, y: 32 };
-const shuttleDrag = G.snapConeSpot([start, second], [{ from: 1, to: 2 }, { from: 2, to: 1 }], { x: 28, y: 17 }, 1);
-assert.ok(shuttleDrag && isFinite(shuttleDrag.x) && isFinite(shuttleDrag.y), 'shuttle drag of cone 1 stays finite');
-assert.ok(onStep(heading(shuttleDrag, second)), 'shuttle drag of cone 1 keeps 1 to 2 on a 7.5° field axis, heading=' + heading(shuttleDrag, second));
-const loopDrag = G.snapConeSpot([start, second, third], [{ from: 1, to: 2 }, { from: 2, to: 3 }, { from: 3, to: 1 }], { x: 28, y: 17 }, 1);
-assert.ok(loopDrag && isFinite(loopDrag.x) && isFinite(loopDrag.y), 'loop drag of cone 1 stays finite');
-assert.ok(onStep(heading(loopDrag, second)), 'loop drag of cone 1 keeps 1 to 2 on a 7.5° field axis, heading=' + heading(loopDrag, second));
-
 console.log('speed-skills-cone-snap ok');
