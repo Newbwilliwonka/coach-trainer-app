@@ -1159,11 +1159,8 @@
       var info = turnBetween(list[i - 1], list[i], list[i + 1]);
       var pick = choices && choices[i];
       var kind = info.natural;
-      if (pick === 'left' || pick === 'right' || pick === 'back') {
-        if (pick === 'back' && info.degrees < 150) kind = info.natural;
-        else if ((pick === 'left' || pick === 'right') && pick !== info.natural) kind = info.natural;
-        else kind = pick;
-      }
+      // A turn the coach picked in the Turn sheet is drawn as picked.
+      if (pick === 'left' || pick === 'right' || pick === 'back') kind = pick;
       turns[i] = { kind: kind, degrees: kind === 'back' ? 180 : info.degrees, natural: info.natural };
     }
     var square = finite(squareSize) && squareSize > 0 ? squareSize : 24;

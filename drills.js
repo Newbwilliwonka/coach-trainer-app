@@ -33,6 +33,9 @@
   var dotU = 0;
   var stepLap = -1;
   var sheetLap = -1;
+  var sheetNote = '';
+  var renaming = false;
+  var renameBase = '';
   var CONE = '#ea580c';
   var PATH = '#2563eb';
   var INK = '#111827';
@@ -946,26 +949,308 @@
     var move = seg.move === 'shuffle' || seg.move === 'backpedal' ? seg.move : 'sprint';
     var chosen = seg.turnChoice && seg.turnChoice !== 'auto' ? seg.turnChoice : natural;
     function choice(kind, label) {
-      var disabled = kind !== natural;
       var on = chosen === kind;
-      var auto = kind === natural ? '<span class="drill-auto">Auto</span>' : '';
-      return '<button type="button" data-set-turn="' + kind + '"' + (on ? ' class="on"' : '') + (disabled ? ' disabled' : '') + '>' + label + auto + '</button>';
+      return '<button type="button" data-set-turn="' + kind + '"' + (on ? ' class="on"' : '') + ' aria-pressed="' + (on ? 'true' : 'false') + '">' + label + '</button>';
     }
     function moveBtn(kind, label) {
       return '<button type="button" data-set-move="' + kind + '"' + (move === kind ? ' class="on"' : '') + '>' + label + '</button>';
     }
     return '<div class="drill-sheet" id="drill-sheet" role="dialog" aria-label="Lap ' + esc(seg.from) + ' to ' + esc(seg.to) + '">' +
       '<div class="drill-sheet-card">' +
-      '<p class="drill-sheet-label">Move</p>' +
-      '<div class="seg sq drill-sheet-seg">' + moveBtn('sprint', 'Sprint') + moveBtn('shuffle', 'Shuffle') + moveBtn('backpedal', 'Backpedal') + '</div>' +
-      '<p class="drill-sheet-label">Turn at cone ' + esc(seg.to) + ' · ' + degreeLabel(degrees) + '</p>' +
-      '<div class="seg sq drill-sheet-seg">' + choice('left', 'Around left') + choice('right', 'Around right') + choice('back', 'Pass and back') + '</div>' +
+      '<div class="drill-sheet-grp"><p class="drill-sheet-label">Move</p>' +
+      '<div class="seg sq drill-sheet-seg">' + moveBtn('sprint', 'Sprint') + moveBtn('shuffle', 'Shuffle') + moveBtn('backpedal', 'Backpedal') + '</div></div>' +
+      '<div class="drill-sheet-grp"><p class="drill-sheet-label">Turn at cone ' + esc(seg.to) + '</p>' +
+      '<div class="seg sq drill-sheet-seg">' + choice('left', 'Around left') + choice('right', 'Around right') + choice('back', 'Pass and back') + '</div></div>' +
+      '<div class="drill-sheet-grp"><p class="drill-sheet-label" id="drill-deg-label">Degrees</p>' +
+      '<div class="drill-deg-row">' +
+      '<button type="button" class="drill-deg-step" id="drill-deg-minus" aria-label="Decrease degrees by 7.5">−</button>' +
+      '<input class="drill-deg-in" id="drill-deg-input" inputmode="decimal" autocomplete="off" aria-labelledby="drill-deg-label" value="' + esc(degreeLabel(degrees)) + '">' +
+      '<button type="button" class="drill-deg-step" id="drill-deg-plus" aria-label="Increase degrees by 7.5">+</button>' +
+      '</div>' +
+      '<p class="drill-deg-help">0°–180° · −/+ steps 7.5°</p>' +
+      '<p class="drill-sheet-note" id="drill-sheet-note"' + (sheetNote ? '' : ' hidden') + '>' + esc(sheetNote) + '</p></div>' +
       '<button type="button" class="pri" id="drill-turn-done">Done</button></div></div>';
   }
+
+  // ----- Header rename (the drill name lives in the black top bar) -----
+  function headerName() {
+    var name = draft ? trim(draft.name) : '';
+    if (name) return name;
+    return editingId ? 'Drill' : 'New drill';
+  }
+  function paintTitle() {
+    if (!ctx || !ctx.titleEl || !draft || renaming) return;
+    var el = ctx.titleEl;
+    el.innerHTML = '<button type="button" id="drill-name-btn" class="bar-name drill-bar-name" aria-label="Rename drill">' +
+      '<span class="drill-bar-name-text">' + esc(headerName()) + '</span>' +
+      '<span class="name-pen" aria-hidden="true">✎</span></button>';
+    var btn = document.getElementById('drill-name-btn');
+    if (btn) btn.onclick = function () { startRename(); };
+  }
+  function startRename() {
+    if (!ctx || !ctx.titleEl || !draft || busy || renaming) return;
+    renaming = true;
+    renameBase = draft.name || '';
+    ctx.titleEl.innerHTML = '<input id="drill-name-input" class="bar-name-input" aria-label="Drill name" maxlength="80" autocomplete="off" value="' + esc(draft.name || '') + '">';
+    var input = document.getElementById('drill-name-input');
+    if (!input) { renaming = false; return; }
+    var done = false;
+    function finish(saveIt) {
+      if (done) return;
+      done = true;
+      if (saveIt) draft.name = String(input.value == null ? '' : input.value).slice(0, 80);
+      else draft.name = renameBase;
+      renaming = false;
+      paintTitle();
+    }
+    input.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+      else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    });
+    input.addEventListener('blur', function () { finish(true); });
+    input.focus();
+    try { input.select(); } catch (err) {}
+  }
+
+  // ----- Degrees edits rotate the outgoing leg and later cones -----
+  function pathNums() {
+    if (!draft || !draft.segments.length) return [];
+    var nums = [draft.segments[0].from];
+    draft.segments.forEach(function (seg) { nums.push(seg.to); });
+    return nums;
+  }
+  function signedTurnAt(index) {
+    // Signed turn at the cone where segment index ends. Positive is left.
+    var nums = pathNums();
+    var a = coneByN(nums[index]);
+    var b = coneByN(nums[index + 1]);
+    var c = coneByN(nums[index + 2]);
+    if (!a || !b || !c) return null;
+    var ix = b.x - a.x, iy = b.y - a.y, ox = c.x - b.x, oy = c.y - b.y;
+    if ((ix === 0 && iy === 0) || (ox === 0 && oy === 0)) return null;
+    return Math.atan2(ix * oy - iy * ox, ix * ox + iy * oy) * 180 / Math.PI;
+  }
+  function sheetDegrees(index) {
+    var shown = buildPlan(!!cam);
+    var turn = shown && shown.turns ? shown.turns[index + 1] : null;
+    return turn && turn.degrees != null ? turn.degrees : 0;
+  }
+  function rotationSide(index) {
+    var seg = draft.segments[index];
+    if (seg && (seg.turnChoice === 'left' || seg.turnChoice === 'right')) return seg.turnChoice;
+    var shown = buildPlan(!!cam);
+    var turn = shown && shown.turns ? shown.turns[index + 1] : null;
+    if (turn && turn.kind === 'left') return 'left';
+    if (turn && turn.kind === 'right') return 'right';
+    var sides = currentTurns();
+    var side = sides[index + 1] && sides[index + 1].side;
+    if (side === 'left' || side === 'right') return side;
+    return 'left';
+  }
+  function round6(v) { return Math.round(v * 1000000) / 1000000; }
+  // Returns '' on success, otherwise a short notice. Cones are left alone on failure.
+  function setTurnDegrees(index, target, forceSide) {
+    var nums = pathNums();
+    if (index < 0 || index + 2 >= nums.length) return 'That turn cannot be changed.';
+    var signed = signedTurnAt(index);
+    if (signed == null) return 'That turn cannot be changed.';
+    var pivot = coneByN(nums[index + 1]);
+    var mag = Math.abs(signed);
+    var side;
+    if (forceSide === 'left' || forceSide === 'right') side = forceSide;
+    else if (mag > 0.0005 && mag < 179.9995) side = signed > 0 ? 'left' : 'right';
+    else side = rotationSide(index);
+    var currentSigned = signed;
+    if (mag > 179.9995) currentSigned = side === 'right' ? -180 : 180;
+    if (mag < 0.0005) currentSigned = 0;
+    var desired = side === 'right' ? -target : target;
+    var delta = (desired - currentSigned) * Math.PI / 180;
+    if (Math.abs(delta) < 1e-12) return '';
+    var prefix = {};
+    var k;
+    for (k = 0; k <= index + 1; k++) prefix[nums[k]] = true;
+    var moving = {};
+    for (k = index + 2; k < nums.length; k++) moving[nums[k]] = true;
+    var n;
+    for (n in moving) {
+      if (prefix[n] && Number(n) !== pivot.n) return 'That angle would move a cone the drill already passed.';
+    }
+    var cos = Math.cos(delta), sin = Math.sin(delta);
+    var next = draft.cones.map(function (cone) {
+      if (!moving[cone.n] || cone.n === pivot.n) return { n: cone.n, x: cone.x, y: cone.y };
+      var dx = cone.x - pivot.x, dy = cone.y - pivot.y;
+      return { n: cone.n, x: pivot.x + dx * cos - dy * sin, y: pivot.y + dx * sin + dy * cos };
+    });
+    var box = math().bounds();
+    var eps = 0.000001;
+    var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    next.forEach(function (c) {
+      minX = Math.min(minX, c.x); maxX = Math.max(maxX, c.x);
+      minY = Math.min(minY, c.y); maxY = Math.max(maxY, c.y);
+    });
+    var out = minX < box.minX - eps || maxX > box.maxX + eps || minY < box.minY - eps || maxY > box.maxY + eps;
+    if (out) {
+      if (maxX - minX > box.maxX - box.minX + eps || maxY - minY > box.maxY - box.minY + eps) {
+        return 'That angle does not fit on the field.';
+      }
+      var sx = 0, sy = 0;
+      if (minX < box.minX) sx = box.minX - minX;
+      else if (maxX > box.maxX) sx = box.maxX - maxX;
+      if (minY < box.minY) sy = box.minY - minY;
+      else if (maxY > box.maxY) sy = box.maxY - maxY;
+      next.forEach(function (c) { c.x += sx; c.y += sy; });
+    }
+    next.forEach(function (c) {
+      var cone = coneByN(c.n);
+      cone.x = round6(c.x);
+      cone.y = round6(c.y);
+    });
+    var seg = draft.segments[index];
+    if (seg && seg.turnChoice && seg.turnChoice !== 'auto') {
+      var after = buildPlan(!!cam);
+      var t = after && after.turns ? after.turns[index + 1] : null;
+      if (!t || t.natural !== seg.turnChoice) seg.turnChoice = 'auto';
+    }
+    return '';
+  }
+  function parseDegrees(text) {
+    var raw = trim(String(text == null ? '' : text).replace(/°/g, '').replace(',', '.'));
+    if (!/^(\d+\.?\d*|\.\d+)$/.test(raw)) return null;
+    var n = Number(raw);
+    if (!isFinite(n)) return null;
+    return n;
+  }
+  function showSheetNote(message) {
+    sheetNote = message || '';
+    var note = document.getElementById('drill-sheet-note');
+    if (note) {
+      note.textContent = sheetNote;
+      note.hidden = !sheetNote;
+    }
+  }
+  function refreshSheetDegrees() {
+    var input = document.getElementById('drill-deg-input');
+    if (input && sheetLap >= 0) input.value = degreeLabel(sheetDegrees(sheetLap));
+  }
+  function applyDegrees(target) {
+    if (sheetLap < 0 || !draft) return;
+    if (target == null) {
+      showSheetNote('Enter degrees from 0 to 180.');
+      refreshSheetDegrees();
+      return;
+    }
+    target = Math.max(0, Math.min(180, target));
+    target = Math.round(target * 1000) / 1000;
+    syncFromDom();
+    var problem = setTurnDegrees(sheetLap, target);
+    if (problem) {
+      showSheetNote(problem);
+      refreshSheetDegrees();
+      return;
+    }
+    showSheetNote('');
+    // Keep every cone in view after the outgoing leg swings.
+    if (draft.cones.length) fitCones();
+    draw();
+    paintAngles();
+    refreshSheetDegrees();
+    var shown = buildPlan(!!cam);
+    var turn = shown && shown.turns ? shown.turns[sheetLap + 1] : null;
+    var seg = draft.segments[sheetLap];
+    var natural = turn ? turn.natural : 'left';
+    var chosen = seg && seg.turnChoice && seg.turnChoice !== 'auto' ? seg.turnChoice : natural;
+    Array.prototype.forEach.call(document.querySelectorAll('#drill-sheet [data-set-turn]'), function (btn) {
+      var on = btn.getAttribute('data-set-turn') === chosen;
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+  function commitTypedDegrees() {
+    var input = document.getElementById('drill-deg-input');
+    if (!input || sheetLap < 0) return;
+    var value = parseDegrees(input.value);
+    if (value == null) {
+      if (trim(String(input.value).replace(/°/g, '')) === '') {
+        refreshSheetDegrees();
+        return;
+      }
+      showSheetNote('Enter degrees from 0 to 180.');
+      refreshSheetDegrees();
+      return;
+    }
+    applyDegrees(value);
+  }
+  function stepDegrees(dir) {
+    if (sheetLap < 0) return;
+    var current = sheetDegrees(sheetLap);
+    var next = dir < 0 ? current - 7.5 : current + 7.5;
+    next = Math.round(next * 1000) / 1000;
+    if (next < 0) next = 0;
+    if (next > 180) next = 180;
+    if (Math.abs(next - current) < 0.0005) return;
+    applyDegrees(next);
+  }
+
+
+  // Tapping a turn option selects it. When the drawn shape does not already
+  // make that turn, the outgoing leg and later cones rotate to match:
+  // Pass and back becomes 180°, and Around left / Around right mirror the
+  // turn to that side (a reversal opens to 90° on the chosen side).
+  function applyTurnChoice(index, pick) {
+    var seg = draft.segments[index];
+    if (!seg) return;
+    var shown = buildPlan(!!cam);
+    var turn = shown && shown.turns ? shown.turns[index + 1] : null;
+    var natural = turn ? turn.natural : null;
+    var problem = '';
+    var previous = seg.turnChoice;
+    if (natural && natural !== pick) {
+      var deg = turn && turn.degrees != null ? turn.degrees : 0;
+      if (pick === 'back') problem = setTurnDegrees(index, 180);
+      else {
+        var mag = natural === 'back' ? 90 : deg;
+        if (!(mag > 0) || mag >= 150) mag = 90;
+        problem = setTurnDegrees(index, mag, pick);
+      }
+    }
+    if (problem) {
+      seg.turnChoice = previous;
+      showSheetNote(problem);
+      return;
+    }
+    if (problem) {
+      showSheetNote(problem);
+      return;
+    }
+    seg.turnChoice = pick;
+    sheetNote = '';
+    if (draft.cones.length) fitCones();
+    paint();
+    schedulePlay(700);
+  }
+  function onFocusIn(e) {
+    var t = e.target;
+    if (!t || t.id !== 'drill-deg-input') return;
+    t.value = String(t.value || '').replace(/°/g, '');
+    try { t.select(); } catch (err) {}
+  }
+  function onFocusOut(e) {
+    var t = e.target;
+    if (!t || t.id !== 'drill-deg-input' || busy) return;
+    commitTypedDegrees();
+  }
+  function onKeyDown(e) {
+    var t = e.target;
+    if (!t || t.id !== 'drill-deg-input') return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commitTypedDegrees();
+      t.blur();
+    }
+  }
+
   function html() {
     var h = '';
-    h += '<label for="drill-name">Drill name</label>';
-    h += '<input id="drill-name" maxlength="80" autocomplete="off" placeholder="e.g. 5-10-5 shuttle" value="' + esc(draft.name) + '">';
     h += '<label id="drill-units-label">Units</label>';
     h += '<div class="seg sq" role="group" aria-labelledby="drill-units-label">';
     h += '<button type="button" data-unit="imperial"' + (draft.unit === 'imperial' ? ' class="on"' : '') + '>Imperial (yards, feet)</button>';
@@ -1023,7 +1308,7 @@
   }
   function syncFromDom() {
     if (!draft) return;
-    var name = document.getElementById('drill-name');
+    var name = document.getElementById('drill-name-input');
     if (name) draft.name = name.value;
     var i;
     for (i = 0; i < draft.segments.length; i++) {
@@ -1313,6 +1598,7 @@
     if (busy || !draft) return;
     if (e.target && e.target.id === 'drill-sheet') {
       sheetLap = -1;
+      sheetNote = '';
       paint();
       return;
     }
@@ -1436,21 +1722,27 @@
     }
     if (t.id === 'drill-turn-done' || t.id === 'drill-sheet') {
       sheetLap = -1;
+      sheetNote = '';
       paint();
+      return;
+    }
+    if (t.id === 'drill-deg-minus' || t.id === 'drill-deg-plus') {
+      stepDegrees(t.id === 'drill-deg-minus' ? -1 : 1);
       return;
     }
     if (t.dataset.turn != null || t.dataset.move != null) {
       syncFromDom();
       sheetLap = Number(t.dataset.turn != null ? t.dataset.turn : t.dataset.move);
+      sheetNote = '';
       paint();
       return;
     }
     if (t.dataset.setTurn) {
       var segT = draft.segments[sheetLap];
-      if (segT && !t.disabled) {
-        segT.turnChoice = t.dataset.setTurn;
-        paint();
-        schedulePlay(700);
+      var pick = t.dataset.setTurn;
+      if (segT && (pick === 'left' || pick === 'right' || pick === 'back')) {
+        syncFromDom();
+        applyTurnChoice(sheetLap, pick);
       }
       return;
     }
@@ -1500,7 +1792,6 @@
   function onInput(e) {
     if (busy || !draft) return;
     var t = e.target;
-    if (t.id === 'drill-name') draft.name = t.value;
     if (t.dataset && t.dataset.dist != null) {
       var i = Number(t.dataset.dist);
       var seg = draft.segments[i];
@@ -1521,7 +1812,11 @@
     if (busy || !draft) return;
     syncFromDom();
     var name = asNew ? math().editedName(originalName, draft.name) : trim(draft.name);
-    if (!name || name.indexOf('@') >= 0) return fail('Name this drill.');
+    if (!name || name.indexOf('@') >= 0) {
+      fail('Name this drill.');
+      startRename();
+      return;
+    }
     if (name.length > 80) return fail('That name is too long.');
     if (draft.cones.length < 2 || !draft.segments.length) return fail('Place at least two cones.');
     var parsed = [];
@@ -1593,7 +1888,9 @@
     stopPlay();
     clearTimeout(playWait);
     sheetLap = -1;
+    sheetNote = '';
     stepLap = -1;
+    renaming = false;
   }
   function begin(row, token) {
     if (token !== life || !math()) return;
@@ -1603,13 +1900,18 @@
     originalName = row && row.name ? trim(row.name) : '';
     editingId = row && row.id ? String(row.id) : '';
     preferCones = !!(row && draft.cones.length);
-    if (ctx.titleEl) ctx.titleEl.textContent = editingId ? (draft.name || 'Drill') : 'New drill';
+    renaming = false;
+    sheetNote = '';
+    paintTitle();
     document.body.classList.add('field-page');
     ctx.app.innerHTML = '<div id="drill-setup" class="ex-form" data-drill-mode="setup" data-drill-id="' + esc(editingId) + '"></div>';
     var rootEl = document.getElementById('drill-setup');
     rootEl.addEventListener('click', onClick);
     rootEl.addEventListener('beforeinput', onBeforeInput);
     rootEl.addEventListener('input', onInput);
+    rootEl.addEventListener('focusin', onFocusIn);
+    rootEl.addEventListener('focusout', onFocusOut);
+    rootEl.addEventListener('keydown', onKeyDown);
     paint();
     schedulePlay(400);
     // Existing setup can finish after the route already synced chrome,
