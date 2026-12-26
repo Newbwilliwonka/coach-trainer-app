@@ -3305,6 +3305,10 @@ html.wb-app body.r5-page.r5-circuitlive{
 body.r5-circuitlive .circuit-tag{
   display:none
 }
+/* Live circuit Run, Trainer Preview, and Guest Preview: grid station cards use 6px top padding */
+body.r5-circuitlive.circuit-on.circuit-run .wb-grid .wb-tile{
+  padding-top:6px
+}
 
 /* Public profile cards — Messages, Trainer Hub, Conversation v2 */
 .pp-hit{
