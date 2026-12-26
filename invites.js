@@ -47,7 +47,7 @@
   function trainerRole(profile) {
     if (!profile) return null;
     if (profile.membership === 'master_trainer' || profile.membership === 'trainer') return profile.membership;
-    if (profile.intended_plan === 'master_trainer' || profile.intended_plan === 'trainer') return profile.intended_plan;
+    if ((!profile.membership || profile.membership === 'none') && (profile.intended_plan === 'master_trainer' || profile.intended_plan === 'trainer')) return profile.intended_plan;
     return null;
   }
   function capFor(profile) {
