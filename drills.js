@@ -95,7 +95,9 @@
   }
   function degreeLabel(degrees) {
     if (degrees == null) return '';
-    return Math.round(degrees) + '°';
+    var shown = Math.round(degrees * 1000) / 1000;
+    if (Math.abs(shown - Math.round(shown)) < 0.0005) shown = Math.round(shown);
+    return shown + '°';
   }
   function angleText(index, turn) {
     if (index === 0 || !turn || turn.degrees == null) return '–';
@@ -932,7 +934,7 @@
   }
   function turnLabel(turn) {
     if (!turn) return { kind: 'left', degrees: 0, text: '0°' };
-    return { kind: turn.kind, degrees: turn.degrees, text: turn.degrees + '°' };
+    return { kind: turn.kind, degrees: turn.degrees, text: degreeLabel(turn.degrees) };
   }
   function sheetHtml(index, shown) {
     var seg = draft.segments[index];
@@ -955,7 +957,7 @@
       '<div class="drill-sheet-card">' +
       '<p class="drill-sheet-label">Move</p>' +
       '<div class="seg sq drill-sheet-seg">' + moveBtn('sprint', 'Sprint') + moveBtn('shuffle', 'Shuffle') + moveBtn('backpedal', 'Backpedal') + '</div>' +
-      '<p class="drill-sheet-label">Turn at cone ' + esc(seg.to) + ' · ' + degrees + '°</p>' +
+      '<p class="drill-sheet-label">Turn at cone ' + esc(seg.to) + ' · ' + degreeLabel(degrees) + '</p>' +
       '<div class="seg sq drill-sheet-seg">' + choice('left', 'Around left') + choice('right', 'Around right') + choice('back', 'Pass and back') + '</div>' +
       '<button type="button" class="pri" id="drill-turn-done">Done</button></div></div>';
   }
@@ -1145,7 +1147,8 @@
     var cone = coneByN(n);
     if (!cone) return;
     var yard = screenToYard(sx, sy);
-    var spot = clampToField(yard.x, yard.y);
+    var spot = math().snapConeSpot(draft.cones, draft.segments, yard, n);
+    if (!spot || !finite(spot.x) || !finite(spot.y)) spot = clampToField(yard.x, yard.y);
     cone.x = spot.x;
     cone.y = spot.y;
     dragging = n;
@@ -1185,7 +1188,8 @@
       paint();
       return;
     }
-    var spot = clampToField(yard.x, yard.y);
+    var spot = math().snapConeSpot(draft.cones, draft.segments, yard);
+    if (!spot || !finite(spot.x) || !finite(spot.y)) spot = clampToField(yard.x, yard.y);
     var n = nextNumber();
     var from = 0;
     if (draft.segments.length) from = draft.segments[draft.segments.length - 1].to;
