@@ -1164,7 +1164,6 @@
       turns[i] = { kind: kind, degrees: kind === 'back' ? 180 : info.degrees, natural: info.natural };
     }
     var square = finite(squareSize) && squareSize > 0 ? squareSize : 24;
-    var aroundReversal = false;
     var laneVec = startPerp(dirs[0], side);
     var lane = { x: laneVec.x * 15, y: laneVec.y * 15 };
     var pts = [];
@@ -1248,12 +1247,6 @@
           else if (corner.kind === 'right') hand = 'left';
         }
         var finishSide = startPerp(finDir, hand);
-        if (aroundReversal) {
-          // A 180° around-cone turn returns on the opposite side, so the
-          // finish dot follows the lane the route actually ends on.
-          var laneLenF = Math.hypot(lane.x, lane.y) || 1;
-          finishSide = { x: lane.x / laneLenF, y: lane.y / laneLenF };
-        }
         finish = {
           x: routeFinish.x + finishSide.x * square,
           y: routeFinish.y + finishSide.y * square
@@ -1267,31 +1260,42 @@
       var nextDir = dirs[i + 1];
       var reversalDot = dir.x * nextDir.x + dir.y * nextDir.y;
       if ((turn.kind === 'left' || turn.kind === 'right') && reversalDot < -0.999) {
-        // 180° around the cone: pass the cone, loop around the far side
-        // (+dir past the cone), and return on the opposite side.
+        // 180° around the cone, on the coach's chosen side.
+        // Left keeps the cone on the runner's left: enter on rightPerp(dir),
+        // pass the far side (+dir), exit on rightPerp(nextDir).
+        // Right keeps the cone on the runner's right: enter on leftPerp(dir),
+        // pass the far side, exit on leftPerp(nextDir).
         var radius = 15;
-        var fromAngR = Math.atan2(lane.y, lane.x);
-        var farAng = Math.atan2(dir.y, dir.x);
-        // Return on the opposite side of the cone from the incoming lane.
-        var sideUnit = turn.kind === 'left' ? rightPerp(nextDir) : leftPerp(nextDir);
+        var entryUnit = turn.kind === 'left' ? rightPerp(dir) : leftPerp(dir);
+        var exitUnit = turn.kind === 'left' ? rightPerp(nextDir) : leftPerp(nextDir);
+        var entryLane = { x: entryUnit.x * radius, y: entryUnit.y * radius };
+        var endLane = { x: exitUnit.x * radius, y: exitUnit.y * radius };
         var laneLen = Math.hypot(lane.x, lane.y) || 1;
-        if (lane.x * sideUnit.x + lane.y * sideUnit.y > 0.5 * laneLen) {
-          sideUnit = { x: -sideUnit.x, y: -sideUnit.y };
+        var onEntry = (lane.x * entryUnit.x + lane.y * entryUnit.y) > 0.5 * laneLen;
+        if (!onEntry) {
+          // Incoming lane is on the other side. Step back before the cone,
+          // cross to the entry side, then come forward to the entry point.
+          var back = radius + 8;
+          var here = { x: cone.x + lane.x, y: cone.y + lane.y };
+          pushClear({ x: here.x - dir.x * back, y: here.y - dir.y * back }, cone);
+          pushClear({
+            x: cone.x - dir.x * back + entryLane.x,
+            y: cone.y - dir.y * back + entryLane.y
+          }, cone);
+          pushClear({ x: cone.x + entryLane.x, y: cone.y + entryLane.y }, cone);
         }
-        var endLane = { x: sideUnit.x * radius, y: sideUnit.y * radius };
+        var fromAngR = Math.atan2(entryLane.y, entryLane.x);
         var toAngR = Math.atan2(endLane.y, endLane.x);
         function normSweep(a) {
           while (a > Math.PI) a -= Math.PI * 2;
           while (a <= -Math.PI) a += Math.PI * 2;
           return a;
         }
-        // Sweep direction is the one that reaches the far-side point first.
-        var toFar = normSweep(farAng - fromAngR);
-        var dirSign = toFar >= 0 ? 1 : -1;
-        if (Math.abs(toFar) < 1e-6) dirSign = turn.kind === 'left' ? 1 : -1;
+        // Screen y grows downward, so a left turn decreases atan2 and a
+        // right turn increases it. Both pass through the far side (+dir).
         var total = normSweep(toAngR - fromAngR);
-        if (dirSign > 0 && total <= 0) total += Math.PI * 2;
-        if (dirSign < 0 && total >= 0) total -= Math.PI * 2;
+        if (turn.kind === 'left' && total > 0) total -= Math.PI * 2;
+        if (turn.kind === 'right' && total < 0) total += Math.PI * 2;
         var stepsR = Math.max(6, Math.ceil(Math.abs(total) / (Math.PI / 8)));
         var sr;
         for (sr = 1; sr <= stepsR; sr++) {
@@ -1299,7 +1303,6 @@
           push({ x: cone.x + Math.cos(angR) * radius, y: cone.y + Math.sin(angR) * radius });
         }
         lane = endLane;
-        aroundReversal = true;
         continue;
       }
       var nextUnit = turn.kind === 'left' ? rightPerp(nextDir) : leftPerp(nextDir);

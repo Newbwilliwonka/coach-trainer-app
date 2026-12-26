@@ -485,7 +485,9 @@ async function typeDegrees(page, value) {
       return p.x >= c3.x - 0.5 && p.x <= c2.x + 0.5;
     }).map(function (p) { return p.y - c2.y; }).filter(function (v) { return Math.abs(v) > 6; });
     assert.ok(incomingSide.length && returnSide.length, 'lanes found ' + JSON.stringify({ c1: c1, c2: c2, c3: c3, pts: pts }));
-    assert.ok(Math.sign(incomingSide[0]) !== Math.sign(returnSide[returnSide.length - 1]), pick + ' returns on the opposite side');
+    // Around left exits above the return line (negative screen y); Around right exits below.
+    const exitSign = Math.sign(returnSide[returnSide.length - 1]);
+    assert.strictEqual(exitSign, pick === 'left' ? -1 : 1, pick + ' exits on its own side, got ' + exitSign);
     // Re-entering 180 keeps the Around choice.
     await typeDegrees(page, '180');
     st = await snap(page);
@@ -494,6 +496,79 @@ async function typeDegrees(page, value) {
     assert.deepStrictEqual(page.__errors, []);
     await page.close();
   }
+
+
+  // 180° Around left and Around right draw distinct routes, exits, and finishes.
+  (function () {
+    const pts = [{ n: 1, x: 0, y: 0 }, { n: 2, x: 100, y: 0 }, { n: 3, x: -80, y: 0 }];
+    function lower(anchor) {
+      const midY = anchor.y - 7 + 6;
+      return [
+        { x: anchor.x - 2.75, y: midY },
+        { x: anchor.x + 2.75, y: midY },
+        { x: anchor.x + 5.5, y: anchor.y + 5 },
+        { x: anchor.x - 5.5, y: anchor.y + 5 }
+      ];
+    }
+    function orient(a, b, c) { return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x); }
+    function onSeg(a, b, p) {
+      return p.x >= Math.min(a.x, b.x) - 1e-6 && p.x <= Math.max(a.x, b.x) + 1e-6 &&
+        p.y >= Math.min(a.y, b.y) - 1e-6 && p.y <= Math.max(a.y, b.y) + 1e-6;
+    }
+    function crosses(a, b, c, d) {
+      const sgn = function (v) { return v > 1e-6 ? 1 : (v < -1e-6 ? -1 : 0); };
+      const o1 = sgn(orient(a, b, c)), o2 = sgn(orient(a, b, d)), o3 = sgn(orient(c, d, a)), o4 = sgn(orient(c, d, b));
+      if (o1 !== o2 && o3 !== o4) return true;
+      if (o1 === 0 && onSeg(a, b, c)) return true;
+      if (o2 === 0 && onSeg(a, b, d)) return true;
+      if (o3 === 0 && onSeg(c, d, a)) return true;
+      if (o4 === 0 && onSeg(c, d, b)) return true;
+      return false;
+    }
+    function inside(p, poly) {
+      let c = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const pi = poly[i], pj = poly[j];
+        if (((pi.y > p.y) !== (pj.y > p.y)) && (p.x < (pj.x - pi.x) * (p.y - pi.y) / (pj.y - pi.y) + pi.x)) c = !c;
+      }
+      return c;
+    }
+    function hitsBase(a, b, cone) {
+      const poly = lower(cone);
+      if (inside(a, poly) || inside(b, poly)) return true;
+      for (let i = 0; i < poly.length; i++) if (crosses(a, b, poly[i], poly[(i + 1) % poly.length])) return true;
+      return false;
+    }
+    function exitY(plan) {
+      const ys = plan.lane.filter(function (p) { return p.x < -20 && p.x > -90 && Math.abs(p.y) > 6; }).map(function (p) { return p.y; });
+      return ys[ys.length - 1];
+    }
+    function sweepSign(plan) {
+      // Order of the far-side point relative to the entry: left decreases screen angle.
+      const cone = pts[1];
+      const arc = plan.lane.filter(function (p) { return Math.hypot(p.x - cone.x, p.y - cone.y) > 12 && Math.hypot(p.x - cone.x, p.y - cone.y) < 18 && p.x >= cone.x - 1; });
+      const far = arc.filter(function (p) { return p.x > cone.x + 8; })[0];
+      const before = arc[0];
+      return Math.sign(far.y - before.y) || Math.sign(before.y);
+    }
+    for (const start of ['right', 'left']) {
+      const left = G.runnerPlan(pts, start, [null, 'left'], 24);
+      const right = G.runnerPlan(pts, start, [null, 'right'], 24);
+      assert.ok(exitY(left) < -6, start + ' Around left exits above, got ' + exitY(left));
+      assert.ok(exitY(right) > 6, start + ' Around right exits below, got ' + exitY(right));
+      assert.ok(Math.sign(left.finish.y) !== Math.sign(right.finish.y), start + ' finish dots are on opposite sides');
+      assert.ok(left.finish.y < 0, start + ' Around left finish follows the left exit');
+      assert.ok(right.finish.y > 0, start + ' Around right finish follows the right exit');
+      assert.notStrictEqual(JSON.stringify(left.lane), JSON.stringify(right.lane), start + ' routes differ');
+      [left, right].forEach(function (plan, idx) {
+        for (let i = 1; i < plan.lane.length; i++) {
+          pts.forEach(function (cone) {
+            assert.ok(!hitsBase(plan.lane[i - 1], plan.lane[i], cone), start + ' ' + (idx ? 'right' : 'left') + ' crosses cone ' + cone.n + ' base');
+          });
+        }
+      });
+    }
+  })();
 
   // Start side flips the remembered side too.
   page = await openSetup(browser, '#/drills/' + DRILL_ID + '/setup');
@@ -552,6 +627,43 @@ async function typeDegrees(page, value) {
   assert.strictEqual(sideAt(afterDeg.cones, 1, 2, 3), draggedSide, 'later Degrees edit uses the side from the drag');
   assert.deepStrictEqual(page.__errors, []);
   await page.close();
+
+
+  // Near reversal: a 160° turn mirrors to the other side when Around left/right is tapped.
+  for (const pick of ['right', 'left']) {
+    page = await openSetup(browser, '#/drills/' + DRILL_ID + '/setup');
+    await openSheet(page, 0);
+    await typeDegrees(page, '160');
+    let before = await snap(page);
+    const beforeSide = sideAt(before.cones, 1, 2, 3);
+    assert.ok(Math.abs(angleAt(before.cones, 1, 2, 3) - 160) < 0.2, 'starts near 160, got ' + angleAt(before.cones, 1, 2, 3));
+    const other = beforeSide === 'left' ? 'right' : 'left';
+    await page.click('[data-set-turn="' + other + '"]');
+    await new Promise(function (r) { setTimeout(r, 250); });
+    let after = await snap(page);
+    assert.ok(Math.abs(angleAt(after.cones, 1, 2, 3) - 160) < 0.2, 'near reversal keeps 160, got ' + angleAt(after.cones, 1, 2, 3));
+    assert.strictEqual(sideAt(after.cones, 1, 2, 3), other, 'near reversal mirrors to ' + other + ' from ' + beforeSide);
+    assert.strictEqual(after.segments[0].turnChoice, other);
+    // Choosing Pass and back, then Around on the other side, still uses the cone angle.
+    await page.click('[data-set-turn="back"]');
+    await new Promise(function (r) { setTimeout(r, 200); });
+    assert.ok(Math.abs(angleAt((await snap(page)).cones, 1, 2, 3) - 180) < 0.2, 'pass and back reaches 180');
+    await typeDegrees(page, '160');
+    await page.click('[data-set-turn="back"]');
+    await new Promise(function (r) { setTimeout(r, 200); });
+    // Put cones back at 160 while the stored choice may still say back only if geometry stayed.
+    await typeDegrees(page, '160');
+    before = await snap(page);
+    const side160 = sideAt(before.cones, 1, 2, 3);
+    const flip = side160 === 'left' ? 'right' : 'left';
+    await page.click('[data-set-turn="' + flip + '"]');
+    await new Promise(function (r) { setTimeout(r, 250); });
+    after = await snap(page);
+    assert.ok(Math.abs(angleAt(after.cones, 1, 2, 3) - 160) < 0.2, 'after back, 160 stays 160');
+    assert.strictEqual(sideAt(after.cones, 1, 2, 3), flip, 'after returning to 160, Around mirrors');
+    assert.deepStrictEqual(page.__errors, []);
+    await page.close();
+  }
 
   await browser.close();
   console.log('speed-skills-header-turn-edit: ok');

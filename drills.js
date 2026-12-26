@@ -1226,15 +1226,22 @@
     var natural = turn ? turn.natural : null;
     var problem = '';
     var previous = seg.turnChoice;
-    var deg = turn && turn.degrees != null ? turn.degrees : 0;
-    var reversal = natural === 'back' || Math.abs(deg - 180) < 0.01;
+    // Use the cone geometry, not the displayed degrees. A Pass and back
+    // choice shows 180° even when the cones are not a true reversal, and
+    // natural === 'back' also covers 150°–179°.
+    var signed = signedTurnAt(index);
+    var geomDeg = signed == null ? 0 : Math.abs(signed);
+    var geomSide = null;
+    if (signed != null && geomDeg > 0.0005 && geomDeg < 179.5) geomSide = signed > 0 ? 'left' : 'right';
+    var reversal = geomDeg >= 179.5;
     if (reversal && (pick === 'left' || pick === 'right')) {
       // Around left / Around right at 180° keep the cones where they are.
       seg.turnChoice = pick;
       seg.lastTurnSide = pick;
-    } else if (natural && natural !== pick) {
-      if (pick === 'back') problem = setTurnDegrees(index, 180);
-      else problem = setTurnDegrees(index, deg, pick);
+    } else if (pick === 'back') {
+      if (geomDeg < 179.5) problem = setTurnDegrees(index, 180);
+    } else if ((pick === 'left' || pick === 'right') && geomSide !== pick) {
+      problem = setTurnDegrees(index, geomDeg > 0.01 ? geomDeg : 90, pick);
     }
     if (problem) {
       seg.turnChoice = previous;
