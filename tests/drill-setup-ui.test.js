@@ -253,6 +253,8 @@ async function tapYard(page, x, y) {
     return WBDrills.snapshot().zoom > before + 0.2;
   }, {}, zoomBefore);
   await page.tap('#drill-fit');
+  await page.waitForSelector('#drill-fit-apply');
+  await page.tap('#drill-fit-apply');
 
   await tapYard(page, 40, 28);
   await page.waitForFunction(function () { return WBDrills.snapshot().cones.length === 3; });
@@ -631,6 +633,8 @@ async function tapYard(page, x, y) {
   const rightChip = await page.$eval('#drill-angle-0', function (el) { return el.textContent.replace(/\s+/g, ' ').trim(); });
   assert.ok(rightChip.indexOf('90') !== -1, rightChip);
   await page.tap('#drill-fit');
+  await page.waitForSelector('#drill-fit-apply');
+  await page.tap('#drill-fit-apply');
   await page.evaluate(function () {
     WBDrills.showDot('finish');
     window.scrollTo(0, 0);

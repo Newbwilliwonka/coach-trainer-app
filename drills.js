@@ -7,6 +7,8 @@
   var G = null;
   var ctx = null;
   var draft = null;
+  // The Fit row shows the single Fit button until it is tapped open.
+  var fitOpen = false;
   var originalName = '';
   var editingId = '';
   var preferCones = false;
@@ -903,6 +905,10 @@
       '<button type="button" data-du="' + i + '" data-v="yd"' + (unit === 'yd' ? ' class="on"' : '') + '>Yards</button>' +
       '<button type="button" data-du="' + i + '" data-v="ft"' + (unit === 'ft' ? ' class="on"' : '') + '>Feet</button></div>';
   }
+  function rotateIcon(direction) {
+    var svg = '<svg viewBox="0 0 24 24" aria-hidden="true"' + (direction === 'left' ? ' style="transform:scaleX(-1)"' : '') + '><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M5.2 16.2A7.6 7.6 0 1 1 19.6 13.2"/><path fill="currentColor" d="M15.9 12.6 19.6 18.4 23.3 12.6z"/></svg>';
+    return svg;
+  }
   function playIcon() {
     return '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13l11-6.5z"/></svg>';
   }
@@ -969,9 +975,20 @@
     h += '<div class="seg sq" role="group" aria-labelledby="drill-units-label">';
     h += '<button type="button" data-unit="imperial"' + (draft.unit === 'imperial' ? ' class="on"' : '') + '>Imperial (yards, feet)</button>';
     h += '<button type="button" data-unit="metric"' + (draft.unit === 'metric' ? ' class="on"' : '') + '>Metric (meters)</button></div>';
+    h += '<div class="drill-fit-row">';
+    if (fitOpen) {
+      h += '<div class="drill-fit-bar" id="drill-fit-bar" role="group" aria-label="Fit options">';
+      h += '<button type="button" id="drill-fit-apply">' + fitIcon() + 'Fit</button>';
+      h += '<button type="button" id="drill-rotate-left" aria-label="Rotate left 90 degrees">' + rotateIcon('left') + '</button>';
+      h += '<button type="button" id="drill-rotate-right" aria-label="Rotate right 90 degrees">' + rotateIcon('right') + '</button>';
+      h += '<button type="button" id="drill-fit-close">Close</button>';
+      h += '</div>';
+    } else {
+      h += '<button type="button" id="drill-fit" aria-expanded="false" aria-controls="drill-fit-bar">' + fitIcon() + 'Fit</button>';
+    }
+    h += '</div>';
     h += '<div class="drill-canvas-wrap">';
     h += '<canvas id="drill-canvas" aria-label="Drill grid"></canvas>';
-    h += '<button type="button" id="drill-fit">' + fitIcon() + 'Fit</button>';
     h += '<button type="button" id="drill-replay" aria-label="Replay">' + playIcon() + '</button>';
     h += '<div id="drill-stepper" class="drill-stepper"' + (reducedMotion() ? '' : ' hidden') + '>';
     h += '<button type="button" id="drill-step-prev" aria-label="Previous lap">‹</button>';
@@ -1298,6 +1315,19 @@
     if (!t) return;
     if (t.id === 'drill-fit') {
       syncFromDom();
+      fitOpen = true;
+      paint();
+      return;
+    }
+    if (t.id === 'drill-fit-close') {
+      syncFromDom();
+      fitOpen = false;
+      paint();
+      return;
+    }
+    if (t.id === 'drill-fit-apply' || t.id === 'drill-rotate-left' || t.id === 'drill-rotate-right') {
+      var turn = t.id === 'drill-rotate-left' ? 'left' : (t.id === 'drill-rotate-right' ? 'right' : '');
+      syncFromDom();
       if (!draft.cones.length) {
         fitField();
         draw();
@@ -1323,7 +1353,8 @@
         });
       });
       if (invalidFit) return fail('Enter a valid distance.');
-      var laid = math().fitDrill(draft.cones, parsedFit, draft.start);
+      var fitSource = turn ? math().rotateCones(draft.cones, turn) : draft.cones;
+      var laid = math().fitDrill(fitSource, parsedFit, draft.start);
       if (!laid) return fail('Move the cones apart.');
       if (laid.mismatch) return fail('That return does not match the cones.');
       if (laid.scaled) return fail('That drill does not fit on the field.');
@@ -1562,6 +1593,7 @@
     if (token !== life || !math()) return;
     cleanup();
     draft = row ? fromRow(row) : blank();
+    fitOpen = false;
     originalName = row && row.name ? trim(row.name) : '';
     editingId = row && row.id ? String(row.id) : '';
     preferCones = !!(row && draft.cones.length);
