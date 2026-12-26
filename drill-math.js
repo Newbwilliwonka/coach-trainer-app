@@ -1164,6 +1164,7 @@
       turns[i] = { kind: kind, degrees: kind === 'back' ? 180 : info.degrees, natural: info.natural };
     }
     var square = finite(squareSize) && squareSize > 0 ? squareSize : 24;
+    var aroundReversal = false;
     var laneVec = startPerp(dirs[0], side);
     var lane = { x: laneVec.x * 15, y: laneVec.y * 15 };
     var pts = [];
@@ -1247,6 +1248,12 @@
           else if (corner.kind === 'right') hand = 'left';
         }
         var finishSide = startPerp(finDir, hand);
+        if (aroundReversal) {
+          // A 180° around-cone turn returns on the opposite side, so the
+          // finish dot follows the lane the route actually ends on.
+          var laneLenF = Math.hypot(lane.x, lane.y) || 1;
+          finishSide = { x: lane.x / laneLenF, y: lane.y / laneLenF };
+        }
         finish = {
           x: routeFinish.x + finishSide.x * square,
           y: routeFinish.y + finishSide.y * square
@@ -1258,6 +1265,43 @@
         continue;
       }
       var nextDir = dirs[i + 1];
+      var reversalDot = dir.x * nextDir.x + dir.y * nextDir.y;
+      if ((turn.kind === 'left' || turn.kind === 'right') && reversalDot < -0.999) {
+        // 180° around the cone: pass the cone, loop around the far side
+        // (+dir past the cone), and return on the opposite side.
+        var radius = 15;
+        var fromAngR = Math.atan2(lane.y, lane.x);
+        var farAng = Math.atan2(dir.y, dir.x);
+        // Return on the opposite side of the cone from the incoming lane.
+        var sideUnit = turn.kind === 'left' ? rightPerp(nextDir) : leftPerp(nextDir);
+        var laneLen = Math.hypot(lane.x, lane.y) || 1;
+        if (lane.x * sideUnit.x + lane.y * sideUnit.y > 0.5 * laneLen) {
+          sideUnit = { x: -sideUnit.x, y: -sideUnit.y };
+        }
+        var endLane = { x: sideUnit.x * radius, y: sideUnit.y * radius };
+        var toAngR = Math.atan2(endLane.y, endLane.x);
+        function normSweep(a) {
+          while (a > Math.PI) a -= Math.PI * 2;
+          while (a <= -Math.PI) a += Math.PI * 2;
+          return a;
+        }
+        // Sweep direction is the one that reaches the far-side point first.
+        var toFar = normSweep(farAng - fromAngR);
+        var dirSign = toFar >= 0 ? 1 : -1;
+        if (Math.abs(toFar) < 1e-6) dirSign = turn.kind === 'left' ? 1 : -1;
+        var total = normSweep(toAngR - fromAngR);
+        if (dirSign > 0 && total <= 0) total += Math.PI * 2;
+        if (dirSign < 0 && total >= 0) total -= Math.PI * 2;
+        var stepsR = Math.max(6, Math.ceil(Math.abs(total) / (Math.PI / 8)));
+        var sr;
+        for (sr = 1; sr <= stepsR; sr++) {
+          var angR = fromAngR + total * (sr / stepsR);
+          push({ x: cone.x + Math.cos(angR) * radius, y: cone.y + Math.sin(angR) * radius });
+        }
+        lane = endLane;
+        aroundReversal = true;
+        continue;
+      }
       var nextUnit = turn.kind === 'left' ? rightPerp(nextDir) : leftPerp(nextDir);
       var nextLane = { x: nextUnit.x * 15, y: nextUnit.y * 15 };
       var fromAng = Math.atan2(lane.y, lane.x);

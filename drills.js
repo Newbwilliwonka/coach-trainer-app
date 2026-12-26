@@ -919,6 +919,11 @@
     return '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 19V5M8 9l4-4 4 4"/></svg>';
   }
   function turnIcon(kind, degrees) {
+    if ((kind === 'left' || kind === 'right') && degrees >= 179.5) {
+      // 180° around the cone: a U-turn arrow that loops to the chosen side.
+      var u = '<svg viewBox="0 0 24 24" aria-hidden="true"' + (kind === 'right' ? ' style="transform:scaleX(-1)"' : '') + '><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M16 20V10a4.5 4.5 0 0 0-9 0v6"/><path fill="currentColor" d="M7 20.5 3.8 15.5h6.4z"/></svg>';
+      return u;
+    }
     if (kind === 'back') {
       return '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M9 16V7M9 7 6.5 9.5M9 7l2.5 2.5M15 8v9M15 17l-2.5-2.5M15 17l2.5-2.5"/></svg>';
     }
@@ -1123,7 +1128,9 @@
     if (seg && seg.turnChoice && seg.turnChoice !== 'auto') {
       var after = buildPlan(!!cam);
       var t = after && after.turns ? after.turns[index + 1] : null;
-      if (!t || t.natural !== seg.turnChoice) seg.turnChoice = 'auto';
+      // Around left / Around right stay valid when the turn is 180°.
+      var keepAround = t && t.natural === 'back' && (seg.turnChoice === 'left' || seg.turnChoice === 'right');
+      if (!keepAround && (!t || t.natural !== seg.turnChoice)) seg.turnChoice = 'auto';
     }
     return '';
   }
@@ -1209,7 +1216,8 @@
   // Tapping a turn option selects it. When the drawn shape does not already
   // make that turn, the outgoing leg and later cones rotate to match:
   // Pass and back becomes 180°, and Around left / Around right mirror the
-  // turn to that side (a reversal opens to 90° on the chosen side).
+  // turn to that side. At 180°, Around left / Around right keep 180° and
+  // change only how the route goes around the cone.
   function applyTurnChoice(index, pick) {
     var seg = draft.segments[index];
     if (!seg) return;
@@ -1218,21 +1226,18 @@
     var natural = turn ? turn.natural : null;
     var problem = '';
     var previous = seg.turnChoice;
-    if (natural && natural !== pick) {
-      var deg = turn && turn.degrees != null ? turn.degrees : 0;
+    var deg = turn && turn.degrees != null ? turn.degrees : 0;
+    var reversal = natural === 'back' || Math.abs(deg - 180) < 0.01;
+    if (reversal && (pick === 'left' || pick === 'right')) {
+      // Around left / Around right at 180° keep the cones where they are.
+      seg.turnChoice = pick;
+      seg.lastTurnSide = pick;
+    } else if (natural && natural !== pick) {
       if (pick === 'back') problem = setTurnDegrees(index, 180);
-      else {
-        var mag = natural === 'back' ? 90 : deg;
-        if (!(mag > 0) || mag >= 150) mag = 90;
-        problem = setTurnDegrees(index, mag, pick);
-      }
+      else problem = setTurnDegrees(index, deg, pick);
     }
     if (problem) {
       seg.turnChoice = previous;
-      showSheetNote(problem);
-      return;
-    }
-    if (problem) {
       showSheetNote(problem);
       return;
     }
@@ -1473,8 +1478,34 @@
     cone.x = spot.x;
     cone.y = spot.y;
     dragging = n;
+    rememberTurnSides();
     draw();
     paintAngles();
+  }
+  // After cones move by hand, remember each turn's clear left/right side.
+  // A turn dragged into 0° or 180° keeps the side the drag came from.
+  function rememberTurnSides() {
+    if (!draft) return;
+    var nums = pathNums();
+    var i;
+    for (i = 0; i + 2 < nums.length; i++) {
+      var signed = signedTurnAt(i);
+      if (signed == null) continue;
+      var mag = Math.abs(signed);
+      var seg = draft.segments[i];
+      if (!seg) continue;
+      if (mag > 0.0005 && mag < 179.9995) {
+        var side = signed > 0 ? 'left' : 'right';
+        seg.lastTurnSide = side;
+        // A dragged side replaces an explicit Around left / Around right,
+        // so a later Degrees edit follows the drag instead of the old pick.
+        if (seg.turnChoice === 'left' || seg.turnChoice === 'right') seg.turnChoice = side;
+      } else if ((seg.lastTurnSide === 'left' || seg.lastTurnSide === 'right') &&
+          (seg.turnChoice === 'left' || seg.turnChoice === 'right')) {
+        // Dragged into 0° or 180°: keep the side the drag came from.
+        seg.turnChoice = seg.lastTurnSide;
+      }
+    }
   }
   function onPointerMove(e) {
     if (!pointers[e.pointerId] || busy) return;
@@ -1722,6 +1753,8 @@
       draft.segments.forEach(function (seg) {
         if (seg.turnChoice === 'left') seg.turnChoice = 'right';
         else if (seg.turnChoice === 'right') seg.turnChoice = 'left';
+        if (seg.lastTurnSide === 'left') seg.lastTurnSide = 'right';
+        else if (seg.lastTurnSide === 'right') seg.lastTurnSide = 'left';
       });
       sheetLap = -1;
       paint();
@@ -1995,7 +2028,9 @@
           distanceUnit: seg.distanceUnit,
           event: seg.event,
           degrees: turn.degrees,
-          side: turn.side
+          side: turn.side,
+          turnChoice: seg.turnChoice || 'auto',
+          lastTurnSide: seg.lastTurnSide || null
         };
       }),
       zoom: cam ? cam.pxPerYard : 0,

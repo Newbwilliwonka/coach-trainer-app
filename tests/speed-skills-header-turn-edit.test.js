@@ -251,8 +251,9 @@ async function typeDegrees(page, value) {
   let after = await snap(page);
   assert.notStrictEqual(JSON.stringify(after.route), routeBefore, 'route changes when another turn is tapped');
   const badge = await page.$eval('[data-turn="0"]', function (el) { return { text: el.textContent.trim(), label: el.getAttribute('aria-label') }; });
-  assert.strictEqual(badge.text, '90°', 'reversal opens to 90 on the chosen side: ' + badge.text);
-  assert.ok(Math.abs(angleAt(after.cones, 1, 2, 3) - 90) < 0.01, 'cone moved to 90');
+  assert.strictEqual(badge.text, '180°', 'Around left at 180 stays 180: ' + badge.text);
+  assert.ok(Math.abs(angleAt(after.cones, 1, 2, 3) - 180) < 0.01, 'cones stay at 180');
+  assert.strictEqual(JSON.stringify(after.cones), JSON.stringify(conesBeforeTurn), 'cones do not move');
   assert.ok(Math.abs(dist(after.cones, 2, 3) - dist(conesBeforeTurn, 2, 3)) < 0.001, 'segment length kept');
   assert.strictEqual(await page.$eval('[data-set-turn="back"]', function (el) { return el.classList.contains('on'); }), false);
   await page.click('[data-set-turn="back"]');
@@ -425,8 +426,9 @@ async function typeDegrees(page, value) {
     await openSheet(page, 0);
     await page.click('[data-set-turn="' + pick + '"]');
     await new Promise(function (r) { setTimeout(r, 200); });
-    let side = sideAt((await snap(page)).cones, 1, 2, 3);
+    let side = (await snap(page)).segments[0].lastTurnSide;
     assert.strictEqual(side, pick, 'chosen side ' + pick + ' got ' + side);
+    assert.ok(Math.abs(angleAt((await snap(page)).cones, 1, 2, 3) - 180) < 0.01, 'Around at 180 keeps 180');
     await typeDegrees(page, '180');
     assert.ok(Math.abs(angleAt((await snap(page)).cones, 1, 2, 3) - 180) < 0.01, 'reaches 180');
     await typeDegrees(page, '60');
@@ -440,6 +442,116 @@ async function typeDegrees(page, value) {
     assert.deepStrictEqual(page.__errors, []);
     await page.close();
   }
+
+
+  // Around left / Around right at 180° keep 180° and loop around the far side.
+  function routePoints(snapShot) {
+    const pts = [];
+    snapShot.route.forEach(function (seg) { pts.push(seg.a); pts.push(seg.b); });
+    return pts;
+  }
+  function anchorOf(snapShot, n) {
+    return snapShot.anchors.filter(function (a) { return a.n === n; })[0];
+  }
+  for (const pick of ['left', 'right']) {
+    page = await openSetup(browser, '#/drills/' + DRILL_ID + '/setup');
+    const beforePick = await snap(page);
+    await openSheet(page, 0);
+    await page.click('[data-set-turn="' + pick + '"]');
+    await new Promise(function (r) { setTimeout(r, 300); });
+    let st = await snap(page);
+    assert.strictEqual(await page.$eval('#drill-deg-input', function (el) { return el.value; }), '180°', pick + ' keeps 180');
+    assert.strictEqual(JSON.stringify(st.cones), JSON.stringify(beforePick.cones), pick + ' keeps cones');
+    assert.strictEqual(st.segments[0].turnChoice, pick);
+    assert.strictEqual(st.segments[0].lastTurnSide, pick);
+    // Far side of cone 2 is past it along the incoming direction (cone 1 -> cone 2).
+    const c1 = anchorOf(st, 1);
+    const c2 = anchorOf(st, 2);
+    const len = Math.hypot(c2.x - c1.x, c2.y - c1.y);
+    const dir = { x: (c2.x - c1.x) / len, y: (c2.y - c1.y) / len };
+    const pts = routePoints(st);
+    const far = pts.some(function (p) {
+      const along = (p.x - c2.x) * dir.x + (p.y - c2.y) * dir.y;
+      const across = Math.abs(-(p.x - c2.x) * dir.y + (p.y - c2.y) * dir.x);
+      return along > 8 && across < 3;
+    });
+    assert.ok(far, pick + ' route passes the far side of cone 2');
+    // Return leg runs on the opposite side of the incoming lane.
+    const c3 = anchorOf(st, 3);
+    const incomingSide = pts.filter(function (p) {
+      return p.x >= c1.x - 0.5 && p.x <= c2.x + 0.5;
+    }).map(function (p) { return p.y - c2.y; }).filter(function (v) { return Math.abs(v) > 6; });
+    const returnSide = pts.filter(function (p) {
+      return p.x >= c3.x - 0.5 && p.x <= c2.x + 0.5;
+    }).map(function (p) { return p.y - c2.y; }).filter(function (v) { return Math.abs(v) > 6; });
+    assert.ok(incomingSide.length && returnSide.length, 'lanes found ' + JSON.stringify({ c1: c1, c2: c2, c3: c3, pts: pts }));
+    assert.ok(Math.sign(incomingSide[0]) !== Math.sign(returnSide[returnSide.length - 1]), pick + ' returns on the opposite side');
+    // Re-entering 180 keeps the Around choice.
+    await typeDegrees(page, '180');
+    st = await snap(page);
+    assert.strictEqual(st.segments[0].turnChoice, pick, 'choice kept after re-entering 180');
+    assert.strictEqual(await page.$eval('[data-set-turn="' + pick + '"]', function (el) { return el.classList.contains('on'); }), true);
+    assert.deepStrictEqual(page.__errors, []);
+    await page.close();
+  }
+
+  // Start side flips the remembered side too.
+  page = await openSetup(browser, '#/drills/' + DRILL_ID + '/setup');
+  await openSheet(page, 0);
+  await page.click('[data-set-turn="left"]');
+  await new Promise(function (r) { setTimeout(r, 200); });
+  await page.click('#drill-turn-done');
+  await page.waitForFunction(function () { return !document.getElementById('drill-sheet'); });
+  let beforeSide = (await snap(page)).segments[0];
+  assert.strictEqual(beforeSide.lastTurnSide, 'left');
+  await page.click('#drill-start-side');
+  await new Promise(function (r) { setTimeout(r, 300); });
+  let afterSide = (await snap(page)).segments[0];
+  assert.strictEqual(afterSide.turnChoice, 'right', 'start side flips turn choice');
+  assert.strictEqual(afterSide.lastTurnSide, 'right', 'start side flips remembered side');
+  assert.deepStrictEqual(page.__errors, []);
+  await page.close();
+
+  // Dragging a cone updates the remembered side used by a later Degrees edit.
+  page = await openSetup(browser, '#/drills/' + DRILL_ID + '/setup');
+  await openSheet(page, 0);
+  await page.click('[data-set-turn="left"]');
+  await new Promise(function (r) { setTimeout(r, 200); });
+  await typeDegrees(page, '90');
+  await page.click('#drill-turn-done');
+  await page.waitForFunction(function () { return !document.getElementById('drill-sheet'); });
+  let st0 = await snap(page);
+  assert.strictEqual(st0.segments[0].lastTurnSide, 'left', 'left side remembered');
+  await page.tap('#drill-tool-cone');
+  // Drag cone 3 across to the other side of the incoming line.
+  const a3 = await page.evaluate(function () { const s = WBDrills.snapshot(); const c = s.cones[2]; return WBDrills.yardToClient(c.x, c.y); });
+  const a2 = await page.evaluate(function () { const s = WBDrills.snapshot(); const c = s.cones[1]; return WBDrills.yardToClient(c.x, c.y); });
+  const a1 = await page.evaluate(function () { const s = WBDrills.snapshot(); const c = s.cones[0]; return WBDrills.yardToClient(c.x, c.y); });
+  // Reflect cone 3 across the line through cones 1 and 2 (screen).
+  const lx = a2.x - a1.x;
+  const ly = a2.y - a1.y;
+  const ll = lx * lx + ly * ly;
+  const tt = ((a3.x - a1.x) * lx + (a3.y - a1.y) * ly) / ll;
+  const proj = { x: a1.x + tt * lx, y: a1.y + tt * ly };
+  const target = { x: 2 * proj.x - a3.x, y: 2 * proj.y - a3.y };
+  await page.touchscreen.touchStart(a3.x, a3.y - 8);
+  for (let step = 1; step <= 10; step++) {
+    await page.touchscreen.touchMove(a3.x + (target.x - a3.x) * step / 10, a3.y - 8 + (target.y - (a3.y - 8)) * step / 10);
+  }
+  await page.touchscreen.touchEnd();
+  await new Promise(function (r) { setTimeout(r, 300); });
+  let st1 = await snap(page);
+  const draggedSide = sideAt(st1.cones, 1, 2, 3);
+  console.log('drag sides', st0.segments[0].lastTurnSide, draggedSide, st1.segments[0].lastTurnSide, angleAt(st1.cones, 1, 2, 3));
+  assert.ok(draggedSide === 'left' || draggedSide === 'right', 'drag ends on a clear side');
+  assert.strictEqual(st1.segments[0].lastTurnSide, draggedSide, 'drag updates remembered side');
+  await openSheet(page, 0);
+  await typeDegrees(page, '180');
+  await typeDegrees(page, '60');
+  const afterDeg = await snap(page);
+  assert.strictEqual(sideAt(afterDeg.cones, 1, 2, 3), draggedSide, 'later Degrees edit uses the side from the drag');
+  assert.deepStrictEqual(page.__errors, []);
+  await page.close();
 
   await browser.close();
   console.log('speed-skills-header-turn-edit: ok');
