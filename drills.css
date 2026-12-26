@@ -33,13 +33,6 @@
 .drill-fit-row{
   width:100%;height:44px;margin:14px 0 0;display:flex;justify-content:center;align-items:center
 }
-#drill-fit{
-  display:inline-flex;align-items:center;justify-content:center;gap:6px;
-  height:44px;min-height:44px;min-width:88px;padding:0 16px;border-radius:4px;border:1px solid #6b7280;
-  background:#fff;color:#111827;font-weight:700;font-size:15px;
-  box-shadow:0 1px 0 rgba(255,255,255,.65) inset,0 1px 2px rgba(17,24,39,.16),0 3px 6px rgba(17,24,39,.10)
-}
-#drill-fit svg{width:16px;height:16px;display:block}
 .drill-fit-bar{
   display:inline-flex;height:44px;border-radius:4px;border:1px solid #6b7280;background:#fff;overflow:hidden;
   box-shadow:0 1px 0 rgba(255,255,255,.65) inset,0 1px 2px rgba(17,24,39,.16),0 3px 6px rgba(17,24,39,.10)
@@ -51,9 +44,9 @@
 .drill-fit-bar button + button{border-left:1px solid #6b7280}
 .drill-fit-bar #drill-fit-apply{width:84px;gap:6px}
 .drill-fit-bar #drill-fit-apply svg{width:16px;height:16px;display:block}
-.drill-fit-bar #drill-rotate-left,.drill-fit-bar #drill-rotate-right{width:60px}
+.drill-fit-bar #drill-replay,.drill-fit-bar #drill-rotate-left,.drill-fit-bar #drill-rotate-right{width:60px}
+.drill-fit-bar #drill-replay svg{width:20px;height:20px;display:block}
 .drill-fit-bar #drill-rotate-left svg,.drill-fit-bar #drill-rotate-right svg{width:24px;height:24px;display:block}
-.drill-fit-bar #drill-fit-close{width:84px;background:#e5e7eb;color:#111827;box-shadow:0 1px 0 rgba(255,255,255,.75) inset}
 #drill-setup .drill-tools{width:100%;margin-top:12px}
 #drill-setup .drill-tools button{
   display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:14px;font-weight:700
@@ -103,12 +96,6 @@
 #drill-setup input.drill-event{width:278px;margin:0;height:44px;min-height:44px}
 #drill-setup .drill-lap-group.is-run{box-shadow:inset 3px 0 0 #2563eb}
 #drill-setup .drill-lap-group.is-run .drill-lap-name{color:#1d4ed8}
-#drill-replay{
-  position:absolute;left:8px;bottom:8px;z-index:2;width:44px;height:44px;min-width:44px;padding:0;
-  border:1px solid #6b7280;border-radius:4px;background:#fff;color:#111827;
-  display:inline-flex;align-items:center;justify-content:center
-}
-#drill-replay svg{width:20px;height:20px}
 #drill-replay[hidden]{display:none !important}
 .drill-stepper{
   position:absolute;left:8px;bottom:8px;z-index:2;width:132px;height:44px;display:flex;align-items:center;
