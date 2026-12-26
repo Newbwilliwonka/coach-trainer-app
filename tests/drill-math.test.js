@@ -3,12 +3,16 @@
 const assert = require('assert');
 const G = require('../drill-math.js');
 
-assert.strictEqual(G.GRID_LENGTH_YD, 122);
-assert.strictEqual(G.GRID_WIDTH_YD, 55);
-assert.strictEqual(G.LIMIT_LENGTH_YD, 120);
-assert.strictEqual(G.LIMIT_WIDTH_YD, 160 / 3);
-assert.strictEqual(G.INSET_LENGTH_YD, 1);
-assert.strictEqual(G.INSET_WIDTH_YD, 5 / 6);
+const M_PER_YD = 0.9144;
+function nearDim(actual, expected, label) {
+  assert.ok(Math.abs(actual - expected) < 1e-9, label + ': ' + actual + ' vs ' + expected);
+}
+nearDim(G.GRID_LENGTH_YD, 182 / M_PER_YD, 'grid length');
+nearDim(G.GRID_WIDTH_YD, 97 / M_PER_YD, 'grid width');
+nearDim(G.LIMIT_LENGTH_YD, 180 / M_PER_YD, 'usable length');
+nearDim(G.LIMIT_WIDTH_YD, 95 / M_PER_YD, 'usable width');
+nearDim(G.INSET_LENGTH_YD, 1 / M_PER_YD, 'inset length');
+nearDim(G.INSET_WIDTH_YD, 1 / M_PER_YD, 'inset width');
 assert.strictEqual(G.METERS_PER_YARD, 0.9144);
 assert.strictEqual(G.FEET_PER_YARD, 3);
 
@@ -29,33 +33,38 @@ assert.strictEqual(G.convert('10', 'yd', 'ft'), null);
 const yards = G.grid('yd');
 const feet = G.grid('ft');
 const meters = G.grid('m');
-assert.deepStrictEqual(yards, { length: 122, width: 55 });
-assert.deepStrictEqual(feet, { length: 366, width: 165 });
-assert.strictEqual(meters.length, 122 * 0.9144);
-assert.strictEqual(meters.width, 55 * 0.9144);
+nearDim(yards.length, 182 / M_PER_YD, 'grid yd length');
+nearDim(yards.width, 97 / M_PER_YD, 'grid yd width');
+nearDim(feet.length, (182 / M_PER_YD) * 3, 'grid ft length');
+nearDim(feet.width, (97 / M_PER_YD) * 3, 'grid ft width');
+nearDim(meters.length, 182, 'grid m length');
+nearDim(meters.width, 97, 'grid m width');
 
 const limit = G.coneLimit('yd');
-assert.strictEqual(limit.length, 120);
-assert.strictEqual(limit.width, 160 / 3);
-assert.strictEqual(limit.insetLength, 1);
-assert.strictEqual(limit.insetWidth, 5 / 6);
-assert.strictEqual(G.coneLimit('m').length, 109.728);
-assert.strictEqual(G.coneLimit('ft').width, 160);
+nearDim(limit.length, 180 / M_PER_YD, 'limit yd length');
+nearDim(limit.width, 95 / M_PER_YD, 'limit yd width');
+nearDim(limit.insetLength, 1 / M_PER_YD, 'limit inset length');
+nearDim(limit.insetWidth, 1 / M_PER_YD, 'limit inset width');
+nearDim(G.coneLimit('m').length, 180, 'limit m length');
+nearDim(G.coneLimit('m').width, 95, 'limit m width');
+nearDim(G.coneLimit('ft').width, (95 / M_PER_YD) * 3, 'limit ft width');
 
 const box = G.bounds();
-assert.strictEqual(box.minX, 1);
-assert.strictEqual(box.maxX, 121);
-assert.strictEqual(box.minY, 5 / 6);
-assert.strictEqual(box.maxY, 55 - 5 / 6);
-assert.strictEqual((box.minX + box.maxX) / 2, 61);
-assert.strictEqual((box.minY + box.maxY) / 2, 27.5);
-assert.strictEqual(G.inside(1, 5 / 6), true);
-assert.strictEqual(G.inside(121, 55 - 5 / 6), true);
-assert.strictEqual(G.inside(61, 27.5), true);
-assert.strictEqual(G.inside(0.5, 27.5), false);
-assert.strictEqual(G.inside(122, 27.5), false);
-assert.strictEqual(G.inside(61, 0), false);
-assert.strictEqual(G.inside(61, 55), false);
+nearDim(box.minX, 1 / M_PER_YD, 'minX');
+nearDim(box.maxX, 181 / M_PER_YD, 'maxX');
+nearDim(box.minY, 1 / M_PER_YD, 'minY');
+nearDim(box.maxY, 96 / M_PER_YD, 'maxY');
+nearDim((box.minX + box.maxX) / 2, 91 / M_PER_YD, 'center x');
+nearDim((box.minY + box.maxY) / 2, 48.5 / M_PER_YD, 'center y');
+nearDim(box.maxX - box.minX, 180 / M_PER_YD, 'usable span x');
+nearDim(box.maxY - box.minY, 95 / M_PER_YD, 'usable span y');
+assert.strictEqual(G.inside(box.minX, box.minY), true);
+assert.strictEqual(G.inside(box.maxX, box.maxY), true);
+assert.strictEqual(G.inside((box.minX + box.maxX) / 2, (box.minY + box.maxY) / 2), true);
+assert.strictEqual(G.inside(box.minX - 0.01, (box.minY + box.maxY) / 2), false);
+assert.strictEqual(G.inside(G.GRID_LENGTH_YD, (box.minY + box.maxY) / 2), false);
+assert.strictEqual(G.inside((box.minX + box.maxX) / 2, 0), false);
+assert.strictEqual(G.inside((box.minX + box.maxX) / 2, G.GRID_WIDTH_YD), false);
 
 const a = { x: 0, y: 0 };
 const b = { x: 10, y: 0 };
@@ -83,14 +92,14 @@ assert.deepStrictEqual(G.turnsAlong(path), [
   { degrees: 180, side: null }
 ]);
 
-const fit = G.scale(1220, 550);
+const fit = G.scale(G.GRID_LENGTH_YD * 10, G.GRID_WIDTH_YD * 10);
 assert.strictEqual(fit.pxPerYard, 10);
-assert.strictEqual(fit.lengthPx, 1220);
-assert.strictEqual(fit.widthPx, 550);
-const narrow = G.scale(610, 550);
+nearDim(fit.lengthPx, G.GRID_LENGTH_YD * 10, 'fit length px');
+nearDim(fit.widthPx, G.GRID_WIDTH_YD * 10, 'fit width px');
+const narrow = G.scale(G.GRID_LENGTH_YD * 5, G.GRID_WIDTH_YD * 10);
 assert.strictEqual(narrow.pxPerYard, 5);
-assert.strictEqual(narrow.lengthPx, 610);
-assert.strictEqual(narrow.widthPx, 275);
+nearDim(narrow.lengthPx, G.GRID_LENGTH_YD * 5, 'narrow length px');
+nearDim(narrow.widthPx, G.GRID_WIDTH_YD * 5, 'narrow width px');
 assert.deepStrictEqual(G.toPixels(10, 4, fit.pxPerYard), { x: 100, y: 40 });
 assert.strictEqual(G.scale(0, 100), null);
 assert.strictEqual(G.toPixels(1, 1, 0), null);
@@ -215,7 +224,7 @@ const huge = G.layoutDrill([
 ], 'left');
 assert.strictEqual(huge.scaled, true);
 assert.ok(huge.cones.every(function (cone) { return G.inside(cone.x, cone.y); }));
-assert.ok(G.yardsBetween(huge.cones[0], huge.cones[1]) < 120.01);
+assert.ok(G.yardsBetween(huge.cones[0], huge.cones[1]) < G.LIMIT_LENGTH_YD + 0.01);
 
 const shape = G.coneShape();
 assert.strictEqual(shape.oldWidth, 18);

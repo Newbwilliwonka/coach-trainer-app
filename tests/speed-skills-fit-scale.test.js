@@ -32,8 +32,8 @@ function fieldCenter() {
 }
 
 const center = fieldCenter();
-near(center.x, 61, 0.000001, 'field center x');
-near(center.y, 27.5, 0.000001, 'field center y');
+near(center.x, (G.bounds().minX + G.bounds().maxX) / 2, 0.000001, 'field center x');
+near(center.y, (G.bounds().minY + G.bounds().maxY) / 2, 0.000001, 'field center y');
 assert.strictEqual(typeof G.fitDrill, 'function');
 
 // Metric: 10 m north, then 20 m east after a 90° right turn. Drawn off-center.
@@ -59,8 +59,8 @@ near(headingDeg(m2, m3), 0, 0.01, 'metric second lap east');
 assert.strictEqual(metric.segments[1].angle, 90);
 assert.strictEqual(metric.segments[1].side, 'right');
 const mc = boxCenter(metric.cones);
-near(mc.x, 61, 0.001, 'metric center x');
-near(mc.y, 27.5, 0.001, 'metric center y');
+near(mc.x, (G.bounds().minX + G.bounds().maxX) / 2, 0.001, 'metric center x');
+near(mc.y, (G.bounds().minY + G.bounds().maxY) / 2, 0.001, 'metric center y');
 assert.ok(metric.cones.every(function (cone) { return G.inside(cone.x, cone.y); }));
 
 // Imperial yards.
@@ -76,8 +76,8 @@ near(G.yardsBetween(byN(yardFit.cones, 1), byN(yardFit.cones, 2)), 15, 0.001, '1
 near(G.yardsBetween(byN(yardFit.cones, 2), byN(yardFit.cones, 3)), 8, 0.001, '8 yd');
 near(headingDeg(byN(yardFit.cones, 1), byN(yardFit.cones, 2)), 0, 0.01, 'yards keep east');
 const yc = boxCenter(yardFit.cones);
-near(yc.x, 61, 0.001, 'yard center x');
-near(yc.y, 27.5, 0.001, 'yard center y');
+near(yc.x, (G.bounds().minX + G.bounds().maxX) / 2, 0.001, 'yard center x');
+near(yc.y, (G.bounds().minY + G.bounds().maxY) / 2, 0.001, 'yard center y');
 
 // Imperial feet.
 const feetFit = G.fitDrill([
@@ -89,8 +89,8 @@ const feetFit = G.fitDrill([
 near(G.yardsBetween(byN(feetFit.cones, 1), byN(feetFit.cones, 2)), 10, 0.001, '30 ft');
 near(headingDeg(byN(feetFit.cones, 1), byN(feetFit.cones, 2)), 0, 0.01, 'feet keep east');
 const fc = boxCenter(feetFit.cones);
-near(fc.x, 61, 0.001, 'feet center x');
-near(fc.y, 27.5, 0.001, 'feet center y');
+near(fc.x, (G.bounds().minX + G.bounds().maxX) / 2, 0.001, 'feet center x');
+near(fc.y, (G.bounds().minY + G.bounds().maxY) / 2, 0.001, 'feet center y');
 
 // Drawn direction: vertical north.
 const north = G.fitDrill([
@@ -138,8 +138,8 @@ near(G.yardsBetween(byN(partial.cones, 1), byN(partial.cones, 2)), 10 / 0.9144, 
 near(G.yardsBetween(byN(partial.cones, 2), byN(partial.cones, 3)), G.yardsBetween(partialCones[1], partialCones[2]), 0.001, 'blank lap');
 near(headingDeg(byN(partial.cones, 1), byN(partial.cones, 2)), 90, 0.01, 'partial north');
 const pc = boxCenter(partial.cones);
-near(pc.x, 61, 0.001, 'partial center x');
-near(pc.y, 27.5, 0.001, 'partial center y');
+near(pc.x, (G.bounds().minX + G.bounds().maxX) / 2, 0.001, 'partial center x');
+near(pc.y, (G.bounds().minY + G.bounds().maxY) / 2, 0.001, 'partial center y');
 
 // All blank: keep drawn lengths and center.
 const blankCones = [
@@ -155,14 +155,14 @@ near(G.yardsBetween(byN(blank.cones, 1), byN(blank.cones, 2)), 8, 0.001, 'blank 
 near(G.yardsBetween(byN(blank.cones, 2), byN(blank.cones, 3)), 6, 0.001, 'blank second');
 near(headingDeg(byN(blank.cones, 1), byN(blank.cones, 2)), 0, 0.01, 'blank heading');
 const bc = boxCenter(blank.cones);
-near(bc.x, 61, 0.001, 'blank center x');
-near(bc.y, 27.5, 0.001, 'blank center y');
+near(bc.x, (G.bounds().minX + G.bounds().maxX) / 2, 0.001, 'blank center x');
+near(bc.y, (G.bounds().minY + G.bounds().maxY) / 2, 0.001, 'blank center y');
 
 // Single cone centered on the inner field.
 const single = G.fitDrill([{ n: 1, x: 4, y: 3 }], [], 'right');
 assert.strictEqual(single.cones.length, 1);
-near(single.cones[0].x, 61, 0.001, 'single x');
-near(single.cones[0].y, 27.5, 0.001, 'single y');
+near(single.cones[0].x, (G.bounds().minX + G.bounds().maxX) / 2, 0.001, 'single x');
+near(single.cones[0].y, (G.bounds().minY + G.bounds().maxY) / 2, 0.001, 'single y');
 assert.strictEqual(single.scaled, false);
 assert.strictEqual(single.mismatch, false);
 assert.deepStrictEqual(single.segments, []);
@@ -179,8 +179,8 @@ const noLaps = G.fitDrill([
 ], [], 'left');
 near(G.yardsBetween(noLaps.cones[0], noLaps.cones[1]), Math.hypot(6, 4), 0.001, 'no laps spacing');
 const nc = boxCenter(noLaps.cones);
-near(nc.x, 61, 0.001, 'no laps center x');
-near(nc.y, 27.5, 0.001, 'no laps center y');
+near(nc.x, (G.bounds().minX + G.bounds().maxX) / 2, 0.001, 'no laps center x');
+near(nc.y, (G.bounds().minY + G.bounds().maxY) / 2, 0.001, 'no laps center y');
 assert.deepStrictEqual(noLaps.segments, []);
 
 // Oversized drill returns scaled and leaves the drawn cones alone.
@@ -263,6 +263,6 @@ const savedHuge = G.layoutDrill([
 ], 'left');
 assert.strictEqual(savedHuge.scaled, true);
 assert.ok(savedHuge.cones.every(function (cone) { return G.inside(cone.x, cone.y); }));
-assert.ok(G.yardsBetween(savedHuge.cones[0], savedHuge.cones[1]) < 120.01);
+assert.ok(G.yardsBetween(savedHuge.cones[0], savedHuge.cones[1]) < G.LIMIT_LENGTH_YD + 0.01);
 
 console.log('speed-skills-fit-scale tests passed');
