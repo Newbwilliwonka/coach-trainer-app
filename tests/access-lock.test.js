@@ -161,9 +161,8 @@ const chosen = { membership: 'none', intended_plan: 'enthusiast' };
 
   const chosenStranger = await open({ user: { id: 's', email: 'Ada@Example.com' } }, chosen);
   await seed(chosenStranger);
-  await chosenStranger.goto(URL + '#/workouts'); await chosenStranger.reload();
-  await chosenStranger.waitForSelector('[data-a=new]');
-  assert.strictEqual(await chosenStranger.evaluate(() => location.hash), '#/workouts');
+  await denied(chosenStranger, '#/workouts', '#/subscriptions');
+  await chosenStranger.waitForFunction(() => document.body.innerText.includes('Choose how you want to train') && !document.getElementById('access-wait'));
   await chosenStranger.close();
 
   const trainerLevel = { membership: 'trainer', intended_plan: 'trainer' };
@@ -192,7 +191,7 @@ const chosen = { membership: 'none', intended_plan: 'enthusiast' };
   assert.ok(/#\/play\//.test(await allowed.evaluate(() => location.hash)));
   await allowed.close();
 
-  const other = await open({ user: { id: 'k', email: 'KINISIATHLETICS@gmail.com' } }, chosen);
+  const other = await open({ user: { id: 'k', email: 'KINISIATHLETICS@gmail.com' } }, { id: 'k', email: 'kinisiathletics@gmail.com', membership: 'trainer', intended_plan: 'trainer' });
   await seed(other);
   await other.goto(URL + '#/w/' + w.id + '/ex/' + w.items[0].id); await other.reload();
   await other.waitForSelector('[data-b=name]');
@@ -372,9 +371,8 @@ const chosen = { membership: 'none', intended_plan: 'enthusiast' };
   await invitedOffline.type('#confirm-pass', 'secret1234');
   await invitedOffline.type('#invite-code', 'ABCD2345');
   await invitedOffline.click('[data-auth=up]');
-  await invitedOffline.waitForSelector('#access-wait');
-  assert.strictEqual(await invitedOffline.evaluate(() => location.hash), '#/account');
-  assert.strictEqual(await invitedOffline.$('#level-lock, [data-a=new]'), null);
+  await invitedOffline.waitForFunction(() => !document.getElementById('access-wait') && document.body.innerText.indexOf('Waiting for access') === -1);
+  assert.strictEqual(await invitedOffline.$('[data-a=new]'), null);
 
   const saveFail = await open({ user: { id: 'save', email: 'save@example.com' } }, { id: 'save', email: 'save@example.com', membership: 'none', intended_plan: null });
   await saveFail.goto(URL + '#/subscriptions');
@@ -511,8 +509,8 @@ const chosen = { membership: 'none', intended_plan: 'enthusiast' };
   await joinLink.waitForFunction(() => location.hash === '#/account?join-again=1' && window.__joinRedeemed === 1 && !sessionStorage.getItem('wb.invite'));
 
   const slow = await open(
-    { user: { id: 'slow-gate', email: 'kinisiathletics@gmail.com' } },
-    { id: 'slow-gate', email: 'kinisiathletics@gmail.com', membership: 'none', intended_plan: null, access_approved: true }
+    { user: { id: 'slow-gate', email: 'slow@example.com' } },
+    { id: 'slow-gate', email: 'slow@example.com', membership: 'none', intended_plan: null, full_access: false }
   );
   await seed(slow);
   await slow.goto(URL + '#/subscriptions');

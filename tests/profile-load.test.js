@@ -12,7 +12,10 @@ function sessionDb(from) {
         return Promise.resolve({ data: { session: { user: { id: 'u1', email: 'ada@example.com' } } }, error: null });
       }
     },
-    from: from
+    from: from,
+    rpc: function () {
+      return Promise.resolve({ data: { full_access: true, can_join_free_client: false }, error: null });
+    }
   };
 }
 
@@ -60,12 +63,13 @@ const wideRow = {
   });
   const row = await global.WBAuth.profile();
   assert.strictEqual(selects.length, 1, 'one profiles read');
-  assert.ok(selects[0].indexOf('access_approved') !== -1);
+  assert.ok(selects[0].indexOf('access_approved') === -1);
+  assert.ok(selects[0].indexOf('banned_at') !== -1);
   assert.ok(selects[0].indexOf('trainer_left_grace_until') !== -1);
   assert.ok(selects[0].indexOf('billing_status') !== -1);
   assert.ok(selects[0].indexOf('display_name') !== -1);
   assert.strictEqual(row.membership, 'trainer');
-  assert.strictEqual(row.access_approved, true);
+  assert.strictEqual(row.full_access, true);
   assert.strictEqual(row.listed, true);
   assert.strictEqual(row.service_type, 'online');
   assert.strictEqual(row.billing_status, 'active');
@@ -106,7 +110,7 @@ const wideRow = {
                     const data = {};
                     cols.split(',').forEach(function (name) {
                       name = name.trim();
-                      if (name === 'access_approved') data.access_approved = false;
+                      if (name === 'banned_at') data.banned_at = null;
                       else if (name === 'listed') data.listed = false;
                       else data[name] = null;
                     });
@@ -125,7 +129,8 @@ const wideRow = {
   assert.ok(calls[0].indexOf('verified_until') !== -1, 'wide read is tried first');
   assert.ok(maxInflight >= 4, 'extra profile fields load together, saw ' + maxInflight);
   assert.strictEqual(fallback.membership, 'enthusiast');
-  assert.strictEqual(fallback.access_approved, false);
+  assert.strictEqual(fallback.banned_at, null);
+  assert.strictEqual(fallback.full_access, true);
   assert.strictEqual(fallback.profileReady, true);
   delete global.__wbTestDb;
   console.log('profile-load ok', { wideSelects: selects.length, fallbackSelects: calls.length, maxInflight: maxInflight });

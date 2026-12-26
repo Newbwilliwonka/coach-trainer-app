@@ -31,11 +31,11 @@ const SHOTS = process.env.SHOTS || '';
         api.freshSession = function () { return api.session(); };
         api.profile = function () {
           if (signedOut) return Promise.resolve(null);
-          var row = { id: 'pat', email: 'pat@example.com', membership: joined ? 'free_client' : 'none', intended_plan: joined ? null : 'enthusiast', access_approved: false, display_name: 'Pat Lee', profileReady: true, approval_removed: true, full_access: joined, can_join_free_client: window.__linked === true && !joined };
+          var row = { id: 'pat', email: 'pat@example.com', membership: joined ? 'free_client' : 'none', intended_plan: joined ? null : 'enthusiast', display_name: 'Pat Lee', profileReady: true, full_access: joined, can_join_free_client: window.__linked === true && !joined };
           if (mode === 'paid') { row.membership = 'enthusiast'; row.billing_status = 'active'; row.intended_plan = null; row.full_access = true; }
           return Promise.resolve(row);
         };
-        api.accessMode = function () { return Promise.resolve({ approval_removed: true, full_access: joined }); };
+        api.accessMode = function () { return Promise.resolve({ full_access: joined, can_join_free_client: window.__linked === true && !joined }); };
         api.redeemInvite = function (code) {
           window.__calls.redeem.push(code);
           var wait = window.__hold ? new Promise(function (res) { window.__release = res; }) : Promise.resolve();

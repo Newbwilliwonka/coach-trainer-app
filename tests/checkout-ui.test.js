@@ -565,7 +565,7 @@ const paying = {
   await linkedAccount.screenshot({ path: OUT + '/account-client-linked.png' });
 
   const enthusiastAccount = await accountOf(
-    { id: 'payer', email: 'ada@example.com', membership: 'none', intended_plan: 'enthusiast', access_approved: true, display_name: 'Ada Fan' },
+    { id: 'payer', email: 'ada@example.com', membership: 'enthusiast', intended_plan: 'enthusiast', billing_status: 'active', access_approved: true, display_name: 'Ada Fan' },
     null
   );
   await enthusiastAccount.waitForSelector('#invite-code');

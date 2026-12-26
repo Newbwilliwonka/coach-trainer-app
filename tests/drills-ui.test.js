@@ -161,7 +161,7 @@ async function openTier(browser, membership, rows, extra) {
   }, M.STORAGE_KEY, JSON.stringify(seeded));
   await page.goto(URL + '#/workouts');
   await page.waitForFunction(function () {
-    return document.getElementById('saved-workouts-label') || document.getElementById('access-wait');
+    return document.getElementById('saved-workouts-label') || document.getElementById('access-wait') || document.getElementById('level-lock');
   });
   page.__errors = errors;
   return page;
@@ -231,8 +231,8 @@ function cardInfo(page) {
   await trainer.screenshot({ path: path.join(OUT, 'workouts-trainer-412.png') });
   await trainer.close();
 
-  const waiting = await openTier(browser, 'master_trainer', drills(), { access_approved: false });
-  await waiting.waitForSelector('#access-wait');
+  const waiting = await openTier(browser, 'none', drills(), { intended_plan: 'master_trainer', full_access: false });
+  await waiting.waitForFunction(function () { return location.hash.indexOf('#/subscriptions') === 0 && !document.getElementById('access-wait'); });
   assert.strictEqual(await waiting.$('#saved-drills-label'), null);
   assert.strictEqual(await waiting.$('#drill-setup'), null);
   await waiting.close();
