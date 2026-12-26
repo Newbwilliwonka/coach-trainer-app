@@ -1,4 +1,4 @@
-/* Speed Skills drill setup. Phone upright: name, units, a 122 by 55 grid,
+/* Speed Skills drill setup. Phone upright: name, units, a 182 by 97 meter grid,
    numbered cones, and one row per path including a revisit.
    Browser: window.WBDrills. Loaded only on the setup route. */
 (function (root) {
@@ -118,10 +118,10 @@
     return String(Math.round(n * 1000) / 1000);
   }
   function gridCaption() {
-    if (!draft || draft.unit !== 'metric') return '122 × 55 yd';
-    var box = math().grid('m');
+    var unit = draft && draft.unit === 'metric' ? 'm' : 'yd';
+    var box = math().coneLimit(unit);
     function one(n) { return String(Math.round(n * 10) / 10); }
-    return one(box.length) + ' × ' + one(box.width) + ' m';
+    return one(box.length) + ' × ' + one(box.width) + ' ' + unit;
   }
   function clampToField(x, y) {
     var box = math().bounds();

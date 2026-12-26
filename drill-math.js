@@ -1,20 +1,20 @@
 /* Speed-drill geometry. No DOM and no network.
    Browser: window.WBDrillMath. Node: require('./drill-math.js').
-   Cone positions are yards on a 122 by 55 yard grid. x runs along the length.
+   Cone positions are yards on a 182 by 97 meter grid. x runs along the length.
    y runs along the width and increases upward: a left turn is counterclockwise.
-   The inner field is 120 by 53 1/3 yards, centered, and cones stay inside it. */
+   The inner field is 180 by 95 meters, centered, and cones stay inside it. */
 (function (root) {
   'use strict';
 
-  var GRID_LENGTH_YD = 122;
-  var GRID_WIDTH_YD = 55;
-  var LIMIT_LENGTH_YD = 120;
-  var LIMIT_WIDTH_YD = 160 / 3;
-  // One yard of margin on the length, and 5/6 yard on the width, so the
-  // 120 by 53 1/3 field sits in the center of the 122 by 55 grid.
-  var INSET_LENGTH_YD = 1;
-  var INSET_WIDTH_YD = 5 / 6;
   var METERS_PER_YARD = 0.9144;
+  // Usable field is 180 by 95 meters, with a 1 meter border outside it,
+  // so the outer grid is 182 by 97 meters.
+  var GRID_LENGTH_YD = 182 / METERS_PER_YARD;
+  var GRID_WIDTH_YD = 97 / METERS_PER_YARD;
+  var LIMIT_LENGTH_YD = 180 / METERS_PER_YARD;
+  var LIMIT_WIDTH_YD = 95 / METERS_PER_YARD;
+  var INSET_LENGTH_YD = 1 / METERS_PER_YARD;
+  var INSET_WIDTH_YD = 1 / METERS_PER_YARD;
   var FEET_PER_YARD = 3;
   var EDGE = 0.000001;
 
@@ -118,7 +118,7 @@
     for (var i = 1; i < list.length - 1; i++) out.push(turn(list[i - 1], list[i], list[i + 1]));
     return out;
   }
-  // Fit the 122 by 55 yard grid inside a drawing box. pxPerYard is uniform.
+  // Fit the 182 by 97 meter grid inside a drawing box. pxPerYard is uniform.
   function scale(lengthPx, widthPx) {
     if (!finite(lengthPx) || !finite(widthPx) || lengthPx <= 0 || widthPx <= 0) return null;
     var pxPerYard = Math.min(lengthPx / GRID_LENGTH_YD, widthPx / GRID_WIDTH_YD);
@@ -235,7 +235,7 @@
       if (cone.y < minY) minY = cone.y;
       if (cone.y > maxY) maxY = cone.y;
     });
-    // The inner field is 120 by 53 1/3 yards, so a mirrored drill fits by
+    // The inner field is 180 by 95 meters, so a mirrored drill fits by
     // sliding. Move it in x and in y, and never scale it.
     var dx = 0;
     var dy = 0;
