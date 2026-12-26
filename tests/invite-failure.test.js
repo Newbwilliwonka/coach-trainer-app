@@ -42,7 +42,7 @@ assert.strictEqual(Inv.inviteFailureKind(offlineOnly), 'retry');
 
 var waiting = Inv.redeemResponseError({
   data: null,
-  error: { message: 'Your account is waiting for approval.', code: 'P0001' },
+  error: { message: 'Choose a plan to continue.', code: 'P0001' },
   status: 400,
   statusText: 'Bad Request'
 });

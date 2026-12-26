@@ -286,7 +286,7 @@ assert.ok(cssSrc.indexOf('.gate.has-reset-signout .lede{margin-bottom:0}') !== -
 
   const home = await open({
     session: { user: { id: '11111111-1111-4111-8111-111111111111', email: 'ada@example.com' } },
-    profile: { membership: 'none', intended_plan: 'enthusiast' },
+    profile: { membership: 'enthusiast', intended_plan: 'enthusiast', display_name: 'Ada' },
     clearHash: true
   });
   await home.goto(URL + '#access_token=abc&refresh_token=def&type=recovery');
