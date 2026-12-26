@@ -629,42 +629,34 @@ async function typeDegrees(page, value) {
   await page.close();
 
 
-  // Near reversal: a 160° turn mirrors to the other side when Around left/right is tapped.
-  for (const pick of ['right', 'left']) {
+  // Tapping a Turn option never moves cones. Degrees edits still rotate them.
+  for (const deg of ['0', '90', '165', '180']) {
     page = await openSetup(browser, '#/drills/' + DRILL_ID + '/setup');
     await openSheet(page, 0);
-    await typeDegrees(page, '160');
-    let before = await snap(page);
-    const beforeSide = sideAt(before.cones, 1, 2, 3);
-    assert.ok(Math.abs(angleAt(before.cones, 1, 2, 3) - 160) < 0.2, 'starts near 160, got ' + angleAt(before.cones, 1, 2, 3));
-    const other = beforeSide === 'left' ? 'right' : 'left';
-    await page.click('[data-set-turn="' + other + '"]');
-    await new Promise(function (r) { setTimeout(r, 250); });
-    let after = await snap(page);
-    assert.ok(Math.abs(angleAt(after.cones, 1, 2, 3) - 160) < 0.2, 'near reversal keeps 160, got ' + angleAt(after.cones, 1, 2, 3));
-    assert.strictEqual(sideAt(after.cones, 1, 2, 3), other, 'near reversal mirrors to ' + other + ' from ' + beforeSide);
-    assert.strictEqual(after.segments[0].turnChoice, other);
-    // Choosing Pass and back, then Around on the other side, still uses the cone angle.
-    await page.click('[data-set-turn="back"]');
-    await new Promise(function (r) { setTimeout(r, 200); });
-    assert.ok(Math.abs(angleAt((await snap(page)).cones, 1, 2, 3) - 180) < 0.2, 'pass and back reaches 180');
-    await typeDegrees(page, '160');
-    await page.click('[data-set-turn="back"]');
-    await new Promise(function (r) { setTimeout(r, 200); });
-    // Put cones back at 160 while the stored choice may still say back only if geometry stayed.
-    await typeDegrees(page, '160');
-    before = await snap(page);
-    const side160 = sideAt(before.cones, 1, 2, 3);
-    const flip = side160 === 'left' ? 'right' : 'left';
-    await page.click('[data-set-turn="' + flip + '"]');
-    await new Promise(function (r) { setTimeout(r, 250); });
-    after = await snap(page);
-    assert.ok(Math.abs(angleAt(after.cones, 1, 2, 3) - 160) < 0.2, 'after back, 160 stays 160');
-    assert.strictEqual(sideAt(after.cones, 1, 2, 3), flip, 'after returning to 160, Around mirrors');
+    await typeDegrees(page, deg);
+    const before = await snap(page);
+    const beforeCones = JSON.stringify(before.cones);
+    const beforeAngle = angleAt(before.cones, 1, 2, 3);
+    for (const pick of ['left', 'right', 'back']) {
+      await page.click('[data-set-turn="' + pick + '"]');
+      await new Promise(function (r) { setTimeout(r, 200); });
+      const after = await snap(page);
+      assert.strictEqual(JSON.stringify(after.cones), beforeCones, deg + '° tap ' + pick + ' moved cones');
+      assert.ok(Math.abs(angleAt(after.cones, 1, 2, 3) - beforeAngle) < 0.05, deg + '° tap ' + pick + ' changed angle');
+      assert.strictEqual(after.segments[0].turnChoice, pick, deg + '° stores ' + pick);
+      if (pick === 'back') {
+        const shown = await page.$eval('#drill-deg-input', function (el) { return el.value; });
+        const expect = Math.round(beforeAngle * 1000) / 1000;
+        assert.ok(Math.abs(parseFloat(shown) - beforeAngle) < 0.2, 'Pass and back shows geometric degrees ' + shown + ' vs ' + beforeAngle);
+      }
+    }
+    const conesNow = JSON.stringify((await snap(page)).cones);
+    await typeDegrees(page, deg === '90' ? '45' : '90');
+    const rotated = await snap(page);
+    assert.notStrictEqual(JSON.stringify(rotated.cones), conesNow, 'editing Degrees rotates cones from ' + deg);
     assert.deepStrictEqual(page.__errors, []);
     await page.close();
   }
-
 
   // Straight 0° corner: tapping Around left or Around right keeps the cones straight.
   (function () {
@@ -713,6 +705,60 @@ async function typeDegrees(page, value) {
     assert.ok(Math.sign(left.finish.y) !== Math.sign(right.finish.y), 'finish dots stay on opposite sides');
     const beforeArc = right.lane.filter(function (p) { return p.x > 1 && p.x < 99 && p.y > 6; });
     assert.strictEqual(beforeArc.length, 0, 'diagonal crossover leaves the old side before reaching the cone: ' + JSON.stringify(beforeArc));
+  })();
+
+
+  // Very short incoming leg: side-switch must not cross either cone base.
+  (function () {
+    function lower(anchor) {
+      const midY = anchor.y - 7 + 6;
+      return [
+        { x: anchor.x - 2.75, y: midY },
+        { x: anchor.x + 2.75, y: midY },
+        { x: anchor.x + 5.5, y: anchor.y + 5 },
+        { x: anchor.x - 5.5, y: anchor.y + 5 }
+      ];
+    }
+    function orient(a, b, c) { return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x); }
+    function onSeg(a, b, p) {
+      return p.x >= Math.min(a.x, b.x) - 1e-6 && p.x <= Math.max(a.x, b.x) + 1e-6 &&
+        p.y >= Math.min(a.y, b.y) - 1e-6 && p.y <= Math.max(a.y, b.y) + 1e-6;
+    }
+    function crosses(a, b, c, d) {
+      const sgn = function (v) { return v > 1e-6 ? 1 : (v < -1e-6 ? -1 : 0); };
+      const o1 = sgn(orient(a, b, c)), o2 = sgn(orient(a, b, d)), o3 = sgn(orient(c, d, a)), o4 = sgn(orient(c, d, b));
+      if (o1 !== o2 && o3 !== o4) return true;
+      if (o1 === 0 && onSeg(a, b, c)) return true;
+      if (o2 === 0 && onSeg(a, b, d)) return true;
+      if (o3 === 0 && onSeg(c, d, a)) return true;
+      if (o4 === 0 && onSeg(c, d, b)) return true;
+      return false;
+    }
+    function inside(p, poly) {
+      let c = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const pi = poly[i], pj = poly[j];
+        if (((pi.y > p.y) !== (pj.y > p.y)) && (p.x < (pj.x - pi.x) * (p.y - pi.y) / (pj.y - pi.y) + pi.x)) c = !c;
+      }
+      return c;
+    }
+    function hitsBase(a, b, cone) {
+      const poly = lower(cone);
+      if (inside(a, poly) || inside(b, poly)) return true;
+      for (let i = 0; i < poly.length; i++) if (crosses(a, b, poly[i], poly[(i + 1) % poly.length])) return true;
+      return false;
+    }
+    for (const len of [5, 8, 12]) {
+      const pts = [{ n: 1, x: 0, y: 0 }, { n: 2, x: len, y: 0 }, { n: 3, x: -60, y: 40 }];
+      for (const [startSide, pick] of [['right', 'right'], ['left', 'left']]) {
+        const plan = G.runnerPlan(pts, startSide, [null, pick], 24);
+        for (let i = 1; i < plan.lane.length; i++) {
+          [pts[0], pts[1]].forEach(function (cone) {
+            assert.ok(!hitsBase(plan.lane[i - 1], plan.lane[i], cone), len + 'px ' + pick + ' crosses cone ' + cone.n + ' base between ' + JSON.stringify(plan.lane[i - 1]) + ' and ' + JSON.stringify(plan.lane[i]));
+          });
+        }
+      }
+    }
   })();
 
   await browser.close();

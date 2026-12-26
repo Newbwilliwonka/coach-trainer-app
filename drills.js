@@ -1062,7 +1062,7 @@
   }
   function round6(v) { return Math.round(v * 1000000) / 1000000; }
   // Returns '' on success, otherwise a short notice. Cones are left alone on failure.
-  function setTurnDegrees(index, target, forceSide) {
+  function setTurnDegrees(index, target) {
     var nums = pathNums();
     if (index < 0 || index + 2 >= nums.length) return 'That turn cannot be changed.';
     var signed = signedTurnAt(index);
@@ -1071,8 +1071,7 @@
     var mag = Math.abs(signed);
     var segSide = draft.segments[index];
     var side;
-    if (forceSide === 'left' || forceSide === 'right') side = forceSide;
-    else if (mag > 0.0005 && mag < 179.9995) side = signed > 0 ? 'left' : 'right';
+    if (mag > 0.0005 && mag < 179.9995) side = signed > 0 ? 'left' : 'right';
     else if (segSide && (segSide.lastTurnSide === 'left' || segSide.lastTurnSide === 'right') &&
         !(segSide.turnChoice === 'left' || segSide.turnChoice === 'right')) side = segSide.lastTurnSide;
     else side = rotationSide(index);
@@ -1213,55 +1212,14 @@
   }
 
 
-  // Tapping a turn option selects it. When the drawn shape does not already
-  // make that turn, the outgoing leg and later cones rotate to match:
-  // Pass and back becomes 180°, and Around left / Around right mirror the
-  // turn to that side. At 180°, Around left / Around right keep 180° and
-  // change only how the route goes around the cone.
+  // Tapping a turn option only changes the runner's route around the cone.
+  // It never moves cones or changes the cone angle.
   function applyTurnChoice(index, pick) {
     var seg = draft.segments[index];
     if (!seg) return;
-    var shown = buildPlan(!!cam);
-    var turn = shown && shown.turns ? shown.turns[index + 1] : null;
-    var natural = turn ? turn.natural : null;
-    var problem = '';
-    var previous = seg.turnChoice;
-    // Use the cone geometry, not the displayed degrees. A Pass and back
-    // choice shows 180° even when the cones are not a true reversal, and
-    // natural === 'back' also covers 150°–179°.
-    var signed = signedTurnAt(index);
-    var geomDeg = signed == null ? 0 : Math.abs(signed);
-    var geomSide = null;
-    if (signed != null && geomDeg > 0.0005 && geomDeg < 179.5) geomSide = signed > 0 ? 'left' : 'right';
-    var reversal = geomDeg >= 179.5;
-    var straight = geomDeg <= 0.01;
-    var chosen = seg.turnChoice && seg.turnChoice !== 'auto' ? seg.turnChoice : natural;
-    if (pick === chosen && (pick === 'left' || pick === 'right' || pick === 'back')) {
-      // Tapping the already selected turn never moves cones.
-      seg.turnChoice = pick;
-      if (pick === 'left' || pick === 'right') seg.lastTurnSide = pick;
-    } else if (straight && (pick === 'left' || pick === 'right')) {
-      // A straight corner stays straight. Around left / Around right only
-      // change which side the route uses, the same way 180° keeps 180°.
-      seg.turnChoice = pick;
-      seg.lastTurnSide = pick;
-    } else if (reversal && (pick === 'left' || pick === 'right')) {
-      // Around left / Around right at 180° keep the cones where they are.
-      seg.turnChoice = pick;
-      seg.lastTurnSide = pick;
-    } else if (pick === 'back') {
-      if (geomDeg < 179.5) problem = setTurnDegrees(index, 180);
-    } else if ((pick === 'left' || pick === 'right') && geomSide !== pick) {
-      problem = setTurnDegrees(index, geomDeg > 0.01 ? geomDeg : 90, pick);
-    }
-    if (problem) {
-      seg.turnChoice = previous;
-      showSheetNote(problem);
-      return;
-    }
     seg.turnChoice = pick;
+    if (pick === 'left' || pick === 'right') seg.lastTurnSide = pick;
     sheetNote = '';
-    if (draft.cones.length) fitCones();
     paint();
     schedulePlay(700);
   }

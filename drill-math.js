@@ -1161,7 +1161,7 @@
       var kind = info.natural;
       // A turn the coach picked in the Turn sheet is drawn as picked.
       if (pick === 'left' || pick === 'right' || pick === 'back') kind = pick;
-      turns[i] = { kind: kind, degrees: kind === 'back' ? 180 : info.degrees, natural: info.natural };
+      turns[i] = { kind: kind, degrees: info.degrees, natural: info.natural };
     }
     var square = finite(squareSize) && squareSize > 0 ? squareSize : 24;
     var laneVec = startPerp(dirs[0], side);
@@ -1319,7 +1319,18 @@
             }
             chosen = best;
           }
-          if (!chosen) chosen = [entryAt];
+          if (!chosen) {
+            // Short leg: neither the diagonal nor a crossing between the cones
+            // clears both bases. Go forward past the turn cone on the incoming
+            // side, cross beyond its tip, and come back to the entry side.
+            var past = radius + 8;
+            chosen = [
+              { x: cone.x + lane.x, y: cone.y + lane.y },
+              { x: cone.x + dir.x * past + lane.x, y: cone.y + dir.y * past + lane.y },
+              { x: cone.x + dir.x * past + entryLane.x, y: cone.y + dir.y * past + entryLane.y },
+              entryAt
+            ];
+          }
           var ci;
           for (ci = 0; ci < chosen.length; ci++) push(chosen[ci]);
         }
