@@ -920,7 +920,7 @@
   function destPicker(i, seg) {
     var nums = math().coneNumbers(draft.cones).filter(function (n) { return n !== seg.from; });
     var h = '<button type="button" class="drill-dest" data-dest-open="' + i + '" aria-haspopup="listbox" aria-expanded="' + (destOpen === i ? 'true' : 'false') + '" aria-label="Destination cone for ' + wordLabel('title').toLowerCase() + ' from cone ' + esc(seg.from) + '">' +
-      '<span>' + esc(seg.to) + '</span><span class="drill-dest-chev" aria-hidden="true">▾</span></button>';
+      '<span>' + esc(seg.to) + '</span><span class="drill-dest-chev" aria-hidden="true"><svg viewBox="0 0 12 8" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M1.4 1.7 6 6.3 10.6 1.7"/></svg></span></button>';
     if (destOpen === i) {
       h += '<div class="drill-dest-list" role="listbox" aria-label="Existing cones">';
       nums.forEach(function (n) {
@@ -1357,7 +1357,7 @@
         var move = seg.move === 'shuffle' || seg.move === 'backpedal' ? seg.move : 'sprint';
         h += '<div class="drill-lap-group">';
         h += '<div class="drill-lap">';
-        h += '<span class="drill-leg"><span class="drill-lap-name"><span>' + esc(seg.from) + '</span><span class="drill-lap-arrow" aria-hidden="true"> →</span></span>' + destPicker(i, seg) + '</span>';
+        h += '<span class="drill-leg"><span class="drill-lap-name"><span>' + esc(seg.from) + '</span><span class="drill-lap-arrow" aria-hidden="true"><svg viewBox="0 0 12 10" focusable="false"><path fill="currentColor" d="M0.4 4.1h6.1V1.15L11.7 5 6.5 8.85V5.9H0.4z"/></svg><span class="drill-lap-arrow-txt"> →</span></span></span>' + destPicker(i, seg) + '</span>';
         h += '<button type="button" class="drill-move" data-move="' + i + '" aria-label="' + (move === 'shuffle' ? 'Shuffle' : (move === 'backpedal' ? 'Backpedal' : 'Sprint')) + '">' + moveIcon(move) + '</button>';
         h += '<span class="drill-lap-dist"><input class="' + distCls + '" id="drill-dist-' + i + '" data-dist="' + i + '" inputmode="decimal" maxlength="8" autocomplete="off" aria-label="Distance from cone ' + esc(seg.from) + ' to cone ' + esc(seg.to) + '" value="' + esc(seg.distanceText) + '">';
         h += unitSwitch() + '</span>';
