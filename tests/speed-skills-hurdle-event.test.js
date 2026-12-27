@@ -429,8 +429,11 @@ assert.ok(drillsSrc.indexOf('legLength(plan.legs[lap])') === -1, 'leg length is 
 
 // Round 4: pinch ending a cone drag prunes hurdles, and Save filters saved spots.
 (function () {
-  var pinchChecks = drillsSrc.split("if (!pinched && active && active.kind === 'cone' && active.moved) pruneHurdlesThatNoLongerFit();").length - 1;
-  assert.strictEqual(pinchChecks, 2, 'both pinch-start paths prune after a cone drag');
+  var pinchChecks = drillsSrc.split("if (!pinched && active && active.kind === 'cone' && active.moved) {").length - 1;
+  assert.strictEqual(pinchChecks, 2, 'both pinch-start paths finish a cone drag');
+  assert.ok(drillsSrc.indexOf('applyConeDistanceFill(active.coneN);') !== -1, 'pinch ending a cone drag fills distances');
+  var pruneAfterFill = drillsSrc.split('applyConeDistanceFill(active.coneN);\n        pruneHurdlesThatNoLongerFit();').length - 1;
+  assert.strictEqual(pruneAfterFill, 2, 'both pinch-start paths prune after a cone drag');
   assert.ok(drillsSrc.indexOf('pruneSavedHurdles(laid);') !== -1, 'save filters hurdles against the saved leg lengths');
   assert.ok(drillsSrc.indexOf('function pruneSavedHurdles(laid)') !== -1);
   var body = drillsSrc.slice(drillsSrc.indexOf('function pruneSavedHurdles(laid)'));

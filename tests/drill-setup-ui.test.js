@@ -604,7 +604,11 @@ async function tapYard(page, x, y) {
   await freshDrill();
   await place(30, 22);
   await place(52, 22);
-  await page.evaluate(function () { document.getElementById('drill-dist-0').focus(); });
+  await page.evaluate(function () {
+    var el = document.getElementById('drill-dist-0');
+    el.focus();
+    el.select();
+  });
   await page.keyboard.type('1234');
   assert.strictEqual(await page.$eval('#drill-dist-0', function (el) { return el.value; }), '123');
   await page.evaluate(function () { document.getElementById('drill-dist-0').scrollIntoView({ block: 'center' }); });

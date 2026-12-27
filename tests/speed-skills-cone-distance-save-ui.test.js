@@ -1,0 +1,429 @@
+// Speed Skills setup: auto-filled distances and Save keeps the rotated view.
+// node tests/speed-skills-cone-distance-save-ui.test.js [url]
+const assert = require('assert');
+const fs = require('fs');
+const G = require('../drill-math.js');
+const pp = require('puppeteer-core');
+
+const URL = process.argv[2] || 'http://127.0.0.1:8787/';
+
+function profile() {
+  return {
+    id: 'allow-test',
+    email: 'kinisiathletics@gmail.com',
+    membership: 'master_trainer',
+    intended_plan: 'master_trainer',
+    display_name: 'Coach Lee',
+    access_approved: true
+  };
+}
+
+function heading(cones) {
+  var a = cones.filter(function (c) { return c.n === 1; })[0];
+  var b = cones.filter(function (c) { return c.n === 2; })[0];
+  return Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
+}
+function norm(deg) {
+  while (deg > 180) deg -= 360;
+  while (deg <= -180) deg += 360;
+  return deg;
+}
+function byN(cones, n) {
+  return cones.filter(function (c) { return c.n === n; })[0];
+}
+function formatNum(n) {
+  return String(Math.round(n * 1000) / 1000);
+}
+function measured(cones, from, to, unit) {
+  return formatNum(G.distance(byN(cones, from), byN(cones, to), unit));
+}
+
+async function openSetup(browser, hash) {
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', function (err) { errors.push(String(err)); });
+  page.__errors = errors;
+  await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
+  await require('./allow.js').stubAuth(page, {
+    profile: profile(),
+    session: { user: { id: 'allow-test', email: 'kinisiathletics@gmail.com' } }
+  });
+  await page.evaluateOnNewDocument(function () {
+    var desc = Object.getOwnPropertyDescriptor(window, 'WBAuth');
+    if (!desc || !desc.set) return;
+    var prev = desc.set;
+    Object.defineProperty(window, 'WBAuth', {
+      configurable: true,
+      enumerable: true,
+      get: desc.get,
+      set: function (value) {
+        prev(value);
+        if (!value) return;
+        var source = [];
+        window.__drillRows = source;
+        value.drills = function () {
+          return Promise.resolve(JSON.parse(JSON.stringify(source)));
+        };
+        value.saveDrill = function (row) {
+          window.__drillSaves = window.__drillSaves || [];
+          window.__drillSaves.push(JSON.parse(JSON.stringify(row)));
+          var copy = JSON.parse(JSON.stringify(row));
+          if (!copy.id) {
+            copy.id = 'dddddddd-dddd-4ddd-8ddd-' + String(source.length + 1).padStart(12, '0');
+            copy.sort_order = source.length;
+            copy.created_at = '2026-12-27T00:00:00Z';
+            source.push(copy);
+          } else {
+            var found = false;
+            source.forEach(function (item, index) {
+              if (item.id === copy.id) {
+                copy.sort_order = item.sort_order;
+                copy.created_at = item.created_at;
+                source[index] = copy;
+                found = true;
+              }
+            });
+            if (!found) source.push(copy);
+          }
+          copy.updated_at = '2026-12-27T01:00:00Z';
+          return Promise.resolve(JSON.parse(JSON.stringify(copy)));
+        };
+      }
+    });
+  });
+  const M = require('../model.js');
+  await page.evaluateOnNewDocument(function (key, raw) {
+    localStorage.setItem(key, raw);
+  }, M.STORAGE_KEY, JSON.stringify(M.emptyData()));
+  await page.goto(URL + (hash || '#/drills/new'));
+  await page.waitForSelector('#drill-canvas');
+  await page.waitForFunction(function () {
+    return window.WBDrills && WBDrills.snapshot && WBDrills.snapshot().zoom > 0;
+  });
+  return page;
+}
+
+function snap(page) {
+  return page.evaluate(function () { return WBDrills.snapshot(); });
+}
+
+async function enableCone(page) {
+  const on = await page.$eval('#drill-tool-cone', function (el) { return el.getAttribute('aria-pressed') === 'true'; });
+  if (!on) await page.tap('#drill-tool-cone');
+}
+
+async function tapYard(page, x, y) {
+  await enableCone(page);
+  await page.$eval('#drill-canvas', function (el) { el.scrollIntoView({ block: 'center' }); });
+  const p = await page.evaluate(function (x, y) { return WBDrills.yardToClient(x, y); }, x, y);
+  await page.touchscreen.tap(p.x, p.y);
+}
+
+async function placeCones(page, cones) {
+  for (var i = 0; i < cones.length; i++) {
+    await tapYard(page, cones[i][0], cones[i][1]);
+    await page.waitForFunction(function (n) { return WBDrills.snapshot().cones.length === n; }, {}, i + 1);
+  }
+}
+
+async function dragCone(page, n, x, y) {
+  await enableCone(page);
+  await page.$eval('#drill-canvas', function (el) { el.scrollIntoView({ block: 'center' }); });
+  const before = await page.evaluate(function (n) {
+    var cone = WBDrills.snapshot().cones.filter(function (c) { return c.n === n; })[0];
+    return { x: cone.x, y: cone.y, point: WBDrills.yardToClient(cone.x, cone.y) };
+  }, n);
+  const to = await page.evaluate(function (x, y) { return WBDrills.yardToClient(x, y); }, x, y);
+  await page.touchscreen.touchStart(before.point.x, before.point.y);
+  for (var step = 1; step <= 6; step++) {
+    await page.touchscreen.touchMove(
+      before.point.x + (to.x - before.point.x) * step / 6,
+      before.point.y + (to.y - before.point.y) * step / 6
+    );
+  }
+  await page.touchscreen.touchEnd();
+  await page.waitForFunction(function (n, x, y) {
+    var cone = WBDrills.snapshot().cones.filter(function (c) { return c.n === n; })[0];
+    return cone && (Math.abs(cone.x - x) > 0.4 || Math.abs(cone.y - y) > 0.4);
+  }, {}, n, before.x, before.y);
+}
+
+async function distValues(page) {
+  return page.$$eval('input.drill-dist', function (nodes) {
+    return nodes.map(function (el) { return el.value; });
+  });
+}
+
+async function typeDistance(page, index, value) {
+  await page.$eval('#drill-dist-' + index, function (el) { el.scrollIntoView({ block: 'center' }); });
+  await page.evaluate(function (index) {
+    var el = document.getElementById('drill-dist-' + index);
+    el.focus();
+    el.select();
+  }, index);
+  await page.keyboard.type(String(value));
+}
+
+async function nameDrill(page, name) {
+  await page.tap('#drill-name-btn');
+  await page.waitForSelector('#drill-name-input');
+  await page.type('#drill-name-input', name);
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(function (name) { return WBDrills.snapshot().name === name; }, {}, name);
+}
+
+async function saveAndWait(page) {
+  const before = await page.evaluate(function () { return (window.__drillSaves || []).length; });
+  await page.evaluate(function () { document.getElementById('drill-save').click(); });
+  await page.waitForFunction(function (before) {
+    return window.__drillSaves && window.__drillSaves.length === before + 1
+      && location.hash.indexOf('/setup') !== -1
+      && document.getElementById('drill-canvas')
+      && WBDrills.snapshot() && WBDrills.snapshot().zoom > 0;
+  }, {}, before);
+  return page.evaluate(function () { return window.__drillSaves[window.__drillSaves.length - 1]; });
+}
+
+(async function () {
+  const chrome = process.env.CHROME || (fs.existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : '/usr/local/bin/google-chrome');
+  const browser = await pp.launch({ executablePath: chrome, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  const box = G.bounds();
+  const cx = (box.minX + box.maxX) / 2;
+  const cy = (box.minY + box.maxY) / 2;
+
+  try {
+    // Yards: placing cone 2 fills the first distance box, and it stays editable.
+    let page = await openSetup(browser, '#/drills/new');
+    await placeCones(page, [[cx - 24, cy], [cx + 8, cy]]);
+    let s = await snap(page);
+    let boxes = await distValues(page);
+    assert.strictEqual(boxes.length, 1);
+    assert.strictEqual(boxes[0], measured(s.cones, 1, 2, 'yd'), 'yard placement fills the measured distance');
+    assert.strictEqual(s.segments[0].distanceText, boxes[0]);
+    assert.strictEqual(await page.$eval('.drill-meters', function (el) { return el.textContent; }), 'Yards');
+    assert.strictEqual(await page.$eval('#drill-dist-0', function (el) { return el.readOnly || el.disabled; }), false);
+
+    await tapYard(page, cx + 8, cy + 22);
+    await page.waitForFunction(function () { return WBDrills.snapshot().cones.length === 3; });
+    s = await snap(page);
+    boxes = await distValues(page);
+    assert.strictEqual(boxes[1], measured(s.cones, 2, 3, 'yd'), 'placing cone 3 fills the new leg');
+
+    const beforeDrag = boxes.slice();
+    await dragCone(page, 2, cx + 18, cy + 6);
+    s = await snap(page);
+    boxes = await distValues(page);
+    assert.strictEqual(boxes[0], measured(s.cones, 1, 2, 'yd'), 'dragging cone 2 updates 1→2');
+    assert.strictEqual(boxes[1], measured(s.cones, 2, 3, 'yd'), 'dragging cone 2 updates 2→3');
+    assert.notStrictEqual(boxes[0], beforeDrag[0]);
+    assert.notStrictEqual(boxes[1], beforeDrag[1]);
+
+    await typeDistance(page, 0, '12');
+    await typeDistance(page, 1, '9');
+    boxes = await distValues(page);
+    assert.strictEqual(boxes[0], '12', 'manual yard edit is kept');
+    assert.strictEqual(boxes[1], '9');
+    await page.tap('#drill-fit-apply');
+    await page.waitForFunction(function () {
+      var snap = WBDrills.snapshot();
+      return Math.abs(WBDrillMath.yardsBetween(snap.cones[0], snap.cones[1]) - 12) < 0.05;
+    });
+    s = await snap(page);
+    assert.ok(Math.abs(G.yardsBetween(byN(s.cones, 2), byN(s.cones, 3)) - 9) < 0.05, 'Fit uses the typed distances');
+    await nameDrill(page, 'Yard fill');
+    let saved = await saveAndWait(page);
+    assert.strictEqual(saved.data.segments[0].distance, 12);
+    assert.strictEqual(saved.data.segments[1].distance, 9);
+    assert.strictEqual((await snap(page)).segments[0].distanceText, '12');
+    assert.strictEqual(page.__errors.length, 0, page.__errors.join('\n'));
+    await page.close();
+
+    // Meters: placement and a multi-leg drag fill Meter boxes.
+    page = await openSetup(browser, '#/drills/new');
+    await page.tap('button[data-unit="metric"]');
+    await page.waitForFunction(function () { return WBDrills.snapshot().unit === 'metric'; });
+    await placeCones(page, [[cx - 22, cy - 8], [cx + 10, cy - 8], [cx + 10, cy + 16]]);
+    s = await snap(page);
+    boxes = await distValues(page);
+    assert.strictEqual(await page.$eval('.drill-meters', function (el) { return el.textContent; }), 'Meters');
+    assert.strictEqual(boxes[0], measured(s.cones, 1, 2, 'm'), 'meter placement fills cone 2');
+    assert.strictEqual(boxes[1], measured(s.cones, 2, 3, 'm'), 'meter placement fills cone 3');
+    await dragCone(page, 2, cx + 20, cy);
+    s = await snap(page);
+    boxes = await distValues(page);
+    assert.strictEqual(boxes[0], measured(s.cones, 1, 2, 'm'), 'meter drag updates 1→2');
+    assert.strictEqual(boxes[1], measured(s.cones, 2, 3, 'm'), 'meter drag updates 2→3');
+    await typeDistance(page, 1, '7.5');
+    assert.strictEqual((await distValues(page))[1], '7.5', 'manual meter edit is kept');
+    assert.strictEqual(page.__errors.length, 0, page.__errors.join('\n'));
+    await page.close();
+
+    // Return lap: dragging a shared cone updates the revisit row too.
+    page = await openSetup(browser, '#/drills/new');
+    await placeCones(page, [[cx - 20, cy], [cx + 16, cy]]);
+    await page.$eval('#drill-add-lap', function (el) { el.scrollIntoView({ block: 'center' }); });
+    await page.tap('#drill-add-lap');
+    await page.waitForFunction(function () { return WBDrills.snapshot().segments.length === 2; });
+    await dragCone(page, 2, cx + 24, cy + 8);
+    s = await snap(page);
+    boxes = await distValues(page);
+    assert.strictEqual(s.segments[1].from, 2);
+    assert.strictEqual(s.segments[1].to, 1);
+    assert.strictEqual(boxes[0], measured(s.cones, 1, 2, 'yd'));
+    assert.strictEqual(boxes[1], measured(s.cones, 2, 1, 'yd'), 'return row updates with the dragged cone');
+    await page.close();
+
+    // Shortening a hurdle leg by dragging still drops hurdles that no longer fit.
+    page = await openSetup(browser, '#/drills/new');
+    await placeCones(page, [[cx - 28, cy], [cx + 20, cy]]);
+    await page.click('[data-event-icon="0"]');
+    await page.waitForSelector('#drill-sheet');
+    await page.click('[data-event-pick="hurdle"]');
+    await page.waitForFunction(function () { return !document.getElementById('drill-sheet'); });
+    const hurdleTap = await page.evaluate(function () {
+      var snap = WBDrills.snapshot();
+      var a = snap.anchors.filter(function (c) { return c.n === 1; })[0];
+      var b = snap.anchors.filter(function (c) { return c.n === 2; })[0];
+      return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    });
+    const canvasBox = await page.$eval('#drill-canvas', function (el) {
+      var r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top };
+    });
+    await page.touchscreen.tap(canvasBox.left + hurdleTap.x, canvasBox.top + hurdleTap.y);
+    await page.waitForFunction(function () {
+      var spots = WBDrills.snapshot().segments[0].eventSpots;
+      return spots && spots.length === 1;
+    });
+    await dragCone(page, 2, cx - 24, cy);
+    const afterShort = await page.evaluate(function () {
+      var note = document.getElementById('drill-hurdle-note');
+      return {
+        spots: WBDrills.snapshot().segments[0].eventSpots || [],
+        note: note ? note.textContent : '',
+        hidden: note ? note.hidden : true,
+        dist: document.getElementById('drill-dist-0').value
+      };
+    });
+    assert.strictEqual(afterShort.spots.length, 0, 'shortened leg drops the hurdle');
+    assert.ok(!afterShort.hidden, 'red hurdle note is shown');
+    assert.ok(afterShort.note.indexOf('no longer fit') !== -1, afterShort.note);
+    s = await snap(page);
+    assert.strictEqual(afterShort.dist, measured(s.cones, 1, 2, 'yd'), 'shortened leg also refills the distance');
+    await page.close();
+
+    // Save keeps 90° turns, freehand heading, start side, and hurdles.
+    page = await openSetup(browser, '#/drills/new');
+    await placeCones(page, [[cx - 24, cy - 10], [cx + 12, cy - 10], [cx + 12, cy + 16]]);
+    await page.click('[data-event-icon="0"]');
+    await page.waitForSelector('#drill-sheet');
+    await page.click('[data-event-pick="hurdle"]');
+    await page.waitForFunction(function () { return !document.getElementById('drill-sheet'); });
+    const mid = await page.evaluate(function () {
+      var snap = WBDrills.snapshot();
+      var a = snap.anchors.filter(function (c) { return c.n === 1; })[0];
+      var b = snap.anchors.filter(function (c) { return c.n === 2; })[0];
+      return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    });
+    const canvas2 = await page.$eval('#drill-canvas', function (el) {
+      var r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top };
+    });
+    await page.touchscreen.tap(canvas2.left + mid.x, canvas2.top + mid.y);
+    await page.waitForFunction(function () {
+      var spots = WBDrills.snapshot().segments[0].eventSpots;
+      return spots && spots.length === 1;
+    });
+    const startSide = (await snap(page)).start;
+    const beforeTurn = heading((await snap(page)).cones);
+    await page.tap('#drill-rotate-left');
+    await page.waitForFunction(function (prev) {
+      var cones = WBDrills.snapshot().cones;
+      var a = cones.filter(function (c) { return c.n === 1; })[0];
+      var b = cones.filter(function (c) { return c.n === 2; })[0];
+      var now = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
+      var delta = now - prev;
+      while (delta > 180) delta -= 360;
+      while (delta <= -180) delta += 360;
+      return Math.abs(delta) > 45;
+    }, {}, beforeTurn);
+    s = await snap(page);
+    const turnedHeading = heading(s.cones);
+    await nameDrill(page, 'Left turn');
+    saved = await saveAndWait(page);
+    assert.ok(Math.abs(norm(heading(saved.data.cones) - turnedHeading)) < 1, 'save keeps the left-turned heading');
+    assert.strictEqual(saved.data.start, startSide);
+    assert.strictEqual(saved.data.segments[0].eventIcon, 'hurdle');
+    assert.ok(saved.data.segments[0].eventSpots && saved.data.segments[0].eventSpots.length === 1);
+    s = await snap(page);
+    assert.ok(Math.abs(norm(heading(s.cones) - turnedHeading)) < 1, 'reopened drill keeps the left-turned heading');
+    assert.strictEqual(s.start, startSide);
+    assert.strictEqual(s.segments[0].eventIcon, 'hurdle');
+    assert.ok(s.segments[0].eventSpots && s.segments[0].eventSpots.length === 1);
+    await page.close();
+
+    page = await openSetup(browser, '#/drills/new');
+    await placeCones(page, [[cx - 20, cy], [cx + 16, cy]]);
+    await page.tap('#drill-rotate-right');
+    await page.tap('#drill-rotate-right');
+    await new Promise(function (r) { setTimeout(r, 150); });
+    s = await snap(page);
+    const twoRight = heading(s.cones);
+    await nameDrill(page, 'Two right');
+    saved = await saveAndWait(page);
+    assert.ok(Math.abs(norm(heading(saved.data.cones) - twoRight)) < 1, 'two right turns stay after Save');
+    s = await snap(page);
+    assert.ok(Math.abs(norm(heading(s.cones) - twoRight)) < 1, 'two right turns stay after reopen');
+    await page.close();
+
+    page = await openSetup(browser, '#/drills/new');
+    await placeCones(page, [[cx - 20, cy], [cx + 16, cy]]);
+    await page.tap('#drill-rotate-left');
+    await page.tap('#drill-rotate-left');
+    await page.tap('#drill-rotate-left');
+    await new Promise(function (r) { setTimeout(r, 150); });
+    s = await snap(page);
+    const threeLeft = heading(s.cones);
+    await nameDrill(page, 'Three left');
+    saved = await saveAndWait(page);
+    assert.ok(Math.abs(norm(heading(saved.data.cones) - threeLeft)) < 1, 'three left turns stay after Save');
+    await page.close();
+
+    page = await openSetup(browser, '#/drills/new');
+    await placeCones(page, [[cx - 18, cy - 12], [cx + 14, cy + 12]]);
+    s = await snap(page);
+    const freehand = heading(s.cones);
+    assert.ok(Math.abs(norm(freehand)) > 5, 'freehand drill is not axis-aligned');
+    await nameDrill(page, 'Freehand');
+    saved = await saveAndWait(page);
+    assert.ok(Math.abs(norm(heading(saved.data.cones) - freehand)) < 1, 'freehand heading stays after Save');
+    s = await snap(page);
+    assert.ok(Math.abs(norm(heading(s.cones) - freehand)) < 1, 'freehand heading stays after reopen');
+    await page.close();
+
+    // An upright drill longer than the 95 m width is rejected on Save.
+    page = await openSetup(browser, '#/drills/new');
+    await page.tap('button[data-unit="metric"]');
+    await page.waitForFunction(function () { return WBDrills.snapshot().unit === 'metric'; });
+    await placeCones(page, [[cx, cy - 28], [cx, cy + 28]]);
+    await typeDistance(page, 0, '100');
+    await nameDrill(page, 'Too tall');
+    await page.evaluate(function () { document.getElementById('drill-save').click(); });
+    await page.waitForFunction(function () {
+      var e = document.getElementById('drill-error');
+      return e && !e.hidden;
+    });
+    const err = await page.$eval('#drill-error', function (el) { return el.textContent.trim(); });
+    assert.strictEqual(err, 'That drill does not fit on the field.');
+    assert.strictEqual(await page.evaluate(function () { return (window.__drillSaves || []).length; }), 0);
+    assert.strictEqual(page.__errors.length, 0, page.__errors.join('\n'));
+    await page.close();
+
+    console.log('speed skills cone distance and save heading ui ok');
+  } finally {
+    await browser.close();
+  }
+})().catch(function (err) {
+  console.error(err);
+  process.exit(1);
+});

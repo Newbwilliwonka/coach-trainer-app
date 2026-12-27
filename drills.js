@@ -1597,6 +1597,29 @@
     seg.distanceUnit = unit;
     seg.bad = false;
   }
+  // After a cone is placed or dragged, write the measured length into every
+  // distance box for a leg that touches that cone. The boxes stay editable.
+  function fillConeDistances(coneN) {
+    if (!draft || !coneN) return;
+    (draft.segments || []).forEach(function (seg) {
+      if (!seg) return;
+      if (seg.from !== coneN && seg.to !== coneN) return;
+      fillSegDistance(seg);
+    });
+  }
+  function paintDistanceBoxes() {
+    if (!draft) return;
+    (draft.segments || []).forEach(function (seg, i) {
+      var el = document.getElementById('drill-dist-' + i);
+      if (!el || !seg) return;
+      el.value = seg.distanceText || '';
+      if (seg.distanceText) el.classList.remove('is-empty');
+    });
+  }
+  function applyConeDistanceFill(coneN) {
+    fillConeDistances(coneN);
+    paintDistanceBoxes();
+  }
   function coneSpotKey(cones, n) {
     var i;
     for (i = 0; i < (cones || []).length; i++) {
@@ -1811,8 +1834,11 @@
     var p = localPoint(e);
     pointers[e.pointerId] = p;
     if (Object.keys(pointers).length >= 2) {
-      // A second finger ends a cone drag, so check hurdles that no longer fit.
-      if (!pinched && active && active.kind === 'cone' && active.moved) pruneHurdlesThatNoLongerFit();
+      // A second finger ends a cone drag, so fill distances and check hurdles.
+      if (!pinched && active && active.kind === 'cone' && active.moved) {
+        applyConeDistanceFill(active.coneN);
+        pruneHurdlesThatNoLongerFit();
+      }
       pinched = true;
       active = null;
       dragging = 0;
@@ -1955,8 +1981,11 @@
     if (e.cancelable) e.preventDefault();
     pointers[e.pointerId] = localPoint(e);
     if (Object.keys(pointers).length >= 2) {
-      // A second finger ends a cone drag, so check hurdles that no longer fit.
-      if (!pinched && active && active.kind === 'cone' && active.moved) pruneHurdlesThatNoLongerFit();
+      // A second finger ends a cone drag, so fill distances and check hurdles.
+      if (!pinched && active && active.kind === 'cone' && active.moved) {
+        applyConeDistanceFill(active.coneN);
+        pruneHurdlesThatNoLongerFit();
+      }
       pinched = true;
       active = null;
       dragging = 0;
@@ -2000,7 +2029,9 @@
     else if (draft.cones.length) from = draft.cones[0].n;
     draft.cones.push({ n: n, x: spot.x, y: spot.y });
     if (from && from !== n) {
-      draft.segments.push({ from: from, to: n, distanceText: '', distanceUnit: defaultUnit(), event: '', bad: false });
+      var nextSeg = { from: from, to: n, distanceText: '', distanceUnit: defaultUnit(), event: '', bad: false };
+      draft.segments.push(nextSeg);
+      fillSegDistance(nextSeg);
     }
     draft.error = '';
     paint();
@@ -2008,6 +2039,7 @@
   }
   function onPointerCancel(e) {
     if (active && String(active.id) === String(e.pointerId) && active.kind === 'cone' && active.moved) {
+      applyConeDistanceFill(active.coneN);
       pruneHurdlesThatNoLongerFit();
     }
     delete pointers[e.pointerId];
@@ -2059,7 +2091,10 @@
       return;
     }
     if (act.moved) {
-      if (act.kind === 'cone') pruneHurdlesThatNoLongerFit();
+      if (act.kind === 'cone') {
+        applyConeDistanceFill(act.coneN);
+        pruneHurdlesThatNoLongerFit();
+      }
       if (placeLap >= 0) {
         placeLap = -1;
         paint();
@@ -2460,7 +2495,7 @@
     if (missing) return fail('Enter the distance.');
     var badEvent = draft.segments.some(function (seg) { return seg.badEvent; });
     if (badEvent) return fail('That event name could not be saved.');
-    var laid = math().layoutDrill(draft.cones, parsed, draft.start);
+    var laid = math().fitDrill(draft.cones, parsed, draft.start);
     if (!laid) return fail('Move the cones apart.');
     if (laid.mismatch) return fail('That return does not match the cones.');
     if (laid.scaled) return fail('That drill does not fit on the field.');
