@@ -892,6 +892,16 @@
     refreshEventIconBoxes();
     return true;
   }
+  // Runner-path length in yards. t is a fraction of that path, so the 2 m
+  // end buffer and 1 m hurdle gap stay correct in both Yard and Meter modes.
+  function legYardsForHurdles(lap, plan) {
+    var pathPx = plan && plan.legs && plan.legs[lap] ? math().legLength(plan.legs[lap]) : 0;
+    if (cam && cam.pxPerYard > 0 && pathPx > 0) return pathPx / cam.pxPerYard;
+    var seg = draft && draft.segments[lap];
+    if (!seg) return 0;
+    var yards = math().yardsBetween(coneByN(seg.from), coneByN(seg.to));
+    return yards == null ? 0 : yards;
+  }
   function addEventSpot(lap, x, y) {
     var seg = draft && draft.segments[lap];
     var plan = runPlan || buildPlan(true);
@@ -900,9 +910,10 @@
     if (!hit || hit.dist > nearPathPx()) return false;
     var spots = math().normalizeEventSpots(seg.eventSpots);
     if (spots.length >= 20) return true;
-    var pathLen = math().legLength(plan.legs[lap]);
-    spots.push(math().clampEventT(hit.t, pathLen, hurdleMarginPx()));
-    seg.eventSpots = spots;
+    var next = math().placeEventSpot(spots, hit.t, legYardsForHurdles(lap, plan));
+    // A spacing rejection is still a tap on the runner line, so placement stays on.
+    if (!next) return true;
+    seg.eventSpots = next;
     return true;
   }
   function moveEventSpot(lap, spotIndex, x, y) {
@@ -911,10 +922,7 @@
     if (!seg || !Array.isArray(seg.eventSpots) || !plan || !plan.legs || !plan.legs[lap]) return;
     var hit = math().projectOnLeg(plan.legs[lap], x, y);
     if (!hit) return;
-    var pathLen = math().legLength(plan.legs[lap]);
-    var spots = seg.eventSpots.slice();
-    spots[spotIndex] = math().clampEventT(hit.t, pathLen, hurdleMarginPx());
-    seg.eventSpots = spots;
+    seg.eventSpots = math().dragEventSpot(seg.eventSpots, spotIndex, hit.t, legYardsForHurdles(lap, plan));
   }
   function plusIcon() {
     return '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M12 5.5v13M5.5 12h13" fill="none" stroke="#9ca3af" stroke-width="1.6" stroke-linecap="round"/></svg>';
@@ -1723,12 +1731,14 @@
     if (mark) flags.push({ flag: mark, kind: 'start' });
     if (finishMark) flags.push({ flag: finishMark, kind: 'finish' });
     var flagPick = null;
+    var flagObj = null;
     var flagD = 99;
     flags.forEach(function (item) {
       if (!math().flagContains(item.flag, p.x, p.y)) return;
       var d = math().flagDistance(item.flag, p.x, p.y);
       if (!flagPick || d < flagD) {
         flagPick = item.kind;
+        flagObj = item.flag;
         flagD = d;
       }
     });
@@ -1757,6 +1767,14 @@
     if (hurdle && coneMode && coneOrFlag) {
       var hurdleD = Math.hypot(hurdle.x - p.x, hurdle.y - p.y);
       var otherD = kind === 'cone' ? coneD : flagD;
+      // flagDistance is 0 anywhere inside the drawn flag, so compare against
+      // the center of that drawn box. A finger on the hurdle can then win.
+      if (kind !== 'cone' && flagObj) {
+        var flagBox = math().flagBox(flagObj);
+        var flagCx = (flagBox.left + flagBox.right) / 2;
+        var flagCy = (flagBox.top + flagBox.bottom) / 2;
+        otherD = Math.hypot(flagCx - p.x, flagCy - p.y);
+      }
       hurdleWins = hurdleD < otherD;
     }
     if (hurdleWins) {

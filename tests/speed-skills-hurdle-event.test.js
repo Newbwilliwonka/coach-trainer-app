@@ -168,5 +168,68 @@ assert.strictEqual(G.clampEventT(1.5), 0.999);
   });
 })();
 
+
+// 2 m after the start cone and before the end cone; 1 m between hurdles.
+(function () {
+  var re = /^(0|[1-9][0-9]{0,6})(\.[0-9]{1,6})?$/;
+  var endYd = G.toYards(2, 'm');
+  var gapYd = G.toYards(1, 'm');
+  function six(t) {
+    assert.ok(re.test(JSON.stringify(t)), 'stored t ' + JSON.stringify(t));
+  }
+  function checkEnds(legYards, label) {
+    var endT = endYd / legYards;
+    var placedStart = G.placeEventSpot([], 0, legYards);
+    var placedEnd = G.placeEventSpot([], 1, legYards);
+    assert.ok(placedStart && placedStart.length === 1, label + ' places near start');
+    assert.ok(placedEnd && placedEnd.length === 1, label + ' places near end');
+    assert.ok(placedStart[0] + 1e-9 >= endT, label + ' start buffer ' + placedStart[0] + ' < ' + endT);
+    assert.ok(placedEnd[0] - 1e-9 <= 1 - endT, label + ' end buffer ' + placedEnd[0] + ' > ' + (1 - endT));
+    six(placedStart[0]);
+    six(placedEnd[0]);
+    var dragged = G.dragEventSpot([0.5], 0, 0, legYards);
+    assert.ok(dragged[0] + 1e-9 >= endT, label + ' drag start buffer ' + dragged[0]);
+    dragged = G.dragEventSpot([0.5], 0, 1, legYards);
+    assert.ok(dragged[0] - 1e-9 <= 1 - endT, label + ' drag end buffer ' + dragged[0]);
+    six(dragged[0]);
+  }
+  // Yard mode: cones 10 yards apart.
+  checkEnds(G.yardsBetween({ x: 0, y: 0 }, { x: 10, y: 0 }), 'yard mode');
+  // Meter mode: cones 10 meters apart, stored in yards.
+  checkEnds(G.toYards(10, 'm'), 'meter mode');
+
+  var leg = 10;
+  var gapT = gapYd / leg;
+  var first = G.placeEventSpot([], 0.4, leg);
+  assert.strictEqual(first.length, 1);
+  var tooClose = G.placeEventSpot(first, first[0] + gapT * 0.5, leg);
+  assert.strictEqual(tooClose, null, 'placing closer than 1 m to another hurdle is rejected');
+  var far = G.placeEventSpot(first, first[0] + gapT + 0.02, leg);
+  assert.ok(far && far.length === 2, 'placing at least 1 m away is allowed');
+  assert.ok(Math.abs(far[1] - far[0]) + 1e-9 >= gapT, 'placed hurdles stay 1 m apart');
+  six(far[0]);
+  six(far[1]);
+
+  var pair = [0.3, 0.7];
+  var draggedClose = G.dragEventSpot(pair, 0, 0.69, leg);
+  assert.ok(Math.abs(draggedClose[1] - draggedClose[0]) + 1e-9 >= gapT, 'drag stops 1 m before the neighbor');
+  assert.ok(draggedClose[0] < draggedClose[1], 'drag does not pass the neighboring hurdle');
+  six(draggedClose[0]);
+  var draggedPast = G.dragEventSpot(pair, 1, 0.31, leg);
+  assert.ok(Math.abs(draggedPast[1] - draggedPast[0]) + 1e-9 >= gapT, 'drag from the other side stops 1 m away');
+  assert.ok(draggedPast[1] > draggedPast[0], 'drag does not cross onto the neighboring hurdle');
+
+  var shortYd = G.toYards(3.9, 'm');
+  assert.strictEqual(G.eventLegFitsHurdle(shortYd), false);
+  assert.strictEqual(G.placeEventSpot([], 0.5, shortYd), null, 'leg shorter than 4 m fits no hurdles');
+  assert.strictEqual(G.eventLegFitsHurdle(G.toYards(4, 'm')), true);
+  var exact = G.placeEventSpot([], 0.5, G.toYards(4, 'm'));
+  assert.ok(exact && exact.length === 1, 'a 4 m leg can fit a hurdle');
+  six(exact[0]);
+
+  assert.deepStrictEqual(G.normalizeEventSpots([0, 0.4, 1]), [0.001, 0.4, 0.999], 'saved spots stay backward compatible');
+})();
+
 console.log('speed skills hurdle event ok');
+
 

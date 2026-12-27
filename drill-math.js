@@ -1687,6 +1687,9 @@
     cloneSeg: cloneSeg,
     eventIconOk: eventIconOk,
     normalizeEventSpots: normalizeEventSpots,
+    placeEventSpot: placeEventSpot,
+    dragEventSpot: dragEventSpot,
+    eventLegFitsHurdle: eventLegFitsHurdle,
     copyEventFields: copyEventFields,
     hurdleView: hurdleView,
     snapHurdleHeading: snapHurdleHeading,
@@ -1731,6 +1734,84 @@
   function eventIconOk(value) {
     return typeof value === 'string' && /^[a-z][a-z0-9_]{0,31}$/.test(value);
   }
+
+  function roundEventT(t) {
+    return Math.round(t * 1e6) / 1e6;
+  }
+  function ceilEventT(t) {
+    return Math.ceil(t * 1e6 - 1e-9) / 1e6;
+  }
+  function floorEventT(t) {
+    return Math.floor(t * 1e6 + 1e-9) / 1e6;
+  }
+  // 2 m after the start cone and 2 m before the end cone. 1 m between hurdles.
+  function eventEndBufferYards() {
+    return toYards(2, 'm');
+  }
+  function eventSpacingYards() {
+    return toYards(1, 'm');
+  }
+  function eventLegFitsHurdle(legYards) {
+    return finite(legYards) && legYards >= 2 * eventEndBufferYards() - 1e-9;
+  }
+  function eventEndBounds(legYards) {
+    if (!eventLegFitsHurdle(legYards)) return null;
+    var endT = eventEndBufferYards() / legYards;
+    var lo = Math.max(0.001, endT);
+    var hi = Math.min(0.999, 1 - endT);
+    lo = ceilEventT(lo);
+    hi = floorEventT(hi);
+    if (lo > hi) return null;
+    return { lo: lo, hi: hi, gapT: eventSpacingYards() / legYards };
+  }
+  function clampRoundedEventT(t, lo, hi) {
+    var n = Number(t);
+    if (!finite(n)) n = (lo + hi) / 2;
+    if (n < lo) n = lo;
+    if (n > hi) n = hi;
+    n = roundEventT(n);
+    if (n < lo) n = ceilEventT(lo);
+    if (n > hi) n = floorEventT(hi);
+    return n;
+  }
+  // Place a new hurdle. Returns the next spot list, or null when the tap is rejected.
+  function placeEventSpot(list, t, legYards) {
+    var bounds = eventEndBounds(legYards);
+    var spots = normalizeEventSpots(list);
+    if (!bounds) return null;
+    var next = clampRoundedEventT(t, bounds.lo, bounds.hi);
+    var i;
+    for (i = 0; i < spots.length; i++) {
+      if (Math.abs(spots[i] - next) + 1e-9 < bounds.gapT) return null;
+    }
+    if (spots.length >= 20) return spots;
+    spots.push(next);
+    return spots;
+  }
+  // Drag one hurdle, staying 2 m from both ends and 1 m from its neighbors.
+  function dragEventSpot(list, index, t, legYards) {
+    var spots = Array.isArray(list) ? list.map(function (item) { return Number(item); }) : [];
+    if (index < 0 || index >= spots.length) return spots;
+    var bounds = eventEndBounds(legYards);
+    if (!bounds) return spots;
+    var current = spots[index];
+    var prev = null;
+    var next = null;
+    var i;
+    for (i = 0; i < spots.length; i++) {
+      if (i === index || !finite(spots[i])) continue;
+      if (spots[i] <= current && (prev == null || spots[i] > prev)) prev = spots[i];
+      if (spots[i] >= current && (next == null || spots[i] < next)) next = spots[i];
+    }
+    var lo = bounds.lo;
+    var hi = bounds.hi;
+    if (prev != null) lo = Math.max(lo, ceilEventT(prev + bounds.gapT));
+    if (next != null) hi = Math.min(hi, floorEventT(next - bounds.gapT));
+    if (lo > hi + 1e-12) return spots;
+    spots[index] = clampRoundedEventT(t, lo, hi);
+    return spots;
+  }
+
   function normalizeEventSpots(list) {
     var out = [];
     if (!Array.isArray(list)) return out;
