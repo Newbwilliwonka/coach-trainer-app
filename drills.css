@@ -52,48 +52,107 @@
   display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:14px;font-weight:700
 }
 #drill-setup .drill-tools svg{width:22px;height:22px;display:block;flex:none}
+.drill-top-row{
+  display:flex;align-items:flex-end;gap:12px;width:100%;margin-top:6px
+}
+.drill-top-col{flex:1 1 0;min-width:0}
+.drill-top-col label{margin:0 0 5px}
+#drill-setup .drill-top-seg{
+  width:100%;height:44px;border-radius:4px
+}
+#drill-setup .drill-top-seg button:first-child{border-radius:3px 0 0 3px}
+#drill-setup .drill-top-seg button:last-child{border-radius:0 3px 3px 0}
 #drill-setup .drill-laps{margin-top:24px}
 #drill-setup .drill-lap-head,
 #drill-setup .drill-lap{
-  display:grid;grid-template-columns:64px 180px 98px;align-items:center;column-gap:0
+  display:grid;grid-template-columns:78px 6px 28px 6px 136px 6px 82px;align-items:center;column-gap:0
 }
 #drill-setup .drill-lap-head{
   margin:0 0 6px;height:auto;line-height:1.2;font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#1f2937
 }
-#drill-setup .drill-lap-head span:nth-child(1),
-#drill-setup .drill-lap-head span:nth-child(2){text-align:left}
-#drill-setup .drill-lap-head span:nth-child(3){text-align:right}
+#drill-setup .drill-lap-head span:nth-child(1){grid-column:1;text-align:left}
+#drill-setup .drill-lap-head span:nth-child(4){grid-column:5;text-align:left}
+#drill-setup .drill-lap-head span:nth-child(6){grid-column:7;text-align:right}
+#drill-setup .drill-move{grid-column:3}
+#drill-setup .drill-lap-dist{grid-column:5}
+#drill-setup .drill-turn,
+#drill-setup .drill-finish{grid-column:7}
 #drill-setup .drill-lap-group{
   display:flex;flex-direction:column;gap:10px;padding:16px 0 20px;
   border-bottom:1px solid rgba(17,24,39,.28)
 }
 #drill-setup .drill-lap-head + .drill-lap-group{padding-top:0}
-#drill-setup .drill-lap{height:44px;min-height:44px}
-#drill-setup .drill-lap-name{font-weight:800;font-size:16px;color:#111827}
-#drill-setup .drill-lap-dist{display:flex;align-items:center;gap:0;min-width:0}
+#drill-setup .drill-lap{height:44px;min-height:44px;position:relative}
+#drill-setup .drill-leg{
+  grid-column:1;display:flex;align-items:center;gap:4px;width:78px;min-width:78px;max-width:78px;position:relative
+}
+#drill-setup .drill-lap-name{
+  display:inline-flex;align-items:center;gap:1px;
+  font-weight:800;font-size:16px;color:#111827;white-space:nowrap;flex:none;letter-spacing:0
+}
+#drill-setup .drill-lap-arrow{display:inline-flex;align-items:center;justify-content:center;color:#111827;line-height:1;position:relative;margin-left:1px}
+#drill-setup .drill-lap-arrow svg{width:12px;height:10px;display:block}
+#drill-setup .drill-lap-arrow-txt{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+#drill-setup .drill-dest{
+  width:42px;min-width:42px;max-width:42px;height:44px;min-height:44px;margin:0;padding:0 5px 0 8px;
+  display:inline-flex;align-items:center;justify-content:space-between;gap:3px;
+  border:1px solid #8a94a3;border-radius:4px;background:#fff;color:#111827;
+  font-weight:800;font-size:16px;line-height:1;
+  box-shadow:0 1px 0 rgba(255,255,255,.65) inset,0 1px 2px rgba(17,24,39,.16),0 3px 6px rgba(17,24,39,.10)
+}
+#drill-setup .drill-dest-chev{display:inline-flex;align-items:center;justify-content:center;line-height:1;color:#111827;flex:none}
+#drill-setup .drill-dest-chev svg{width:11px;height:7px;display:block}
+#drill-setup .drill-dest-list{
+  position:absolute;left:0;top:46px;z-index:5;min-width:56px;max-height:176px;overflow:auto;
+  background:#fff;border:1px solid #8a94a3;border-radius:4px;
+  box-shadow:0 4px 12px rgba(17,24,39,.16)
+}
+#drill-setup .drill-dest-list button{
+  display:block;width:100%;height:36px;margin:0;padding:0 10px;border:0;border-radius:0;
+  background:#fff;color:#111827;font-weight:800;font-size:16px;text-align:left
+}
+#drill-setup .drill-lap-dist{display:flex;align-items:center;gap:0;min-width:0;width:136px}
 #drill-setup input.drill-dist{
-  width:56px;min-width:56px;max-width:56px;flex:0 0 56px;height:44px;min-height:44px;
-  padding:0 2px;text-align:center;font-weight:600;border-radius:4px 0 0 4px;border-right:0;font-variant-numeric:tabular-nums
+  width:54px;min-width:54px;max-width:54px;flex:0 0 54px;height:44px;min-height:44px;
+  padding:0 2px;text-align:center;font-weight:600;border-radius:4px;font-variant-numeric:tabular-nums
 }
-#drill-setup .drill-lap-dist .seg.sq.seg-fit{
-  width:124px;min-width:124px;height:44px;flex:none;border-radius:0 4px 4px 0
+#drill-setup input.drill-dist.is-metric{
+  border-radius:4px;border-right:1px solid #8a94a3
 }
-#drill-setup .drill-lap-dist .seg.sq.seg-fit button{
-  flex:1 1 0;width:0;height:42px;padding:0;font-size:13px;font-weight:700
+#drill-setup .drill-meters{
+  margin-left:8px;font-size:14px;font-weight:600;color:#111827;white-space:nowrap;line-height:44px
 }
 #drill-setup .drill-turn,
 #drill-setup .drill-finish{
-  width:90px;min-width:90px;height:44px;justify-self:end;display:inline-flex;align-items:center;justify-content:center;gap:6px;
-  padding:0 8px;border:1px solid #8a94a3;border-radius:4px;background:#fff;color:#111827;font-weight:800;font-size:16px
+  width:82px;min-width:82px;max-width:82px;height:44px;justify-self:end;display:inline-flex;align-items:center;justify-content:center;gap:4px;
+  padding:0 4px;border:1px solid #8a94a3;border-radius:4px;background:#fff;color:#111827;font-weight:800;font-size:15px
 }
 #drill-setup .drill-turn svg,#drill-setup .drill-finish svg,#drill-setup .drill-move svg{width:22px;height:22px;flex:none}
 #drill-setup .drill-finish{font-weight:700}
-#drill-setup .drill-event-row{display:grid;grid-template-columns:56px 8px 278px;align-items:center}
-#drill-setup .drill-move{
-  width:56px;height:44px;display:inline-flex;align-items:center;justify-content:center;
-  border:1px solid #8a94a3;border-radius:4px;background:#fff;color:#111827;padding:0
+#drill-setup .drill-event-row{display:flex;align-items:center;gap:8px}
+#drill-setup .drill-event-icon{
+  width:56px;min-width:56px;height:44px;flex:none;
+  border:1px solid #8a94a3;border-radius:4px;background:#fff;
+  box-shadow:0 1px 0 rgba(255,255,255,.65) inset,0 1px 2px rgba(17,24,39,.16),0 3px 6px rgba(17,24,39,.10)
 }
-#drill-setup input.drill-event{width:278px;margin:0;height:44px;min-height:44px}
+#drill-setup .drill-move{
+  width:28px;min-width:28px;max-width:28px;height:44px;display:inline-flex;align-items:center;justify-content:center;
+  border:0;border-radius:0;background:transparent;color:#111827;padding:0;box-shadow:none
+}
+#drill-setup input.drill-event{flex:1 1 auto;width:auto;min-width:0;margin:0;height:44px;min-height:44px}
+#drill-setup .drill-del{
+  flex:none;width:70px;min-width:70px;max-width:70px;height:44px;min-height:44px;margin:0;padding:0 4px;
+  border:1px solid #6b7280;border-radius:4px;background:#e5e7eb;color:#111827;
+  font-size:14px;font-weight:700;
+  box-shadow:0 1px 0 rgba(255,255,255,.65) inset,0 1px 2px rgba(17,24,39,.16),0 3px 6px rgba(17,24,39,.10)
+}
+#drill-setup #drill-add-lap{
+  display:inline-flex;align-items:center;justify-content:center;
+  height:44px;min-height:44px;margin:16px 0 0;padding:0 16px;
+  border:1px solid #6b7280;border-radius:4px;background:#fff;color:#111827;
+  font-size:15px;font-weight:700;
+  box-shadow:0 1px 0 rgba(255,255,255,.65) inset,0 1px 2px rgba(17,24,39,.16),0 3px 6px rgba(17,24,39,.10)
+}
 .drill-stepper{
   position:absolute;left:8px;bottom:8px;z-index:2;width:132px;height:44px;display:flex;align-items:center;
   background:#fff;border:1px solid #6b7280;border-radius:4px;overflow:hidden
@@ -135,7 +194,7 @@
 /* Use the gap before the header icons so "5-10-5 Pro Agility" fits beside the pencil. */
 .nav-top:has(.drill-bar-name) .header-tools,.nav-top:has(#drill-name-input) .header-tools{margin-left:-8px}
 .bar h1 .bar-name-input#drill-name-input{font-size:18px;font-weight:700}
-#drill-setup > #drill-units-label{margin-top:6px}
+#drill-setup > .drill-top-row{margin-top:6px}
 #drill-setup .drill-savebar{
   position:fixed;left:0;right:0;bottom:0;z-index:3;display:flex;align-items:center;gap:10px;margin:0;
   box-sizing:border-box;height:73px;padding:12px 24px;
@@ -163,13 +222,13 @@ body.field-page:has(#drill-setup.ex-form) #drill-setup input{scroll-margin-botto
     display:grid;grid-template-columns:minmax(0,1.35fr) minmax(300px,.85fr);column-gap:16px;align-items:start;
     min-height:0
   }
-  .drill-fit-row{grid-column:1;grid-row:1}
-  .drill-canvas-wrap{grid-column:1;grid-row:2 / span 8;margin-top:12px}
-  #drill-setup > label,
-  #drill-setup > .seg,
+  .drill-fit-row{grid-column:1;grid-row:2}
+  .drill-canvas-wrap{grid-column:1;grid-row:3 / span 8;margin-top:12px}
+  #drill-setup > .drill-top-row,
   #drill-setup > input,
   #drill-setup > .drill-laps,
   #drill-setup > .drill-savebar,
   #drill-error{grid-column:2}
+  #drill-setup > .drill-top-row{grid-column:1;grid-row:1}
   #drill-setup .drill-savebar{position:static;margin-top:16px}
 }

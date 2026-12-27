@@ -148,13 +148,17 @@ function anchor(s, n) {
   cone = await coneState(page);
   assert.strictEqual(cone.pressed, 'true', 'Start side leaves Cone on');
 
-  // Cone on: tapping an existing cone adds a revisit lap.
+  // Cone on: tapping an existing cone no longer adds a return lap.
   const cone1 = await page.evaluate(function () {
     var c = WBDrills.snapshot().cones.filter(function (item) { return item.n === 1; })[0];
     return WBDrills.yardToClient(c.x, c.y);
   });
   const segsBefore = (await snap(page)).segments.length;
   await page.touchscreen.tap(cone1.x, cone1.y);
+  await new Promise(function (r) { setTimeout(r, 150); });
+  assert.strictEqual((await snap(page)).segments.length, segsBefore, 'tap on existing cone does not add a return lap');
+  await page.$eval('#drill-add-lap', function (el) { el.scrollIntoView({ block: 'center' }); });
+  await page.tap('#drill-add-lap');
   await page.waitForFunction(function (n) { return WBDrills.snapshot().segments.length === n; }, {}, segsBefore + 1);
 
   // Cone on: dragging a cone moves it.
@@ -246,9 +250,12 @@ function anchor(s, n) {
   await page.waitForFunction(function (before) { return WBDrills.snapshot().zoom > before + 0.15; }, {}, zoomBefore);
 
   // Play / Stop in the bar.
+  await page.evaluate(function () { window.scrollTo(0, 0); });
   await page.tap('#drill-fit-apply');
   await page.waitForTimeout ? null : null;
   await new Promise(function (r) { setTimeout(r, 200); });
+  const replayLabel = await page.$eval('#drill-replay', function (el) { return el.getAttribute('aria-label'); });
+  if (replayLabel === 'Stop') await page.click('#drill-replay');
   await page.click('#drill-replay');
   await page.waitForFunction(function () {
     var b = document.getElementById('drill-replay');

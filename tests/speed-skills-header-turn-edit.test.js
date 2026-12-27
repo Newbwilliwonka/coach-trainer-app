@@ -140,12 +140,12 @@ async function typeDegrees(page, value) {
   assert.strictEqual(head.penVisible, true, 'pencil visible at 390px');
   assert.strictEqual(head.back, true, 'Back stays');
   const units = await page.evaluate(function () {
-    var labels = Array.prototype.map.call(document.querySelectorAll('#drill-setup > label'), function (el) { return el.textContent.trim(); });
+    var labels = Array.prototype.map.call(document.querySelectorAll('#drill-setup .drill-top-col label'), function (el) { return el.textContent.trim(); });
     var u = document.getElementById('drill-units-label').getBoundingClientRect();
     var nav = document.getElementById('nav-links').getBoundingClientRect();
     return { labels: labels, gap: u.top - nav.bottom };
   });
-  assert.deepStrictEqual(units.labels, ['Units'], 'Units is the first label');
+  assert.deepStrictEqual(units.labels, ['Units', 'Lap / Leg'], 'Units and Lap / Leg sit on the top row');
   assert.ok(units.gap >= 14 && units.gap <= 22, 'Units sits about 18px below the tabs: ' + units.gap);
 
   // Rename with Enter.
@@ -396,9 +396,12 @@ async function typeDegrees(page, value) {
   const cy2 = (box2.minY + box2.maxY) / 2;
   await tapYard2(cx2 - 30, cy2);
   await tapYard2(cx2, cy2);
-  await tapYard2(cx2 - 30, cy2 + 0.01);
+  await page.$eval('#drill-add-lap', function (el) { el.scrollIntoView({ block: 'center' }); });
+  await page.tap('#drill-add-lap');
+  await page.waitForFunction(function () { return WBDrills.snapshot().segments.length === 2; });
   let snapNow = await snap(page);
-  assert.strictEqual(snapNow.segments.length, 2, 'revisit makes a there-and-back lap');
+  assert.strictEqual(snapNow.segments.length, 2, '+ lap makes a there-and-back lap');
+  assert.strictEqual(snapNow.segments[1].to, 1);
   await openSheet(page, 0);
   await page.click('#drill-deg-input');
   await page.evaluate(function () { document.getElementById('drill-deg-input').value = ''; });
