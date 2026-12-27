@@ -818,9 +818,25 @@
     });
     return out;
   }
+  var uprightSpan = 0;
+  function hurdleUprightSpan() {
+    if (uprightSpan > 0) return uprightSpan;
+    var view = math().hurdleView(0);
+    var minY = Infinity;
+    var maxY = -Infinity;
+    view.forEach(function (part) {
+      minY = Math.min(minY, part[0].sy, part[1].sy);
+      maxY = Math.max(maxY, part[0].sy, part[1].sy);
+    });
+    uprightSpan = maxY - minY > 0 ? maxY - minY : (math().HURDLE_H || 12.04);
+    return uprightSpan;
+  }
   function drawHurdleAt(ctx2, x, y, heading) {
     var view = math().hurdleView(heading);
-    var scale = math().iconSize() / (math().HURDLE_H || 12.04);
+    // One scale for all 16 headings, set by the 0° upright view's overall height,
+    // so the hurdle stands as tall as a cone (Desi's approved v2 mockup) and the
+    // side views (90°/270°) stay in proportion instead of being stretched.
+    var scale = math().iconSize() / hurdleUprightSpan();
     ctx2.save();
     ctx2.translate(x, y);
     ctx2.scale(scale, scale);
@@ -2014,7 +2030,11 @@
     }
     var t = e.target.closest('button');
     if (!t) {
-      var turnedOff = stopPlacement();
+      // A tap on the grid already placed its hurdle on pointerup. The click that
+      // follows must not switch placement off, so a second hurdle can be placed.
+      // Tapping far from the active lap's runner line turns placement off in pointerup.
+      var onCanvas = !!(e.target && e.target.closest && e.target.closest('.drill-canvas-wrap'));
+      var turnedOff = onCanvas ? false : stopPlacement();
       if (destOpen >= 0 && !(e.target.closest && e.target.closest('.drill-dest-list'))) {
         destOpen = -1;
         paint();

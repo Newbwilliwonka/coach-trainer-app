@@ -144,13 +144,42 @@ async function openSetup(browser, hash, row) {
       var rect = canvas.getBoundingClientRect();
       return { x: rect.left + at.x, y: rect.top + at.y, farX: rect.left + 8, farY: rect.top + 8 };
     });
-    await page.mouse.click(tap.x, tap.y);
+    await page.touchscreen.tap(tap.x, tap.y);
     const placed = await page.evaluate(function () { return WBDrills.snapshot().segments[0]; });
     assert.strictEqual(placed.eventIcon, 'hurdle');
     assert.ok(placed.eventSpots && placed.eventSpots.length === 1, 'tap on the runner line places a hurdle');
     assert.ok(placed.eventSpots[0] > 0.001 && placed.eventSpots[0] < 0.999);
+    await new Promise(function (r) { setTimeout(r, 150); });
+    const stillOn = await page.evaluate(function () {
+      return document.querySelector('[data-event-icon="0"]').classList.contains('is-on');
+    });
+    assert.ok(stillOn, 'placing a hurdle keeps the lap icon box active');
 
-    await page.mouse.click(tap.farX, tap.farY);
+    const tap2 = await page.evaluate(function () {
+      var snap = WBDrills.snapshot();
+      var order = [];
+      snap.segments.forEach(function (seg, i) {
+        if (!i) order.push(snap.anchors.filter(function (c) { return c.n === seg.from; })[0]);
+        order.push(snap.anchors.filter(function (c) { return c.n === seg.to; })[0]);
+      });
+      var square = snap.zoom >= 4 ? snap.zoom : snap.zoom * 5;
+      var plan = WBDrillMath.runnerPlan(order, snap.start, snap.segments.map(function (seg, i) { return i ? (seg.turnChoice || 'auto') : null; }), square);
+      var at = WBDrillMath.pointOnLeg(plan.legs[0], 0.3);
+      var rect = document.getElementById('drill-canvas').getBoundingClientRect();
+      return { x: rect.left + at.x, y: rect.top + at.y };
+    });
+    await page.touchscreen.tap(tap2.x, tap2.y);
+    await new Promise(function (r) { setTimeout(r, 150); });
+    const second = await page.evaluate(function () {
+      return {
+        on: document.querySelector('[data-event-icon="0"]').classList.contains('is-on'),
+        spots: WBDrills.snapshot().segments[0].eventSpots || []
+      };
+    });
+    assert.strictEqual(second.spots.length, 2, 'a second tap on the runner line places a second hurdle without re-picking Hurdle');
+    assert.ok(second.on, 'placement stays active after the second hurdle');
+
+    await page.touchscreen.tap(tap.farX, tap.farY);
     const afterFar = await page.evaluate(function () {
       return {
         on: document.querySelector('[data-event-icon="0"]').classList.contains('is-on'),
@@ -158,7 +187,7 @@ async function openSetup(browser, hash, row) {
       };
     });
     assert.strictEqual(afterFar.on, false, 'a far tap turns placement off');
-    assert.strictEqual(afterFar.spots.length, 1);
+    assert.strictEqual(afterFar.spots.length, 2, 'a far tap adds no hurdle');
 
     await page.click('[data-event-icon="0"]');
     await page.waitForSelector('#drill-sheet');
@@ -181,7 +210,7 @@ async function openSetup(browser, hash, row) {
     await page.click('[data-event-icon="0"]');
     await page.waitForSelector('#drill-sheet');
     await page.click('[data-event-pick="hurdle"]');
-    await page.mouse.click(tap.x, tap.y);
+    await page.touchscreen.tap(tap.x, tap.y);
     await page.click('#drill-save');
     await page.waitForFunction(function () { return window.__drillSaves && window.__drillSaves.length; });
     const saved = await page.evaluate(function () { return window.__drillSaves[0]; });
