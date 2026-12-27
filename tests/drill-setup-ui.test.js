@@ -819,13 +819,11 @@ async function tapYard(page, x, y) {
   await page.waitForFunction(function () {
     return window.WBDrills && WBDrills.snapshot && document.getElementById('drill-canvas') && WBDrills.snapshot().name === 'Shuttle' && document.querySelector('.drill-turn');
   });
-  await page.click('[data-du="0"][data-v="ft"]');
   await page.evaluate(function () {
     var el = document.getElementById('drill-dist-0');
-    el.value = '10';
+    el.value = '3.333';
     el.dispatchEvent(new Event('input', { bubbles: true }));
   });
-  await page.click('[data-du="0"][data-v="yd"]');
   assert.strictEqual(await page.$eval('#drill-dist-0', function (el) { return el.value; }), '3.333');
   await page.focus('#drill-dist-0');
   await page.keyboard.press('End');
@@ -892,7 +890,7 @@ async function tapYard(page, x, y) {
       var name = g.querySelector('.drill-lap-name');
       var dest = g.querySelector('.drill-dest span');
       var dist = g.querySelector('.drill-dist');
-      var unit = g.querySelector('[data-du].on');
+      var unit = g.querySelector('.drill-meters');
       var turn = g.querySelector('.drill-turn');
       var move = g.querySelector('.drill-move');
       return {

@@ -267,24 +267,30 @@ async function tapSel(page, sel) {
   await tapSel(page, 'button[data-unit="imperial"]');
   await page.waitForFunction(function () { return WBDrills.snapshot().unit === 'imperial'; });
   const imperial = await page.evaluate(function () {
-    var toggle = document.querySelector('.drill-lap-dist .seg');
-    var yards = toggle.querySelector('button[data-v="yd"]');
-    var feet = toggle.querySelector('button[data-v="ft"]');
+    var groups = Array.prototype.slice.call(document.querySelectorAll('.drill-lap-dist'));
     return {
-      w: toggle.getBoundingClientRect().width,
-      yards: yards.textContent.trim(),
-      feet: feet.textContent.trim(),
-      yardsFit: yards.scrollWidth === yards.clientWidth,
-      feetFit: feet.scrollWidth === feet.clientWidth,
-      meters: !!document.querySelector('.drill-meters')
+      labels: groups.map(function (g) {
+        var label = g.querySelector('.drill-meters');
+        return label ? label.textContent.trim() : '';
+      }),
+      toggles: document.querySelectorAll('.drill-lap-dist .seg, [data-du]').length,
+      feetText: Array.prototype.some.call(document.querySelectorAll('#drill-setup button'), function (b) {
+        return b.textContent.trim() === 'Feet';
+      }),
+      distBorderRight: groups.length ? getComputedStyle(groups[0].querySelector('.drill-dist')).borderRightWidth : '',
+      distRadius: groups.length ? getComputedStyle(groups[0].querySelector('.drill-dist')).borderTopRightRadius : '',
+      labelGap: groups.length ? getComputedStyle(groups[0].querySelector('.drill-meters')).marginLeft : '',
+      topUnits: Array.prototype.map.call(document.querySelectorAll('button[data-unit]'), function (b) { return b.textContent.trim(); }).join('|')
     };
   });
-  assert.ok(Math.abs(imperial.w - 82) <= 2, 'Yards|Feet width ' + imperial.w);
-  assert.strictEqual(imperial.yards, 'Yards');
-  assert.strictEqual(imperial.feet, 'Feet');
-  assert.strictEqual(imperial.yardsFit, true);
-  assert.strictEqual(imperial.feetFit, true);
-  assert.strictEqual(imperial.meters, false);
+  assert.ok(imperial.labels.length > 0, 'imperial rows exist');
+  imperial.labels.forEach(function (label) { assert.strictEqual(label, 'Yards'); });
+  assert.strictEqual(imperial.toggles, 0, 'no Yards | Feet toggle in Yard mode');
+  assert.strictEqual(imperial.feetText, false, 'no Feet button in Yard mode');
+  assert.strictEqual(imperial.distBorderRight, '1px', 'Yard distance box matches the Metric box');
+  assert.strictEqual(imperial.distRadius, '4px');
+  assert.strictEqual(imperial.labelGap, '8px');
+  assert.strictEqual(imperial.topUnits, 'Yard|Meter');
 
   await page.evaluate(function () { document.getElementById('drill-save').click(); });
   await page.waitForFunction(function () { return window.__drillSaves && window.__drillSaves.length === 1; });
@@ -323,6 +329,40 @@ async function tapSel(page, sel) {
   await tapSel(page, '[data-del-lap="0"]');
   await page.waitForFunction(function () { return WBDrills.snapshot().segments.length === 0 && WBDrills.snapshot().cones.length === 0; });
   assert.strictEqual(await page.$('#drill-add-lap'), null);
+  assert.strictEqual(page.__errors.length, 0, page.__errors.join('\n'));
+  await page.close();
+
+  // An older Yard drill saved with a leg in feet opens as the same distance in yards.
+  page = await openSetup(browser, '#/drills/' + DRILL_ID + '/setup', drillRow({
+    unit: 'imperial',
+    data: {
+      start: 'right',
+      word: 'lap',
+      cones: [{ n: 1, x: 40, y: 27.5 }, { n: 2, x: 45, y: 27.5 }, { n: 3, x: 35, y: 27.5 }],
+      segments: [
+        { from: 1, to: 2, distance: 15, distanceUnit: 'ft', event: '', move: 'sprint', turn: 'auto' },
+        { from: 2, to: 3, distance: 10, distanceUnit: 'yd', event: '', move: 'sprint', turn: 'auto' }
+      ]
+    }
+  }));
+  const feetSaved = await page.evaluate(function () {
+    return {
+      unit: WBDrills.snapshot().unit,
+      values: Array.prototype.map.call(document.querySelectorAll('input.drill-dist'), function (el) { return el.value; }),
+      units: WBDrills.snapshot().segments.map(function (seg) { return seg.distanceUnit; }),
+      labels: Array.prototype.map.call(document.querySelectorAll('.drill-lap-dist .drill-meters'), function (el) { return el.textContent.trim(); }),
+      feet: Array.prototype.some.call(document.querySelectorAll('#drill-setup button'), function (b) { return b.textContent.trim() === 'Feet'; })
+    };
+  });
+  assert.strictEqual(feetSaved.unit, 'imperial');
+  assert.deepStrictEqual(feetSaved.values, ['5', '10'], 'feet leg shows as yards: ' + feetSaved.values.join(','));
+  assert.deepStrictEqual(feetSaved.units, ['yd', 'yd']);
+  assert.deepStrictEqual(feetSaved.labels, ['Yards', 'Yards']);
+  assert.strictEqual(feetSaved.feet, false);
+  await page.evaluate(function () { document.getElementById('drill-save').click(); });
+  await page.waitForFunction(function () { return window.__drillSaves && window.__drillSaves.length === 1; });
+  const feetResaved = await page.evaluate(function () { return window.__drillSaves[0]; });
+  assert.deepStrictEqual(feetResaved.data.segments.map(function (seg) { return [seg.distance, seg.distanceUnit]; }), [[5, 'yd'], [10, 'yd']]);
   assert.strictEqual(page.__errors.length, 0, page.__errors.join('\n'));
   await page.close();
 

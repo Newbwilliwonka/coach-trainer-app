@@ -164,12 +164,19 @@
       var unitName = seg && (seg.distanceUnit === 'ft' || seg.distanceUnit === 'm' || seg.distanceUnit === 'yd')
         ? seg.distanceUnit
         : (unit === 'metric' ? 'm' : 'yd');
+      // Yard mode always shows yards. An older drill saved in feet is shown as the same distance in yards.
+      var savedFeet = unit !== 'metric' && unitName === 'ft';
+      if (savedFeet) unitName = 'yd';
+      var distanceText = seg && seg.distance != null ? String(seg.distance) : '';
+      if (savedFeet && seg.distance != null && finite(Number(seg.distance))) {
+        distanceText = formatNum(math().convert(Number(seg.distance), 'ft', 'yd'));
+      }
       var move = seg && (seg.move === 'shuffle' || seg.move === 'backpedal') ? seg.move : 'sprint';
       var turnChoice = seg && (seg.turn === 'left' || seg.turn === 'right' || seg.turn === 'back') ? seg.turn : 'auto';
       return {
         from: seg.from,
         to: seg.to,
-        distanceText: seg && seg.distance != null ? String(seg.distance) : '',
+        distanceText: distanceText,
         distanceUnit: unitName,
         event: seg && seg.event ? String(seg.event) : '',
         move: move,
@@ -907,13 +914,8 @@
   function fitIcon() {
     return '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M9 4.5H5.2V8.2M15 4.5h3.8V8.2M18.8 15.8V19.5H15M9 19.5H5.2v-3.7"/></svg>';
   }
-  function unitSwitch(i, unit) {
-    if (draft.unit === 'metric') {
-      return '<span class="drill-meters">Meters</span>';
-    }
-    return '<div class="seg sq seg-fit" role="group" aria-label="Yards or feet">' +
-      '<button type="button" data-du="' + i + '" data-v="yd"' + (unit === 'yd' ? ' class="on"' : '') + '>Yards</button>' +
-      '<button type="button" data-du="' + i + '" data-v="ft"' + (unit === 'ft' ? ' class="on"' : '') + '>Feet</button></div>';
+  function unitSwitch() {
+    return '<span class="drill-meters">' + (draft.unit === 'metric' ? 'Meters' : 'Yards') + '</span>';
   }
   function destPicker(i, seg) {
     var nums = math().coneNumbers(draft.cones).filter(function (n) { return n !== seg.from; });
@@ -1348,8 +1350,7 @@
       h += '<div class="drill-laps">';
       h += '<div class="drill-lap-head"><span>' + wordLabel('header') + '</span><span></span><span></span><span>Distance</span><span></span><span>Turn</span></div>';
       draft.segments.forEach(function (seg, i) {
-        var unit = seg.distanceUnit === 'ft' ? 'ft' : (draft.unit === 'metric' ? 'm' : 'yd');
-        var distCls = 'deci drill-dist' + (draft.unit === 'metric' ? ' is-metric' : '') + (seg.bad ? ' is-empty' : '');
+        var distCls = 'deci drill-dist is-metric' + (seg.bad ? ' is-empty' : '');
         var last = i === draft.segments.length - 1;
         var turn = shown && shown.turns ? shown.turns[i + 1] : null;
         var label = turnLabel(turn);
@@ -1359,7 +1360,7 @@
         h += '<span class="drill-leg"><span class="drill-lap-name"><span>' + esc(seg.from) + '</span><span class="drill-lap-arrow" aria-hidden="true"> →</span></span>' + destPicker(i, seg) + '</span>';
         h += '<button type="button" class="drill-move" data-move="' + i + '" aria-label="' + (move === 'shuffle' ? 'Shuffle' : (move === 'backpedal' ? 'Backpedal' : 'Sprint')) + '">' + moveIcon(move) + '</button>';
         h += '<span class="drill-lap-dist"><input class="' + distCls + '" id="drill-dist-' + i + '" data-dist="' + i + '" inputmode="decimal" maxlength="8" autocomplete="off" aria-label="Distance from cone ' + esc(seg.from) + ' to cone ' + esc(seg.to) + '" value="' + esc(seg.distanceText) + '">';
-        h += unitSwitch(i, unit) + '</span>';
+        h += unitSwitch() + '</span>';
         if (last) h += finishChip();
         else h += '<button type="button" class="drill-turn" id="drill-angle-' + i + '" data-turn="' + i + '" aria-label="Turn ' + esc(label.text) + '">' + turnIcon(label.kind, label.degrees) + '<span>' + esc(label.text) + '</span></button>';
         h += '</div>';
@@ -1712,20 +1713,6 @@
     draft.unit = next;
     paint();
   }
-  function setSegmentUnit(i, target) {
-    if (!draft || draft.unit !== 'imperial' || busy) return;
-    if (target !== 'yd' && target !== 'ft') return;
-    syncFromDom();
-    var seg = draft.segments[i];
-    if (!seg || seg.distanceUnit === target) return;
-    var n = parseDistance(seg.distanceText);
-    if (n != null) {
-      var converted = math().convert(n, seg.distanceUnit, target);
-      if (converted != null) seg.distanceText = formatNum(converted);
-    }
-    seg.distanceUnit = target;
-    paint();
-  }
   function onClick(e) {
     if (busy || !draft) return;
     if (e.target && e.target.id === 'drill-sheet') {
@@ -1895,7 +1882,6 @@
       return;
     }
     if (t.dataset.unit) return setUnit(t.dataset.unit);
-    if (t.dataset.du != null) return setSegmentUnit(Number(t.dataset.du), t.dataset.v);
     if (t.dataset.word) return setWord(t.dataset.word);
     if (t.id === 'drill-add-lap') return addLap();
     if (t.dataset.delLap != null) return removeLap(Number(t.dataset.delLap));
