@@ -1313,6 +1313,7 @@
         distanceText: seg.distanceText,
         distanceUnit: seg.distanceUnit,
         turnChoice: seg.turnChoice || 'auto',
+        lastTurnSide: seg.lastTurnSide || null,
         bad: !!seg.bad
       };
     });
@@ -1350,8 +1351,13 @@
       else if (!oldNext && !next) nextSame = true;
       else if (!oldNext || !next) nextSame = false;
       else nextSame = oldNext.to === nextTo;
-      if (!ownSame || !nextSame) seg.turnChoice = 'auto';
-      else seg.turnChoice = prev.turnChoice || 'auto';
+      if (!ownSame || !nextSame) {
+        seg.turnChoice = 'auto';
+        seg.lastTurnSide = null;
+      } else {
+        seg.turnChoice = prev.turnChoice || 'auto';
+        seg.lastTurnSide = prev.lastTurnSide || null;
+      }
     });
   }
   function applyRoute(nextSegs, nextCones, before) {

@@ -466,6 +466,67 @@ async function tapSel(page, sel) {
   assert.strictEqual(turnLast.segments[1].turnChoice, 'auto', 'lap that becomes Finish resets its turn');
   await page.close();
 
+  // Bugbot round 2: a changed corner also forgets the remembered turn side.
+  async function rememberLeft(page, index) {
+    await tapSel(page, '[data-turn="' + index + '"]');
+    await page.waitForSelector('#drill-sheet');
+    await tapSel(page, '[data-set-turn="left"]');
+    await tapSel(page, '#drill-turn-done');
+    await page.waitForFunction(function () { return !document.getElementById('drill-sheet'); });
+  }
+  const leftTurns = [
+    { from: 1, to: 2, distance: 10, distanceUnit: 'yd', event: '', move: 'sprint', turn: 'auto' },
+    { from: 2, to: 3, distance: 10, distanceUnit: 'yd', event: '', move: 'sprint', turn: 'auto' },
+    { from: 3, to: 4, distance: 10, distanceUnit: 'yd', event: '', move: 'sprint', turn: 'auto' }
+  ];
+
+  page = await openSetup(browser, '#/drills/' + DRILL_ID + '/setup', fourConeRow(leftTurns));
+  await rememberLeft(page, 0);
+  await rememberLeft(page, 1);
+  let sideBefore = await snap(page);
+  assert.strictEqual(sideBefore.segments[0].lastTurnSide, 'left', 'Lap 1 remembers left before Delete');
+  assert.strictEqual(sideBefore.segments[1].lastTurnSide, 'left', 'Lap 2 remembers left before Delete');
+  await tapSel(page, '[data-del-lap="2"]');
+  await page.waitForFunction(function () { return WBDrills.snapshot().segments.length === 2; });
+  const sideLast = await snap(page);
+  assert.strictEqual(sideLast.segments[0].lastTurnSide, 'left', 'unchanged Lap 1 keeps its remembered side when the last lap is deleted');
+  assert.strictEqual(sideLast.segments[1].lastTurnSide, null, 'lap that becomes Finish forgets its remembered side');
+  await page.close();
+
+  page = await openSetup(browser, '#/drills/' + DRILL_ID + '/setup', fourConeRow(leftTurns));
+  await rememberLeft(page, 0);
+  await rememberLeft(page, 1);
+  await tapSel(page, '[data-del-lap="1"]');
+  await page.waitForFunction(function () { return WBDrills.snapshot().segments.length === 2; });
+  const sideMiddle = await snap(page);
+  assert.strictEqual(sideMiddle.segments[0].lastTurnSide, null, 'Lap 1 forgets its remembered side when the next lap destination changes');
+  assert.strictEqual(sideMiddle.segments[1].lastTurnSide, null, 'reconnected lap forgets its remembered side');
+  await page.close();
+
+  page = await openSetup(browser, '#/drills/' + DRILL_ID + '/setup', fourConeRow(leftTurns));
+  await rememberLeft(page, 0);
+  await rememberLeft(page, 1);
+  await tapSel(page, '[data-dest-open="1"]');
+  await page.waitForSelector('[data-dest-pick="1"][data-to="4"]');
+  await tapSel(page, '[data-dest-pick="1"][data-to="4"]');
+  await page.waitForFunction(function () { return WBDrills.snapshot().segments[1].to === 4; });
+  const sideDest = await snap(page);
+  assert.strictEqual(sideDest.segments[0].lastTurnSide, null, 'Lap 1 forgets its remembered side when Lap 2 changes destination');
+  assert.strictEqual(sideDest.segments[1].lastTurnSide, null, 'lap whose destination changed forgets its remembered side');
+  await page.close();
+
+  page = await openSetup(browser, '#/drills/' + DRILL_ID + '/setup', fourConeRow(leftTurns));
+  await rememberLeft(page, 0);
+  await rememberLeft(page, 1);
+  sideBefore = await snap(page);
+  assert.strictEqual(sideBefore.segments[1].lastTurnSide, 'left', 'Lap 2 remembers left before + lap');
+  await tapSel(page, '#drill-add-lap');
+  await page.waitForFunction(function () { return WBDrills.snapshot().segments.length === 4; });
+  const sideAdd = await snap(page);
+  assert.strictEqual(sideAdd.segments[0].lastTurnSide, 'left', 'unchanged Lap 1 keeps its remembered side after + lap');
+  assert.strictEqual(sideAdd.segments[2].lastTurnSide, null, 'old Finish lap forgets its remembered side after + lap');
+  await page.close();
+
   page = await openSetup(browser, '#/drills/' + DRILL_ID + '/setup', fourConeRow(threeLaps));
   await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
   await page.reload();
