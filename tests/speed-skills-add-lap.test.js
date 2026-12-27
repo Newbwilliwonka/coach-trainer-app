@@ -43,3 +43,16 @@ assert.deepStrictEqual(afterDelete.segments.map(function (seg) { return seg.from
 assert.strictEqual(afterDelete.cones.length, 2, 'unused cone 3 is removed');
 
 console.log('speed skills add lap helpers ok');
+
+// Displayed turn angles round to at most 1 decimal place.
+const degreeLabelSrc = drillsSrc.match(/function degreeLabel\(degrees\) \{[\s\S]*?\n  \}/);
+assert.ok(degreeLabelSrc, 'degreeLabel is present');
+const degreeLabel = new Function('return (' + degreeLabelSrc[0] + ');')();
+assert.strictEqual(degreeLabel(22.5), '22.5°');
+assert.strictEqual(degreeLabel(133.894), '133.9°');
+assert.strictEqual(degreeLabel(176.986), '177°');
+assert.strictEqual(degreeLabel(7.5), '7.5°');
+assert.strictEqual(degreeLabel(0), '0°');
+assert.strictEqual(degreeLabel(-0.04), '0°');
+assert.strictEqual(degreeLabel(180), '180°');
+assert.strictEqual(degreeLabel(null), '');

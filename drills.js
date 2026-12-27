@@ -101,7 +101,8 @@
   }
   function degreeLabel(degrees) {
     if (degrees == null) return '';
-    var shown = Math.round(degrees * 1000) / 1000;
+    var shown = Math.round(degrees * 10) / 10;
+    if (shown === 0) shown = 0;
     if (Math.abs(shown - Math.round(shown)) < 0.0005) shown = Math.round(shown);
     return shown + '°';
   }
