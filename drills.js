@@ -41,7 +41,9 @@
   var eventSheetLap = -1;
   var hurdleDrag = null;
   var hurdleNote = '';
-  var hurdleNoteAfterSave = false;
+  // Id of the drill whose save removed hurdles, set only after that save succeeds.
+  var hurdleNoteAfterSave = '';
+  var hurdleNoteFromSave = false;
   var CONE = '#ea580c';
   var PATH = '#2563eb';
   var INK = '#111827';
@@ -858,7 +860,7 @@
       hurdleNote = removed === 1
         ? 'Removed 1 hurdle that no longer fits the spacing.'
         : 'Removed ' + removed + ' hurdles that no longer fit the spacing.';
-      hurdleNoteAfterSave = true;
+      hurdleNoteFromSave = true;
       showHurdleNote();
     }
   }
@@ -2462,6 +2464,7 @@
     if (!laid) return fail('Move the cones apart.');
     if (laid.mismatch) return fail('That return does not match the cones.');
     if (laid.scaled) return fail('That drill does not fit on the field.');
+    hurdleNoteFromSave = false;
     pruneSavedHurdles(laid);
     var payload = {
       name: name,
@@ -2480,11 +2483,22 @@
       job = Promise.reject(err);
     }
     Promise.resolve(job).then(function (row) {
-      if (token !== life) return;
+      if (token !== life) {
+        // The coach left setup before the save finished, so drop the note.
+        if (hurdleNoteFromSave) hurdleNote = '';
+        hurdleNoteFromSave = false;
+        hurdleNoteAfterSave = '';
+        return;
+      }
+      // Keep the removal note only for the reopen of this saved drill.
+      hurdleNoteAfterSave = hurdleNoteFromSave && row && row.id ? String(row.id) : '';
+      hurdleNoteFromSave = false;
       busy = false;
       if (ctx.toast) ctx.toast('Saved');
       if (ctx.onSaved) ctx.onSaved(row);
     }, function (err) {
+      hurdleNoteFromSave = false;
+      hurdleNoteAfterSave = '';
       if (token !== life) return;
       busy = false;
       fail((err && err.message) || 'That drill could not be saved.');
@@ -2553,9 +2567,11 @@
     ctx = opts || {};
     var token = ++life;
     cleanup();
-    // Saving reopens setup, so keep the note about hurdles removed on save once.
-    if (hurdleNoteAfterSave) hurdleNoteAfterSave = false;
-    else hurdleNote = '';
+    // Saving reopens setup, so keep the removal note only when this is that saved drill.
+    var mountId = ctx && ctx.id ? String(ctx.id) : '';
+    if (!(hurdleNoteAfterSave && mountId && hurdleNoteAfterSave === mountId)) hurdleNote = '';
+    hurdleNoteAfterSave = '';
+    hurdleNoteFromSave = false;
     draft = null;
     if (!math()) {
       ctx.titleEl.textContent = 'Drill';
@@ -2586,6 +2602,9 @@
   function stop() {
     life++;
     cleanup();
+    // Leaving setup drops a removal note unless the saved drill is about to reopen.
+    hurdleNoteFromSave = false;
+    if (!hurdleNoteAfterSave) hurdleNote = '';
     draft = null;
     ctx = null;
   }

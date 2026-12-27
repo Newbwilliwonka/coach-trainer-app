@@ -439,3 +439,23 @@ assert.ok(drillsSrc.indexOf('legLength(plan.legs[lap])') === -1, 'leg length is 
   assert.ok(body.indexOf('laid.cones') !== -1, 'save measures the saved cone positions');
   assert.ok(body.indexOf('delete seg.eventSpots') !== -1 && body.indexOf('delete draftSeg.eventSpots') !== -1, 'save keeps the draft in sync');
 })();
+
+// Round 5: the post-save removal note is tied to the saved drill id and only kept after the save succeeds.
+(function () {
+  assert.ok(drillsSrc.indexOf('hurdleNoteAfterSave = true') === -1, 'pending note is not a bare flag set before the save finishes');
+  var prune = drillsSrc.slice(drillsSrc.indexOf('function pruneSavedHurdles(laid)'));
+  prune = prune.slice(0, prune.indexOf('\n  function legConeScreens'));
+  assert.ok(prune.indexOf('hurdleNoteAfterSave') === -1, 'pruning on save does not arm the post-save note');
+  var saveBody = drillsSrc.slice(drillsSrc.indexOf('Promise.resolve(job).then(function (row) {'));
+  var success = saveBody.slice(0, saveBody.indexOf('}, function (err) {'));
+  var failure = saveBody.slice(saveBody.indexOf('}, function (err) {'), saveBody.indexOf('}, function (err) {') + 400);
+  assert.ok(success.indexOf('hurdleNoteAfterSave = hurdleNoteFromSave && row && row.id ? String(row.id) : \'\';') !== -1, 'pending note stores the saved drill id only on success');
+  assert.ok(failure.indexOf("hurdleNoteAfterSave = '';") !== -1, 'failed save clears the pending note');
+  var mountBody = drillsSrc.slice(drillsSrc.indexOf('function mount(opts) {'));
+  mountBody = mountBody.slice(0, mountBody.indexOf('draft = null;'));
+  assert.ok(mountBody.indexOf('hurdleNoteAfterSave === mountId') !== -1, 'mount keeps the note only for the saved drill');
+  assert.ok(mountBody.indexOf("hurdleNoteAfterSave = '';") !== -1, 'mount always clears the pending id');
+  var stopBody = drillsSrc.slice(drillsSrc.indexOf('function stop() {'));
+  stopBody = stopBody.slice(0, stopBody.indexOf('ctx = null;'));
+  assert.ok(stopBody.indexOf('if (!hurdleNoteAfterSave) hurdleNote = \'\';') !== -1, 'leaving setup drops a note that is not waiting for its saved drill');
+})();
