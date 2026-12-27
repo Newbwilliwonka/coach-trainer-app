@@ -293,6 +293,7 @@
       };
       if (seg.move === 'sprint' || seg.move === 'shuffle' || seg.move === 'backpedal') saved.move = seg.move;
       if (seg.turn === 'auto' || seg.turn === 'left' || seg.turn === 'right' || seg.turn === 'back') saved.turn = seg.turn;
+      copyEventFields(seg, saved);
       out.push(saved);
     }
     return out;
@@ -1682,7 +1683,19 @@
     setLapDestination: setLapDestination,
     appendLap: appendLap,
     deleteLap: deleteLap,
-    pruneUnusedCones: pruneUnusedCones
+    pruneUnusedCones: pruneUnusedCones,
+    cloneSeg: cloneSeg,
+    eventIconOk: eventIconOk,
+    normalizeEventSpots: normalizeEventSpots,
+    copyEventFields: copyEventFields,
+    hurdleView: hurdleView,
+    snapHurdleHeading: snapHurdleHeading,
+    headingFromDelta: headingFromDelta,
+    legLength: legLength,
+    pointOnLeg: pointOnLeg,
+    projectOnLeg: projectOnLeg,
+    clampEventT: clampEventT,
+    HURDLE_H: 12.04
   };
 
   function paceWord(value) {
@@ -1715,10 +1728,202 @@
     if (prev && prev !== start) return prev;
     return nextConeChoice(cones, start, 0);
   }
+  function eventIconOk(value) {
+    return typeof value === 'string' && /^[a-z][a-z0-9_]{0,31}$/.test(value);
+  }
+  function normalizeEventSpots(list) {
+    var out = [];
+    if (!Array.isArray(list)) return out;
+    var i;
+    for (i = 0; i < list.length && out.length < 20; i++) {
+      var t = Number(list[i]);
+      if (!finite(t)) continue;
+      if (t < 0.001) t = 0.001;
+      if (t > 0.999) t = 0.999;
+      out.push(t);
+    }
+    return out;
+  }
+  // Copy optional event icon and spots. Omit both keys when the icon is
+  // cleared so a save still passes public.drills_guard().
+  function copyEventFields(seg, saved) {
+    if (!saved) return saved;
+    var icon = seg && seg.eventIcon;
+    var spots = normalizeEventSpots(seg && seg.eventSpots);
+    delete saved.eventIcon;
+    delete saved.eventSpots;
+    if (!eventIconOk(icon)) return saved;
+    saved.eventIcon = icon;
+    if (spots.length) saved.eventSpots = spots;
+    return saved;
+  }
   function cloneSeg(seg) {
     var copy = {};
     Object.keys(seg || {}).forEach(function (key) { copy[key] = seg[key]; });
+    if (Array.isArray(copy.eventSpots)) copy.eventSpots = copy.eventSpots.slice();
+    copyEventFields(copy, copy);
     return copy;
+  }
+
+  var HURDLE_W = 14.4;
+  var HURDLE_OV_A = 2.0;
+  var HURDLE_OV_B = 1.6;
+  var HURDLE_H = 12.04;
+  var HURDLE_FA = 3.5;
+  var HURDLE_FB = 3.1;
+  var HURDLE_K = 0.48;
+  var HURDLE_KY = 0.52;
+
+  function hurdleGround(s, f, deg) {
+    var t = deg * Math.PI / 180;
+    return [-s * Math.sin(t) - f * Math.cos(t),
+             s * Math.cos(t) - f * Math.sin(t)];
+  }
+  function hurdleProject(s, f, z, deg) {
+    var t = deg * Math.PI / 180;
+    var g = hurdleGround(s, f, deg);
+    return {
+      sx: g[0] - HURDLE_K * s * Math.cos(t),
+      sy: g[1] * HURDLE_KY - z,
+      gy: g[1]
+    };
+  }
+  function snapHurdleHeading(deg) {
+    var n = Number(deg);
+    if (!finite(n)) n = 0;
+    var wrapped = ((n % 360) + 360) % 360;
+    return (Math.round(wrapped / 22.5) % 16) * 22.5;
+  }
+  // Screen y grows downward. 0° is running right, 90° is running down.
+  function headingFromDelta(dx, dy) {
+    if (!finite(dx) || !finite(dy) || (dx === 0 && dy === 0)) return 0;
+    var deg = Math.atan2(dy, dx) * 180 / Math.PI;
+    if (deg < 0) deg += 360;
+    return deg;
+  }
+  // 16 upright views. deg is the snapped heading (i * 22.5).
+  // Posts stay vertical. Feet point toward the approach side.
+  function hurdleView(deg) {
+    var heading = snapHurdleHeading(deg);
+    var a = -HURDLE_W / 2;
+    var b = HURDLE_W / 2;
+    var seg = {
+      bar: [hurdleProject(a - HURDLE_OV_A, 0, HURDLE_H, heading), hurdleProject(b + HURDLE_OV_B, 0, HURDLE_H, heading), 2.2],
+      postA: [hurdleProject(a, 0, HURDLE_H, heading), hurdleProject(a, 0, 0, heading), 1.8],
+      footA: [hurdleProject(a, 0, 0, heading), hurdleProject(a, HURDLE_FA, 0, heading), 1.8],
+      postB: [hurdleProject(b, 0, HURDLE_H, heading), hurdleProject(b, 0, 0, heading), 1.8],
+      footB: [hurdleProject(b, 0, 0, heading), hurdleProject(b, HURDLE_FB, 0, heading), 1.8]
+    };
+    var gyA = seg.postA[1].gy;
+    var gyB = seg.postB[1].gy;
+    var far = gyA < gyB ? 'A' : 'B';
+    var near = far === 'A' ? 'B' : 'A';
+    var order = ['post' + far, 'foot' + far, 'post' + near, 'foot' + near, 'bar'];
+    return order.map(function (name) { return seg[name]; });
+  }
+  function legLength(pts) {
+    var list = pts || [];
+    var len = 0;
+    var i;
+    for (i = 1; i < list.length; i++) {
+      if (!list[i] || !list[i - 1]) continue;
+      len += Math.hypot(list[i].x - list[i - 1].x, list[i].y - list[i - 1].y);
+    }
+    return len;
+  }
+  function clampEventT(t, pathLen, marginPx) {
+    var n = Number(t);
+    if (!finite(n)) n = 0.5;
+    var lo = 0.001;
+    var hi = 0.999;
+    var margin = finite(marginPx) && marginPx > 0 ? marginPx : 0;
+    if (finite(pathLen) && pathLen > 0 && margin > 0) {
+      var frac = margin / pathLen;
+      if (frac > lo) lo = frac;
+      if (1 - frac < hi) hi = 1 - frac;
+    }
+    if (lo > 0.45) lo = 0.45;
+    if (hi < 0.55) hi = 0.55;
+    if (lo < 0.001) lo = 0.001;
+    if (hi > 0.999) hi = 0.999;
+    if (n < lo) n = lo;
+    if (n > hi) n = hi;
+    return n;
+  }
+  function pointOnLeg(pts, t) {
+    var list = pts || [];
+    if (list.length < 2) return null;
+    var total = legLength(list);
+    if (!(total > 0)) {
+      return { x: list[0].x, y: list[0].y, heading: 0, t: 0, dist: 0 };
+    }
+    var want = Math.max(0, Math.min(1, Number(t) || 0));
+    var need = want * total;
+    var i;
+    for (i = 1; i < list.length; i++) {
+      var ax = list[i - 1].x;
+      var ay = list[i - 1].y;
+      var bx = list[i].x;
+      var by = list[i].y;
+      var step = Math.hypot(bx - ax, by - ay);
+      if (need <= step || i === list.length - 1) {
+        var u = step ? Math.max(0, Math.min(1, need / step)) : 0;
+        return {
+          x: ax + (bx - ax) * u,
+          y: ay + (by - ay) * u,
+          heading: headingFromDelta(bx - ax, by - ay),
+          t: want,
+          dist: 0
+        };
+      }
+      need -= step;
+    }
+    var last = list[list.length - 1];
+    var prev = list[list.length - 2];
+    return {
+      x: last.x,
+      y: last.y,
+      heading: headingFromDelta(last.x - prev.x, last.y - prev.y),
+      t: 1,
+      dist: 0
+    };
+  }
+  function projectOnLeg(pts, x, y) {
+    var list = pts || [];
+    if (list.length < 2 || !finite(x) || !finite(y)) return null;
+    var total = legLength(list);
+    var best = null;
+    var walked = 0;
+    var i;
+    for (i = 1; i < list.length; i++) {
+      var ax = list[i - 1].x;
+      var ay = list[i - 1].y;
+      var bx = list[i].x;
+      var by = list[i].y;
+      var dx = bx - ax;
+      var dy = by - ay;
+      var step = Math.hypot(dx, dy);
+      var u = 0;
+      if (step > 0) {
+        u = ((x - ax) * dx + (y - ay) * dy) / (step * step);
+        if (u < 0) u = 0;
+        if (u > 1) u = 1;
+      }
+      var px = ax + dx * u;
+      var py = ay + dy * u;
+      var dist = Math.hypot(x - px, y - py);
+      if (!best || dist < best.dist) {
+        best = {
+          x: px,
+          y: py,
+          heading: headingFromDelta(dx, dy),
+          t: total > 0 ? (walked + step * u) / total : 0,
+          dist: dist
+        };
+      }
+      walked += step;
+    }
+    return best;
   }
   function repairRoute(segments, cones, startIndex, preferred) {
     var list = (segments || []).map(cloneSeg);

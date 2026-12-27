@@ -37,6 +37,9 @@
   var destOpen = -1;
   var renaming = false;
   var renameBase = '';
+  var placeLap = -1;
+  var eventSheetLap = -1;
+  var hurdleDrag = null;
   var CONE = '#ea580c';
   var PATH = '#2563eb';
   var INK = '#111827';
@@ -174,7 +177,7 @@
       }
       var move = seg && (seg.move === 'shuffle' || seg.move === 'backpedal') ? seg.move : 'sprint';
       var turnChoice = seg && (seg.turn === 'left' || seg.turn === 'right' || seg.turn === 'back') ? seg.turn : 'auto';
-      return {
+      var rowSeg = {
         from: seg.from,
         to: seg.to,
         distanceText: distanceText,
@@ -184,6 +187,8 @@
         turnChoice: turnChoice,
         bad: false
       };
+      if (math() && math().copyEventFields) math().copyEventFields(seg, rowSeg);
+      return rowSeg;
     });
     var start = data.start === 'left' || data.start === 'right'
       ? data.start
@@ -709,6 +714,7 @@
     if (plan && plan.arrow && !playing && holdDot !== 'finish') drawStartArrow(ctx2, plan.arrow.a, plan.arrow.b);
     if (startMark) drawMapFlag(ctx2, startMark, false);
     if (plan && plan.finishFlag) drawMapFlag(ctx2, plan.finishFlag, true);
+    drawHurdles(ctx2, plan);
     if (dot) drawDot(ctx2, dot);
     (draft.cones || []).forEach(function (cone) {
       if (coneCovers(cone)) drawCone(ctx2, cone, cone.n === dragging, true);
@@ -783,6 +789,182 @@
     ctx2.fillStyle = '#2563eb';
     ctx2.fill();
     ctx2.restore();
+  }
+  function hurdleMarginPx() {
+    var shape = math() && math().coneShape ? math().coneShape() : null;
+    return shape && shape.half ? shape.half : 5.5;
+  }
+  function placedHurdles(plan) {
+    var out = [];
+    if (!plan || !plan.legs || !draft) return out;
+    (draft.segments || []).forEach(function (seg, i) {
+      if (!seg || seg.eventIcon !== 'hurdle' || !Array.isArray(seg.eventSpots)) return;
+      var leg = plan.legs[i];
+      if (!leg || leg.length < 2) return;
+      var pathLen = math().legLength(leg);
+      seg.eventSpots.forEach(function (raw, spotIndex) {
+        var t = math().clampEventT(raw, pathLen, hurdleMarginPx());
+        var at = math().pointOnLeg(leg, t);
+        if (!at) return;
+        out.push({
+          lap: i,
+          spot: spotIndex,
+          t: t,
+          x: at.x,
+          y: at.y,
+          heading: math().snapHurdleHeading(at.heading)
+        });
+      });
+    });
+    return out;
+  }
+  function drawHurdleAt(ctx2, x, y, heading) {
+    var view = math().hurdleView(heading);
+    var scale = math().iconSize() / (math().HURDLE_H || 12.04);
+    ctx2.save();
+    ctx2.translate(x, y);
+    ctx2.scale(scale, scale);
+    ctx2.strokeStyle = INK;
+    ctx2.lineCap = 'round';
+    ctx2.lineJoin = 'round';
+    view.forEach(function (part) {
+      ctx2.lineWidth = part[2] * 1.15;
+      ctx2.beginPath();
+      ctx2.moveTo(part[0].sx, part[0].sy);
+      ctx2.lineTo(part[1].sx, part[1].sy);
+      ctx2.stroke();
+    });
+    ctx2.restore();
+  }
+  function drawHurdles(ctx2, plan) {
+    placedHurdles(plan).forEach(function (item) {
+      drawHurdleAt(ctx2, item.x, item.y, item.heading);
+    });
+  }
+  function hitHurdle(x, y) {
+    var plan = runPlan || buildPlan(true);
+    var list = placedHurdles(plan);
+    var best = null;
+    var reach = Math.max(14, math().iconSize());
+    list.forEach(function (item) {
+      var d = Math.hypot(item.x - x, item.y - y);
+      if (d <= reach && (!best || d < best.d)) best = { item: item, d: d };
+    });
+    return best ? best.item : null;
+  }
+  function nearPathPx() {
+    return Math.max(22, math().iconSize() * 1.6);
+  }
+  function setPlaceLap(next) {
+    placeLap = next;
+  }
+  function refreshEventIconBoxes() {
+    if (!draft) return;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-event-icon]'), function (btn) {
+      var index = Number(btn.getAttribute('data-event-icon'));
+      var seg = draft.segments[index];
+      if (!seg) return;
+      var on = placeLap === index && seg.eventIcon === 'hurdle';
+      btn.classList.toggle('is-on', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      btn.innerHTML = seg.eventIcon === 'hurdle' ? tweakedHurdleIcon(24, on ? '#1e3a8a' : '#111827') : plusIcon();
+    });
+  }
+  function stopPlacement() {
+    if (placeLap < 0) return false;
+    placeLap = -1;
+    refreshEventIconBoxes();
+    return true;
+  }
+  function addEventSpot(lap, x, y) {
+    var seg = draft && draft.segments[lap];
+    var plan = runPlan || buildPlan(true);
+    if (!seg || seg.eventIcon !== 'hurdle' || !plan || !plan.legs || !plan.legs[lap]) return false;
+    var hit = math().projectOnLeg(plan.legs[lap], x, y);
+    if (!hit || hit.dist > nearPathPx()) return false;
+    var spots = math().normalizeEventSpots(seg.eventSpots);
+    if (spots.length >= 20) return true;
+    var pathLen = math().legLength(plan.legs[lap]);
+    spots.push(math().clampEventT(hit.t, pathLen, hurdleMarginPx()));
+    seg.eventSpots = spots;
+    return true;
+  }
+  function moveEventSpot(lap, spotIndex, x, y) {
+    var seg = draft && draft.segments[lap];
+    var plan = runPlan || buildPlan(true);
+    if (!seg || !Array.isArray(seg.eventSpots) || !plan || !plan.legs || !plan.legs[lap]) return;
+    var hit = math().projectOnLeg(plan.legs[lap], x, y);
+    if (!hit) return;
+    var pathLen = math().legLength(plan.legs[lap]);
+    var spots = seg.eventSpots.slice();
+    spots[spotIndex] = math().clampEventT(hit.t, pathLen, hurdleMarginPx());
+    seg.eventSpots = spots;
+  }
+  function plusIcon() {
+    return '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M12 5.5v13M5.5 12h13" fill="none" stroke="#9ca3af" stroke-width="1.6" stroke-linecap="round"/></svg>';
+  }
+  function tweakedHurdleIcon(size, color) {
+    var stroke = color || '#111827';
+    return '<svg viewBox="0 0 24 24" width="' + size + '" height="' + size + '" aria-hidden="true" focusable="false">' +
+      '<line x1="3" y1="7.2" x2="21" y2="5" stroke="' + stroke + '" stroke-width="2.2" stroke-linecap="round"/>' +
+      '<line x1="5" y1="6.96" x2="5" y2="19" stroke="' + stroke + '" stroke-width="1.8" stroke-linecap="round"/>' +
+      '<line x1="1.5" y1="19" x2="5" y2="19" stroke="' + stroke + '" stroke-width="1.8" stroke-linecap="round"/>' +
+      '<line x1="19.4" y1="5.2" x2="19.4" y2="16.6" stroke="' + stroke + '" stroke-width="1.8" stroke-linecap="round"/>' +
+      '<line x1="16.3" y1="16.6" x2="19.4" y2="16.6" stroke="' + stroke + '" stroke-width="1.8" stroke-linecap="round"/>' +
+      '</svg>';
+  }
+  function eventIconHtml(seg, index) {
+    var on = placeLap === index && seg.eventIcon === 'hurdle';
+    var inner = plusIcon();
+    if (seg.eventIcon === 'hurdle') inner = tweakedHurdleIcon(24, on ? '#1e3a8a' : '#111827');
+    return '<button type="button" class="drill-event-icon' + (on ? ' is-on' : '') + '" data-event-icon="' + index + '" aria-label="Event icon from cone ' + esc(seg.from) + ' to cone ' + esc(seg.to) + '" aria-pressed="' + (on ? 'true' : 'false') + '">' + inner + '</button>';
+  }
+  function eventSheetHtml() {
+    return '<div class="drill-sheet" id="drill-sheet" role="dialog" aria-label="Event icon">' +
+      '<div class="drill-sheet-card drill-event-sheet">' +
+      '<p class="drill-event-sheet-title">Event icon</p>' +
+      '<div class="drill-event-tiles">' +
+      '<button type="button" class="drill-event-tile" data-event-pick="clear">' +
+      '<svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true" focusable="false"><circle cx="16" cy="16" r="10" fill="none" stroke="#374151" stroke-width="3.4"/><line x1="8.93" y1="8.93" x2="23.07" y2="23.07" stroke="#374151" stroke-width="3.4" stroke-linecap="round"/></svg>' +
+      '<span>Clear</span></button>' +
+      '<button type="button" class="drill-event-tile" data-event-pick="hurdle">' +
+      tweakedHurdleIcon(30, '#111827') +
+      '<span>Hurdle</span></button>' +
+      '</div>' +
+      '<button type="button" class="pri" id="drill-event-done">Done</button></div></div>';
+  }
+  function applyEventPick(lap, pick) {
+    var seg = draft && draft.segments[lap];
+    if (!seg) return;
+    syncFromDom();
+    if (pick === 'hurdle') {
+      seg.eventIcon = 'hurdle';
+      if (!Array.isArray(seg.eventSpots)) delete seg.eventSpots;
+      else seg.eventSpots = math().normalizeEventSpots(seg.eventSpots);
+      if (!seg.eventSpots || !seg.eventSpots.length) delete seg.eventSpots;
+      seg.event = 'Hurdle';
+      placeLap = lap;
+    } else {
+      delete seg.eventIcon;
+      delete seg.eventSpots;
+      seg.event = '';
+      placeLap = -1;
+    }
+    eventSheetLap = -1;
+  }
+  function packParsedSeg(seg) {
+    var row = {
+      from: seg.from,
+      to: seg.to,
+      distance: parseDistance(seg.distanceText),
+      distanceUnit: draft.unit === 'metric' ? 'm' : (seg.distanceUnit === 'ft' ? 'ft' : 'yd'),
+      event: trim(seg.event),
+      move: seg.move === 'shuffle' || seg.move === 'backpedal' ? seg.move : 'sprint',
+      turn: seg.turnChoice === 'left' || seg.turnChoice === 'right' || seg.turnChoice === 'back' ? seg.turnChoice : 'auto'
+    };
+    if (row.distance == null) row.distance = 0;
+    math().copyEventFields(seg, row);
+    return row;
   }
   function dotPoint(plan) {
     if (holdDot === 'finish' && plan.finish) return plan.finish;
@@ -1368,6 +1550,8 @@
     clampStepLap();
     destOpen = -1;
     sheetLap = -1;
+    eventSheetLap = -1;
+    placeLap = -1;
     draft.error = '';
   }
 
@@ -1422,7 +1606,7 @@
         else h += '<button type="button" class="drill-turn" id="drill-angle-' + i + '" data-turn="' + i + '" aria-label="Turn ' + esc(label.text) + '">' + turnIcon(label.kind, label.degrees) + '<span>' + esc(label.text) + '</span></button>';
         h += '</div>';
         h += '<div class="drill-event-row">';
-        h += '<span class="drill-event-icon" aria-hidden="true"></span>';
+        h += eventIconHtml(seg, i);
         h += '<input class="drill-event" id="drill-event-' + i + '" data-event="' + i + '" maxlength="80" autocomplete="off" placeholder="Event (optional)" aria-label="Event from cone ' + esc(seg.from) + ' to cone ' + esc(seg.to) + '" value="' + esc(seg.event) + '">';
         h += '<button type="button" class="drill-del" data-del-lap="' + i + '">Delete</button>';
         h += '</div></div>';
@@ -1431,6 +1615,7 @@
       h += '</div>';
     }
     if (sheetLap >= 0) h += sheetHtml(sheetLap, shown);
+    else if (eventSheetLap >= 0) h += eventSheetHtml();
     h += '<p class="errs" id="drill-error"' + (draft.error ? '' : ' hidden') + '>' + esc(draft.error || '') + '</p>';
     h += '<div class="drill-savebar">';
     if (editingId) h += '<button type="button" id="drill-save-new">Save as new</button>';
@@ -1545,6 +1730,15 @@
       kind = 'cone';
       coneN = hit.n;
     }
+    var hurdle = hitHurdle(p.x, p.y);
+    if (hurdle) {
+      active = {
+        id: e.pointerId, x: p.x, y: p.y, kind: 'hurdle', moved: false, coneN: 0,
+        lap: hurdle.lap, spot: hurdle.spot
+      };
+      hurdleDrag = { lap: hurdle.lap, spot: hurdle.spot };
+      return;
+    }
     if (!coneMode) {
       // Cone off: one finger pans the view, even if it starts on a cone or flag.
       active = {
@@ -1631,6 +1825,9 @@
       cam.originX = active.originX + (p.x - active.x);
       cam.originY = active.originY + (p.y - active.y);
       draw();
+    } else if (active.kind === 'hurdle') {
+      moveEventSpot(active.lap, active.spot, p.x, p.y);
+      draw();
     } else if (active.kind === 'cone') moveCone(active.coneN, p.x, p.y);
     else if (active.kind === 'start' || active.kind === 'finish') {
       draft.start = sideFromPoint(p.x, p.y);
@@ -1687,13 +1884,44 @@
     active = null;
     dragging = 0;
     if (!draft) return;
+    if (act.kind === 'hurdle') {
+      hurdleDrag = null;
+      draw();
+      return;
+    }
+    var at = p || { x: act.x, y: act.y };
+    if (placeLap >= 0 && !act.moved) {
+      var placed = addEventSpot(placeLap, at.x, at.y);
+      if (!placed) {
+        placeLap = -1;
+        paint();
+        return;
+      }
+      draw();
+      return;
+    }
     if (act.kind === 'pan') {
+      if (act.moved && placeLap >= 0) {
+        placeLap = -1;
+        paint();
+        return;
+      }
       draw();
       return;
     }
     if (act.moved) {
+      if (placeLap >= 0) {
+        placeLap = -1;
+        paint();
+        return;
+      }
       draw();
       schedulePlay(700);
+      return;
+    }
+    if (placeLap >= 0) {
+      placeLap = -1;
+      paint();
       return;
     }
     if (act.kind === 'start' || act.kind === 'finish') {
@@ -1707,7 +1935,6 @@
       draw();
       return;
     }
-    var at = p || { x: act.x, y: act.y };
     placeCone(screenToYard(at.x, at.y));
   }
 
@@ -1780,17 +2007,49 @@
     if (busy || !draft) return;
     if (e.target && e.target.id === 'drill-sheet') {
       sheetLap = -1;
+      eventSheetLap = -1;
       sheetNote = '';
       paint();
       return;
     }
     var t = e.target.closest('button');
     if (!t) {
+      var turnedOff = stopPlacement();
       if (destOpen >= 0 && !(e.target.closest && e.target.closest('.drill-dest-list'))) {
         destOpen = -1;
         paint();
+        return;
       }
+      if (turnedOff) paint();
       return;
+    }
+    if (t.dataset.eventIcon != null) {
+      syncFromDom();
+      var iconLap = Number(t.dataset.eventIcon);
+      if (placeLap === iconLap) {
+        placeLap = -1;
+        paint();
+        return;
+      }
+      eventSheetLap = iconLap;
+      sheetLap = -1;
+      destOpen = -1;
+      paint();
+      return;
+    }
+    if (t.dataset.eventPick) {
+      applyEventPick(eventSheetLap, t.dataset.eventPick);
+      paint();
+      return;
+    }
+    if (t.id === 'drill-event-done') {
+      eventSheetLap = -1;
+      paint();
+      return;
+    }
+    if (placeLap >= 0) {
+      placeLap = -1;
+      refreshEventIconBoxes();
     }
     if (t.id === 'drill-fit-apply' || t.id === 'drill-rotate-left' || t.id === 'drill-rotate-right') {
       var turn = t.id === 'drill-rotate-left' ? 'left' : (t.id === 'drill-rotate-right' ? 'right' : '');
@@ -1809,15 +2068,9 @@
           distance = parseDistance(seg.distanceText);
           if (distance == null) invalidFit = true;
         }
-        parsedFit.push({
-          from: seg.from,
-          to: seg.to,
-          distance: distance,
-          distanceUnit: draft.unit === 'metric' ? 'm' : (seg.distanceUnit === 'ft' ? 'ft' : 'yd'),
-          event: seg.event,
-          move: seg.move === 'shuffle' || seg.move === 'backpedal' ? seg.move : 'sprint',
-          turn: seg.turnChoice === 'left' || seg.turnChoice === 'right' || seg.turnChoice === 'back' ? seg.turnChoice : 'auto'
-        });
+        var row = packParsedSeg(seg);
+        row.distance = distance;
+        parsedFit.push(row);
       });
       if (invalidFit) return fail('Enter a valid distance.');
       var fitSource = turn ? math().rotateCones(draft.cones, turn) : draft.cones;
@@ -1914,6 +2167,7 @@
     }
     if (t.id === 'drill-turn-done' || t.id === 'drill-sheet') {
       sheetLap = -1;
+      eventSheetLap = -1;
       sheetNote = '';
       paint();
       return;
@@ -2036,15 +2290,8 @@
       seg.bad = distance == null;
       if (distance == null) missing = true;
       seg.badEvent = eventName.length > 80 || eventName.indexOf('@') >= 0;
-      parsed.push({
-        from: seg.from,
-        to: seg.to,
-        distance: distance || 0,
-        distanceUnit: draft.unit === 'metric' ? 'm' : (seg.distanceUnit === 'ft' ? 'ft' : 'yd'),
-        event: eventName,
-        move: seg.move === 'shuffle' || seg.move === 'backpedal' ? seg.move : 'sprint',
-        turn: seg.turnChoice === 'left' || seg.turnChoice === 'right' || seg.turnChoice === 'back' ? seg.turnChoice : 'auto'
-      });
+      math().copyEventFields(seg, seg);
+      parsed.push(packParsedSeg(seg));
     });
     if (missing) return fail('Enter the distance.');
     var badEvent = draft.segments.some(function (seg) { return seg.badEvent; });
@@ -2101,6 +2348,9 @@
     destOpen = -1;
     stepLap = -1;
     renaming = false;
+    placeLap = -1;
+    eventSheetLap = -1;
+    hurdleDrag = null;
   }
   function begin(row, token) {
     if (token !== life || !math()) return;
@@ -2177,7 +2427,7 @@
       cones: draft.cones.map(function (cone) { return { n: cone.n, x: cone.x, y: cone.y }; }),
       segments: draft.segments.map(function (seg, i) {
         var turn = turns[i] || {};
-        return {
+        var row = {
           from: seg.from,
           to: seg.to,
           distanceText: seg.distanceText,
@@ -2189,6 +2439,8 @@
           turnChoice: seg.turnChoice || 'auto',
           lastTurnSide: seg.lastTurnSide || null
         };
+        math().copyEventFields(seg, row);
+        return row;
       }),
       zoom: cam ? cam.pxPerYard : 0,
       startFlag: startMark ? {
