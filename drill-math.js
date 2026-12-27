@@ -1690,6 +1690,10 @@
     placeEventSpot: placeEventSpot,
     dragEventSpot: dragEventSpot,
     eventLegFitsHurdle: eventLegFitsHurdle,
+    fitEventSpots: fitEventSpots,
+    pointOnConeSpan: pointOnConeSpan,
+    coneSpanFromPoint: coneSpanFromPoint,
+    coneSpanFraction: coneSpanFraction,
     copyEventFields: copyEventFields,
     hurdleView: hurdleView,
     snapHurdleHeading: snapHurdleHeading,
@@ -1751,8 +1755,12 @@
   function eventSpacingYards() {
     return toYards(1, 'm');
   }
+  // Hurdles only go on legs whose real cone-to-cone distance is at least 5 m.
+  function eventMinLegYards() {
+    return toYards(5, 'm');
+  }
   function eventLegFitsHurdle(legYards) {
-    return finite(legYards) && legYards >= 2 * eventEndBufferYards() - 1e-9;
+    return finite(legYards) && legYards >= eventMinLegYards() - 1e-9;
   }
   function eventEndBounds(legYards) {
     if (!eventLegFitsHurdle(legYards)) return null;
@@ -1789,6 +1797,8 @@
     return spots;
   }
   // Drag one hurdle, staying 2 m from both ends and 1 m from its neighbors.
+  // A neighbor saved at the same spot counts on one side only (by list order),
+  // so older drills with overlapping or too-close hurdles can still be dragged apart.
   function dragEventSpot(list, index, t, legYards) {
     var spots = Array.isArray(list) ? list.map(function (item) { return Number(item); }) : [];
     if (index < 0 || index >= spots.length) return spots;
@@ -1800,16 +1810,117 @@
     var i;
     for (i = 0; i < spots.length; i++) {
       if (i === index || !finite(spots[i])) continue;
-      if (spots[i] <= current && (prev == null || spots[i] > prev)) prev = spots[i];
-      if (spots[i] >= current && (next == null || spots[i] < next)) next = spots[i];
+      var before = spots[i] < current - 1e-12 || (Math.abs(spots[i] - current) <= 1e-12 && i < index);
+      if (before) {
+        if (prev == null || spots[i] > prev) prev = spots[i];
+      } else if (next == null || spots[i] < next) next = spots[i];
     }
     var lo = bounds.lo;
     var hi = bounds.hi;
     if (prev != null) lo = Math.max(lo, ceilEventT(prev + bounds.gapT));
     if (next != null) hi = Math.min(hi, floorEventT(next - bounds.gapT));
-    if (lo > hi + 1e-12) return spots;
+    if (lo > hi + 1e-12) {
+      // Boxed in by hurdles that are already too close: still let this hurdle
+      // move when the move does not bring it closer to any neighbor.
+      var want = clampRoundedEventT(t, bounds.lo, bounds.hi);
+      var gapNow = Infinity;
+      var gapWant = Infinity;
+      for (i = 0; i < spots.length; i++) {
+        if (i === index || !finite(spots[i])) continue;
+        gapNow = Math.min(gapNow, Math.abs(spots[i] - current));
+        gapWant = Math.min(gapWant, Math.abs(spots[i] - want));
+      }
+      if (gapWant + 1e-9 >= gapNow) spots[index] = want;
+      return spots;
+    }
     spots[index] = clampRoundedEventT(t, lo, hi);
     return spots;
+  }
+
+  // Remove hurdles that no longer fit after a leg is shortened.
+  // Under 5 m: every hurdle on the leg goes. Otherwise keep hurdles, in running
+  // order, that sit between 2 m past the start cone and 2 m before the end cone
+  // and at least 1 m after the last kept hurdle.
+  function fitEventSpots(list, legYards) {
+    var spots = normalizeEventSpots(list);
+    if (!spots.length) return { spots: spots, removed: 0 };
+    var bounds = eventEndBounds(legYards);
+    if (!bounds) return { spots: [], removed: spots.length };
+    var order = spots.map(function (t, i) { return { t: t, i: i }; });
+    order.sort(function (a, b) { return a.t - b.t || a.i - b.i; });
+    var keep = [];
+    var last = null;
+    var removed = 0;
+    order.forEach(function (item) {
+      var ok = item.t >= bounds.lo - 1e-9 && item.t <= bounds.hi + 1e-9;
+      if (ok && last != null && item.t - last + 1e-9 < bounds.gapT) ok = false;
+      if (ok) {
+        keep[item.i] = true;
+        last = item.t;
+      } else removed++;
+    });
+    return {
+      spots: spots.filter(function (_, i) { return keep[i]; }),
+      removed: removed
+    };
+  }
+
+  // Where a point sits along the straight line from cone A to cone B, as a
+  // fraction of the cone-to-cone distance (0 at A, 1 at B). Uses the same
+  // coordinates for the cones and the point, so zoom and units do not matter.
+  function coneSpanFraction(coneA, coneB, p) {
+    if (!coneA || !coneB || !p) return null;
+    var dx = coneB.x - coneA.x;
+    var dy = coneB.y - coneA.y;
+    var len2 = dx * dx + dy * dy;
+    if (!(len2 > 0)) return null;
+    return ((p.x - coneA.x) * dx + (p.y - coneA.y) * dy) / len2;
+  }
+  // Point on the runner's leg path that is level with fraction t of the
+  // cone-to-cone span. Walks the path in running order and takes the first
+  // crossing, which is the stretch between the two cones, never the start or
+  // finish extension or the arc around a turn.
+  function pointOnConeSpan(leg, coneA, coneB, t) {
+    var list = leg || [];
+    if (list.length < 2) return null;
+    var want = Number(t);
+    if (!finite(want)) want = 0.5;
+    var best = null;
+    var i;
+    for (i = 1; i < list.length; i++) {
+      var p0 = list[i - 1];
+      var p1 = list[i];
+      if (!p0 || !p1) continue;
+      var f0 = coneSpanFraction(coneA, coneB, p0);
+      var f1 = coneSpanFraction(coneA, coneB, p1);
+      if (f0 == null || f1 == null) return pointOnLeg(list, want);
+      var d0 = Math.abs(f0 - want);
+      var d1 = Math.abs(f1 - want);
+      if (!best || d0 < best.d) best = { d: d0, x: p0.x, y: p0.y, heading: headingFromDelta(p1.x - p0.x, p1.y - p0.y) };
+      if (d1 < best.d) best = { d: d1, x: p1.x, y: p1.y, heading: headingFromDelta(p1.x - p0.x, p1.y - p0.y) };
+      if (want < Math.min(f0, f1) - 1e-9 || want > Math.max(f0, f1) + 1e-9) continue;
+      var denom = f1 - f0;
+      var u = Math.abs(denom) < 1e-12 ? 0 : (want - f0) / denom;
+      if (u < 0) u = 0;
+      if (u > 1) u = 1;
+      return {
+        x: p0.x + (p1.x - p0.x) * u,
+        y: p0.y + (p1.y - p0.y) * u,
+        heading: headingFromDelta(p1.x - p0.x, p1.y - p0.y),
+        t: want
+      };
+    }
+    if (!best) return null;
+    return { x: best.x, y: best.y, heading: best.heading, t: want };
+  }
+  // Fraction of the cone-to-cone span level with the point on the leg path
+  // closest to (x, y). dist is the distance from (x, y) to that path point.
+  function coneSpanFromPoint(leg, coneA, coneB, x, y) {
+    var hit = projectOnLeg(leg, x, y);
+    if (!hit) return null;
+    var f = coneSpanFraction(coneA, coneB, hit);
+    if (f == null) f = hit.t;
+    return { t: f, dist: hit.dist, x: hit.x, y: hit.y };
   }
 
   function normalizeEventSpots(list) {

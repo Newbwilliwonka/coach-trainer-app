@@ -26,11 +26,12 @@ function drillRow() {
     data: {
       start: 'right',
       word: 'lap',
-      cones: [{ n: 1, x: 40, y: 27.5 }, { n: 2, x: 45, y: 27.5 }, { n: 3, x: 35, y: 27.5 }],
+      // Legs are at least 5 m so hurdles are allowed (5 yd is only about 4.6 m).
+      cones: [{ n: 1, x: 30, y: 27.5 }, { n: 2, x: 42, y: 27.5 }, { n: 3, x: 18, y: 27.5 }],
       segments: [
-        { from: 1, to: 2, distance: 5, distanceUnit: 'yd', event: '', move: 'sprint', turn: 'auto' },
-        { from: 2, to: 3, distance: 10, distanceUnit: 'yd', event: '', move: 'sprint', turn: 'auto' },
-        { from: 3, to: 1, distance: 5, distanceUnit: 'yd', event: '', move: 'sprint', turn: 'auto' }
+        { from: 1, to: 2, distance: 12, distanceUnit: 'yd', event: '', move: 'sprint', turn: 'auto' },
+        { from: 2, to: 3, distance: 24, distanceUnit: 'yd', event: '', move: 'sprint', turn: 'auto' },
+        { from: 3, to: 1, distance: 12, distanceUnit: 'yd', event: '', move: 'sprint', turn: 'auto' }
       ]
     },
     created_at: '2026-12-27T00:00:00Z',

@@ -11,7 +11,9 @@ const cssSrc = fs.readFileSync(path.join(root, 'drills.css'), 'utf8');
 
 assert.ok(drillsSrc.indexOf('Event icon') !== -1);
 assert.ok(drillsSrc.indexOf("eventIcon = 'hurdle'") !== -1 || drillsSrc.indexOf("seg.eventIcon = 'hurdle'") !== -1);
-assert.ok(drillsSrc.indexOf('projectOnLeg') !== -1, 'placement uses the runner path');
+assert.ok(drillsSrc.indexOf('coneSpanFromPoint') !== -1, 'placement uses the cone-to-cone span on the runner path');
+assert.ok(drillsSrc.indexOf('pointOnConeSpan') !== -1, 'drawing uses the cone-to-cone span');
+assert.ok(drillsSrc.indexOf('clampEventT(raw') === -1, 'drawing does not re-clamp saved spots');
 assert.ok(drillsSrc.indexOf('hurdleView') !== -1);
 assert.ok(drillsSrc.indexOf('drawHurdles') !== -1);
 assert.ok(cssSrc.indexOf('.drill-event-icon.is-on') !== -1);
@@ -219,12 +221,14 @@ assert.strictEqual(G.clampEventT(1.5), 0.999);
   assert.ok(Math.abs(draggedPast[1] - draggedPast[0]) + 1e-9 >= gapT, 'drag from the other side stops 1 m away');
   assert.ok(draggedPast[1] > draggedPast[0], 'drag does not cross onto the neighboring hurdle');
 
-  var shortYd = G.toYards(3.9, 'm');
+  var shortYd = G.toYards(4.9, 'm');
   assert.strictEqual(G.eventLegFitsHurdle(shortYd), false);
-  assert.strictEqual(G.placeEventSpot([], 0.5, shortYd), null, 'leg shorter than 4 m fits no hurdles');
-  assert.strictEqual(G.eventLegFitsHurdle(G.toYards(4, 'm')), true);
-  var exact = G.placeEventSpot([], 0.5, G.toYards(4, 'm'));
-  assert.ok(exact && exact.length === 1, 'a 4 m leg can fit a hurdle');
+  assert.strictEqual(G.placeEventSpot([], 0.5, shortYd), null, 'leg shorter than 5 m fits no hurdles');
+  assert.strictEqual(G.eventLegFitsHurdle(G.toYards(4, 'm')), false, 'a 4 m leg is under the 5 m minimum');
+  assert.strictEqual(G.eventLegFitsHurdle(G.toYards(5, 'm')), true);
+  assert.strictEqual(G.eventLegFitsHurdle(5 / 0.9144), true, '5 m measured in yards');
+  var exact = G.placeEventSpot([], 0.5, G.toYards(5, 'm'));
+  assert.ok(exact && exact.length === 1, 'a 5 m leg can fit a hurdle');
   six(exact[0]);
 
   assert.deepStrictEqual(G.normalizeEventSpots([0, 0.4, 1]), [0.001, 0.4, 0.999], 'saved spots stay backward compatible');
@@ -233,3 +237,135 @@ assert.strictEqual(G.clampEventT(1.5), 0.999);
 console.log('speed skills hurdle event ok');
 
 
+
+// Cone-to-cone span: t is the fraction of the straight distance between the
+// leg's two cones, drawn level with that spot on the runner line.
+(function () {
+  function build(cones, segs, start, zoom) {
+    var order = [];
+    segs.forEach(function (sg, i) {
+      if (!i) order.push(cones.filter(function (c) { return c.n === sg.from; })[0]);
+      order.push(cones.filter(function (c) { return c.n === sg.to; })[0]);
+    });
+    var screen = order.map(function (c) { return { n: c.n, x: 50 + c.x * zoom, y: 50 + (55 - c.y) * zoom }; });
+    var square = zoom >= 4 ? zoom : zoom * 5;
+    if (start === 'metric') square = square / 0.9144;
+    var choices = [];
+    segs.forEach(function (sg, i) { choices[i + 1] = sg.turn || 'auto'; });
+    return { screen: screen, plan: G.runnerPlan(screen, start === 'left' ? 'left' : 'right', choices, square) };
+  }
+  var cases = {
+    straight: [[{ n: 1, x: 10, y: 27 }, { n: 2, x: 30, y: 27 }, { n: 3, x: 50, y: 27 }], [{ from: 1, to: 2 }, { from: 2, to: 3 }]],
+    turn90: [[{ n: 1, x: 10, y: 10 }, { n: 2, x: 30, y: 10 }, { n: 3, x: 30, y: 30 }], [{ from: 1, to: 2 }, { from: 2, to: 3 }]],
+    shuttle: [[{ n: 1, x: 40, y: 27 }, { n: 2, x: 52, y: 27 }, { n: 3, x: 28, y: 27 }], [{ from: 1, to: 2 }, { from: 2, to: 3 }, { from: 3, to: 1 }]],
+    aroundLeft: [[{ n: 1, x: 10, y: 20 }, { n: 2, x: 30, y: 20 }, { n: 3, x: 10, y: 20 }], [{ from: 1, to: 2, turn: 'left' }, { from: 2, to: 3 }]],
+    aroundRight: [[{ n: 1, x: 10, y: 20 }, { n: 2, x: 30, y: 20 }, { n: 3, x: 10, y: 20 }], [{ from: 1, to: 2, turn: 'right' }, { from: 2, to: 3 }]],
+    crossover: [[{ n: 1, x: 10, y: 20 }, { n: 2, x: 30, y: 20 }, { n: 3, x: 20, y: 35 }, { n: 4, x: 40, y: 20 }], [{ from: 1, to: 2 }, { from: 2, to: 3 }, { from: 3, to: 4 }]]
+  };
+  Object.keys(cases).forEach(function (name) {
+    var cones = cases[name][0];
+    var segs = cases[name][1];
+    var rel = {};
+    [3, 6, 12].forEach(function (zoom) {
+      ['right', 'metric'].forEach(function (mode) {
+        var b = build(cones, segs, mode, zoom);
+        b.plan.legs.forEach(function (leg, i) {
+          var A = b.screen[i];
+          var B = b.screen[i + 1];
+          var span = Math.hypot(B.x - A.x, B.y - A.y);
+          [0.1, 0.25, 0.5, 0.75, 0.9].forEach(function (t) {
+            var at = G.pointOnConeSpan(leg, A, B, t);
+            assert.ok(at, name + ' leg ' + i + ' maps t ' + t);
+            var f = G.coneSpanFraction(A, B, at);
+            assert.ok(Math.abs(f - t) < 1e-6, name + ' leg ' + i + ' t ' + t + ' drawn level at ' + f);
+            assert.ok(f > 0 && f < 1, name + ' stays between the cones');
+            var onPath = G.projectOnLeg(leg, at.x, at.y);
+            assert.ok(onPath.dist < 1e-6, name + ' hurdle sits on the runner line');
+            var back = G.coneSpanFromPoint(leg, A, B, at.x, at.y);
+            assert.ok(Math.abs(back.t - t) < 1e-6, name + ' tap on a hurdle reads back its t');
+            // Position relative to cone A, in grid units, must not change with zoom or units.
+            var key = name + ':' + i + ':' + t;
+            // Along the leg, in yards. The runner line sits a fixed 15 px beside
+            // the cones, so only the along-leg position is a field position.
+            var ux = (B.x - A.x) / span;
+            var uy = (B.y - A.y) / span;
+            var rx = ((at.x - A.x) * ux + (at.y - A.y) * uy) / zoom;
+            var ry = 0;
+            if (!rel[key]) rel[key] = { x: rx, y: ry };
+            else {
+              assert.ok(Math.abs(rel[key].x - rx) < 1e-6 && Math.abs(rel[key].y - ry) < 1e-6,
+                key + ' stays put across zoom and units');
+            }
+            assert.ok(span > 0);
+          });
+        });
+      });
+    });
+  });
+
+  // Tapping the start extension, the finish extension, or a turn arc reads as
+  // outside the cone span (or past the buffer), and placement clamps it inside.
+  var b = build(cases.aroundLeft[0], cases.aroundLeft[1], 'right', 6);
+  var leg0 = b.plan.legs[0];
+  var A = b.screen[0];
+  var B = b.screen[1];
+  var first = leg0[0];
+  var startTap = G.coneSpanFromPoint(leg0, A, B, first.x, first.y);
+  assert.ok(startTap.t < 0, 'start extension is before the start cone: ' + startTap.t);
+  var legYards = 20;
+  var placedStart = G.placeEventSpot([], startTap.t, legYards);
+  assert.ok(placedStart[0] >= G.toYards(2, 'm') / legYards - 1e-9, 'tap before the start cone lands 2 m past it');
+  var far = leg0[leg0.length - 4];
+  var arcTap = G.coneSpanFromPoint(leg0, A, B, far.x, far.y);
+  assert.ok(arcTap.t > 1, 'far side of the around turn is past the end cone: ' + arcTap.t);
+  var placedArc = G.placeEventSpot([], arcTap.t, legYards);
+  assert.ok(placedArc[0] <= 1 - G.toYards(2, 'm') / legYards + 1e-9, 'tap on the turn arc lands 2 m before the end cone');
+  var lastLeg = b.plan.legs[b.plan.legs.length - 1];
+  var lastA = b.screen[b.screen.length - 2];
+  var lastB = b.screen[b.screen.length - 1];
+  var tail = lastLeg[lastLeg.length - 1];
+  var finTap = G.coneSpanFromPoint(lastLeg, lastA, lastB, tail.x, tail.y);
+  assert.ok(finTap.t > 1, 'finish extension is past the finish cone: ' + finTap.t);
+})();
+
+// Older drills with overlapping or too-close hurdles can be dragged apart.
+(function () {
+  var leg = 20;
+  var gapT = G.toYards(1, 'm') / leg;
+  var moved = G.dragEventSpot([0.5, 0.5], 1, 0.8, leg);
+  assert.deepStrictEqual(moved, [0.5, 0.8], 'second of two overlapping hurdles drags away');
+  moved = G.dragEventSpot([0.5, 0.5], 0, 0.2, leg);
+  assert.deepStrictEqual(moved, [0.2, 0.5], 'first of two overlapping hurdles drags away');
+  moved = G.dragEventSpot([0.5, 0.5], 1, 0.2, leg);
+  assert.ok(Math.abs(moved[1] - moved[0]) + 1e-9 >= gapT, 'dragging toward the overlap still separates them');
+  moved = G.dragEventSpot([0.4, 0.41], 1, 0.7, leg);
+  assert.deepStrictEqual(moved, [0.4, 0.7], 'too-close hurdle drags apart');
+  moved = G.dragEventSpot([0.4, 0.41], 0, 0.2, leg);
+  assert.deepStrictEqual(moved, [0.2, 0.41], 'too-close first hurdle drags apart');
+  moved = G.dragEventSpot([0.5, 0.5, 0.5], 1, 0.8, leg);
+  assert.deepStrictEqual(moved, [0.5, 0.8, 0.5], 'middle of three overlaps can move out');
+  // Normal drags still stop 1 m before a neighbor.
+  var pair = G.dragEventSpot([0.3, 0.7], 0, 0.69, leg);
+  assert.ok(Math.abs(pair[1] - pair[0]) + 1e-9 >= gapT && pair[0] < pair[1]);
+})();
+
+// Shortening a leg removes hurdles that no longer fit.
+(function () {
+  var short = G.fitEventSpots([0.3, 0.6], G.toYards(4.9, 'm'));
+  assert.deepStrictEqual(short, { spots: [], removed: 2 }, 'leg under 5 m loses every hurdle');
+  var ends = G.fitEventSpots([0.05, 0.3, 0.32, 0.7, 0.97], 20);
+  assert.deepStrictEqual(ends, { spots: [0.3, 0.7], removed: 3 }, 'end buffers and 1 m gap drop the hurdles that no longer fit');
+  var ok = G.fitEventSpots([0.3, 0.7], 20);
+  assert.deepStrictEqual(ok, { spots: [0.3, 0.7], removed: 0 }, 'hurdles that still fit stay');
+  assert.deepStrictEqual(G.fitEventSpots([], 3), { spots: [], removed: 0 });
+  // A 20 yd leg shortened to 8 yd: 1 m gap is a larger fraction, so close hurdles go.
+  var eight = G.fitEventSpots([0.4, 0.5], 8);
+  assert.strictEqual(eight.removed, 1);
+})();
+
+// Source checks: red inline note, and only placed hurdles are removed.
+assert.ok(drillsSrc.indexOf('id="drill-hurdle-note"') !== -1, 'setup has the hurdle note');
+assert.ok(drillsSrc.indexOf('Removed 1 hurdle that no longer fits the spacing.') !== -1);
+assert.ok(drillsSrc.indexOf('hurdles that no longer fit the spacing.') !== -1);
+assert.ok(cssSrc.indexOf('#drill-hurdle-note{') !== -1 && /#drill-hurdle-note\{[^}]*#b91c1c/.test(cssSrc), 'note is red');
+assert.ok(drillsSrc.indexOf('legLength(plan.legs[lap])') === -1, 'leg length is not taken from the drawn path');

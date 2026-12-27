@@ -40,6 +40,7 @@
   var placeLap = -1;
   var eventSheetLap = -1;
   var hurdleDrag = null;
+  var hurdleNote = '';
   var CONE = '#ea580c';
   var PATH = '#2563eb';
   var INK = '#111827';
@@ -790,21 +791,68 @@
     ctx2.fill();
     ctx2.restore();
   }
-  function hurdleMarginPx() {
-    var shape = math() && math().coneShape ? math().coneShape() : null;
-    return shape && shape.half ? shape.half : 5.5;
+  // The leg's cones in the same coordinates the runner plan was built in.
+  function showHurdleNote() {
+    var el = document.getElementById('drill-hurdle-note');
+    if (!el) return;
+    el.textContent = hurdleNote;
+    el.hidden = !hurdleNote;
+  }
+  function clearHurdleNote() {
+    if (!hurdleNote) return;
+    hurdleNote = '';
+    showHurdleNote();
+  }
+  // After a leg is shortened, drop the placed hurdles that no longer fit the
+  // 5 m leg minimum, the 2 m cone buffers, or the 1 m gap, and say so in red.
+  // The row's Event icon and Event text stay, so hurdles can be placed again.
+  function pruneHurdlesThatNoLongerFit() {
+    if (!draft || !math() || !math().fitEventSpots) return 0;
+    var removed = 0;
+    (draft.segments || []).forEach(function (seg) {
+      if (!seg || seg.eventIcon !== 'hurdle' || !Array.isArray(seg.eventSpots) || !seg.eventSpots.length) return;
+      var yards = math().yardsBetween(coneByN(seg.from), coneByN(seg.to));
+      var result = math().fitEventSpots(seg.eventSpots, yards == null ? 0 : yards);
+      if (!result || !result.removed) return;
+      removed += result.removed;
+      if (result.spots.length) seg.eventSpots = result.spots;
+      else delete seg.eventSpots;
+    });
+    if (removed) {
+      hurdleNote = removed === 1
+        ? 'Removed 1 hurdle that no longer fits the spacing.'
+        : 'Removed ' + removed + ' hurdles that no longer fit the spacing.';
+      showHurdleNote();
+    }
+    return removed;
+  }
+  function legConeScreens() {
+    var pts = pathPoints();
+    if (!pts) return [];
+    return pts.map(function (p) {
+      if (cam) {
+        var s = yardToScreen(p.x, p.y);
+        return { n: p.n, x: s.x, y: s.y };
+      }
+      return { n: p.n, x: p.x, y: -p.y };
+    });
   }
   function placedHurdles(plan) {
     var out = [];
     if (!plan || !plan.legs || !draft) return out;
+    var cones = legConeScreens();
     (draft.segments || []).forEach(function (seg, i) {
       if (!seg || seg.eventIcon !== 'hurdle' || !Array.isArray(seg.eventSpots)) return;
       var leg = plan.legs[i];
       if (!leg || leg.length < 2) return;
-      var pathLen = math().legLength(leg);
+      // Draw each hurdle at its exact saved spot: t is the fraction of the
+      // straight cone-to-cone span, placed level with that spot on the runner line.
       seg.eventSpots.forEach(function (raw, spotIndex) {
-        var t = math().clampEventT(raw, pathLen, hurdleMarginPx());
-        var at = math().pointOnLeg(leg, t);
+        var t = math().normalizeEventSpots([raw])[0];
+        if (t == null) return;
+        var at = cones[i] && cones[i + 1]
+          ? math().pointOnConeSpan(leg, cones[i], cones[i + 1], t)
+          : math().pointOnLeg(leg, t);
         if (!at) return;
         out.push({
           lap: i,
@@ -892,11 +940,9 @@
     refreshEventIconBoxes();
     return true;
   }
-  // Runner-path length in yards. t is a fraction of that path, so the 2 m
-  // end buffer and 1 m hurdle gap stay correct in both Yard and Meter modes.
-  function legYardsForHurdles(lap, plan) {
-    var pathPx = plan && plan.legs && plan.legs[lap] ? math().legLength(plan.legs[lap]) : 0;
-    if (cam && cam.pxPerYard > 0 && pathPx > 0) return pathPx / cam.pxPerYard;
+  // Real cone-to-cone field distance in yards, from the two cones' field
+  // positions. Independent of zoom, grid square size, and Yard or Meter mode.
+  function legYardsForHurdles(lap) {
     var seg = draft && draft.segments[lap];
     if (!seg) return 0;
     var yards = math().yardsBetween(coneByN(seg.from), coneByN(seg.to));
@@ -906,11 +952,14 @@
     var seg = draft && draft.segments[lap];
     var plan = runPlan || buildPlan(true);
     if (!seg || seg.eventIcon !== 'hurdle' || !plan || !plan.legs || !plan.legs[lap]) return false;
-    var hit = math().projectOnLeg(plan.legs[lap], x, y);
+    var cones = legConeScreens();
+    var hit = cones[lap] && cones[lap + 1]
+      ? math().coneSpanFromPoint(plan.legs[lap], cones[lap], cones[lap + 1], x, y)
+      : math().projectOnLeg(plan.legs[lap], x, y);
     if (!hit || hit.dist > nearPathPx()) return false;
     var spots = math().normalizeEventSpots(seg.eventSpots);
     if (spots.length >= 20) return true;
-    var next = math().placeEventSpot(spots, hit.t, legYardsForHurdles(lap, plan));
+    var next = math().placeEventSpot(spots, hit.t, legYardsForHurdles(lap));
     // A spacing rejection is still a tap on the runner line, so placement stays on.
     if (!next) return true;
     seg.eventSpots = next;
@@ -920,9 +969,12 @@
     var seg = draft && draft.segments[lap];
     var plan = runPlan || buildPlan(true);
     if (!seg || !Array.isArray(seg.eventSpots) || !plan || !plan.legs || !plan.legs[lap]) return;
-    var hit = math().projectOnLeg(plan.legs[lap], x, y);
+    var cones = legConeScreens();
+    var hit = cones[lap] && cones[lap + 1]
+      ? math().coneSpanFromPoint(plan.legs[lap], cones[lap], cones[lap + 1], x, y)
+      : math().projectOnLeg(plan.legs[lap], x, y);
     if (!hit) return;
-    seg.eventSpots = math().dragEventSpot(seg.eventSpots, spotIndex, hit.t, legYardsForHurdles(lap, plan));
+    seg.eventSpots = math().dragEventSpot(seg.eventSpots, spotIndex, hit.t, legYardsForHurdles(lap));
   }
   function plusIcon() {
     return '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M12 5.5v13M5.5 12h13" fill="none" stroke="#9ca3af" stroke-width="1.6" stroke-linecap="round"/></svg>';
@@ -1407,6 +1459,7 @@
       return;
     }
     showSheetNote('');
+    pruneHurdlesThatNoLongerFit();
     // Keep every cone in view after the outgoing leg swings.
     if (draft.cones.length) fitCones();
     draw();
@@ -1610,6 +1663,7 @@
     h += '<button type="button" id="drill-tool-cone"' + (coneMode ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') + '>' + toolIcon('cone') + '<span>Cone</span></button>';
     h += '<button type="button" id="drill-start-side">' + toolIcon('flag') + '<span>Start side</span></button>';
     h += '</div>';
+    h += '<p class="errs" id="drill-hurdle-note" role="status"' + (hurdleNote ? '' : ' hidden') + '>' + esc(hurdleNote) + '</p>';
     var shown = buildPlan(!!cam);
     if (draft.segments.length) {
       h += '<div class="drill-laps">';
@@ -1907,6 +1961,9 @@
     schedulePlay(700);
   }
   function onPointerCancel(e) {
+    if (active && String(active.id) === String(e.pointerId) && active.kind === 'cone' && active.moved) {
+      pruneHurdlesThatNoLongerFit();
+    }
     delete pointers[e.pointerId];
     if (active && String(active.id) === String(e.pointerId)) active = null;
     dragging = 0;
@@ -1956,6 +2013,7 @@
       return;
     }
     if (act.moved) {
+      if (act.kind === 'cone') pruneHurdlesThatNoLongerFit();
       if (placeLap >= 0) {
         placeLap = -1;
         paint();
@@ -2013,6 +2071,7 @@
       return;
     }
     applyRoute(next, null, beforeAdd);
+    pruneHurdlesThatNoLongerFit();
     paint();
     schedulePlay(700);
   }
@@ -2022,6 +2081,7 @@
     var beforeDest = snapshotRoute();
     var next = math().setLapDestination(draft.segments, draft.cones, index, to);
     applyRoute(next, null, beforeDest);
+    pruneHurdlesThatNoLongerFit();
     paint();
     schedulePlay(700);
   }
@@ -2031,6 +2091,7 @@
     var beforeDel = snapshotRoute();
     var next = math().deleteLap(draft.cones, draft.segments, index);
     applyRoute(next.segments, next.cones, beforeDel);
+    pruneHurdlesThatNoLongerFit();
     paint();
     schedulePlay(700);
   }
@@ -2158,6 +2219,7 @@
         el.classList.remove('is-empty');
       });
       fitCones();
+      pruneHurdlesThatNoLongerFit();
       draw();
       paintAngles();
       return;
@@ -2200,6 +2262,7 @@
         else if (seg.lastTurnSide === 'right') seg.lastTurnSide = 'left';
       });
       sheetLap = -1;
+      pruneHurdlesThatNoLongerFit();
       paint();
       schedulePlay(700);
       return;
@@ -2421,6 +2484,10 @@
     document.body.classList.add('field-page');
     ctx.app.innerHTML = '<div id="drill-setup" class="ex-form" data-drill-mode="setup" data-drill-id="' + esc(editingId) + '"></div>';
     var rootEl = document.getElementById('drill-setup');
+    // The red hurdle-removed note clears on the next user action.
+    rootEl.addEventListener('pointerdown', clearHurdleNote);
+    rootEl.addEventListener('keydown', clearHurdleNote);
+    rootEl.addEventListener('input', clearHurdleNote);
     rootEl.addEventListener('click', onClick);
     rootEl.addEventListener('beforeinput', onBeforeInput);
     rootEl.addEventListener('input', onInput);
