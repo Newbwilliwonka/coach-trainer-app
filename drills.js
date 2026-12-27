@@ -41,6 +41,7 @@
   var eventSheetLap = -1;
   var hurdleDrag = null;
   var hurdleNote = '';
+  var hurdleNoteAfterSave = false;
   var CONE = '#ea580c';
   var PATH = '#2563eb';
   var INK = '#111827';
@@ -826,6 +827,41 @@
     }
     return removed;
   }
+  // Save rebuilds the cones from the typed distances, which can shorten a leg
+  // without Fit. Drop saved hurdles that no longer fit those saved leg lengths,
+  // keep the draft in step, and show the red note.
+  function pruneSavedHurdles(laid) {
+    if (!laid || !Array.isArray(laid.segments)) return;
+    var removed = 0;
+    laid.segments.forEach(function (seg, i) {
+      if (!seg || seg.eventIcon !== 'hurdle' || !Array.isArray(seg.eventSpots) || !seg.eventSpots.length) return;
+      var from = null;
+      var to = null;
+      (laid.cones || []).forEach(function (cone) {
+        if (cone && cone.n === seg.from) from = cone;
+        if (cone && cone.n === seg.to) to = cone;
+      });
+      var yards = math().yardsBetween(from, to);
+      var result = math().fitEventSpots(seg.eventSpots, yards == null ? 0 : yards);
+      if (!result || !result.removed) return;
+      removed += result.removed;
+      var draftSeg = draft && draft.segments ? draft.segments[i] : null;
+      if (result.spots.length) {
+        seg.eventSpots = result.spots;
+        if (draftSeg) draftSeg.eventSpots = result.spots.slice();
+      } else {
+        delete seg.eventSpots;
+        if (draftSeg) delete draftSeg.eventSpots;
+      }
+    });
+    if (removed) {
+      hurdleNote = removed === 1
+        ? 'Removed 1 hurdle that no longer fits the spacing.'
+        : 'Removed ' + removed + ' hurdles that no longer fit the spacing.';
+      hurdleNoteAfterSave = true;
+      showHurdleNote();
+    }
+  }
   function legConeScreens() {
     var pts = pathPoints();
     if (!pts) return [];
@@ -957,6 +993,8 @@
       ? math().coneSpanFromPoint(plan.legs[lap], cones[lap], cones[lap + 1], x, y)
       : math().projectOnLeg(plan.legs[lap], x, y);
     if (!hit || hit.dist > nearPathPx()) return false;
+    // A tap on a later stretch that loops back (around-turn arc) is off-limits.
+    if (hit.offStretch) return true;
     var spots = math().normalizeEventSpots(seg.eventSpots);
     if (spots.length >= 20) return true;
     var next = math().placeEventSpot(spots, hit.t, legYardsForHurdles(lap));
@@ -974,6 +1012,8 @@
       ? math().coneSpanFromPoint(plan.legs[lap], cones[lap], cones[lap + 1], x, y)
       : math().projectOnLeg(plan.legs[lap], x, y);
     if (!hit) return;
+    // Dragging over a later stretch that loops back does not move the hurdle.
+    if (hit.offStretch) return;
     seg.eventSpots = math().dragEventSpot(seg.eventSpots, spotIndex, hit.t, legYardsForHurdles(lap));
   }
   function plusIcon() {
@@ -1769,6 +1809,8 @@
     var p = localPoint(e);
     pointers[e.pointerId] = p;
     if (Object.keys(pointers).length >= 2) {
+      // A second finger ends a cone drag, so check hurdles that no longer fit.
+      if (!pinched && active && active.kind === 'cone' && active.moved) pruneHurdlesThatNoLongerFit();
       pinched = true;
       active = null;
       dragging = 0;
@@ -1911,6 +1953,8 @@
     if (e.cancelable) e.preventDefault();
     pointers[e.pointerId] = localPoint(e);
     if (Object.keys(pointers).length >= 2) {
+      // A second finger ends a cone drag, so check hurdles that no longer fit.
+      if (!pinched && active && active.kind === 'cone' && active.moved) pruneHurdlesThatNoLongerFit();
       pinched = true;
       active = null;
       dragging = 0;
@@ -2418,6 +2462,7 @@
     if (!laid) return fail('Move the cones apart.');
     if (laid.mismatch) return fail('That return does not match the cones.');
     if (laid.scaled) return fail('That drill does not fit on the field.');
+    pruneSavedHurdles(laid);
     var payload = {
       name: name,
       unit: draft.unit,
@@ -2485,7 +2530,11 @@
     ctx.app.innerHTML = '<div id="drill-setup" class="ex-form" data-drill-mode="setup" data-drill-id="' + esc(editingId) + '"></div>';
     var rootEl = document.getElementById('drill-setup');
     // The red hurdle-removed note clears on the next user action.
-    rootEl.addEventListener('pointerdown', clearHurdleNote);
+    rootEl.addEventListener('pointerdown', function () {
+      // A second finger starting a pinch is part of the same gesture.
+      if (Object.keys(pointers).length >= 2) return;
+      clearHurdleNote();
+    });
     rootEl.addEventListener('keydown', clearHurdleNote);
     rootEl.addEventListener('input', clearHurdleNote);
     rootEl.addEventListener('click', onClick);
@@ -2504,6 +2553,9 @@
     ctx = opts || {};
     var token = ++life;
     cleanup();
+    // Saving reopens setup, so keep the note about hurdles removed on save once.
+    if (hurdleNoteAfterSave) hurdleNoteAfterSave = false;
+    else hurdleNote = '';
     draft = null;
     if (!math()) {
       ctx.titleEl.textContent = 'Drill';

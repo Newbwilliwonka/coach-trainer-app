@@ -1821,16 +1821,20 @@
     if (next != null) hi = Math.min(hi, floorEventT(next - bounds.gapT));
     if (lo > hi + 1e-12) {
       // Boxed in by hurdles that are already too close: still let this hurdle
-      // move when the move does not bring it closer to any neighbor.
+      // move, but check every other hurdle. A neighbor that was at least 1 m
+      // away must stay at least 1 m away, and a neighbor that was already
+      // closer than 1 m must not get any closer.
       var want = clampRoundedEventT(t, bounds.lo, bounds.hi);
-      var gapNow = Infinity;
-      var gapWant = Infinity;
+      var ok = true;
       for (i = 0; i < spots.length; i++) {
         if (i === index || !finite(spots[i])) continue;
-        gapNow = Math.min(gapNow, Math.abs(spots[i] - current));
-        gapWant = Math.min(gapWant, Math.abs(spots[i] - want));
+        var was = Math.abs(spots[i] - current);
+        var now = Math.abs(spots[i] - want);
+        if (was + 1e-9 >= bounds.gapT) {
+          if (now + 1e-9 < bounds.gapT) ok = false;
+        } else if (now + 1e-9 < was) ok = false;
       }
-      if (gapWant + 1e-9 >= gapNow) spots[index] = want;
+      if (ok) spots[index] = want;
       return spots;
     }
     spots[index] = clampRoundedEventT(t, lo, hi);
@@ -1915,12 +1919,22 @@
   }
   // Fraction of the cone-to-cone span level with the point on the leg path
   // closest to (x, y). dist is the distance from (x, y) to that path point.
+  // drawnDist is the distance from (x, y) to where a hurdle with that fraction
+  // is drawn, which is the first crossing of the runner line. On a later
+  // stretch that loops back, such as the arc of an around turn, the two differ,
+  // so a tap there is not treated as a tap on the stretch between the cones.
   function coneSpanFromPoint(leg, coneA, coneB, x, y) {
     var hit = projectOnLeg(leg, x, y);
     if (!hit) return null;
     var f = coneSpanFraction(coneA, coneB, hit);
     if (f == null) f = hit.t;
-    return { t: f, dist: hit.dist, x: hit.x, y: hit.y };
+    var drawn = pointOnConeSpan(leg, coneA, coneB, f);
+    var drawnDist = drawn ? Math.hypot(x - drawn.x, y - drawn.y) : hit.dist;
+    // True when the closest path point is on a later stretch, not where the
+    // hurdle would be drawn. Pixel offsets of the runner line are fixed, so a
+    // small tolerance separates the same stretch from a stretch that loops back.
+    var offStretch = !!(drawn && Math.hypot(hit.x - drawn.x, hit.y - drawn.y) > 4);
+    return { t: f, dist: hit.dist, drawnDist: drawnDist, offStretch: offStretch, x: hit.x, y: hit.y };
   }
 
   function normalizeEventSpots(list) {

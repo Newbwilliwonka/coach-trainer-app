@@ -369,3 +369,73 @@ assert.ok(drillsSrc.indexOf('Removed 1 hurdle that no longer fits the spacing.')
 assert.ok(drillsSrc.indexOf('hurdles that no longer fit the spacing.') !== -1);
 assert.ok(cssSrc.indexOf('#drill-hurdle-note{') !== -1 && /#drill-hurdle-note\{[^}]*#b91c1c/.test(cssSrc), 'note is red');
 assert.ok(drillsSrc.indexOf('legLength(plan.legs[lap])') === -1, 'leg length is not taken from the drawn path');
+
+// Round 4: boxed hurdle drags check every other hurdle.
+(function () {
+  var leg = 20;
+  var gapT = G.toYards(1, 'm') / leg;
+  assert.deepStrictEqual(G.dragEventSpot([0.5, 0.5], 1, 0.8, leg), [0.5, 0.8], 'two hurdles at the same spot can be dragged apart');
+  assert.deepStrictEqual(G.dragEventSpot([0.5, 0.5], 0, 0.2, leg), [0.2, 0.5], 'two hurdles at the same spot can be dragged apart the other way');
+  assert.deepStrictEqual(G.dragEventSpot([0.5, 0.5, 0.5], 1, 0.8, leg), [0.5, 0.8, 0.5], 'middle of three at the same spot can move out');
+  assert.deepStrictEqual(G.dragEventSpot([0.5, 0.5, 0.5], 0, 0.2, leg), [0.2, 0.5, 0.5], 'first of three at the same spot can move out');
+  assert.deepStrictEqual(G.dragEventSpot([0.5, 0.5, 0.5], 2, 0.8, leg), [0.5, 0.5, 0.8], 'last of three at the same spot can move out');
+  // Cramped pair plus a third hurdle that is a legal 1 m+ away from the middle one.
+  var trio = [0.40, 0.41, 0.41 + gapT + 0.035];
+  [0.44, 0.45, 0.46, 0.47, 0.48].forEach(function (target) {
+    var out = G.dragEventSpot(trio, 1, target, leg);
+    var d = Math.abs(out[1] - trio[2]);
+    assert.ok(d + 1e-9 >= gapT, 'middle hurdle dragged to ' + target + ' must not crowd the legal third hurdle: ' + JSON.stringify(out));
+  });
+  var away = G.dragEventSpot(trio, 1, 0.2, leg);
+  assert.ok(away[1] < 0.41, 'middle hurdle can still move away from the cramped side');
+  // Normal drags still stop 1 m before a neighbor.
+  var pair = G.dragEventSpot([0.3, 0.7], 0, 0.69, leg);
+  assert.ok(Math.abs(pair[1] - pair[0]) + 1e-9 >= gapT && pair[0] < pair[1], 'normal drag keeps the 1 m gap');
+})();
+
+// Round 4: a tap on a later stretch that loops back is not placed on the straight.
+(function () {
+  var cones = [{ n: 1, x: 10, y: 20 }, { n: 2, x: 30, y: 20 }, { n: 3, x: 10, y: 20 }];
+  ['left', 'right'].forEach(function (turn) {
+    [3, 6, 12].forEach(function (zoom) {
+      var screen = cones.map(function (c) { return { n: c.n, x: 50 + c.x * zoom, y: 50 + (55 - c.y) * zoom }; });
+      var plan = G.runnerPlan(screen, 'right', [null, turn, null], zoom >= 4 ? zoom : zoom * 5);
+      var leg = plan.legs[0];
+      var A = screen[0];
+      var B = screen[1];
+      var looped = 0;
+      for (var k = 0; k <= 200; k++) {
+        var p = G.pointOnLeg(leg, k / 200);
+        var hit = G.coneSpanFromPoint(leg, A, B, p.x, p.y);
+        var drawn = G.pointOnConeSpan(leg, A, B, hit.t);
+        var sep = Math.hypot(hit.x - drawn.x, hit.y - drawn.y);
+        if (sep > 4) {
+          looped++;
+          assert.ok(hit.offStretch, turn + ' z' + zoom + ' later stretch tap must be off-limits');
+        } else if (hit.t > 0.02 && hit.t < 0.98) {
+          assert.ok(!hit.offStretch, turn + ' z' + zoom + ' tap between the cones stays allowed');
+        }
+      }
+      assert.ok(looped > 0, turn + ' z' + zoom + ' has a later stretch that loops back');
+      var far = leg[leg.length - 1];
+      assert.ok(G.coneSpanFromPoint(leg, A, B, far.x, far.y).offStretch, 'far side of the around turn is off-limits');
+      var mid = G.pointOnConeSpan(leg, A, B, 0.5);
+      assert.ok(!G.coneSpanFromPoint(leg, A, B, mid.x, mid.y + 10).offStretch, 'tap beside the straight stretch is allowed');
+    });
+  });
+  assert.ok(drillsSrc.indexOf('if (hit.offStretch) return true;') !== -1, 'placement ignores loop-back taps');
+  assert.ok(drillsSrc.indexOf('if (hit.offStretch) return;') !== -1, 'drag ignores loop-back stretches');
+})();
+
+// Round 4: pinch ending a cone drag prunes hurdles, and Save filters saved spots.
+(function () {
+  var pinchChecks = drillsSrc.split("if (!pinched && active && active.kind === 'cone' && active.moved) pruneHurdlesThatNoLongerFit();").length - 1;
+  assert.strictEqual(pinchChecks, 2, 'both pinch-start paths prune after a cone drag');
+  assert.ok(drillsSrc.indexOf('pruneSavedHurdles(laid);') !== -1, 'save filters hurdles against the saved leg lengths');
+  assert.ok(drillsSrc.indexOf('function pruneSavedHurdles(laid)') !== -1);
+  var body = drillsSrc.slice(drillsSrc.indexOf('function pruneSavedHurdles(laid)'));
+  body = body.slice(0, body.indexOf('\n  function legConeScreens'));
+  assert.ok(body.indexOf('math().fitEventSpots(') !== -1, 'save uses the same fit rule');
+  assert.ok(body.indexOf('laid.cones') !== -1, 'save measures the saved cone positions');
+  assert.ok(body.indexOf('delete seg.eventSpots') !== -1 && body.indexOf('delete draftSeg.eventSpots') !== -1, 'save keeps the draft in sync');
+})();
