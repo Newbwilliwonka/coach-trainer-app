@@ -1747,7 +1747,19 @@
       coneN = hit.n;
     }
     var hurdle = hitHurdle(p.x, p.y);
-    if (hurdle) {
+    // In Cone mode, if the finger is on a cone or the start/finish flag and
+    // also on a nearby hurdle, the closer one wins. A tie goes to the cone
+    // or flag, so a hurdle cannot steal that drag. A finger on the hurdle
+    // itself still moves the hurdle, even inside a flag's larger tap area.
+    // With Cone mode off, cones and flags are not dragged, so the hurdle wins.
+    var coneOrFlag = kind === 'cone' || kind === 'start' || kind === 'finish';
+    var hurdleWins = !!hurdle;
+    if (hurdle && coneMode && coneOrFlag) {
+      var hurdleD = Math.hypot(hurdle.x - p.x, hurdle.y - p.y);
+      var otherD = kind === 'cone' ? coneD : flagD;
+      hurdleWins = hurdleD < otherD;
+    }
+    if (hurdleWins) {
       active = {
         id: e.pointerId, x: p.x, y: p.y, kind: 'hurdle', moved: false, coneN: 0,
         lap: hurdle.lap, spot: hurdle.spot
@@ -2040,7 +2052,12 @@
         paint();
         return;
       }
-      if (turnedOff) paint();
+      // Do not rebuild the page here: replacing the inputs drops the cursor
+      // from the Distance or Event box the coach just tapped.
+      if (turnedOff) {
+        refreshEventIconBoxes();
+        draw();
+      }
       return;
     }
     if (t.dataset.eventIcon != null) {

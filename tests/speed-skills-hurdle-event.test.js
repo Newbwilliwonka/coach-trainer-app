@@ -149,4 +149,24 @@ assert.ok(!('eventSpots' in packed), 'empty spots are omitted');
 G.copyEventFields({ event: '' }, packed);
 assert.ok(!('eventIcon' in packed) && !('eventSpots' in packed), 'Clear omits both keys');
 
+// Saved hurdle spots must stay within the database's 6 decimal places.
+assert.strictEqual(G.clampEventT(0.1234567890123), 0.123457);
+assert.deepStrictEqual(G.normalizeEventSpots([0.1234567890123]), [0.123457]);
+assert.strictEqual(G.clampEventT(0.0000001), 0.001);
+assert.strictEqual(G.clampEventT(1.5), 0.999);
+(function () {
+  var re = /^(0|[1-9][0-9]{0,6})(\.[0-9]{1,6})?$/;
+  var samples = [0.001, 0.999, 0.1234567890123, 1 / 3, 2 / 7, 0.0004, 0.9996];
+  var i;
+  for (i = 0; i <= 2000; i++) samples.push(0.001 + (0.998 * i) / 2000);
+  samples.forEach(function (raw) {
+    [G.clampEventT(raw), G.normalizeEventSpots([raw])[0]].forEach(function (t) {
+      var text = JSON.stringify(t);
+      assert.ok(re.test(text), 'spot ' + raw + ' serialized as ' + text);
+      assert.ok(t >= 0.001 && t <= 0.999, 'spot stays inside the lap: ' + t);
+    });
+  });
+})();
+
 console.log('speed skills hurdle event ok');
+

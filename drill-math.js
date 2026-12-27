@@ -1740,6 +1740,8 @@
       if (!finite(t)) continue;
       if (t < 0.001) t = 0.001;
       if (t > 0.999) t = 0.999;
+      // private.drill_num() accepts at most 6 decimal places.
+      t = Math.round(t * 1e6) / 1e6;
       out.push(t);
     }
     return out;
@@ -1848,7 +1850,8 @@
     if (hi > 0.999) hi = 0.999;
     if (n < lo) n = lo;
     if (n > hi) n = hi;
-    return n;
+    // private.drill_num() accepts at most 6 decimal places.
+    return Math.round(n * 1e6) / 1e6;
   }
   function pointOnLeg(pts, t) {
     var list = pts || [];
