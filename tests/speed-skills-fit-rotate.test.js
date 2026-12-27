@@ -146,7 +146,7 @@ function layout(page) {
       var cs = getComputedStyle(el);
       return { x: b.x, y: b.y, w: b.width, h: b.height, bottom: b.bottom, bg: cs.backgroundColor, radius: cs.borderRadius, border: cs.borderTopColor };
     }
-    var units = document.querySelectorAll('#drill-setup > .seg');
+    var units = document.querySelectorAll('#drill-setup .drill-top-seg');
     return {
       units: (function () { var b = units[0].getBoundingClientRect(); return { bottom: b.bottom }; })(),
       row: r('.drill-fit-row'),

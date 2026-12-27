@@ -1,0 +1,334 @@
+// Speed Skills setup: + lap / + leg, destination picker, Delete, and v5 layout.
+// node tests/speed-skills-add-lap-ui.test.js [url]
+const assert = require('assert');
+const fs = require('fs');
+const G = require('../drill-math.js');
+const pp = require('puppeteer-core');
+
+const URL = process.argv[2] || 'http://127.0.0.1:8787/';
+const DRILL_ID = 'd2d2d2d2-2222-4222-8222-222222222222';
+
+function profile() {
+  return {
+    id: 'allow-test',
+    email: 'kinisiathletics@gmail.com',
+    membership: 'master_trainer',
+    intended_plan: 'master_trainer',
+    display_name: 'Coach Lee',
+    access_approved: true
+  };
+}
+
+function drillRow(extra) {
+  return Object.assign({
+    id: DRILL_ID,
+    name: '5-10-5 Pro Agility',
+    unit: 'metric',
+    sort_order: 1,
+    data: {
+      start: 'right',
+      cones: [{ n: 1, x: 40, y: 27.5 }, { n: 2, x: 45, y: 27.5 }, { n: 3, x: 35, y: 27.5 }],
+      segments: [
+        { from: 1, to: 2, distance: 4.572, distanceUnit: 'm', event: '', move: 'sprint', turn: 'auto' },
+        { from: 2, to: 3, distance: 9.144, distanceUnit: 'm', event: 'Coach note', move: 'sprint', turn: 'auto' }
+      ]
+    },
+    created_at: '2026-12-26T00:00:00Z',
+    updated_at: '2026-12-26T00:00:00Z'
+  }, extra || {});
+}
+
+async function openSetup(browser, hash, row) {
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', function (err) { errors.push(String(err)); });
+  page.__errors = errors;
+  await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
+  await require('./allow.js').stubAuth(page, { profile: profile(), session: { user: { id: 'allow-test', email: 'kinisiathletics@gmail.com' } } });
+  if (row) {
+    await page.evaluateOnNewDocument(function (saved) {
+      var desc = Object.getOwnPropertyDescriptor(window, 'WBAuth');
+      if (!desc || !desc.set) return;
+      var prev = desc.set;
+      Object.defineProperty(window, 'WBAuth', {
+        configurable: true,
+        enumerable: true,
+        get: desc.get,
+        set: function (value) {
+          prev.call(window, value);
+          if (!value) return;
+          value.drills = function () { return Promise.resolve([JSON.parse(JSON.stringify(saved))]); };
+          value.saveDrill = function (payload) {
+            window.__drillSaves = window.__drillSaves || [];
+            window.__drillSaves.push(JSON.parse(JSON.stringify(payload)));
+            return Promise.resolve(Object.assign({ id: saved.id }, payload));
+          };
+        }
+      });
+    }, row);
+  }
+  const M = require('../model.js');
+  await page.evaluateOnNewDocument(function (key, raw) { localStorage.setItem(key, raw); }, M.STORAGE_KEY, JSON.stringify(M.emptyData()));
+  await page.goto(URL + (hash || '#/drills/new'));
+  await page.waitForSelector('#drill-canvas');
+  await page.waitForFunction(function () { return window.WBDrills && WBDrills.snapshot && WBDrills.snapshot().zoom > 0; });
+  return page;
+}
+
+function snap(page) {
+  return page.evaluate(function () { return WBDrills.snapshot(); });
+}
+
+async function tapYard(page, x, y) {
+  await page.$eval('#drill-canvas', function (el) { el.scrollIntoView({ block: 'center' }); });
+  const p = await page.evaluate(function (x, y) { return WBDrills.yardToClient(x, y); }, x, y);
+  await page.touchscreen.tap(p.x, p.y);
+}
+
+async function tapSel(page, sel) {
+  await page.$eval(sel, function (el) { el.scrollIntoView({ block: 'center' }); });
+  await page.tap(sel);
+}
+
+(async function () {
+  const chrome = process.env.CHROME || (fs.existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : '/usr/local/bin/google-chrome');
+  const browser = await pp.launch({ executablePath: chrome, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+
+  let page = await openSetup(browser, '#/drills/' + DRILL_ID + '/setup', drillRow());
+  const top = await page.evaluate(function () {
+    var row = document.querySelector('.drill-top-row');
+    var segs = Array.prototype.map.call(document.querySelectorAll('.drill-top-seg'), function (el) {
+      var r = el.getBoundingClientRect();
+      return { w: r.width, h: r.height, text: el.innerText.replace(/\s+/g, ' ').trim() };
+    });
+    var labels = Array.prototype.map.call(document.querySelectorAll('.drill-top-col label'), function (el) {
+      return el.textContent.trim();
+    });
+    return {
+      labels: labels,
+      segs: segs,
+      gap: segs.length === 2 ? segs[1].w && (document.querySelectorAll('.drill-top-seg')[1].getBoundingClientRect().left - document.querySelectorAll('.drill-top-seg')[0].getBoundingClientRect().right) : 0,
+      yard: !!document.querySelector('button[data-unit="imperial"]'),
+      meterOn: document.querySelector('button[data-unit="metric"]').classList.contains('on'),
+      lapOn: document.querySelector('button[data-word="lap"]').classList.contains('on'),
+      word: WBDrills.snapshot().word,
+      imperialLong: document.body.innerText.indexOf('Imperial (yards, feet)'),
+      metricLong: document.body.innerText.indexOf('Metric (meters)')
+    };
+  });
+  assert.deepStrictEqual(top.labels, ['Units', 'Lap / Leg']);
+  assert.strictEqual(top.segs.length, 2);
+  assert.ok(Math.abs(top.segs[0].w - 165) <= 2, 'Yard|Meter width ' + top.segs[0].w);
+  assert.ok(Math.abs(top.segs[1].w - 165) <= 2, 'Lap|Leg width ' + top.segs[1].w);
+  assert.ok(Math.abs(top.segs[0].h - 44) <= 1);
+  assert.ok(Math.abs(top.gap - 12) <= 2, 'top gap ' + top.gap);
+  assert.strictEqual(top.segs[0].text, 'Yard Meter');
+  assert.strictEqual(top.segs[1].text, 'Lap Leg');
+  assert.strictEqual(top.meterOn, true);
+  assert.strictEqual(top.lapOn, true, 'missing word defaults to Lap');
+  assert.strictEqual(top.word, 'lap');
+  assert.strictEqual(top.imperialLong, -1);
+  assert.strictEqual(top.metricLong, -1);
+
+  const rowUi = await page.evaluate(function () {
+    var group = document.querySelector('.drill-lap-group');
+    var dest = group.querySelector('.drill-dest');
+    var move = group.querySelector('.drill-move');
+    var dist = group.querySelector('.drill-dist');
+    var meters = group.querySelector('.drill-meters');
+    var turn = group.querySelector('.drill-turn');
+    var icon = group.querySelector('.drill-event-icon');
+    var event = group.querySelector('.drill-event');
+    var del = group.querySelector('.drill-del');
+    var moveCs = getComputedStyle(move);
+    var delCs = getComputedStyle(del);
+    var distCs = getComputedStyle(dist);
+    function box(el) {
+      var r = el.getBoundingClientRect();
+      return { w: r.width, h: r.height, x: r.left, right: r.right };
+    }
+    return {
+      dest: box(dest),
+      destText: dest.innerText.replace(/\s+/g, ''),
+      move: box(move),
+      moveBg: moveCs.backgroundColor,
+      moveBorder: moveCs.borderTopWidth,
+      moveShadow: moveCs.boxShadow,
+      dist: box(dist),
+      distBorderRight: distCs.borderRightWidth,
+      distRadius: distCs.borderRadius,
+      meters: meters ? meters.textContent.trim() : '',
+      metersBlue: !!group.querySelector('.drill-lap-dist .seg'),
+      turn: box(turn),
+      icon: box(icon),
+      iconText: icon.textContent.trim(),
+      eventValue: event.value,
+      eventPlaceholder: event.getAttribute('placeholder'),
+      savedEvent: document.getElementById('drill-event-1').value,
+      del: box(del),
+      delBg: delCs.backgroundColor,
+      delColor: delCs.color,
+      add: document.getElementById('drill-add-lap') ? document.getElementById('drill-add-lap').textContent.trim() : '',
+      head: document.querySelector('.drill-lap-head').innerText.replace(/\s+/g, ' ').trim()
+    };
+  });
+  assert.ok(Math.abs(rowUi.dest.w - 42) <= 1, 'dest picker width ' + rowUi.dest.w);
+  assert.ok(Math.abs(rowUi.dest.h - 44) <= 1);
+  assert.ok(rowUi.destText.indexOf('2') !== -1);
+  assert.ok(Math.abs(rowUi.move.w - 28) <= 1, 'move width ' + rowUi.move.w);
+  assert.ok(rowUi.moveBg === 'rgba(0, 0, 0, 0)' || rowUi.moveBg === 'transparent');
+  assert.strictEqual(rowUi.moveBorder, '0px');
+  assert.ok(Math.abs(rowUi.dist.w - 54) <= 1, 'distance width ' + rowUi.dist.w);
+  assert.strictEqual(rowUi.distBorderRight, '1px');
+  assert.strictEqual(rowUi.meters, 'Meters');
+  assert.strictEqual(rowUi.metersBlue, false);
+  assert.ok(Math.abs(rowUi.turn.w - 82) <= 1, 'turn width ' + rowUi.turn.w);
+  assert.ok(Math.abs(rowUi.icon.w - 56) <= 1);
+  assert.strictEqual(rowUi.iconText, '');
+  assert.strictEqual(rowUi.eventValue, '');
+  assert.strictEqual(rowUi.eventPlaceholder, 'Event (optional)');
+  assert.strictEqual(rowUi.savedEvent, 'Coach note', 'saved user event stays');
+  assert.strictEqual(rowUi.delBg, 'rgb(229, 231, 235)');
+  assert.strictEqual(rowUi.delColor, 'rgb(17, 24, 39)');
+  assert.strictEqual(rowUi.add, '+ lap');
+  assert.ok(rowUi.head.indexOf('LAP') !== -1);
+
+  await tapSel(page, 'button[data-word="leg"]');
+  await page.waitForFunction(function () { return WBDrills.snapshot().word === 'leg'; });
+  const legUi = await page.evaluate(function () {
+    return {
+      head: document.querySelector('.drill-lap-head span').textContent.trim(),
+      add: document.getElementById('drill-add-lap').textContent.trim(),
+      segs: WBDrills.snapshot().segments.map(function (seg) { return [seg.from, seg.to]; })
+    };
+  });
+  assert.strictEqual(legUi.head, 'LEG');
+  assert.strictEqual(legUi.add, '+ leg');
+  assert.deepStrictEqual(legUi.segs, [[1, 2], [2, 3]], 'Lap | Leg only changes wording');
+
+  const conesBefore = JSON.stringify((await snap(page)).cones);
+  await tapSel(page, '#drill-add-lap');
+  await page.waitForFunction(function () { return WBDrills.snapshot().segments.length === 3; });
+  let afterAdd = await snap(page);
+  assert.deepStrictEqual(afterAdd.segments.map(function (seg) { return [seg.from, seg.to]; }), [[1, 2], [2, 3], [3, 1]]);
+  assert.strictEqual(JSON.stringify(afterAdd.cones), conesBefore, '+ leg does not move cones');
+  assert.ok(Math.abs(Number(afterAdd.segments[2].distanceText) - 4.572) < 0.01, 'return distance auto-fills');
+  assert.strictEqual(afterAdd.segments[2].event, '');
+  assert.strictEqual(afterAdd.segments[2].move, 'sprint');
+  const lastTurn = await page.evaluate(function () {
+    return {
+      finish: !!document.querySelector('.drill-finish'),
+      prevTurn: document.getElementById('drill-angle-1') ? document.getElementById('drill-angle-1').textContent.replace(/\s+/g, ' ').trim() : '',
+      addCount: document.querySelectorAll('#drill-add-lap').length
+    };
+  });
+  assert.strictEqual(lastTurn.finish, true);
+  assert.ok(lastTurn.prevTurn.indexOf('180') !== -1, lastTurn.prevTurn);
+  assert.strictEqual(lastTurn.addCount, 1);
+
+  await tapSel(page, '[data-dest-open="1"]');
+  await tapSel(page, '[data-dest-pick="1"][data-to="1"]');
+  await page.waitForFunction(function () {
+    var segs = WBDrills.snapshot().segments;
+    return segs[1].to === 1 && segs[2].from === 1 && segs[2].to === 3;
+  });
+  let cascaded = await snap(page);
+  assert.deepStrictEqual(cascaded.segments.map(function (seg) { return [seg.from, seg.to]; }), [[1, 2], [2, 1], [1, 3]]);
+  assert.strictEqual(JSON.stringify(cascaded.cones), conesBefore, 'destination edits do not move cones');
+  assert.ok(cascaded.segments.every(function (seg) { return seg.from !== seg.to; }));
+  const zeroTurn = await page.evaluate(function () {
+    var btn = document.getElementById('drill-angle-1');
+    var path = btn ? btn.querySelector('path') : null;
+    return {
+      text: btn ? btn.textContent.replace(/\s+/g, ' ').trim() : '',
+      d: path ? path.getAttribute('d') : ''
+    };
+  });
+  assert.ok(zeroTurn.text.indexOf('0°') !== -1, zeroTurn.text);
+  assert.ok(zeroTurn.d.indexOf('M12 19V5') !== -1, '0° uses a straight upward arrow: ' + zeroTurn.d);
+
+  await page.evaluate(function () {
+    document.querySelector('[data-move="1"]').click();
+  });
+  await page.waitForSelector('#drill-sheet');
+  await page.click('[data-set-move="shuffle"]');
+  await page.waitForFunction(function () { return WBDrills.snapshot().segments[1].move === 'shuffle'; });
+  const shuffle = await page.$eval('[data-move="1"] path', function (el) { return el.getAttribute('d'); });
+  assert.strictEqual(shuffle, 'M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4');
+  await page.click('#drill-turn-done');
+
+  await tapSel(page, '[data-del-lap="2"]');
+  await page.waitForFunction(function () { return WBDrills.snapshot().segments.length === 2; });
+  let afterDel = await snap(page);
+  assert.deepStrictEqual(afterDel.segments.map(function (seg) { return [seg.from, seg.to]; }), [[1, 2], [2, 1]]);
+  assert.strictEqual(afterDel.cones.length, 2, 'unused cone removed');
+  assert.ok(await page.$('.drill-finish'));
+
+  await tapSel(page, 'button[data-unit="imperial"]');
+  await page.waitForFunction(function () { return WBDrills.snapshot().unit === 'imperial'; });
+  const imperial = await page.evaluate(function () {
+    var toggle = document.querySelector('.drill-lap-dist .seg');
+    var yards = toggle.querySelector('button[data-v="yd"]');
+    var feet = toggle.querySelector('button[data-v="ft"]');
+    return {
+      w: toggle.getBoundingClientRect().width,
+      yards: yards.textContent.trim(),
+      feet: feet.textContent.trim(),
+      yardsFit: yards.scrollWidth === yards.clientWidth,
+      feetFit: feet.scrollWidth === feet.clientWidth,
+      meters: !!document.querySelector('.drill-meters')
+    };
+  });
+  assert.ok(Math.abs(imperial.w - 82) <= 2, 'Yards|Feet width ' + imperial.w);
+  assert.strictEqual(imperial.yards, 'Yards');
+  assert.strictEqual(imperial.feet, 'Feet');
+  assert.strictEqual(imperial.yardsFit, true);
+  assert.strictEqual(imperial.feetFit, true);
+  assert.strictEqual(imperial.meters, false);
+
+  await page.evaluate(function () { document.getElementById('drill-save').click(); });
+  await page.waitForFunction(function () { return window.__drillSaves && window.__drillSaves.length === 1; });
+  const saved = await page.evaluate(function () { return window.__drillSaves[0]; });
+  assert.strictEqual(saved.data.word, 'leg');
+  assert.strictEqual(page.__errors.length, 0, page.__errors.join('\n'));
+  await page.close();
+
+  // New drill: tapping an existing cone does not add a lap; + lap does.
+  page = await openSetup(browser, '#/drills/new');
+  const box = G.bounds();
+  const cx = (box.minX + box.maxX) / 2;
+  const cy = (box.minY + box.maxY) / 2;
+  await page.tap('#drill-tool-cone');
+  await tapYard(page, cx - 10, cy);
+  await page.waitForFunction(function () { return WBDrills.snapshot().cones.length === 1; });
+  await tapYard(page, cx + 10, cy);
+  await page.waitForFunction(function () { return WBDrills.snapshot().cones.length === 2; });
+  assert.strictEqual(await page.$('#drill-add-lap') !== null, true);
+  const cone1 = await page.evaluate(function () {
+    var c = WBDrills.snapshot().cones.filter(function (item) { return item.n === 1; })[0];
+    return WBDrills.yardToClient(c.x, c.y);
+  });
+  await page.touchscreen.tap(cone1.x, cone1.y);
+  await new Promise(function (r) { setTimeout(r, 150); });
+  assert.strictEqual((await snap(page)).segments.length, 1, 'tap existing cone does not add a lap');
+  await tapSel(page, '#drill-add-lap');
+  await page.waitForFunction(function () { return WBDrills.snapshot().segments.length === 2; });
+  const added = await snap(page);
+  assert.strictEqual(added.segments[1].from, 2);
+  assert.strictEqual(added.segments[1].to, 1);
+  assert.ok(added.segments[1].distanceText);
+
+  await tapSel(page, '[data-del-lap="0"]');
+  await page.waitForFunction(function () { return WBDrills.snapshot().segments.length === 1; });
+  await tapSel(page, '[data-del-lap="0"]');
+  await page.waitForFunction(function () { return WBDrills.snapshot().segments.length === 0 && WBDrills.snapshot().cones.length === 0; });
+  assert.strictEqual(await page.$('#drill-add-lap'), null);
+  assert.strictEqual(page.__errors.length, 0, page.__errors.join('\n'));
+  await page.close();
+
+  await browser.close();
+  console.log('speed skills add lap ui ok');
+})().catch(function (err) {
+  console.error(err);
+  process.exit(1);
+});

@@ -1674,8 +1674,132 @@
     labelDirs: labelDirs,
     runnerPlan: runnerPlan,
     turnBetween: turnBetween,
-    snapConeSpot: snapConeSpot
+    snapConeSpot: snapConeSpot,
+    paceWord: paceWord,
+    coneNumbers: coneNumbers,
+    nextConeChoice: nextConeChoice,
+    defaultLapTo: defaultLapTo,
+    setLapDestination: setLapDestination,
+    appendLap: appendLap,
+    deleteLap: deleteLap,
+    pruneUnusedCones: pruneUnusedCones
   };
+
+  function paceWord(value) {
+    return value === 'leg' ? 'leg' : 'lap';
+  }
+  function coneNumbers(cones) {
+    var out = [];
+    (cones || []).forEach(function (cone) {
+      if (!cone || !finite(cone.n) || out.indexOf(cone.n) !== -1) return;
+      out.push(cone.n);
+    });
+    out.sort(function (a, b) { return a - b; });
+    return out;
+  }
+  function nextConeChoice(cones, start, preferred) {
+    var nums = coneNumbers(cones);
+    var i;
+    if (preferred && preferred !== start) {
+      for (i = 0; i < nums.length; i++) if (nums[i] === preferred) return preferred;
+    }
+    for (i = 0; i < nums.length; i++) if (nums[i] !== start) return nums[i];
+    return 0;
+  }
+  function defaultLapTo(segments, cones) {
+    var list = segments || [];
+    if (!list.length) return 0;
+    var start = list[list.length - 1].to;
+    if (start !== 1 && coneNumbers(cones).indexOf(1) !== -1) return 1;
+    var prev = list[list.length - 1].from;
+    if (prev && prev !== start) return prev;
+    return nextConeChoice(cones, start, 0);
+  }
+  function cloneSeg(seg) {
+    var copy = {};
+    Object.keys(seg || {}).forEach(function (key) { copy[key] = seg[key]; });
+    return copy;
+  }
+  function repairRoute(segments, cones, startIndex, preferred) {
+    var list = (segments || []).map(cloneSeg);
+    var i = Math.max(0, startIndex || 0);
+    for (; i < list.length; i++) {
+      if (i > 0) list[i].from = list[i - 1].to;
+      if (list[i].from === list[i].to) {
+        var left = list[i].to;
+        var pick = nextConeChoice(cones, list[i].from, preferred);
+        if (!pick) {
+          list.splice(i, 1);
+          i -= 1;
+          continue;
+        }
+        list[i].to = pick;
+        preferred = left;
+      }
+    }
+    return list.filter(function (seg) { return seg && seg.from && seg.to && seg.from !== seg.to; });
+  }
+  function setLapDestination(segments, cones, index, to) {
+    var list = (segments || []).map(cloneSeg);
+    var seg = list[index];
+    var dest = Number(to);
+    if (!seg || !dest || dest === seg.from) return list;
+    if (coneNumbers(cones).indexOf(dest) === -1) return list;
+    var left = seg.to;
+    seg.to = dest;
+    return repairRoute(list, cones, index + 1, left);
+  }
+  function appendLap(segments, cones, extra) {
+    var list = (segments || []).map(cloneSeg);
+    if (!list.length) return list;
+    var from = list[list.length - 1].to;
+    var to = defaultLapTo(list, cones);
+    if (!from || !to || from === to) return list;
+    var row = extra ? cloneSeg(extra) : {};
+    row.from = from;
+    row.to = to;
+    list.push(row);
+    return list;
+  }
+  function pruneUnusedCones(cones, segments) {
+    var list = segments || [];
+    if (!list.length) return { cones: [], segments: [] };
+    var used = {};
+    var order = [];
+    function see(n) {
+      if (!n || used[n]) return;
+      used[n] = true;
+      order.push(n);
+    }
+    see(list[0].from);
+    list.forEach(function (seg) { see(seg.to); });
+    var map = {};
+    var nextCones = [];
+    order.forEach(function (n, i) {
+      var cone = coneByNumber(cones, n);
+      if (!cone) return;
+      map[n] = nextCones.length + 1;
+      nextCones.push({ n: nextCones.length + 1, x: cone.x, y: cone.y });
+    });
+    var nextSegs = [];
+    list.forEach(function (seg) {
+      if (!map[seg.from] || !map[seg.to] || map[seg.from] === map[seg.to]) return;
+      var copy = cloneSeg(seg);
+      copy.from = map[seg.from];
+      copy.to = map[seg.to];
+      nextSegs.push(copy);
+    });
+    if (!nextSegs.length) return { cones: [], segments: [] };
+    return { cones: nextCones, segments: nextSegs };
+  }
+  function deleteLap(cones, segments, index) {
+    var list = (segments || []).map(cloneSeg);
+    if (index < 0 || index >= list.length) return { cones: (cones || []).slice(), segments: list };
+    list.splice(index, 1);
+    if (!list.length) return { cones: [], segments: [] };
+    list = repairRoute(list, cones, index, 0);
+    return pruneUnusedCones(cones, list);
+  }
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.WBDrillMath = api;
 })(typeof window !== 'undefined' ? window : globalThis);

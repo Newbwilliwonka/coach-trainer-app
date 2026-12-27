@@ -635,3 +635,46 @@ const bvx = backTo.x - backFrom.x;
 const bvy = backTo.y - backFrom.y;
 const bt = ((backHop.x - backFrom.x) * bvx + (backHop.y - backFrom.y) * bvy) / (bvx * bvx + bvy * bvy);
 assert.ok(bt >= 0 && bt <= 1, 'the waypoint is not behind the runner, t=' + bt);
+
+assert.strictEqual(G.paceWord(), 'lap');
+assert.strictEqual(G.paceWord('leg'), 'leg');
+assert.strictEqual(G.paceWord('Lap'), 'lap');
+
+const cones3 = [
+  { n: 1, x: 20, y: 20 },
+  { n: 2, x: 25, y: 20 },
+  { n: 3, x: 15, y: 20 }
+];
+assert.deepStrictEqual(G.coneNumbers(cones3), [1, 2, 3]);
+assert.strictEqual(G.nextConeChoice(cones3, 1, 3), 3);
+assert.strictEqual(G.nextConeChoice(cones3, 1, 1), 2);
+assert.strictEqual(G.defaultLapTo([{ from: 1, to: 2 }], cones3), 1);
+assert.strictEqual(G.defaultLapTo([{ from: 1, to: 2 }, { from: 2, to: 1 }], cones3), 2);
+assert.strictEqual(G.defaultLapTo([{ from: 2, to: 3 }], [{ n: 2, x: 0, y: 0 }, { n: 3, x: 1, y: 0 }]), 2);
+
+const route = [
+  { from: 1, to: 2, event: '' },
+  { from: 2, to: 3, event: '' },
+  { from: 3, to: 1, event: '' }
+];
+const cascaded = G.setLapDestination(route, cones3, 1, 1);
+assert.deepStrictEqual(cascaded.map(function (seg) { return [seg.from, seg.to]; }), [[1, 2], [2, 1], [1, 3]]);
+assert.ok(cascaded.every(function (seg) { return seg.from !== seg.to; }), 'cascade never leaves a self-loop');
+
+const added = G.appendLap([{ from: 1, to: 2, move: 'sprint' }], cones3, { event: '', move: 'sprint' });
+assert.deepStrictEqual(added.map(function (seg) { return [seg.from, seg.to]; }), [[1, 2], [2, 1]]);
+
+const deletedMid = G.deleteLap(cones3, route, 1);
+assert.deepStrictEqual(deletedMid.segments.map(function (seg) { return [seg.from, seg.to]; }), [[1, 2], [2, 1]]);
+assert.deepStrictEqual(deletedMid.cones.map(function (cone) { return cone.n; }), [1, 2]);
+
+const deletedLast = G.deleteLap(cones3, [{ from: 1, to: 2 }, { from: 2, to: 3 }], 1);
+assert.deepStrictEqual(deletedLast.segments.map(function (seg) { return [seg.from, seg.to]; }), [[1, 2]]);
+assert.strictEqual(deletedLast.cones.length, 2);
+
+const deletedOnly = G.deleteLap(cones3.slice(0, 2), [{ from: 1, to: 2 }], 0);
+assert.deepStrictEqual(deletedOnly, { cones: [], segments: [] });
+
+const pruned = G.pruneUnusedCones(cones3, [{ from: 1, to: 2 }]);
+assert.deepStrictEqual(pruned.cones.map(function (cone) { return cone.n; }), [1, 2]);
+assert.deepStrictEqual(pruned.segments.map(function (seg) { return [seg.from, seg.to]; }), [[1, 2]]);
