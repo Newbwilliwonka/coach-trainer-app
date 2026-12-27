@@ -115,7 +115,8 @@
   }
   function parseDistance(text) {
     var raw = trim(text);
-    if (!/^(0|[1-9][0-9]{0,6})(\.[0-9]{1,6})?$/.test(raw)) return null;
+    // A trailing point ("3.") is the same distance as "3" once typing is done.
+    if (!/^(0|[1-9][0-9]{0,6})(\.[0-9]{0,6})?$/.test(raw)) return null;
     var n = Number(raw);
     if (!(n > 0) || n > 10000) return null;
     return n;
@@ -888,6 +889,7 @@
     if (step) step.hidden = !reducedMotion() || !draft || !draft.segments.length;
     var count = document.getElementById('drill-step-count');
     if (count && draft) {
+      clampStepLap();
       var shown = stepLap < 0 ? 0 : stepLap + 1;
       count.textContent = shown + '/' + draft.segments.length;
     }
@@ -1294,21 +1296,70 @@
     seg.distanceUnit = unit;
     seg.bad = false;
   }
-  function refillChanged(before) {
-    draft.segments.forEach(function (seg, i) {
-      var prev = before && before[i];
-      if (!prev || prev.from !== seg.from || prev.to !== seg.to) {
-        fillSegDistance(seg);
-        seg.turnChoice = 'auto';
-      }
+  function coneSpotKey(cones, n) {
+    var i;
+    for (i = 0; i < (cones || []).length; i++) {
+      if (cones[i] && cones[i].n === n) return String(cones[i].x) + ',' + String(cones[i].y);
+    }
+    return '';
+  }
+  function snapshotRoute() {
+    var cones = draft.cones || [];
+    return (draft.segments || []).map(function (seg, i) {
+      seg._routeFrom = i;
+      return {
+        from: coneSpotKey(cones, seg.from),
+        to: coneSpotKey(cones, seg.to),
+        distanceText: seg.distanceText,
+        distanceUnit: seg.distanceUnit,
+        turnChoice: seg.turnChoice || 'auto',
+        bad: !!seg.bad
+      };
     });
   }
-  function applyRoute(nextSegs, nextCones, refillAll) {
-    var before = (draft.segments || []).map(function (seg) { return { from: seg.from, to: seg.to }; });
+  function clampStepLap() {
+    var last = draft && draft.segments ? draft.segments.length - 1 : -1;
+    if (stepLap > last) stepLap = last;
+    if (stepLap < -1) stepLap = -1;
+  }
+  // Keep a typed distance and turn choice when that lap still runs between the same
+  // physical cones. Cone numbers can change after Delete renumbers the cones, so
+  // compare cone positions, and follow each lap by the tag saved before the edit.
+  function keepRouteEdits(before) {
+    var cones = draft.cones || [];
+    var segs = draft.segments || [];
+    segs.forEach(function (seg, i) {
+      var src = seg._routeFrom;
+      delete seg._routeFrom;
+      var prev = (typeof src === 'number' && before[src]) ? before[src] : null;
+      var from = coneSpotKey(cones, seg.from);
+      var to = coneSpotKey(cones, seg.to);
+      var ownSame = !!(prev && from && to && prev.from === from && prev.to === to);
+      if (ownSame) {
+        seg.distanceText = prev.distanceText;
+        seg.distanceUnit = prev.distanceUnit;
+        seg.bad = prev.bad;
+      } else {
+        fillSegDistance(seg);
+      }
+      var next = segs[i + 1];
+      var nextTo = next ? coneSpotKey(cones, next.to) : '';
+      var oldNext = prev ? before[src + 1] : null;
+      var nextSame;
+      if (!prev) nextSame = false;
+      else if (!oldNext && !next) nextSame = true;
+      else if (!oldNext || !next) nextSame = false;
+      else nextSame = oldNext.to === nextTo;
+      if (!ownSame || !nextSame) seg.turnChoice = 'auto';
+      else seg.turnChoice = prev.turnChoice || 'auto';
+    });
+  }
+  function applyRoute(nextSegs, nextCones, before) {
+    if (!before) before = snapshotRoute();
     if (nextCones) draft.cones = nextCones;
     draft.segments = nextSegs || [];
-    if (refillAll) draft.segments.forEach(fillSegDistance);
-    else refillChanged(before);
+    keepRouteEdits(before);
+    clampStepLap();
     destOpen = -1;
     sheetLap = -1;
     draft.error = '';
@@ -1669,6 +1720,7 @@
       return;
     }
     syncFromDom();
+    var beforeAdd = snapshotRoute();
     var next = math().appendLap(draft.segments, draft.cones, {
       distanceText: '',
       distanceUnit: defaultUnit(),
@@ -1677,24 +1729,29 @@
       turnChoice: 'auto',
       bad: false
     });
-    if (next.length === draft.segments.length) return;
-    applyRoute(next, null, false);
+    if (next.length === draft.segments.length) {
+      draft.segments.forEach(function (seg) { delete seg._routeFrom; });
+      return;
+    }
+    applyRoute(next, null, beforeAdd);
     paint();
     schedulePlay(700);
   }
   function pickDestination(index, to) {
     if (!draft || busy) return;
     syncFromDom();
+    var beforeDest = snapshotRoute();
     var next = math().setLapDestination(draft.segments, draft.cones, index, to);
-    applyRoute(next, null, false);
+    applyRoute(next, null, beforeDest);
     paint();
     schedulePlay(700);
   }
   function removeLap(index) {
     if (!draft || busy) return;
     syncFromDom();
+    var beforeDel = snapshotRoute();
     var next = math().deleteLap(draft.cones, draft.segments, index);
-    applyRoute(next.segments, next.cones, true);
+    applyRoute(next.segments, next.cones, beforeDel);
     paint();
     schedulePlay(700);
   }
@@ -1841,8 +1898,10 @@
     if (t.id === 'drill-step-prev' || t.id === 'drill-step-next') {
       if (playing) stopPlay();
       var count = draft.segments.length;
+      clampStepLap();
       if (t.id === 'drill-step-next') stepLap = Math.min(count - 1, stepLap + 1);
       else stepLap = Math.max(-1, stepLap - 1);
+      clampStepLap();
       draw();
       syncReplay();
       return;
@@ -1904,8 +1963,9 @@
       var bits = text.split('.');
       var whole = bits[0].replace(/\D/g, '').slice(0, 3).replace(/^0+(?=\d)/, '');
       var frac = bits.slice(1).join('').replace(/\D/g, '').slice(0, 3);
-      if (!whole) whole = frac ? '0' : '';
-      return frac ? whole + '.' + frac : whole;
+      // Keep a trailing point while the coach is still typing "3." on the way to "3.5".
+      if (!whole) whole = '0';
+      return whole + '.' + frac;
     }
     var digits = text.replace(/\D/g, '').slice(0, 3);
     return digits.replace(/^0+(?=\d)/, '');

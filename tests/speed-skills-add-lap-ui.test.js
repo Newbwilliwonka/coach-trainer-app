@@ -366,6 +366,130 @@ async function tapSel(page, sel) {
   assert.strictEqual(page.__errors.length, 0, page.__errors.join('\n'));
   await page.close();
 
+
+  // Bugbot fixes: decimal typing, Delete keeps typed distances, stale turns reset, stepper stays in range.
+  function fourConeRow(segments) {
+    return drillRow({
+      unit: 'imperial',
+      data: {
+        start: 'right',
+        word: 'lap',
+        cones: [
+          { n: 1, x: 30, y: 27.5 },
+          { n: 2, x: 40, y: 27.5 },
+          { n: 3, x: 50, y: 27.5 },
+          { n: 4, x: 60, y: 27.5 }
+        ],
+        segments: segments
+      }
+    });
+  }
+  const threeLaps = [
+    { from: 1, to: 2, distance: 10, distanceUnit: 'yd', event: '', move: 'sprint', turn: 'auto' },
+    { from: 2, to: 3, distance: 10, distanceUnit: 'yd', event: '', move: 'sprint', turn: 'auto' },
+    { from: 3, to: 4, distance: 10, distanceUnit: 'yd', event: '', move: 'sprint', turn: 'auto' }
+  ];
+
+  page = await openSetup(browser, '#/drills/' + DRILL_ID + '/setup', fourConeRow(threeLaps));
+  await page.click('#drill-dist-0', { clickCount: 3 });
+  await page.keyboard.press('Backspace');
+  await page.type('#drill-dist-0', '3.');
+  const typedDot = await page.$eval('#drill-dist-0', function (el) { return el.value; });
+  assert.strictEqual(typedDot, '3.', 'trailing decimal stays while typing: ' + typedDot);
+  await page.type('#drill-dist-0', '5');
+  const typedDecimal = await page.$eval('#drill-dist-0', function (el) { return el.value; });
+  assert.strictEqual(typedDecimal, '3.5', 'decimal digit follows the point: ' + typedDecimal);
+  await page.evaluate(function () { document.getElementById('drill-dist-0').blur(); });
+  await page.evaluate(function () { document.getElementById('drill-save').click(); });
+  await page.waitForFunction(function () { return window.__drillSaves && window.__drillSaves.length === 1; });
+  const decimalSave = await page.evaluate(function () { return window.__drillSaves[0].data.segments[0].distance; });
+  assert.strictEqual(decimalSave, 3.5, '3.5 saves as 3.5');
+  assert.strictEqual(page.__errors.length, 0, page.__errors.join('\n'));
+  await page.close();
+
+  page = await openSetup(browser, '#/drills/' + DRILL_ID + '/setup', fourConeRow(threeLaps));
+  await page.click('#drill-dist-0', { clickCount: 3 });
+  await page.keyboard.press('Backspace');
+  await page.type('#drill-dist-0', '3.');
+  assert.strictEqual(await page.$eval('#drill-dist-0', function (el) { return el.value; }), '3.');
+  await page.evaluate(function () { document.getElementById('drill-save').click(); });
+  await page.waitForFunction(function () { return window.__drillSaves && window.__drillSaves.length === 1; });
+  const trailingSave = await page.evaluate(function () { return window.__drillSaves[0].data.segments[0].distance; });
+  assert.strictEqual(trailingSave, 3, 'leaving 3. saves as 3');
+  await page.close();
+
+  page = await openSetup(browser, '#/drills/' + DRILL_ID + '/setup', fourConeRow(threeLaps));
+  await page.click('#drill-dist-0', { clickCount: 3 });
+  await page.type('#drill-dist-0', '12');
+  await tapSel(page, '[data-del-lap="2"]');
+  await page.waitForFunction(function () { return WBDrills.snapshot().segments.length === 2; });
+  const keptLast = await snap(page);
+  assert.strictEqual(keptLast.segments[0].distanceText, '12', 'deleting the last lap keeps Lap 1 typed 12');
+  assert.deepStrictEqual(keptLast.segments.map(function (seg) { return [seg.from, seg.to]; }), [[1, 2], [2, 3]]);
+  await page.close();
+
+  page = await openSetup(browser, '#/drills/' + DRILL_ID + '/setup', fourConeRow(threeLaps));
+  await page.click('#drill-dist-0', { clickCount: 3 });
+  await page.type('#drill-dist-0', '12');
+  await page.click('#drill-dist-2', { clickCount: 3 });
+  await page.type('#drill-dist-2', '7');
+  await tapSel(page, '[data-del-lap="1"]');
+  await page.waitForFunction(function () { return WBDrills.snapshot().segments.length === 2; });
+  const keptMiddle = await snap(page);
+  assert.deepStrictEqual(keptMiddle.segments.map(function (seg) { return [seg.from, seg.to]; }), [[1, 2], [2, 3]], 'unused cone 3 is removed and cone 4 is renumbered to 3');
+  assert.strictEqual(keptMiddle.segments[0].distanceText, '12', 'deleting the middle lap keeps unchanged Lap 1 typed 12');
+  assert.notStrictEqual(keptMiddle.segments[1].distanceText, '7', 'reconnected lap does not keep the old typed distance');
+  assert.ok(Math.abs(Number(keptMiddle.segments[1].distanceText) - 20) < 0.01, 'reconnected lap refills from the new cone spacing: ' + keptMiddle.segments[1].distanceText);
+  await page.close();
+
+  page = await openSetup(browser, '#/drills/' + DRILL_ID + '/setup', fourConeRow([
+    { from: 1, to: 2, distance: 10, distanceUnit: 'yd', event: '', move: 'sprint', turn: 'left' },
+    { from: 2, to: 3, distance: 10, distanceUnit: 'yd', event: '', move: 'sprint', turn: 'right' },
+    { from: 3, to: 4, distance: 10, distanceUnit: 'yd', event: '', move: 'sprint', turn: 'auto' }
+  ]));
+  await tapSel(page, '[data-del-lap="1"]');
+  await page.waitForFunction(function () { return WBDrills.snapshot().segments.length === 2; });
+  const turnMiddle = await snap(page);
+  assert.strictEqual(turnMiddle.segments[0].turnChoice, 'auto', 'Lap 1 turn resets when the next lap destination changes');
+  assert.strictEqual(turnMiddle.segments[1].turnChoice, 'auto', 'reconnected lap turn resets');
+  await page.close();
+
+  page = await openSetup(browser, '#/drills/' + DRILL_ID + '/setup', fourConeRow([
+    { from: 1, to: 2, distance: 10, distanceUnit: 'yd', event: '', move: 'sprint', turn: 'left' },
+    { from: 2, to: 3, distance: 10, distanceUnit: 'yd', event: '', move: 'sprint', turn: 'right' },
+    { from: 3, to: 4, distance: 10, distanceUnit: 'yd', event: '', move: 'sprint', turn: 'auto' }
+  ]));
+  await tapSel(page, '[data-del-lap="2"]');
+  await page.waitForFunction(function () { return WBDrills.snapshot().segments.length === 2; });
+  const turnLast = await snap(page);
+  assert.strictEqual(turnLast.segments[0].turnChoice, 'left', 'unchanged Lap 1 keeps its turn when the last lap is deleted');
+  assert.strictEqual(turnLast.segments[1].turnChoice, 'auto', 'lap that becomes Finish resets its turn');
+  await page.close();
+
+  page = await openSetup(browser, '#/drills/' + DRILL_ID + '/setup', fourConeRow(threeLaps));
+  await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+  await page.reload();
+  await page.waitForSelector('#drill-canvas');
+  await page.waitForFunction(function () { return window.WBDrills && WBDrills.snapshot && WBDrills.snapshot().segments.length === 3; });
+  await tapSel(page, '#drill-step-next');
+  await tapSel(page, '#drill-step-next');
+  await tapSel(page, '#drill-step-next');
+  const stepped = await page.$eval('#drill-step-count', function (el) { return el.textContent.trim(); });
+  assert.strictEqual(stepped, '3/3', 'stepped to the last lap: ' + stepped);
+  await tapSel(page, '[data-del-lap="2"]');
+  await page.waitForFunction(function () { return WBDrills.snapshot().segments.length === 2; });
+  await page.waitForFunction(function () {
+    var el = document.getElementById('drill-step-count');
+    return el && el.textContent.trim() !== '0/0';
+  });
+  const afterStepDel = await page.$eval('#drill-step-count', function (el) { return el.textContent.trim(); });
+  assert.strictEqual(afterStepDel, '2/2', 'step counter stays within the shorter route: ' + afterStepDel);
+  await tapSel(page, '#drill-step-prev');
+  const afterPrev = await page.$eval('#drill-step-count', function (el) { return el.textContent.trim(); });
+  assert.strictEqual(afterPrev, '1/2', 'Previous moves back one lap after Delete: ' + afterPrev);
+  assert.strictEqual(page.__errors.length, 0, page.__errors.join('\n'));
+  await page.close();
+
   await browser.close();
   console.log('speed skills add lap ui ok');
 })().catch(function (err) {
