@@ -76,6 +76,108 @@ async function openSetup(browser, hash, row) {
   return page;
 }
 
+
+// Round 6: a save that finishes after setup was left must not clear the note
+// of a newer drill's save.
+async function staleSaveCheck(browser, staleOutcome) {
+  const ID_A = 'a1a1a1a1-1111-4111-8111-111111111111';
+  const ID_B = 'b2b2b2b2-2222-4222-8222-222222222222';
+  function oneLeg(id, name) {
+    return {
+      id: id, name: name, unit: 'imperial', sort_order: 1,
+      data: {
+        start: 'right', word: 'lap',
+        cones: [{ n: 1, x: 15, y: 27.5 }, { n: 2, x: 35, y: 27.5 }],
+        segments: [{ from: 1, to: 2, distance: 20, distanceUnit: 'yd', event: 'Hurdle', move: 'sprint', turn: 'auto', eventIcon: 'hurdle', eventSpots: [0.15, 0.5] }]
+      },
+      created_at: '2026-12-27T00:00:00Z', updated_at: '2026-12-27T00:00:00Z'
+    };
+  }
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', function (err) { errors.push(String(err)); });
+  await page.setViewport({ width: 820, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
+  await require('./allow.js').stubAuth(page, { profile: profile(), session: { user: { id: 'allow-test', email: 'kinisiathletics@gmail.com' } } });
+  await page.evaluateOnNewDocument(function (rows) {
+    var desc = Object.getOwnPropertyDescriptor(window, 'WBAuth');
+    if (!desc || !desc.set) return;
+    var prev = desc.set;
+    Object.defineProperty(window, 'WBAuth', {
+      configurable: true, enumerable: true, get: desc.get,
+      set: function (value) {
+        prev.call(window, value);
+        if (!value) return;
+        value.drills = function () { return Promise.resolve(JSON.parse(JSON.stringify(rows))); };
+        value.saveDrill = function (payload) {
+          window.__pendingSaves = window.__pendingSaves || [];
+          return new Promise(function (resolve, reject) {
+            window.__pendingSaves.push({ id: payload.id, resolve: resolve, reject: reject, payload: JSON.parse(JSON.stringify(payload)) });
+          });
+        };
+      }
+    });
+  }, [oneLeg(ID_A, 'Drill A'), oneLeg(ID_B, 'Drill B')]);
+  const M = require('../model.js');
+  await page.evaluateOnNewDocument(function (key, raw) { localStorage.setItem(key, raw); }, M.STORAGE_KEY, JSON.stringify(M.emptyData()));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function typeDistance(value) {
+    await page.$eval('#drill-dist-0', (el) => el.scrollIntoView({ block: 'center' }));
+    await page.focus('#drill-dist-0');
+    await page.$eval('#drill-dist-0', (el) => el.select());
+    await page.keyboard.press('Backspace');
+    await page.type('#drill-dist-0', value);
+  }
+  function note() {
+    return page.evaluate(function () {
+      var el = document.getElementById('drill-hurdle-note');
+      return el ? { text: el.textContent, hidden: el.hidden } : null;
+    });
+  }
+  await page.goto(URL + '#/drills/' + ID_A + '/setup');
+  await page.waitForSelector('#drill-canvas');
+  await page.waitForFunction(function () { return window.WBDrills && WBDrills.snapshot && WBDrills.snapshot().zoom > 0; });
+  await sleep(300);
+  await typeDistance('10');
+  await page.evaluate(function () { document.getElementById('drill-save').click(); });
+  await page.waitForFunction(function () { return window.__pendingSaves && window.__pendingSaves.length === 1; });
+
+  // Leave drill A while its save is still pending, and open drill B.
+  await page.evaluate(function (id) { location.hash = '#/drills/' + id + '/setup'; }, ID_B);
+  await page.waitForFunction(function (id) { var el = document.getElementById('drill-setup'); return el && el.getAttribute('data-drill-id') === id && document.getElementById('drill-canvas'); }, {}, ID_B);
+  await sleep(300);
+  await typeDistance('10');
+  await page.evaluate(function () { document.getElementById('drill-save').click(); });
+  await page.waitForFunction(function () { return window.__pendingSaves && window.__pendingSaves.length === 2; });
+
+  // Drill A's stale save finishes now, while drill B's save is still pending.
+  await page.evaluate(function (outcome, id) {
+    var stale = window.__pendingSaves[0];
+    if (outcome === 'reject') stale.reject(new Error('Stale save failed.'));
+    else stale.resolve(Object.assign({ id: id }, stale.payload));
+  }, staleOutcome, ID_A);
+  await sleep(300);
+
+  // Drill B's save succeeds and reopens drill B.
+  await page.evaluate(function (id) {
+    var b = window.__pendingSaves[1];
+    b.resolve(Object.assign({ id: id }, b.payload));
+  }, ID_B);
+  await sleep(900);
+  const result = await page.evaluate(function () {
+    var el = document.getElementById('drill-setup');
+    var seg = WBDrills.snapshot() ? WBDrills.snapshot().segments[0] : null;
+    return { drill: el && el.getAttribute('data-drill-id'), spots: seg ? (seg.eventSpots || []) : null, ids: window.__pendingSaves.map(function (s) { return s.id; }) };
+  });
+  const n = await note();
+  assert.strictEqual(result.drill, ID_B, staleOutcome + ': drill B is open after its save');
+  assert.deepStrictEqual(result.spots, [0.5], staleOutcome + ': drill B saved only the hurdle that fits');
+  assert.ok(n && !n.hidden, staleOutcome + ': drill B still shows the removal note after the stale save finished');
+  assert.strictEqual(n.text, 'Removed 1 hurdle that no longer fits the spacing.');
+  assert.deepStrictEqual(errors, []);
+  await page.close();
+  return { staleOutcome: staleOutcome, note: n, result: result };
+}
+
 (async function () {
   const browser = await pp.launch({
     executablePath: process.env.CHROME || '/usr/bin/google-chrome',
@@ -220,6 +322,8 @@ async function openSetup(browser, hash, row) {
     assert.ok(!('eventIcon' in saved.data.segments[1]));
     assert.ok(!('eventSpots' in saved.data.segments[1]));
     assert.deepStrictEqual(page.__errors, []);
+    await staleSaveCheck(browser, 'resolve');
+    await staleSaveCheck(browser, 'reject');
     console.log('speed skills hurdle event ui ok');
   } finally {
     await browser.close();

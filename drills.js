@@ -2483,13 +2483,9 @@
       job = Promise.reject(err);
     }
     Promise.resolve(job).then(function (row) {
-      if (token !== life) {
-        // The coach left setup before the save finished, so drop the note.
-        if (hurdleNoteFromSave) hurdleNote = '';
-        hurdleNoteFromSave = false;
-        hurdleNoteAfterSave = '';
-        return;
-      }
+      // A save that finishes after setup was left must not touch the note state
+      // of whatever setup is open now. Leaving already cleared the old note.
+      if (token !== life) return;
       // Keep the removal note only for the reopen of this saved drill.
       hurdleNoteAfterSave = hurdleNoteFromSave && row && row.id ? String(row.id) : '';
       hurdleNoteFromSave = false;
@@ -2497,9 +2493,9 @@
       if (ctx.toast) ctx.toast('Saved');
       if (ctx.onSaved) ctx.onSaved(row);
     }, function (err) {
+      if (token !== life) return;
       hurdleNoteFromSave = false;
       hurdleNoteAfterSave = '';
-      if (token !== life) return;
       busy = false;
       fail((err && err.message) || 'That drill could not be saved.');
     });
