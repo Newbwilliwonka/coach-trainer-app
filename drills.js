@@ -37,6 +37,13 @@
   var destOpen = -1;
   var renaming = false;
   var renameBase = '';
+  var placeLap = -1;
+  var eventSheetLap = -1;
+  var hurdleDrag = null;
+  var hurdleNote = '';
+  // Id of the drill whose save removed hurdles, set only after that save succeeds.
+  var hurdleNoteAfterSave = '';
+  var hurdleNoteFromSave = false;
   var CONE = '#ea580c';
   var PATH = '#2563eb';
   var INK = '#111827';
@@ -174,7 +181,7 @@
       }
       var move = seg && (seg.move === 'shuffle' || seg.move === 'backpedal') ? seg.move : 'sprint';
       var turnChoice = seg && (seg.turn === 'left' || seg.turn === 'right' || seg.turn === 'back') ? seg.turn : 'auto';
-      return {
+      var rowSeg = {
         from: seg.from,
         to: seg.to,
         distanceText: distanceText,
@@ -184,6 +191,8 @@
         turnChoice: turnChoice,
         bad: false
       };
+      if (math() && math().copyEventFields) math().copyEventFields(seg, rowSeg);
+      return rowSeg;
     });
     var start = data.start === 'left' || data.start === 'right'
       ? data.start
@@ -709,6 +718,7 @@
     if (plan && plan.arrow && !playing && holdDot !== 'finish') drawStartArrow(ctx2, plan.arrow.a, plan.arrow.b);
     if (startMark) drawMapFlag(ctx2, startMark, false);
     if (plan && plan.finishFlag) drawMapFlag(ctx2, plan.finishFlag, true);
+    drawHurdles(ctx2, plan);
     if (dot) drawDot(ctx2, dot);
     (draft.cones || []).forEach(function (cone) {
       if (coneCovers(cone)) drawCone(ctx2, cone, cone.n === dragging, true);
@@ -783,6 +793,296 @@
     ctx2.fillStyle = '#2563eb';
     ctx2.fill();
     ctx2.restore();
+  }
+  // The leg's cones in the same coordinates the runner plan was built in.
+  function showHurdleNote() {
+    var el = document.getElementById('drill-hurdle-note');
+    if (!el) return;
+    el.textContent = hurdleNote;
+    el.hidden = !hurdleNote;
+  }
+  function clearHurdleNote() {
+    if (!hurdleNote) return;
+    hurdleNote = '';
+    showHurdleNote();
+  }
+  // After a leg is shortened, drop the placed hurdles that no longer fit the
+  // 5 m leg minimum, the 2 m cone buffers, or the 1 m gap, and say so in red.
+  // The row's Event icon and Event text stay, so hurdles can be placed again.
+  function pruneHurdlesThatNoLongerFit() {
+    if (!draft || !math() || !math().fitEventSpots) return 0;
+    var removed = 0;
+    (draft.segments || []).forEach(function (seg) {
+      if (!seg || seg.eventIcon !== 'hurdle' || !Array.isArray(seg.eventSpots) || !seg.eventSpots.length) return;
+      var yards = math().yardsBetween(coneByN(seg.from), coneByN(seg.to));
+      var result = math().fitEventSpots(seg.eventSpots, yards == null ? 0 : yards);
+      if (!result || !result.removed) return;
+      removed += result.removed;
+      if (result.spots.length) seg.eventSpots = result.spots;
+      else delete seg.eventSpots;
+    });
+    if (removed) {
+      hurdleNote = removed === 1
+        ? 'Removed 1 hurdle that no longer fits the spacing.'
+        : 'Removed ' + removed + ' hurdles that no longer fit the spacing.';
+      showHurdleNote();
+    }
+    return removed;
+  }
+  // Save rebuilds the cones from the typed distances, which can shorten a leg
+  // without Fit. Drop saved hurdles that no longer fit those saved leg lengths,
+  // keep the draft in step, and show the red note.
+  function pruneSavedHurdles(laid) {
+    if (!laid || !Array.isArray(laid.segments)) return;
+    var removed = 0;
+    laid.segments.forEach(function (seg, i) {
+      if (!seg || seg.eventIcon !== 'hurdle' || !Array.isArray(seg.eventSpots) || !seg.eventSpots.length) return;
+      var from = null;
+      var to = null;
+      (laid.cones || []).forEach(function (cone) {
+        if (cone && cone.n === seg.from) from = cone;
+        if (cone && cone.n === seg.to) to = cone;
+      });
+      var yards = math().yardsBetween(from, to);
+      var result = math().fitEventSpots(seg.eventSpots, yards == null ? 0 : yards);
+      if (!result || !result.removed) return;
+      removed += result.removed;
+      var draftSeg = draft && draft.segments ? draft.segments[i] : null;
+      if (result.spots.length) {
+        seg.eventSpots = result.spots;
+        if (draftSeg) draftSeg.eventSpots = result.spots.slice();
+      } else {
+        delete seg.eventSpots;
+        if (draftSeg) delete draftSeg.eventSpots;
+      }
+    });
+    if (removed) {
+      hurdleNote = removed === 1
+        ? 'Removed 1 hurdle that no longer fits the spacing.'
+        : 'Removed ' + removed + ' hurdles that no longer fit the spacing.';
+      hurdleNoteFromSave = true;
+      showHurdleNote();
+    }
+  }
+  function legConeScreens() {
+    var pts = pathPoints();
+    if (!pts) return [];
+    return pts.map(function (p) {
+      if (cam) {
+        var s = yardToScreen(p.x, p.y);
+        return { n: p.n, x: s.x, y: s.y };
+      }
+      return { n: p.n, x: p.x, y: -p.y };
+    });
+  }
+  function placedHurdles(plan) {
+    var out = [];
+    if (!plan || !plan.legs || !draft) return out;
+    var cones = legConeScreens();
+    (draft.segments || []).forEach(function (seg, i) {
+      if (!seg || seg.eventIcon !== 'hurdle' || !Array.isArray(seg.eventSpots)) return;
+      var leg = plan.legs[i];
+      if (!leg || leg.length < 2) return;
+      // Draw each hurdle at its exact saved spot: t is the fraction of the
+      // straight cone-to-cone span, placed level with that spot on the runner line.
+      seg.eventSpots.forEach(function (raw, spotIndex) {
+        var t = math().normalizeEventSpots([raw])[0];
+        if (t == null) return;
+        var at = cones[i] && cones[i + 1]
+          ? math().pointOnConeSpan(leg, cones[i], cones[i + 1], t)
+          : math().pointOnLeg(leg, t);
+        if (!at) return;
+        out.push({
+          lap: i,
+          spot: spotIndex,
+          t: t,
+          x: at.x,
+          y: at.y,
+          heading: math().snapHurdleHeading(at.heading)
+        });
+      });
+    });
+    return out;
+  }
+  var uprightSpan = 0;
+  function hurdleUprightSpan() {
+    if (uprightSpan > 0) return uprightSpan;
+    var view = math().hurdleView(0);
+    var minY = Infinity;
+    var maxY = -Infinity;
+    view.forEach(function (part) {
+      minY = Math.min(minY, part[0].sy, part[1].sy);
+      maxY = Math.max(maxY, part[0].sy, part[1].sy);
+    });
+    uprightSpan = maxY - minY > 0 ? maxY - minY : (math().HURDLE_H || 12.04);
+    return uprightSpan;
+  }
+  function drawHurdleAt(ctx2, x, y, heading) {
+    var view = math().hurdleView(heading);
+    // One scale for all 16 headings, set by the 0° upright view's overall height,
+    // so the hurdle stands as tall as a cone (Desi's approved v2 mockup) and the
+    // side views (90°/270°) stay in proportion instead of being stretched.
+    var scale = math().iconSize() / hurdleUprightSpan();
+    ctx2.save();
+    ctx2.translate(x, y);
+    ctx2.scale(scale, scale);
+    ctx2.strokeStyle = INK;
+    ctx2.lineCap = 'round';
+    ctx2.lineJoin = 'round';
+    view.forEach(function (part) {
+      ctx2.lineWidth = part[2] * 1.15;
+      ctx2.beginPath();
+      ctx2.moveTo(part[0].sx, part[0].sy);
+      ctx2.lineTo(part[1].sx, part[1].sy);
+      ctx2.stroke();
+    });
+    ctx2.restore();
+  }
+  function drawHurdles(ctx2, plan) {
+    placedHurdles(plan).forEach(function (item) {
+      drawHurdleAt(ctx2, item.x, item.y, item.heading);
+    });
+  }
+  function hitHurdle(x, y) {
+    var plan = runPlan || buildPlan(true);
+    var list = placedHurdles(plan);
+    var best = null;
+    var reach = Math.max(14, math().iconSize());
+    list.forEach(function (item) {
+      var d = Math.hypot(item.x - x, item.y - y);
+      if (d <= reach && (!best || d < best.d)) best = { item: item, d: d };
+    });
+    return best ? best.item : null;
+  }
+  function nearPathPx() {
+    return Math.max(22, math().iconSize() * 1.6);
+  }
+  function setPlaceLap(next) {
+    placeLap = next;
+  }
+  function refreshEventIconBoxes() {
+    if (!draft) return;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-event-icon]'), function (btn) {
+      var index = Number(btn.getAttribute('data-event-icon'));
+      var seg = draft.segments[index];
+      if (!seg) return;
+      var on = placeLap === index && seg.eventIcon === 'hurdle';
+      btn.classList.toggle('is-on', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      btn.innerHTML = seg.eventIcon === 'hurdle' ? tweakedHurdleIcon(24, on ? '#1e3a8a' : '#111827') : plusIcon();
+    });
+  }
+  function stopPlacement() {
+    if (placeLap < 0) return false;
+    placeLap = -1;
+    refreshEventIconBoxes();
+    return true;
+  }
+  // Real cone-to-cone field distance in yards, from the two cones' field
+  // positions. Independent of zoom, grid square size, and Yard or Meter mode.
+  function legYardsForHurdles(lap) {
+    var seg = draft && draft.segments[lap];
+    if (!seg) return 0;
+    var yards = math().yardsBetween(coneByN(seg.from), coneByN(seg.to));
+    return yards == null ? 0 : yards;
+  }
+  function addEventSpot(lap, x, y) {
+    var seg = draft && draft.segments[lap];
+    var plan = runPlan || buildPlan(true);
+    if (!seg || seg.eventIcon !== 'hurdle' || !plan || !plan.legs || !plan.legs[lap]) return false;
+    var cones = legConeScreens();
+    var hit = cones[lap] && cones[lap + 1]
+      ? math().coneSpanFromPoint(plan.legs[lap], cones[lap], cones[lap + 1], x, y)
+      : math().projectOnLeg(plan.legs[lap], x, y);
+    if (!hit || hit.dist > nearPathPx()) return false;
+    // A tap on a later stretch that loops back (around-turn arc) is off-limits.
+    if (hit.offStretch) return true;
+    var spots = math().normalizeEventSpots(seg.eventSpots);
+    if (spots.length >= 20) return true;
+    var next = math().placeEventSpot(spots, hit.t, legYardsForHurdles(lap));
+    // A spacing rejection is still a tap on the runner line, so placement stays on.
+    if (!next) return true;
+    seg.eventSpots = next;
+    return true;
+  }
+  function moveEventSpot(lap, spotIndex, x, y) {
+    var seg = draft && draft.segments[lap];
+    var plan = runPlan || buildPlan(true);
+    if (!seg || !Array.isArray(seg.eventSpots) || !plan || !plan.legs || !plan.legs[lap]) return;
+    var cones = legConeScreens();
+    var hit = cones[lap] && cones[lap + 1]
+      ? math().coneSpanFromPoint(plan.legs[lap], cones[lap], cones[lap + 1], x, y)
+      : math().projectOnLeg(plan.legs[lap], x, y);
+    if (!hit) return;
+    // Dragging over a later stretch that loops back does not move the hurdle.
+    if (hit.offStretch) return;
+    seg.eventSpots = math().dragEventSpot(seg.eventSpots, spotIndex, hit.t, legYardsForHurdles(lap));
+  }
+  function plusIcon() {
+    return '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false"><path d="M12 5.5v13M5.5 12h13" fill="none" stroke="#9ca3af" stroke-width="1.6" stroke-linecap="round"/></svg>';
+  }
+  function tweakedHurdleIcon(size, color) {
+    var stroke = color || '#111827';
+    return '<svg viewBox="0 0 24 24" width="' + size + '" height="' + size + '" aria-hidden="true" focusable="false">' +
+      '<line x1="3" y1="7.2" x2="21" y2="5" stroke="' + stroke + '" stroke-width="2.2" stroke-linecap="round"/>' +
+      '<line x1="5" y1="6.96" x2="5" y2="19" stroke="' + stroke + '" stroke-width="1.8" stroke-linecap="round"/>' +
+      '<line x1="1.5" y1="19" x2="5" y2="19" stroke="' + stroke + '" stroke-width="1.8" stroke-linecap="round"/>' +
+      '<line x1="19.4" y1="5.2" x2="19.4" y2="16.6" stroke="' + stroke + '" stroke-width="1.8" stroke-linecap="round"/>' +
+      '<line x1="16.3" y1="16.6" x2="19.4" y2="16.6" stroke="' + stroke + '" stroke-width="1.8" stroke-linecap="round"/>' +
+      '</svg>';
+  }
+  function eventIconHtml(seg, index) {
+    var on = placeLap === index && seg.eventIcon === 'hurdle';
+    var inner = plusIcon();
+    if (seg.eventIcon === 'hurdle') inner = tweakedHurdleIcon(24, on ? '#1e3a8a' : '#111827');
+    return '<button type="button" class="drill-event-icon' + (on ? ' is-on' : '') + '" data-event-icon="' + index + '" aria-label="Event icon from cone ' + esc(seg.from) + ' to cone ' + esc(seg.to) + '" aria-pressed="' + (on ? 'true' : 'false') + '">' + inner + '</button>';
+  }
+  function eventSheetHtml() {
+    return '<div class="drill-sheet" id="drill-sheet" role="dialog" aria-label="Event icon">' +
+      '<div class="drill-sheet-card drill-event-sheet">' +
+      '<p class="drill-event-sheet-title">Event icon</p>' +
+      '<div class="drill-event-tiles">' +
+      '<button type="button" class="drill-event-tile" data-event-pick="clear">' +
+      '<svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true" focusable="false"><circle cx="16" cy="16" r="10" fill="none" stroke="#374151" stroke-width="3.4"/><line x1="8.93" y1="8.93" x2="23.07" y2="23.07" stroke="#374151" stroke-width="3.4" stroke-linecap="round"/></svg>' +
+      '<span>Clear</span></button>' +
+      '<button type="button" class="drill-event-tile" data-event-pick="hurdle">' +
+      tweakedHurdleIcon(30, '#111827') +
+      '<span>Hurdle</span></button>' +
+      '</div>' +
+      '<button type="button" class="pri" id="drill-event-done">Done</button></div></div>';
+  }
+  function applyEventPick(lap, pick) {
+    var seg = draft && draft.segments[lap];
+    if (!seg) return;
+    syncFromDom();
+    if (pick === 'hurdle') {
+      seg.eventIcon = 'hurdle';
+      if (!Array.isArray(seg.eventSpots)) delete seg.eventSpots;
+      else seg.eventSpots = math().normalizeEventSpots(seg.eventSpots);
+      if (!seg.eventSpots || !seg.eventSpots.length) delete seg.eventSpots;
+      seg.event = 'Hurdle';
+      placeLap = lap;
+    } else {
+      delete seg.eventIcon;
+      delete seg.eventSpots;
+      seg.event = '';
+      placeLap = -1;
+    }
+    eventSheetLap = -1;
+  }
+  function packParsedSeg(seg) {
+    var row = {
+      from: seg.from,
+      to: seg.to,
+      distance: parseDistance(seg.distanceText),
+      distanceUnit: draft.unit === 'metric' ? 'm' : (seg.distanceUnit === 'ft' ? 'ft' : 'yd'),
+      event: trim(seg.event),
+      move: seg.move === 'shuffle' || seg.move === 'backpedal' ? seg.move : 'sprint',
+      turn: seg.turnChoice === 'left' || seg.turnChoice === 'right' || seg.turnChoice === 'back' ? seg.turnChoice : 'auto'
+    };
+    if (row.distance == null) row.distance = 0;
+    math().copyEventFields(seg, row);
+    return row;
   }
   function dotPoint(plan) {
     if (holdDot === 'finish' && plan.finish) return plan.finish;
@@ -1201,6 +1501,7 @@
       return;
     }
     showSheetNote('');
+    pruneHurdlesThatNoLongerFit();
     // Keep every cone in view after the outgoing leg swings.
     if (draft.cones.length) fitCones();
     draw();
@@ -1368,6 +1669,8 @@
     clampStepLap();
     destOpen = -1;
     sheetLap = -1;
+    eventSheetLap = -1;
+    placeLap = -1;
     draft.error = '';
   }
 
@@ -1402,6 +1705,7 @@
     h += '<button type="button" id="drill-tool-cone"' + (coneMode ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') + '>' + toolIcon('cone') + '<span>Cone</span></button>';
     h += '<button type="button" id="drill-start-side">' + toolIcon('flag') + '<span>Start side</span></button>';
     h += '</div>';
+    h += '<p class="errs" id="drill-hurdle-note" role="status"' + (hurdleNote ? '' : ' hidden') + '>' + esc(hurdleNote) + '</p>';
     var shown = buildPlan(!!cam);
     if (draft.segments.length) {
       h += '<div class="drill-laps">';
@@ -1422,7 +1726,7 @@
         else h += '<button type="button" class="drill-turn" id="drill-angle-' + i + '" data-turn="' + i + '" aria-label="Turn ' + esc(label.text) + '">' + turnIcon(label.kind, label.degrees) + '<span>' + esc(label.text) + '</span></button>';
         h += '</div>';
         h += '<div class="drill-event-row">';
-        h += '<span class="drill-event-icon" aria-hidden="true"></span>';
+        h += eventIconHtml(seg, i);
         h += '<input class="drill-event" id="drill-event-' + i + '" data-event="' + i + '" maxlength="80" autocomplete="off" placeholder="Event (optional)" aria-label="Event from cone ' + esc(seg.from) + ' to cone ' + esc(seg.to) + '" value="' + esc(seg.event) + '">';
         h += '<button type="button" class="drill-del" data-del-lap="' + i + '">Delete</button>';
         h += '</div></div>';
@@ -1431,6 +1735,7 @@
       h += '</div>';
     }
     if (sheetLap >= 0) h += sheetHtml(sheetLap, shown);
+    else if (eventSheetLap >= 0) h += eventSheetHtml();
     h += '<p class="errs" id="drill-error"' + (draft.error ? '' : ' hidden') + '>' + esc(draft.error || '') + '</p>';
     h += '<div class="drill-savebar">';
     if (editingId) h += '<button type="button" id="drill-save-new">Save as new</button>';
@@ -1506,6 +1811,8 @@
     var p = localPoint(e);
     pointers[e.pointerId] = p;
     if (Object.keys(pointers).length >= 2) {
+      // A second finger ends a cone drag, so check hurdles that no longer fit.
+      if (!pinched && active && active.kind === 'cone' && active.moved) pruneHurdlesThatNoLongerFit();
       pinched = true;
       active = null;
       dragging = 0;
@@ -1522,12 +1829,14 @@
     if (mark) flags.push({ flag: mark, kind: 'start' });
     if (finishMark) flags.push({ flag: finishMark, kind: 'finish' });
     var flagPick = null;
+    var flagObj = null;
     var flagD = 99;
     flags.forEach(function (item) {
       if (!math().flagContains(item.flag, p.x, p.y)) return;
       var d = math().flagDistance(item.flag, p.x, p.y);
       if (!flagPick || d < flagD) {
         flagPick = item.kind;
+        flagObj = item.flag;
         flagD = d;
       }
     });
@@ -1544,6 +1853,35 @@
     } else if (hit) {
       kind = 'cone';
       coneN = hit.n;
+    }
+    var hurdle = hitHurdle(p.x, p.y);
+    // In Cone mode, if the finger is on a cone or the start/finish flag and
+    // also on a nearby hurdle, the closer one wins. A tie goes to the cone
+    // or flag, so a hurdle cannot steal that drag. A finger on the hurdle
+    // itself still moves the hurdle, even inside a flag's larger tap area.
+    // With Cone mode off, cones and flags are not dragged, so the hurdle wins.
+    var coneOrFlag = kind === 'cone' || kind === 'start' || kind === 'finish';
+    var hurdleWins = !!hurdle;
+    if (hurdle && coneMode && coneOrFlag) {
+      var hurdleD = Math.hypot(hurdle.x - p.x, hurdle.y - p.y);
+      var otherD = kind === 'cone' ? coneD : flagD;
+      // flagDistance is 0 anywhere inside the drawn flag, so compare against
+      // the center of that drawn box. A finger on the hurdle can then win.
+      if (kind !== 'cone' && flagObj) {
+        var flagBox = math().flagBox(flagObj);
+        var flagCx = (flagBox.left + flagBox.right) / 2;
+        var flagCy = (flagBox.top + flagBox.bottom) / 2;
+        otherD = Math.hypot(flagCx - p.x, flagCy - p.y);
+      }
+      hurdleWins = hurdleD < otherD;
+    }
+    if (hurdleWins) {
+      active = {
+        id: e.pointerId, x: p.x, y: p.y, kind: 'hurdle', moved: false, coneN: 0,
+        lap: hurdle.lap, spot: hurdle.spot
+      };
+      hurdleDrag = { lap: hurdle.lap, spot: hurdle.spot };
+      return;
     }
     if (!coneMode) {
       // Cone off: one finger pans the view, even if it starts on a cone or flag.
@@ -1617,6 +1955,8 @@
     if (e.cancelable) e.preventDefault();
     pointers[e.pointerId] = localPoint(e);
     if (Object.keys(pointers).length >= 2) {
+      // A second finger ends a cone drag, so check hurdles that no longer fit.
+      if (!pinched && active && active.kind === 'cone' && active.moved) pruneHurdlesThatNoLongerFit();
       pinched = true;
       active = null;
       dragging = 0;
@@ -1630,6 +1970,9 @@
     if (active.kind === 'pan') {
       cam.originX = active.originX + (p.x - active.x);
       cam.originY = active.originY + (p.y - active.y);
+      draw();
+    } else if (active.kind === 'hurdle') {
+      moveEventSpot(active.lap, active.spot, p.x, p.y);
       draw();
     } else if (active.kind === 'cone') moveCone(active.coneN, p.x, p.y);
     else if (active.kind === 'start' || active.kind === 'finish') {
@@ -1664,6 +2007,9 @@
     schedulePlay(700);
   }
   function onPointerCancel(e) {
+    if (active && String(active.id) === String(e.pointerId) && active.kind === 'cone' && active.moved) {
+      pruneHurdlesThatNoLongerFit();
+    }
     delete pointers[e.pointerId];
     if (active && String(active.id) === String(e.pointerId)) active = null;
     dragging = 0;
@@ -1687,13 +2033,45 @@
     active = null;
     dragging = 0;
     if (!draft) return;
+    if (act.kind === 'hurdle') {
+      hurdleDrag = null;
+      draw();
+      return;
+    }
+    var at = p || { x: act.x, y: act.y };
+    if (placeLap >= 0 && !act.moved) {
+      var placed = addEventSpot(placeLap, at.x, at.y);
+      if (!placed) {
+        placeLap = -1;
+        paint();
+        return;
+      }
+      draw();
+      return;
+    }
     if (act.kind === 'pan') {
+      if (act.moved && placeLap >= 0) {
+        placeLap = -1;
+        paint();
+        return;
+      }
       draw();
       return;
     }
     if (act.moved) {
+      if (act.kind === 'cone') pruneHurdlesThatNoLongerFit();
+      if (placeLap >= 0) {
+        placeLap = -1;
+        paint();
+        return;
+      }
       draw();
       schedulePlay(700);
+      return;
+    }
+    if (placeLap >= 0) {
+      placeLap = -1;
+      paint();
       return;
     }
     if (act.kind === 'start' || act.kind === 'finish') {
@@ -1707,7 +2085,6 @@
       draw();
       return;
     }
-    var at = p || { x: act.x, y: act.y };
     placeCone(screenToYard(at.x, at.y));
   }
 
@@ -1740,6 +2117,7 @@
       return;
     }
     applyRoute(next, null, beforeAdd);
+    pruneHurdlesThatNoLongerFit();
     paint();
     schedulePlay(700);
   }
@@ -1749,6 +2127,7 @@
     var beforeDest = snapshotRoute();
     var next = math().setLapDestination(draft.segments, draft.cones, index, to);
     applyRoute(next, null, beforeDest);
+    pruneHurdlesThatNoLongerFit();
     paint();
     schedulePlay(700);
   }
@@ -1758,6 +2137,7 @@
     var beforeDel = snapshotRoute();
     var next = math().deleteLap(draft.cones, draft.segments, index);
     applyRoute(next.segments, next.cones, beforeDel);
+    pruneHurdlesThatNoLongerFit();
     paint();
     schedulePlay(700);
   }
@@ -1780,17 +2160,58 @@
     if (busy || !draft) return;
     if (e.target && e.target.id === 'drill-sheet') {
       sheetLap = -1;
+      eventSheetLap = -1;
       sheetNote = '';
       paint();
       return;
     }
     var t = e.target.closest('button');
     if (!t) {
+      // A tap on the grid already placed its hurdle on pointerup. The click that
+      // follows must not switch placement off, so a second hurdle can be placed.
+      // Tapping far from the active lap's runner line turns placement off in pointerup.
+      var onCanvas = !!(e.target && e.target.closest && e.target.closest('.drill-canvas-wrap'));
+      var turnedOff = onCanvas ? false : stopPlacement();
       if (destOpen >= 0 && !(e.target.closest && e.target.closest('.drill-dest-list'))) {
         destOpen = -1;
         paint();
+        return;
+      }
+      // Do not rebuild the page here: replacing the inputs drops the cursor
+      // from the Distance or Event box the coach just tapped.
+      if (turnedOff) {
+        refreshEventIconBoxes();
+        draw();
       }
       return;
+    }
+    if (t.dataset.eventIcon != null) {
+      syncFromDom();
+      var iconLap = Number(t.dataset.eventIcon);
+      if (placeLap === iconLap) {
+        placeLap = -1;
+        paint();
+        return;
+      }
+      eventSheetLap = iconLap;
+      sheetLap = -1;
+      destOpen = -1;
+      paint();
+      return;
+    }
+    if (t.dataset.eventPick) {
+      applyEventPick(eventSheetLap, t.dataset.eventPick);
+      paint();
+      return;
+    }
+    if (t.id === 'drill-event-done') {
+      eventSheetLap = -1;
+      paint();
+      return;
+    }
+    if (placeLap >= 0) {
+      placeLap = -1;
+      refreshEventIconBoxes();
     }
     if (t.id === 'drill-fit-apply' || t.id === 'drill-rotate-left' || t.id === 'drill-rotate-right') {
       var turn = t.id === 'drill-rotate-left' ? 'left' : (t.id === 'drill-rotate-right' ? 'right' : '');
@@ -1809,15 +2230,9 @@
           distance = parseDistance(seg.distanceText);
           if (distance == null) invalidFit = true;
         }
-        parsedFit.push({
-          from: seg.from,
-          to: seg.to,
-          distance: distance,
-          distanceUnit: draft.unit === 'metric' ? 'm' : (seg.distanceUnit === 'ft' ? 'ft' : 'yd'),
-          event: seg.event,
-          move: seg.move === 'shuffle' || seg.move === 'backpedal' ? seg.move : 'sprint',
-          turn: seg.turnChoice === 'left' || seg.turnChoice === 'right' || seg.turnChoice === 'back' ? seg.turnChoice : 'auto'
-        });
+        var row = packParsedSeg(seg);
+        row.distance = distance;
+        parsedFit.push(row);
       });
       if (invalidFit) return fail('Enter a valid distance.');
       var fitSource = turn ? math().rotateCones(draft.cones, turn) : draft.cones;
@@ -1850,6 +2265,7 @@
         el.classList.remove('is-empty');
       });
       fitCones();
+      pruneHurdlesThatNoLongerFit();
       draw();
       paintAngles();
       return;
@@ -1892,6 +2308,7 @@
         else if (seg.lastTurnSide === 'right') seg.lastTurnSide = 'left';
       });
       sheetLap = -1;
+      pruneHurdlesThatNoLongerFit();
       paint();
       schedulePlay(700);
       return;
@@ -1914,6 +2331,7 @@
     }
     if (t.id === 'drill-turn-done' || t.id === 'drill-sheet') {
       sheetLap = -1;
+      eventSheetLap = -1;
       sheetNote = '';
       paint();
       return;
@@ -2036,15 +2454,8 @@
       seg.bad = distance == null;
       if (distance == null) missing = true;
       seg.badEvent = eventName.length > 80 || eventName.indexOf('@') >= 0;
-      parsed.push({
-        from: seg.from,
-        to: seg.to,
-        distance: distance || 0,
-        distanceUnit: draft.unit === 'metric' ? 'm' : (seg.distanceUnit === 'ft' ? 'ft' : 'yd'),
-        event: eventName,
-        move: seg.move === 'shuffle' || seg.move === 'backpedal' ? seg.move : 'sprint',
-        turn: seg.turnChoice === 'left' || seg.turnChoice === 'right' || seg.turnChoice === 'back' ? seg.turnChoice : 'auto'
-      });
+      math().copyEventFields(seg, seg);
+      parsed.push(packParsedSeg(seg));
     });
     if (missing) return fail('Enter the distance.');
     var badEvent = draft.segments.some(function (seg) { return seg.badEvent; });
@@ -2053,6 +2464,8 @@
     if (!laid) return fail('Move the cones apart.');
     if (laid.mismatch) return fail('That return does not match the cones.');
     if (laid.scaled) return fail('That drill does not fit on the field.');
+    hurdleNoteFromSave = false;
+    pruneSavedHurdles(laid);
     var payload = {
       name: name,
       unit: draft.unit,
@@ -2070,12 +2483,19 @@
       job = Promise.reject(err);
     }
     Promise.resolve(job).then(function (row) {
+      // A save that finishes after setup was left must not touch the note state
+      // of whatever setup is open now. Leaving already cleared the old note.
       if (token !== life) return;
+      // Keep the removal note only for the reopen of this saved drill.
+      hurdleNoteAfterSave = hurdleNoteFromSave && row && row.id ? String(row.id) : '';
+      hurdleNoteFromSave = false;
       busy = false;
       if (ctx.toast) ctx.toast('Saved');
       if (ctx.onSaved) ctx.onSaved(row);
     }, function (err) {
       if (token !== life) return;
+      hurdleNoteFromSave = false;
+      hurdleNoteAfterSave = '';
       busy = false;
       fail((err && err.message) || 'That drill could not be saved.');
     });
@@ -2101,6 +2521,9 @@
     destOpen = -1;
     stepLap = -1;
     renaming = false;
+    placeLap = -1;
+    eventSheetLap = -1;
+    hurdleDrag = null;
   }
   function begin(row, token) {
     if (token !== life || !math()) return;
@@ -2116,6 +2539,14 @@
     document.body.classList.add('field-page');
     ctx.app.innerHTML = '<div id="drill-setup" class="ex-form" data-drill-mode="setup" data-drill-id="' + esc(editingId) + '"></div>';
     var rootEl = document.getElementById('drill-setup');
+    // The red hurdle-removed note clears on the next user action.
+    rootEl.addEventListener('pointerdown', function () {
+      // A second finger starting a pinch is part of the same gesture.
+      if (Object.keys(pointers).length >= 2) return;
+      clearHurdleNote();
+    });
+    rootEl.addEventListener('keydown', clearHurdleNote);
+    rootEl.addEventListener('input', clearHurdleNote);
     rootEl.addEventListener('click', onClick);
     rootEl.addEventListener('beforeinput', onBeforeInput);
     rootEl.addEventListener('input', onInput);
@@ -2132,6 +2563,11 @@
     ctx = opts || {};
     var token = ++life;
     cleanup();
+    // Saving reopens setup, so keep the removal note only when this is that saved drill.
+    var mountId = ctx && ctx.id ? String(ctx.id) : '';
+    if (!(hurdleNoteAfterSave && mountId && hurdleNoteAfterSave === mountId)) hurdleNote = '';
+    hurdleNoteAfterSave = '';
+    hurdleNoteFromSave = false;
     draft = null;
     if (!math()) {
       ctx.titleEl.textContent = 'Drill';
@@ -2162,6 +2598,9 @@
   function stop() {
     life++;
     cleanup();
+    // Leaving setup drops a removal note unless the saved drill is about to reopen.
+    hurdleNoteFromSave = false;
+    if (!hurdleNoteAfterSave) hurdleNote = '';
     draft = null;
     ctx = null;
   }
@@ -2177,7 +2616,7 @@
       cones: draft.cones.map(function (cone) { return { n: cone.n, x: cone.x, y: cone.y }; }),
       segments: draft.segments.map(function (seg, i) {
         var turn = turns[i] || {};
-        return {
+        var row = {
           from: seg.from,
           to: seg.to,
           distanceText: seg.distanceText,
@@ -2189,6 +2628,8 @@
           turnChoice: seg.turnChoice || 'auto',
           lastTurnSide: seg.lastTurnSide || null
         };
+        math().copyEventFields(seg, row);
+        return row;
       }),
       zoom: cam ? cam.pxPerYard : 0,
       startFlag: startMark ? {

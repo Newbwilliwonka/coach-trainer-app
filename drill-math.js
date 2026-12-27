@@ -293,6 +293,7 @@
       };
       if (seg.move === 'sprint' || seg.move === 'shuffle' || seg.move === 'backpedal') saved.move = seg.move;
       if (seg.turn === 'auto' || seg.turn === 'left' || seg.turn === 'right' || seg.turn === 'back') saved.turn = seg.turn;
+      copyEventFields(seg, saved);
       out.push(saved);
     }
     return out;
@@ -1682,7 +1683,26 @@
     setLapDestination: setLapDestination,
     appendLap: appendLap,
     deleteLap: deleteLap,
-    pruneUnusedCones: pruneUnusedCones
+    pruneUnusedCones: pruneUnusedCones,
+    cloneSeg: cloneSeg,
+    eventIconOk: eventIconOk,
+    normalizeEventSpots: normalizeEventSpots,
+    placeEventSpot: placeEventSpot,
+    dragEventSpot: dragEventSpot,
+    eventLegFitsHurdle: eventLegFitsHurdle,
+    fitEventSpots: fitEventSpots,
+    pointOnConeSpan: pointOnConeSpan,
+    coneSpanFromPoint: coneSpanFromPoint,
+    coneSpanFraction: coneSpanFraction,
+    copyEventFields: copyEventFields,
+    hurdleView: hurdleView,
+    snapHurdleHeading: snapHurdleHeading,
+    headingFromDelta: headingFromDelta,
+    legLength: legLength,
+    pointOnLeg: pointOnLeg,
+    projectOnLeg: projectOnLeg,
+    clampEventT: clampEventT,
+    HURDLE_H: 12.04
   };
 
   function paceWord(value) {
@@ -1715,10 +1735,404 @@
     if (prev && prev !== start) return prev;
     return nextConeChoice(cones, start, 0);
   }
+  function eventIconOk(value) {
+    return typeof value === 'string' && /^[a-z][a-z0-9_]{0,31}$/.test(value);
+  }
+
+  function roundEventT(t) {
+    return Math.round(t * 1e6) / 1e6;
+  }
+  function ceilEventT(t) {
+    return Math.ceil(t * 1e6 - 1e-9) / 1e6;
+  }
+  function floorEventT(t) {
+    return Math.floor(t * 1e6 + 1e-9) / 1e6;
+  }
+  // 2 m after the start cone and 2 m before the end cone. 1 m between hurdles.
+  function eventEndBufferYards() {
+    return toYards(2, 'm');
+  }
+  function eventSpacingYards() {
+    return toYards(1, 'm');
+  }
+  // Hurdles only go on legs whose real cone-to-cone distance is at least 5 m.
+  function eventMinLegYards() {
+    return toYards(5, 'm');
+  }
+  function eventLegFitsHurdle(legYards) {
+    return finite(legYards) && legYards >= eventMinLegYards() - 1e-9;
+  }
+  function eventEndBounds(legYards) {
+    if (!eventLegFitsHurdle(legYards)) return null;
+    var endT = eventEndBufferYards() / legYards;
+    var lo = Math.max(0.001, endT);
+    var hi = Math.min(0.999, 1 - endT);
+    lo = ceilEventT(lo);
+    hi = floorEventT(hi);
+    if (lo > hi) return null;
+    return { lo: lo, hi: hi, gapT: eventSpacingYards() / legYards };
+  }
+  function clampRoundedEventT(t, lo, hi) {
+    var n = Number(t);
+    if (!finite(n)) n = (lo + hi) / 2;
+    if (n < lo) n = lo;
+    if (n > hi) n = hi;
+    n = roundEventT(n);
+    if (n < lo) n = ceilEventT(lo);
+    if (n > hi) n = floorEventT(hi);
+    return n;
+  }
+  // Place a new hurdle. Returns the next spot list, or null when the tap is rejected.
+  function placeEventSpot(list, t, legYards) {
+    var bounds = eventEndBounds(legYards);
+    var spots = normalizeEventSpots(list);
+    if (!bounds) return null;
+    var next = clampRoundedEventT(t, bounds.lo, bounds.hi);
+    var i;
+    for (i = 0; i < spots.length; i++) {
+      if (Math.abs(spots[i] - next) + 1e-9 < bounds.gapT) return null;
+    }
+    if (spots.length >= 20) return spots;
+    spots.push(next);
+    return spots;
+  }
+  // Drag one hurdle, staying 2 m from both ends and 1 m from its neighbors.
+  // A neighbor saved at the same spot counts on one side only (by list order),
+  // so older drills with overlapping or too-close hurdles can still be dragged apart.
+  function dragEventSpot(list, index, t, legYards) {
+    var spots = Array.isArray(list) ? list.map(function (item) { return Number(item); }) : [];
+    if (index < 0 || index >= spots.length) return spots;
+    var bounds = eventEndBounds(legYards);
+    if (!bounds) return spots;
+    var current = spots[index];
+    var prev = null;
+    var next = null;
+    var i;
+    for (i = 0; i < spots.length; i++) {
+      if (i === index || !finite(spots[i])) continue;
+      var before = spots[i] < current - 1e-12 || (Math.abs(spots[i] - current) <= 1e-12 && i < index);
+      if (before) {
+        if (prev == null || spots[i] > prev) prev = spots[i];
+      } else if (next == null || spots[i] < next) next = spots[i];
+    }
+    var lo = bounds.lo;
+    var hi = bounds.hi;
+    if (prev != null) lo = Math.max(lo, ceilEventT(prev + bounds.gapT));
+    if (next != null) hi = Math.min(hi, floorEventT(next - bounds.gapT));
+    if (lo > hi + 1e-12) {
+      // Boxed in by hurdles that are already too close: still let this hurdle
+      // move, but check every other hurdle. A neighbor that was at least 1 m
+      // away must stay at least 1 m away, and a neighbor that was already
+      // closer than 1 m must not get any closer.
+      var want = clampRoundedEventT(t, bounds.lo, bounds.hi);
+      var ok = true;
+      for (i = 0; i < spots.length; i++) {
+        if (i === index || !finite(spots[i])) continue;
+        var was = Math.abs(spots[i] - current);
+        var now = Math.abs(spots[i] - want);
+        if (was + 1e-9 >= bounds.gapT) {
+          if (now + 1e-9 < bounds.gapT) ok = false;
+        } else if (now + 1e-9 < was) ok = false;
+      }
+      if (ok) spots[index] = want;
+      return spots;
+    }
+    spots[index] = clampRoundedEventT(t, lo, hi);
+    return spots;
+  }
+
+  // Remove hurdles that no longer fit after a leg is shortened.
+  // Under 5 m: every hurdle on the leg goes. Otherwise keep hurdles, in running
+  // order, that sit between 2 m past the start cone and 2 m before the end cone
+  // and at least 1 m after the last kept hurdle.
+  function fitEventSpots(list, legYards) {
+    var spots = normalizeEventSpots(list);
+    if (!spots.length) return { spots: spots, removed: 0 };
+    var bounds = eventEndBounds(legYards);
+    if (!bounds) return { spots: [], removed: spots.length };
+    var order = spots.map(function (t, i) { return { t: t, i: i }; });
+    order.sort(function (a, b) { return a.t - b.t || a.i - b.i; });
+    var keep = [];
+    var last = null;
+    var removed = 0;
+    order.forEach(function (item) {
+      var ok = item.t >= bounds.lo - 1e-9 && item.t <= bounds.hi + 1e-9;
+      if (ok && last != null && item.t - last + 1e-9 < bounds.gapT) ok = false;
+      if (ok) {
+        keep[item.i] = true;
+        last = item.t;
+      } else removed++;
+    });
+    return {
+      spots: spots.filter(function (_, i) { return keep[i]; }),
+      removed: removed
+    };
+  }
+
+  // Where a point sits along the straight line from cone A to cone B, as a
+  // fraction of the cone-to-cone distance (0 at A, 1 at B). Uses the same
+  // coordinates for the cones and the point, so zoom and units do not matter.
+  function coneSpanFraction(coneA, coneB, p) {
+    if (!coneA || !coneB || !p) return null;
+    var dx = coneB.x - coneA.x;
+    var dy = coneB.y - coneA.y;
+    var len2 = dx * dx + dy * dy;
+    if (!(len2 > 0)) return null;
+    return ((p.x - coneA.x) * dx + (p.y - coneA.y) * dy) / len2;
+  }
+  // Point on the runner's leg path that is level with fraction t of the
+  // cone-to-cone span. Walks the path in running order and takes the first
+  // crossing, which is the stretch between the two cones, never the start or
+  // finish extension or the arc around a turn.
+  function pointOnConeSpan(leg, coneA, coneB, t) {
+    var list = leg || [];
+    if (list.length < 2) return null;
+    var want = Number(t);
+    if (!finite(want)) want = 0.5;
+    var best = null;
+    var i;
+    for (i = 1; i < list.length; i++) {
+      var p0 = list[i - 1];
+      var p1 = list[i];
+      if (!p0 || !p1) continue;
+      var f0 = coneSpanFraction(coneA, coneB, p0);
+      var f1 = coneSpanFraction(coneA, coneB, p1);
+      if (f0 == null || f1 == null) return pointOnLeg(list, want);
+      var d0 = Math.abs(f0 - want);
+      var d1 = Math.abs(f1 - want);
+      if (!best || d0 < best.d) best = { d: d0, x: p0.x, y: p0.y, heading: headingFromDelta(p1.x - p0.x, p1.y - p0.y) };
+      if (d1 < best.d) best = { d: d1, x: p1.x, y: p1.y, heading: headingFromDelta(p1.x - p0.x, p1.y - p0.y) };
+      if (want < Math.min(f0, f1) - 1e-9 || want > Math.max(f0, f1) + 1e-9) continue;
+      var denom = f1 - f0;
+      var u = Math.abs(denom) < 1e-12 ? 0 : (want - f0) / denom;
+      if (u < 0) u = 0;
+      if (u > 1) u = 1;
+      return {
+        x: p0.x + (p1.x - p0.x) * u,
+        y: p0.y + (p1.y - p0.y) * u,
+        heading: headingFromDelta(p1.x - p0.x, p1.y - p0.y),
+        t: want
+      };
+    }
+    if (!best) return null;
+    return { x: best.x, y: best.y, heading: best.heading, t: want };
+  }
+  // Fraction of the cone-to-cone span level with the point on the leg path
+  // closest to (x, y). dist is the distance from (x, y) to that path point.
+  // drawnDist is the distance from (x, y) to where a hurdle with that fraction
+  // is drawn, which is the first crossing of the runner line. On a later
+  // stretch that loops back, such as the arc of an around turn, the two differ,
+  // so a tap there is not treated as a tap on the stretch between the cones.
+  function coneSpanFromPoint(leg, coneA, coneB, x, y) {
+    var hit = projectOnLeg(leg, x, y);
+    if (!hit) return null;
+    var f = coneSpanFraction(coneA, coneB, hit);
+    if (f == null) f = hit.t;
+    var drawn = pointOnConeSpan(leg, coneA, coneB, f);
+    var drawnDist = drawn ? Math.hypot(x - drawn.x, y - drawn.y) : hit.dist;
+    // True when the closest path point is on a later stretch, not where the
+    // hurdle would be drawn. Pixel offsets of the runner line are fixed, so a
+    // small tolerance separates the same stretch from a stretch that loops back.
+    var offStretch = !!(drawn && Math.hypot(hit.x - drawn.x, hit.y - drawn.y) > 4);
+    return { t: f, dist: hit.dist, drawnDist: drawnDist, offStretch: offStretch, x: hit.x, y: hit.y };
+  }
+
+  function normalizeEventSpots(list) {
+    var out = [];
+    if (!Array.isArray(list)) return out;
+    var i;
+    for (i = 0; i < list.length && out.length < 20; i++) {
+      var t = Number(list[i]);
+      if (!finite(t)) continue;
+      if (t < 0.001) t = 0.001;
+      if (t > 0.999) t = 0.999;
+      // private.drill_num() accepts at most 6 decimal places.
+      t = Math.round(t * 1e6) / 1e6;
+      out.push(t);
+    }
+    return out;
+  }
+  // Copy optional event icon and spots. Omit both keys when the icon is
+  // cleared so a save still passes public.drills_guard().
+  function copyEventFields(seg, saved) {
+    if (!saved) return saved;
+    var icon = seg && seg.eventIcon;
+    var spots = normalizeEventSpots(seg && seg.eventSpots);
+    delete saved.eventIcon;
+    delete saved.eventSpots;
+    if (!eventIconOk(icon)) return saved;
+    saved.eventIcon = icon;
+    if (spots.length) saved.eventSpots = spots;
+    return saved;
+  }
   function cloneSeg(seg) {
     var copy = {};
     Object.keys(seg || {}).forEach(function (key) { copy[key] = seg[key]; });
+    if (Array.isArray(copy.eventSpots)) copy.eventSpots = copy.eventSpots.slice();
+    copyEventFields(copy, copy);
     return copy;
+  }
+
+  var HURDLE_W = 14.4;
+  var HURDLE_OV_A = 2.0;
+  var HURDLE_OV_B = 1.6;
+  var HURDLE_H = 12.04;
+  var HURDLE_FA = 3.5;
+  var HURDLE_FB = 3.1;
+  var HURDLE_K = 0.48;
+  var HURDLE_KY = 0.52;
+
+  function hurdleGround(s, f, deg) {
+    var t = deg * Math.PI / 180;
+    return [-s * Math.sin(t) - f * Math.cos(t),
+             s * Math.cos(t) - f * Math.sin(t)];
+  }
+  function hurdleProject(s, f, z, deg) {
+    var t = deg * Math.PI / 180;
+    var g = hurdleGround(s, f, deg);
+    return {
+      sx: g[0] - HURDLE_K * s * Math.cos(t),
+      sy: g[1] * HURDLE_KY - z,
+      gy: g[1]
+    };
+  }
+  function snapHurdleHeading(deg) {
+    var n = Number(deg);
+    if (!finite(n)) n = 0;
+    var wrapped = ((n % 360) + 360) % 360;
+    return (Math.round(wrapped / 22.5) % 16) * 22.5;
+  }
+  // Screen y grows downward. 0° is running right, 90° is running down.
+  function headingFromDelta(dx, dy) {
+    if (!finite(dx) || !finite(dy) || (dx === 0 && dy === 0)) return 0;
+    var deg = Math.atan2(dy, dx) * 180 / Math.PI;
+    if (deg < 0) deg += 360;
+    return deg;
+  }
+  // 16 upright views. deg is the snapped heading (i * 22.5).
+  // Posts stay vertical. Feet point toward the approach side.
+  function hurdleView(deg) {
+    var heading = snapHurdleHeading(deg);
+    var a = -HURDLE_W / 2;
+    var b = HURDLE_W / 2;
+    var seg = {
+      bar: [hurdleProject(a - HURDLE_OV_A, 0, HURDLE_H, heading), hurdleProject(b + HURDLE_OV_B, 0, HURDLE_H, heading), 2.2],
+      postA: [hurdleProject(a, 0, HURDLE_H, heading), hurdleProject(a, 0, 0, heading), 1.8],
+      footA: [hurdleProject(a, 0, 0, heading), hurdleProject(a, HURDLE_FA, 0, heading), 1.8],
+      postB: [hurdleProject(b, 0, HURDLE_H, heading), hurdleProject(b, 0, 0, heading), 1.8],
+      footB: [hurdleProject(b, 0, 0, heading), hurdleProject(b, HURDLE_FB, 0, heading), 1.8]
+    };
+    var gyA = seg.postA[1].gy;
+    var gyB = seg.postB[1].gy;
+    var far = gyA < gyB ? 'A' : 'B';
+    var near = far === 'A' ? 'B' : 'A';
+    var order = ['post' + far, 'foot' + far, 'post' + near, 'foot' + near, 'bar'];
+    return order.map(function (name) { return seg[name]; });
+  }
+  function legLength(pts) {
+    var list = pts || [];
+    var len = 0;
+    var i;
+    for (i = 1; i < list.length; i++) {
+      if (!list[i] || !list[i - 1]) continue;
+      len += Math.hypot(list[i].x - list[i - 1].x, list[i].y - list[i - 1].y);
+    }
+    return len;
+  }
+  function clampEventT(t, pathLen, marginPx) {
+    var n = Number(t);
+    if (!finite(n)) n = 0.5;
+    var lo = 0.001;
+    var hi = 0.999;
+    var margin = finite(marginPx) && marginPx > 0 ? marginPx : 0;
+    if (finite(pathLen) && pathLen > 0 && margin > 0) {
+      var frac = margin / pathLen;
+      if (frac > lo) lo = frac;
+      if (1 - frac < hi) hi = 1 - frac;
+    }
+    if (lo > 0.45) lo = 0.45;
+    if (hi < 0.55) hi = 0.55;
+    if (lo < 0.001) lo = 0.001;
+    if (hi > 0.999) hi = 0.999;
+    if (n < lo) n = lo;
+    if (n > hi) n = hi;
+    // private.drill_num() accepts at most 6 decimal places.
+    return Math.round(n * 1e6) / 1e6;
+  }
+  function pointOnLeg(pts, t) {
+    var list = pts || [];
+    if (list.length < 2) return null;
+    var total = legLength(list);
+    if (!(total > 0)) {
+      return { x: list[0].x, y: list[0].y, heading: 0, t: 0, dist: 0 };
+    }
+    var want = Math.max(0, Math.min(1, Number(t) || 0));
+    var need = want * total;
+    var i;
+    for (i = 1; i < list.length; i++) {
+      var ax = list[i - 1].x;
+      var ay = list[i - 1].y;
+      var bx = list[i].x;
+      var by = list[i].y;
+      var step = Math.hypot(bx - ax, by - ay);
+      if (need <= step || i === list.length - 1) {
+        var u = step ? Math.max(0, Math.min(1, need / step)) : 0;
+        return {
+          x: ax + (bx - ax) * u,
+          y: ay + (by - ay) * u,
+          heading: headingFromDelta(bx - ax, by - ay),
+          t: want,
+          dist: 0
+        };
+      }
+      need -= step;
+    }
+    var last = list[list.length - 1];
+    var prev = list[list.length - 2];
+    return {
+      x: last.x,
+      y: last.y,
+      heading: headingFromDelta(last.x - prev.x, last.y - prev.y),
+      t: 1,
+      dist: 0
+    };
+  }
+  function projectOnLeg(pts, x, y) {
+    var list = pts || [];
+    if (list.length < 2 || !finite(x) || !finite(y)) return null;
+    var total = legLength(list);
+    var best = null;
+    var walked = 0;
+    var i;
+    for (i = 1; i < list.length; i++) {
+      var ax = list[i - 1].x;
+      var ay = list[i - 1].y;
+      var bx = list[i].x;
+      var by = list[i].y;
+      var dx = bx - ax;
+      var dy = by - ay;
+      var step = Math.hypot(dx, dy);
+      var u = 0;
+      if (step > 0) {
+        u = ((x - ax) * dx + (y - ay) * dy) / (step * step);
+        if (u < 0) u = 0;
+        if (u > 1) u = 1;
+      }
+      var px = ax + dx * u;
+      var py = ay + dy * u;
+      var dist = Math.hypot(x - px, y - py);
+      if (!best || dist < best.dist) {
+        best = {
+          x: px,
+          y: py,
+          heading: headingFromDelta(dx, dy),
+          t: total > 0 ? (walked + step * u) / total : 0,
+          dist: dist
+        };
+      }
+      walked += step;
+    }
+    return best;
   }
   function repairRoute(segments, cones, startIndex, preferred) {
     var list = (segments || []).map(cloneSeg);
