@@ -582,7 +582,7 @@ async function typeDegrees(page, value) {
   await page.waitForFunction(function () { return !document.getElementById('drill-sheet'); });
   let beforeSide = (await snap(page)).segments[0];
   assert.strictEqual(beforeSide.lastTurnSide, 'left');
-  await page.click('#drill-start-side');
+  await page.click('#drill-flip');
   await new Promise(function (r) { setTimeout(r, 300); });
   let afterSide = (await snap(page)).segments[0];
   assert.strictEqual(afterSide.turnChoice, 'right', 'start side flips turn choice');

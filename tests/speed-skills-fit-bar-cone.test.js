@@ -106,12 +106,12 @@ function anchor(s, n) {
       stepperHidden: document.getElementById('drill-stepper').hidden
     };
   });
-  assert.deepStrictEqual(bar.ids, ['drill-replay', 'drill-fit-apply', 'drill-rotate-left', 'drill-rotate-right']);
+  assert.deepStrictEqual(bar.ids, ['drill-replay', 'drill-fit-apply', 'drill-rotate-left', 'drill-rotate-right', 'drill-flip']);
   assert.strictEqual(bar.solo, false, 'solo Fit removed');
   assert.strictEqual(bar.close, false, 'Close removed');
   assert.strictEqual(bar.inGrid, false, 'in-grid Play removed');
   assert.strictEqual(bar.label, 'Replay');
-  assert.ok(Math.abs(bar.width - 266) <= 1, 'bar width ' + bar.width);
+  assert.ok(Math.abs(bar.width - 326) <= 1, 'bar width ' + bar.width);
   assert.ok(Math.abs(bar.height - 44) <= 1, 'bar height ' + bar.height);
   assert.ok(Math.abs(bar.center) <= 1, 'bar centered ' + bar.center);
   assert.strictEqual(bar.radius, '4px');
@@ -141,12 +141,12 @@ function anchor(s, n) {
   await tapYard(page, cx + 16, cy);
   await page.waitForFunction(function () { return WBDrills.snapshot().cones.length === 2; });
 
-  // Start side flips without changing Cone.
+  // Flip start side without changing Cone.
   const startBefore = (await snap(page)).start;
-  await page.tap('#drill-start-side');
+  await page.tap('#drill-flip');
   await page.waitForFunction(function (prev) { return WBDrills.snapshot().start !== prev; }, {}, startBefore);
   cone = await coneState(page);
-  assert.strictEqual(cone.pressed, 'true', 'Start side leaves Cone on');
+  assert.strictEqual(cone.pressed, 'true', 'Flip leaves Cone on');
 
   // Cone on: tapping an existing cone no longer adds a return lap.
   const cone1 = await page.evaluate(function () {
@@ -180,10 +180,11 @@ function anchor(s, n) {
   assert.strictEqual(cone.bg, 'rgb(255, 255, 255)');
 
   const startAfterOff = (await snap(page)).start;
-  await page.tap('#drill-start-side');
+  await page.$eval('#drill-flip', function (el) { el.scrollIntoView({ block: 'center' }); });
+  await page.tap('#drill-flip');
   await page.waitForFunction(function (prev) { return WBDrills.snapshot().start !== prev; }, {}, startAfterOff);
   cone = await coneState(page);
-  assert.strictEqual(cone.pressed, 'false', 'Start side leaves Cone off');
+  assert.strictEqual(cone.pressed, 'false', 'Flip leaves Cone off');
 
   const beforePan = await snap(page);
   const conesJson = JSON.stringify(beforePan.cones);
@@ -267,7 +268,7 @@ function anchor(s, n) {
     return b && b.getAttribute('aria-label') === 'Replay';
   });
 
-  // Under Reduce Motion, Play/Stop stays visible in the permanent 4-button Fit bar and works on manual tap while auto-play stays off.
+  // Under Reduce Motion, Play/Stop stays visible in the permanent 5-button Fit bar and works on manual tap while auto-play stays off.
   await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
   await page.click('#drill-replay');
   await page.waitForFunction(function () {
@@ -285,7 +286,7 @@ function anchor(s, n) {
     };
   });
   assert.strictEqual(rmState.replayHidden, false, 'Play/Stop stays visible under Reduce Motion');
-  assert.strictEqual(rmState.barButtons, 4, 'Fit bar keeps all 4 buttons under Reduce Motion');
+  assert.strictEqual(rmState.barButtons, 5, 'Fit bar keeps all 5 buttons under Reduce Motion');
   assert.strictEqual(rmState.stepperVisible, true, 'reduced-motion lap stepper stays visible');
   await page.click('#drill-step-next');
   await page.waitForFunction(function () {

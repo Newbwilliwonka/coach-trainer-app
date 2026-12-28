@@ -9,6 +9,8 @@
   var draft = null;
   // Cone starts unselected so one thumb can pan the grid. Tapping Cone turns editing on.
   var coneMode = false;
+  // '' | 'start' | 'finish'. Mutually exclusive with Cone and hurdle placement.
+  var flagAdjust = '';
   var originalName = '';
   var editingId = '';
   var preferCones = false;
@@ -205,7 +207,7 @@
     return { x: Math.round(cx * 1000000) / 1000000, y: Math.round(cy * 1000000) / 1000000 };
   }
   function blank() {
-    return { name: '', unit: 'imperial', start: 'right', word: 'lap', cones: [], segments: [], error: '' };
+    return { name: '', unit: 'imperial', start: 'right', word: 'lap', cones: [], segments: [], startFlag: null, finishFlag: null, error: '' };
   }
   function paceWord(value) {
     return math() && math().paceWord ? math().paceWord(value) : (value === 'leg' ? 'leg' : 'lap');
@@ -258,7 +260,17 @@
     var start = data.start === 'left' || data.start === 'right'
       ? data.start
       : math().startFromSegments(data.segments);
-    return { name: row && row.name ? String(row.name) : '', unit: unit, start: start, word: paceWord(data.word), cones: cones, segments: segments, error: '' };
+    return {
+      name: row && row.name ? String(row.name) : '',
+      unit: unit,
+      start: start,
+      word: paceWord(data.word),
+      cones: cones,
+      segments: segments,
+      startFlag: math() && math().cloneFlagOffset ? math().cloneFlagOffset(data.startFlag) : null,
+      finishFlag: math() && math().cloneFlagOffset ? math().cloneFlagOffset(data.finishFlag) : null,
+      error: ''
+    };
   }
 
   function canvasEl() { return document.getElementById('drill-canvas'); }
@@ -756,6 +768,7 @@
     lastRoute = [];
     runPlan = buildPlan(true);
     var plan = runPlan;
+    drawFlagRadius(ctx2, plan);
     if (plan && plan.lane) {
       var i;
       for (i = 1; i < plan.lane.length; i++) lastRoute.push({ a: plan.lane[i - 1], b: plan.lane[i] });
@@ -779,6 +792,8 @@
     if (plan && plan.arrow && !playing && holdDot !== 'finish') drawStartArrow(ctx2, plan.arrow.a, plan.arrow.b);
     if (startMark) drawMapFlag(ctx2, startMark, false);
     if (plan && plan.finishFlag) drawMapFlag(ctx2, plan.finishFlag, true);
+    if (flagAdjust === 'start' && startMark) drawFlagSelect(ctx2, startMark);
+    if (flagAdjust === 'finish' && plan && plan.finishFlag) drawFlagSelect(ctx2, plan.finishFlag);
     drawHurdles(ctx2, plan);
     if (dot) drawDot(ctx2, dot);
     (draft.cones || []).forEach(function (cone) {
@@ -808,7 +823,8 @@
     });
     var choices = [];
     draft.segments.forEach(function (seg, i) { choices[i + 1] = seg.turnChoice || 'auto'; });
-    return math().runnerPlan(screen, draft.start, choices, gridSquarePx());
+    var plan = math().runnerPlan(screen, draft.start, choices, gridSquarePx());
+    return applyDraftFlagOffsets(plan, useCam);
   }
   function gridSquarePx() {
     if (!cam || !(cam.pxPerYard > 0)) return 24;
@@ -816,12 +832,73 @@
     if (draft && draft.unit === 'metric') yards = yards / math().METERS_PER_YARD;
     return yards * cam.pxPerYard;
   }
+  // Manual offsets are stored in 1-yard or 1-meter squares so they survive zoom.
+  function flagUnitPx(useCam) {
+    var yards = math().flagUnitYards(draft && draft.unit);
+    if (useCam && cam && cam.pxPerYard > 0) return yards * cam.pxPerYard;
+    return yards;
+  }
+  function applyDraftFlagOffsets(plan, useCam) {
+    if (!plan || !math().applyFlagOffsets) return plan;
+    return math().applyFlagOffsets(plan, draft && draft.startFlag, draft && draft.finishFlag, flagUnitPx(useCam), true);
+  }
   function placeFlag() {
     if (!draft || !draft.cones.length || !cam) return null;
     var base = yardToScreen(draft.cones[0].x, draft.cones[0].y);
     var c2 = secondCone();
     var next = c2 ? yardToScreen(c2.x, c2.y) : null;
-    return math().startFlagAt(base, next, draft.start);
+    var flag = math().startFlagAt(base, next, draft.start);
+    if (!flag) return null;
+    var packed = math().cloneFlagOffset(draft.startFlag);
+    if (!packed) return flag;
+    var px = flagUnitPx(true);
+    return {
+      x: flag.x + packed.dx * px,
+      y: flag.y - packed.dy * px,
+      ax: flag.ax,
+      ay: flag.ay,
+      px: flag.px,
+      py: flag.py,
+      pennant: flag.pennant,
+      side: flag.side,
+      kind: flag.kind,
+      square: flag.square
+    };
+  }
+  function drawFlagRadius(ctx2, plan) {
+    if (!flagAdjust || !plan) return;
+    var anchor = flagAdjust === 'finish' ? plan.finishFlagAnchor : plan.startFlagAnchor;
+    if (!anchor) return;
+    var radius = 2 * flagUnitPx(true);
+    ctx2.save();
+    ctx2.beginPath();
+    ctx2.arc(anchor.x, anchor.y, radius, 0, Math.PI * 2);
+    ctx2.fillStyle = 'rgba(37,99,235,0.09)';
+    ctx2.fill();
+    ctx2.setLineDash([4, 3]);
+    ctx2.strokeStyle = '#2563eb';
+    ctx2.lineWidth = 1.5;
+    ctx2.stroke();
+    ctx2.restore();
+  }
+  function drawFlagSelect(ctx2, flag) {
+    if (!flag) return;
+    var box = math().flagBox(flag);
+    var cx = (box.left + box.right) / 2;
+    var cy = (box.top + box.bottom) / 2;
+    var radius = Math.max(box.right - box.left, box.bottom - box.top) / 2 + 4;
+    ctx2.save();
+    ctx2.beginPath();
+    ctx2.arc(cx, cy, radius + 2, 0, Math.PI * 2);
+    ctx2.strokeStyle = '#93c5fd';
+    ctx2.lineWidth = 4;
+    ctx2.stroke();
+    ctx2.beginPath();
+    ctx2.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx2.strokeStyle = '#2563eb';
+    ctx2.lineWidth = 2;
+    ctx2.stroke();
+    ctx2.restore();
   }
   function drawStartArrow(ctx2, a, b) {
     var dx = b.x - a.x;
@@ -1273,6 +1350,29 @@
       return '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M12 4.5 19.5 19H4.5z"/></svg>';
     }
     return '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M7 20.5V4.2M7 4.8h8.2L12.8 8.4 15.2 12H7"/></svg>';
+  }
+  function squareFlagIcon(checker) {
+    if (!checker) {
+      return '<svg viewBox="0 0 15 15" width="15" height="15" aria-hidden="true"><rect x="0.5" y="0.5" width="14" height="14" fill="#15803d" stroke="#111827" stroke-width="1"/></svg>';
+    }
+    var h = '<svg viewBox="0 0 15 15" width="15" height="15" aria-hidden="true">';
+    var r;
+    var c;
+    for (r = 0; r < 4; r++) {
+      for (c = 0; c < 4; c++) {
+        h += '<rect x="' + (0.5 + c * 3.5) + '" y="' + (0.5 + r * 3.5) + '" width="3.5" height="3.5" fill="' + ((r + c) % 2 ? '#ffffff' : '#111827') + '"/>';
+      }
+    }
+    h += '<rect x="0.5" y="0.5" width="14" height="14" fill="none" stroke="#111827" stroke-width="1"/></svg>';
+    return h;
+  }
+  function flipIcon() {
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="22" height="22" aria-hidden="true">' +
+      '<path d="M 134.44 44.88 A 65 65 0 0 0 36.93 115.72" fill="none" stroke="#111827" stroke-width="11" stroke-linecap="round"/>' +
+      '<path d="M 65.56 155.12 A 65 65 0 0 0 163.07 84.28" fill="none" stroke="#111827" stroke-width="11" stroke-linecap="round"/>' +
+      '<path d="M 8.70 99.20 L 37.93 125.39 L 58.81 92.16" fill="none" stroke="#111827" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '<path d="M 191.27 97.61 L 161.15 72.46 L 141.44 106.40" fill="none" stroke="#111827" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '</svg>';
   }
   function fitIcon() {
     return '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M9 4.5H5.2V8.2M15 4.5h3.8V8.2M18.8 15.8V19.5H15M9 19.5H5.2v-3.7"/></svg>';
@@ -1804,11 +1904,12 @@
     h += '<button type="button" data-word="leg"' + (paceWord(draft.word) === 'leg' ? ' class="on"' : '') + '>Leg</button></div></div>';
     h += '</div>';
     h += '<div class="drill-fit-row">';
-    h += '<div class="drill-fit-bar" id="drill-fit-bar" role="group" aria-label="Replay, Fit and rotate">';
+    h += '<div class="drill-fit-bar" id="drill-fit-bar" role="group" aria-label="Replay, Fit, rotate and flip">';
     h += '<button type="button" id="drill-replay" aria-label="Replay">' + playIcon() + '</button>';
     h += '<button type="button" id="drill-fit-apply">' + fitIcon() + 'Fit</button>';
     h += '<button type="button" id="drill-rotate-left" aria-label="Rotate left 90 degrees">' + rotateIcon('left') + '</button>';
     h += '<button type="button" id="drill-rotate-right" aria-label="Rotate right 90 degrees">' + rotateIcon('right') + '</button>';
+    h += '<button type="button" id="drill-flip" aria-label="Flip start side">' + flipIcon() + '</button>';
     h += '</div></div>';
     h += '<div class="drill-canvas-wrap">';
     h += '<canvas id="drill-canvas" aria-label="Drill grid"></canvas>';
@@ -1818,8 +1919,14 @@
     h += '<button type="button" id="drill-step-next" aria-label="Next ' + wordLabel() + '">›</button></div></div>';
     h += '<div class="seg sq drill-tools" role="group" aria-label="Tools">';
     h += '<button type="button" id="drill-tool-cone"' + (coneMode ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') + '>' + toolIcon('cone') + '<span>Cone</span></button>';
-    h += '<button type="button" id="drill-start-side">' + toolIcon('flag') + '<span>Start side</span></button>';
+    h += '<button type="button" id="drill-flag-start"' + (flagAdjust === 'start' ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') + '>' + squareFlagIcon(false) + '<span>Start flag</span></button>';
+    h += '<button type="button" id="drill-flag-finish"' + (flagAdjust === 'finish' ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') + '>' + squareFlagIcon(true) + '<span>Finish flag</span></button>';
     h += '</div>';
+    if (flagAdjust === 'start' || flagAdjust === 'finish') {
+      h += '<div class="drill-flag-hint" id="drill-flag-hint">';
+      h += '<span>' + (flagAdjust === 'finish' ? 'Drag Finish flag within the 2-square circle.' : 'Drag Start flag within the 2-square circle.') + '</span>';
+      h += '<button type="button" id="drill-flag-reset">Reset</button></div>';
+    }
     h += '<p class="errs" id="drill-hurdle-note" role="status"' + (hurdleNote ? '' : ' hidden') + '>' + esc(hurdleNote) + '</p>';
     var shown = buildPlan(!!cam);
     if (draft.segments.length) {
@@ -1972,6 +2079,11 @@
       kind = 'cone';
       coneN = hit.n;
     }
+    if (flagAdjust === 'start' || flagAdjust === 'finish') {
+      // Flag adjust: one thumb moves the selected flag instead of panning.
+      active = { id: e.pointerId, x: p.x, y: p.y, kind: 'flag-adjust', moved: false, coneN: 0 };
+      return;
+    }
     var hurdle = hitHurdle(p.x, p.y);
     // In Cone mode, if the finger is on a cone or the start/finish flag and
     // also on a nearby hurdle, the closer one wins. A tie goes to the cone
@@ -2010,6 +2122,18 @@
       return;
     }
     active = { id: e.pointerId, x: p.x, y: p.y, kind: kind, moved: false, coneN: coneN };
+  }
+  function moveSelectedFlag(sx, sy) {
+    if (!draft || (flagAdjust !== 'start' && flagAdjust !== 'finish')) return;
+    var plan = runPlan || buildPlan(true);
+    if (!plan) return;
+    var anchor = flagAdjust === 'finish' ? plan.finishFlagAnchor : plan.startFlagAnchor;
+    if (!anchor) return;
+    var next = math().flagOffsetFromPoint(anchor, { x: sx, y: sy }, flagUnitPx(true), true);
+    var packed = math().cloneFlagOffset(next);
+    if (flagAdjust === 'finish') draft.finishFlag = packed;
+    else draft.startFlag = packed;
+    draw();
   }
   function applyPinch() {
     var ids = Object.keys(pointers);
@@ -2092,6 +2216,8 @@
       cam.originX = active.originX + (p.x - active.x);
       cam.originY = active.originY + (p.y - active.y);
       draw();
+    } else if (active.kind === 'flag-adjust') {
+      moveSelectedFlag(p.x, p.y);
     } else if (active.kind === 'hurdle') {
       moveEventSpot(active.lap, active.spot, p.x, p.y);
       draw();
@@ -2163,6 +2289,22 @@
       return;
     }
     var at = p || { x: act.x, y: act.y };
+    if (act.kind === 'flag-adjust') {
+      if (act.moved) {
+        draw();
+        return;
+      }
+      var selected = flagAdjust === 'finish'
+        ? (runPlan && runPlan.finishFlag)
+        : (startMark || (runPlan && runPlan.startFlag));
+      if (!(selected && math().flagContains(selected, at.x, at.y))) {
+        flagAdjust = '';
+        paint();
+        return;
+      }
+      draw();
+      return;
+    }
     if (placeLap >= 0 && !act.moved) {
       var placed = addEventSpot(placeLap, at.x, at.y);
       if (!placed) {
@@ -2315,6 +2457,11 @@
         paint();
         return;
       }
+      if (!onCanvas && flagAdjust) {
+        flagAdjust = '';
+        paint();
+        return;
+      }
       // Do not rebuild the page here: replacing the inputs drops the cursor
       // from the Distance or Event box the coach just tapped.
       if (turnedOff) {
@@ -2325,6 +2472,7 @@
     }
     if (t.dataset.eventIcon != null) {
       syncFromDom();
+      flagAdjust = '';
       var iconLap = Number(t.dataset.eventIcon);
       if (placeLap === iconLap) {
         placeLap = -1;
@@ -2347,6 +2495,29 @@
       paint();
       return;
     }
+    if (t.id === 'drill-flag-start' || t.id === 'drill-flag-finish') {
+      syncFromDom();
+      var nextFlag = t.id === 'drill-flag-finish' ? 'finish' : 'start';
+      flagAdjust = flagAdjust === nextFlag ? '' : nextFlag;
+      coneMode = false;
+      placeLap = -1;
+      eventSheetLap = -1;
+      active = null;
+      dragging = 0;
+      paint();
+      return;
+    }
+    if (t.id === 'drill-flag-reset') {
+      syncFromDom();
+      if (flagAdjust === 'finish') draft.finishFlag = null;
+      else if (flagAdjust === 'start') draft.startFlag = null;
+      draw();
+      return;
+    }
+    var hideFlagHint = !!flagAdjust;
+    if (flagAdjust && t.id !== 'drill-flag-reset') {
+      flagAdjust = '';
+    }
     if (placeLap >= 0) {
       placeLap = -1;
       refreshEventIconBoxes();
@@ -2356,7 +2527,8 @@
       syncFromDom();
       if (!draft.cones.length) {
         fitField();
-        draw();
+        if (hideFlagHint) paint();
+        else draw();
         return;
       }
       var parsedFit = [];
@@ -2374,6 +2546,10 @@
       });
       if (invalidFit) return fail('Enter a valid distance.');
       var fitSource = turn ? math().rotateCones(draft.cones, turn) : draft.cones;
+      if (turn) {
+        draft.startFlag = math().rotateFlagOffset(draft.startFlag, turn);
+        draft.finishFlag = math().rotateFlagOffset(draft.finishFlag, turn);
+      }
       var laid = math().fitDrill(fitSource, parsedFit, draft.start);
       if (!laid) return fail('Move the cones apart.');
       if (laid.mismatch) return fail('That return does not match the cones.');
@@ -2404,18 +2580,27 @@
       });
       fitCones();
       pruneHurdlesThatNoLongerFit();
-      draw();
-      paintAngles();
+      if (hideFlagHint) paint();
+      else {
+        draw();
+        paintAngles();
+      }
       return;
     }
     if (t.id === 'drill-save') return save(false);
     if (t.id === 'drill-save-new') return save(true);
     if (t.id === 'drill-tool-cone') {
       syncFromDom();
+      var leavingFlag = hideFlagHint || !!flagAdjust;
+      flagAdjust = '';
       coneMode = !coneMode;
       // Turning Cone off ends a cone or flag drag so it cannot keep editing.
       active = null;
       dragging = 0;
+      if (leavingFlag) {
+        paint();
+        return;
+      }
       var coneBtn = document.getElementById('drill-tool-cone');
       if (coneBtn) {
         coneBtn.classList.toggle('on', coneMode);
@@ -2423,10 +2608,14 @@
       }
       return;
     }
-    if (t.id === 'drill-start-side') {
+    if (t.id === 'drill-flip') {
       syncFromDom();
       var c1 = draft.cones[0];
       var next = draft.segments.length ? coneByN(draft.segments[0].to) : secondCone();
+      var lastFrom = draft.segments.length ? coneByN(draft.segments[draft.segments.length - 1].from) : null;
+      var lastTo = draft.segments.length ? coneByN(draft.segments[draft.segments.length - 1].to) : null;
+      var startDir = c1 && next ? { x: next.x - c1.x, y: next.y - c1.y } : null;
+      var finishDir = lastFrom && lastTo ? { x: lastTo.x - lastFrom.x, y: lastTo.y - lastFrom.y } : startDir;
       if (c1 && next && (c1.x !== next.x || c1.y !== next.y)) {
         var moved = math().mirrorCones(draft.cones, c1, { x: next.x - c1.x, y: next.y - c1.y });
         draft.cones.forEach(function (cone) {
@@ -2438,6 +2627,8 @@
           cone.y = spot.y;
         });
       }
+      draft.startFlag = math().reflectFlagOffset(draft.startFlag, startDir);
+      draft.finishFlag = math().reflectFlagOffset(draft.finishFlag, finishDir);
       draft.start = draft.start === 'left' ? 'right' : 'left';
       draft.segments.forEach(function (seg) {
         if (seg.turnChoice === 'left') seg.turnChoice = 'right';
@@ -2454,6 +2645,7 @@
     if (t.id === 'drill-replay') {
       if (playing) { stopPlay(); draw(); syncReplay(); }
       else startPlay(true);
+      if (hideFlagHint) paint();
       return;
     }
     if (t.id === 'drill-step-prev' || t.id === 'drill-step-next') {
@@ -2463,8 +2655,11 @@
       if (t.id === 'drill-step-next') stepLap = Math.min(count - 1, stepLap + 1);
       else stepLap = Math.max(-1, stepLap - 1);
       clampStepLap();
-      draw();
-      syncReplay();
+      if (hideFlagHint) paint();
+      else {
+        draw();
+        syncReplay();
+      }
       return;
     }
     if (t.id === 'drill-turn-done' || t.id === 'drill-sheet') {
@@ -2611,6 +2806,10 @@
       unit: draft.unit,
       data: { cones: laid.cones, segments: laid.segments, start: laid.start, word: paceWord(draft.word) }
     };
+    var savedStart = math().cloneFlagOffset(draft.startFlag);
+    var savedFinish = math().cloneFlagOffset(draft.finishFlag);
+    if (savedStart) payload.data.startFlag = savedStart;
+    if (savedFinish) payload.data.finishFlag = savedFinish;
     if (!asNew && editingId) payload.id = editingId;
     var token = life;
     busy = true;
@@ -2664,12 +2863,14 @@
     placeLap = -1;
     eventSheetLap = -1;
     hurdleDrag = null;
+    flagAdjust = '';
   }
   function begin(row, token) {
     if (token !== life || !math()) return;
     cleanup();
     draft = row ? fromRow(row) : blank();
     coneMode = false;
+    flagAdjust = '';
     originalName = row && row.name ? trim(row.name) : '';
     editingId = row && row.id ? String(row.id) : '';
     preferCones = !!(row && draft.cones.length);
@@ -2774,6 +2975,17 @@
         return row;
       }),
       zoom: cam ? cam.pxPerYard : 0,
+      flagAdjust: flagAdjust,
+      startFlagOffset: math().cloneFlagOffset(draft.startFlag),
+      finishFlagOffset: math().cloneFlagOffset(draft.finishFlag),
+      startFlagAnchor: runPlan && runPlan.startFlagAnchor ? {
+        x: runPlan.startFlagAnchor.x,
+        y: runPlan.startFlagAnchor.y
+      } : null,
+      finishFlagAnchor: runPlan && runPlan.finishFlagAnchor ? {
+        x: runPlan.finishFlagAnchor.x,
+        y: runPlan.finishFlagAnchor.y
+      } : null,
       startFlag: startMark ? {
         x: startMark.x,
         y: startMark.y,

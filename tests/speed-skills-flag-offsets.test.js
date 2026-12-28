@@ -1,0 +1,112 @@
+// Flag offset clamp, rotate, flip reflection, and Play/Run rendering math.
+// node tests/speed-skills-flag-offsets.test.js
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const G = require('../drill-math.js');
+
+const root = path.join(__dirname, '..');
+const drillsSrc = fs.readFileSync(path.join(root, 'drills.js'), 'utf8');
+const sql = fs.readFileSync(path.join(root, 'supabase/migrations/20261228033000_speed_skills_flag_offsets.sql'), 'utf8');
+
+function near(actual, expected, eps, label) {
+  assert.ok(Math.abs(actual - expected) <= (eps == null ? 1e-9 : eps), (label || 'value') + ': ' + actual + ' vs ' + expected);
+}
+
+assert.strictEqual(G.FLAG_RADIUS, 2);
+assert.deepStrictEqual(G.clampFlagOffset(0, 0), { dx: 0, dy: 0 });
+assert.deepStrictEqual(G.cloneFlagOffset({ dx: 0, dy: 0 }), null);
+assert.deepStrictEqual(G.cloneFlagOffset({ dx: -0, dy: -0 }), null);
+assert.strictEqual(Object.is(G.clampFlagOffset(-0, 0).dx, 0), true, 'normalize -0');
+
+const inside = G.clampFlagOffset(1.23456789, -0.5);
+assert.strictEqual(inside.dx, 1.234568);
+assert.strictEqual(inside.dy, -0.5);
+
+const edge = G.clampFlagOffset(2, 0);
+assert.deepStrictEqual(edge, { dx: 2, dy: 0 });
+const outside = G.clampFlagOffset(3, 4);
+near(Math.hypot(outside.dx, outside.dy), 2, 1e-6, 'clamp to radius 2');
+near(outside.dx / outside.dy, 3 / 4, 1e-6, 'clamp keeps direction');
+
+const rounded = G.clampFlagOffset(1.414213562, 1.414213562);
+assert.ok(Math.hypot(rounded.dx, rounded.dy) <= 2.000001, 'rounded offset stays inside radius');
+assert.strictEqual(String(rounded.dx).split('.')[1].length <= 6, true);
+
+const cloned = G.cloneFlagOffset({ dx: 0.25, dy: -0.5 });
+cloned.dx = 9;
+assert.deepStrictEqual(G.cloneFlagOffset({ dx: 0.25, dy: -0.5 }), { dx: 0.25, dy: -0.5 }, 'clone is independent');
+
+assert.deepStrictEqual(G.rotateFlagOffset({ dx: 1, dy: 0 }, 'left'), { dx: 0, dy: 1 });
+assert.deepStrictEqual(G.rotateFlagOffset({ dx: 1, dy: 0 }, 'right'), { dx: 0, dy: -1 });
+assert.deepStrictEqual(G.rotateFlagOffset({ dx: 0, dy: 1 }, 'left'), { dx: -1, dy: 0 });
+assert.strictEqual(G.rotateFlagOffset(null, 'left'), null);
+
+// Horizontal leg: left/right is world y. Blind dx = -dx would leave (0, 1) unchanged.
+assert.deepStrictEqual(G.reflectFlagOffset({ dx: 0, dy: 1 }, { x: 1, y: 0 }), { dx: 0, dy: -1 });
+assert.deepStrictEqual(G.reflectFlagOffset({ dx: 1, dy: 0 }, { x: 1, y: 0 }), { dx: 1, dy: 0 });
+// After a 90° rotate the first leg runs north, so reflection is across x.
+assert.deepStrictEqual(G.reflectFlagOffset({ dx: 1, dy: 0 }, { x: 0, y: 1 }), { dx: -1, dy: 0 });
+assert.deepStrictEqual(G.reflectFlagOffset({ dx: 0, dy: 1 }, { x: 0, y: 1 }), { dx: 0, dy: 1 });
+assert.deepStrictEqual(G.reflectFlagOffset({ dx: 0.4, dy: 0.7 }, { x: 1, y: 0 }), { dx: 0.4, dy: -0.7 });
+assert.notDeepStrictEqual(
+  G.reflectFlagOffset({ dx: 0.4, dy: 0.7 }, { x: 1, y: 0 }),
+  { dx: -0.4, dy: 0.7 },
+  'flip is not a blind dx negation'
+);
+
+const tee = [
+  { n: 1, x: 40, y: 40 },
+  { n: 2, x: 70, y: 40 },
+  { n: 3, x: 70, y: 55 }
+];
+const plan = G.runnerPlan(tee, 'right', null, 10);
+assert.ok(plan.startFlag && plan.finishFlag, 'default flags exist');
+const shifted = G.applyFlagOffsets(plan, { dx: 1, dy: 0.5 }, { dx: -0.25, dy: 0 }, 10, false);
+assert.strictEqual(shifted.startFlag.x, plan.startFlag.x + 10);
+assert.strictEqual(shifted.startFlag.y, plan.startFlag.y + 5);
+assert.strictEqual(shifted.finishFlag.x, plan.finishFlag.x - 2.5);
+assert.strictEqual(shifted.startFlagAnchor.x, plan.startFlag.x, 'anchor stays on the default spot');
+assert.notStrictEqual(shifted.startFlag, plan.startFlag, 'shifted flag is a clone');
+shifted.startFlag.x = 0;
+assert.strictEqual(plan.startFlag.x !== 0, true, 'source plan is not aliased');
+
+const screen = G.applyFlagOffsets(plan, { dx: 1, dy: 1 }, null, 8, true);
+assert.strictEqual(screen.startFlag.x, plan.startFlag.x + 8);
+assert.strictEqual(screen.startFlag.y, plan.startFlag.y - 8, 'screen y grows downward');
+assert.strictEqual(screen.finishFlag.x, plan.finishFlag.x, 'missing finish offset leaves the finish flag');
+
+const fromPoint = G.flagOffsetFromPoint({ x: 10, y: 20 }, { x: 20, y: 10 }, 10, true);
+assert.deepStrictEqual(fromPoint, { dx: 1, dy: 1 });
+const clampedPoint = G.flagOffsetFromPoint({ x: 0, y: 0 }, { x: 50, y: 0 }, 10, true);
+near(Math.hypot(clampedPoint.dx, clampedPoint.dy), 2, 1e-9, 'drag clamp');
+
+assert.strictEqual(G.flagUnitYards('imperial'), 1);
+near(G.flagUnitYards('metric'), 1 / G.METERS_PER_YARD, 1e-12, 'metric unit is one meter');
+
+// Deleting a lap still leaves a valid two-cone path and default flag anchors.
+const afterDelete = G.deleteLap(tee, [
+  { from: 1, to: 2, distance: 30, distanceUnit: 'yd', event: '' },
+  { from: 2, to: 3, distance: 15, distanceUnit: 'yd', event: '' }
+], 1);
+assert.ok(afterDelete.segments.length >= 1, 'delete keeps a remaining lap');
+const remainPts = [afterDelete.cones.filter(function (c) { return c.n === afterDelete.segments[0].from; })[0]];
+afterDelete.segments.forEach(function (seg) {
+  remainPts.push(afterDelete.cones.filter(function (c) { return c.n === seg.to; })[0]);
+});
+const remainPlan = G.applyFlagOffsets(G.runnerPlan(remainPts, 'right', null, 10), { dx: 0.5, dy: 0 }, { dx: 0, dy: 0.5 }, 10, false);
+assert.ok(remainPlan.startFlag && remainPlan.finishFlag, 'flags still place after delete');
+assert.ok(remainPlan.startFlagAnchor && remainPlan.finishFlagAnchor, 'anchors still compute after delete');
+
+assert.ok(drillsSrc.indexOf("id=\"drill-flip\"") !== -1, 'Flip button is on the Fit bar');
+assert.ok(drillsSrc.indexOf('aria-label="Flip start side"') !== -1, 'Flip accessible name');
+assert.ok(drillsSrc.indexOf('drill-start-side') === -1, 'Start side button removed');
+assert.ok(drillsSrc.indexOf('Start flag') !== -1 && drillsSrc.indexOf('Finish flag') !== -1);
+assert.ok(drillsSrc.indexOf('cloneFlagOffset(draft.startFlag)') !== -1, 'save clones start offset');
+assert.ok(drillsSrc.indexOf('if (savedStart) payload.data.startFlag = savedStart;') !== -1, 'zero start offset omitted');
+assert.ok(drillsSrc.indexOf('if (savedFinish) payload.data.finishFlag = savedFinish;') !== -1, 'zero finish offset omitted');
+assert.ok(drillsSrc.indexOf('applyFlagOffsets') !== -1, 'setup applies saved offsets');
+assert.ok(sql.indexOf("new.data - 'start' - 'word' - 'startFlag' - 'finishFlag'") !== -1);
+assert.ok(sql.indexOf('Move that flag closer to its spot.') !== -1);
+
+console.log('speed skills flag offsets ok');
