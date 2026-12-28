@@ -217,7 +217,7 @@ async function finishTry(page) {
   assert.ok(start.scroll < 8, 'Start screen scrolls to the top');
   assert.strictEqual(start.readyRadius, '4px');
   assert.strictEqual(start.thumbs, true);
-  assert.strictEqual(start.goH, '48px');
+  assert.strictEqual(start.goH, '50px');
   assert.strictEqual(start.idle, true);
 
   await page.click('#ss-go');

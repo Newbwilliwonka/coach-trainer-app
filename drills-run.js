@@ -708,7 +708,7 @@
     stop();
     life = token;
     ctx = opts || {};
-    if (ctx.titleEl) ctx.titleEl.textContent = 'Speed day';
+    if (ctx.titleEl) ctx.titleEl.textContent = (ctx.row && ctx.row.name) || 'Drill';
     document.body.classList.add('field-page');
     var row = ctx.row;
     function begin(found) {
@@ -717,7 +717,7 @@
         ctx.app.innerHTML = '<p class="mute" id="drill-run" data-drill-mode="run">That drill was not found.</p>';
         return;
       }
-      if (ctx.titleEl) ctx.titleEl.textContent = 'Speed day';
+      if (ctx.titleEl) ctx.titleEl.textContent = found.name || 'Drill';
       state = {
         row: found,
         word: wordOf(found),
