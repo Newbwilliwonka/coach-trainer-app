@@ -847,7 +847,7 @@
     var base = yardToScreen(draft.cones[0].x, draft.cones[0].y);
     var c2 = secondCone();
     var next = c2 ? yardToScreen(c2.x, c2.y) : null;
-    var flag = math().startFlagAt(base, next, draft.start);
+    var flag = math().startFlagAt(base, next, draft.start, gridSquarePx());
     if (!flag) return null;
     var packed = math().cloneFlagOffset(draft.startFlag);
     if (!packed) return flag;
@@ -876,7 +876,7 @@
     var base = yardToScreen(draft.cones[0].x, draft.cones[0].y);
     var c2 = secondCone();
     var next = c2 ? yardToScreen(c2.x, c2.y) : null;
-    return math().startFlagAt(base, next, draft.start) || null;
+    return math().startFlagAt(base, next, draft.start, gridSquarePx()) || null;
   }
   function drawFlagRadius(ctx2, plan) {
     if (!flagAdjust) return;
@@ -1889,10 +1889,26 @@
       }
     });
   }
+  // A Start flag moved before the first lap is measured from the no-lap preview
+  // spot. When the first lap appears, keep the flag on the spot the coach chose
+  // by re-measuring that spot from the new lap's Start flag anchor.
+  function chosenNoLapStartFlag() {
+    if (!draft || draft.segments.length || !math().cloneFlagOffset(draft.startFlag) || !cam) return null;
+    var flag = placeFlag();
+    return flag ? { x: flag.x, y: flag.y } : null;
+  }
+  function keepChosenStartFlag(chosen) {
+    if (!chosen || !draft || !draft.segments.length) return;
+    var anchor = flagAnchorFor('start', buildPlan(true));
+    if (!anchor) return;
+    draft.startFlag = math().cloneFlagOffset(math().flagOffsetFromPoint(anchor, chosen, flagUnitPx(true), true));
+  }
   function applyRoute(nextSegs, nextCones, before) {
     if (!before) before = snapshotRoute();
+    var chosenStart = chosenNoLapStartFlag();
     if (nextCones) draft.cones = nextCones;
     draft.segments = nextSegs || [];
+    keepChosenStartFlag(chosenStart);
     keepRouteEdits(before);
     clampStepLap();
     destOpen = -1;
@@ -2257,11 +2273,13 @@
     var from = 0;
     if (draft.segments.length) from = draft.segments[draft.segments.length - 1].to;
     else if (draft.cones.length) from = draft.cones[0].n;
+    var chosenStart = chosenNoLapStartFlag();
     draft.cones.push({ n: n, x: spot.x, y: spot.y });
     if (from && from !== n) {
       var nextSeg = { from: from, to: n, distanceText: '', distanceUnit: defaultUnit(), event: '', bad: false };
       draft.segments.push(nextSeg);
       fillSegDistance(nextSeg);
+      keepChosenStartFlag(chosenStart);
     }
     draft.error = '';
     paint();

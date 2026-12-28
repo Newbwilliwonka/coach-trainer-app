@@ -170,4 +170,32 @@ assert.ok(drillsSrc.indexOf('function repaintClearedFlagHint(hideFlagHint) {') !
 assert.ok(drillsSrc.indexOf('setUnit(t.dataset.unit);\n      repaintClearedFlagHint(hideFlagHint);') !== -1, 'unit tap repaints a cleared flag hint');
 assert.ok(drillsSrc.indexOf('setWord(t.dataset.word);\n      repaintClearedFlagHint(hideFlagHint);') !== -1, 'Lap/Leg tap repaints a cleared flag hint');
 
+// Bugbot round 2: the no-lap Start flag preview uses the same grid square as the route plan.
+(function () {
+  const cone = { n: 1, x: 120, y: 200 };
+  const next = { n: 2, x: 120, y: 90 };
+  [12, 18.5, 24, 31, 40].forEach(function (square) {
+    ['left', 'right'].forEach(function (side) {
+      const preview = G.startFlagAt(cone, next, side, square);
+      const route = G.runnerPlan([cone, next], side, null, square).startFlag;
+      near(preview.x, route.x, 1e-9, 'startFlagAt x matches runnerPlan square ' + square + ' ' + side);
+      near(preview.y, route.y, 1e-9, 'startFlagAt y matches runnerPlan square ' + square + ' ' + side);
+      const oneCone = G.startFlagAt(cone, null, side, square);
+      const oneRoute = G.runnerPlan([cone, { n: 0, x: cone.x + 40, y: cone.y }], side, null, square).startFlag;
+      near(oneCone.x, oneRoute.x, 1e-9, 'one-cone startFlagAt x matches square ' + square);
+      near(oneCone.y, oneRoute.y, 1e-9, 'one-cone startFlagAt y matches square ' + square);
+    });
+  });
+  const small = G.startFlagAt(cone, next, 'right', 12);
+  const big = G.startFlagAt(cone, next, 'right', 40);
+  assert.ok(Math.hypot(small.x - big.x, small.y - big.y) > 1, 'startFlagAt changes with squareSize');
+  const legacy = G.startFlagAt(cone, next, 'right');
+  const def = G.startFlagAt(cone, next, 'right', 24);
+  near(legacy.x, def.x, 1e-9, '3-arg startFlagAt still uses 24px square');
+  near(legacy.y, def.y, 1e-9, '3-arg startFlagAt still uses 24px square');
+  assert.strictEqual(drillsSrc.split('math().startFlagAt(base, next, draft.start, gridSquarePx())').length - 1, 2, 'placeFlag and flagAnchorFor pass gridSquarePx()');
+  assert.ok(drillsSrc.indexOf('var chosenStart = chosenNoLapStartFlag();\n    draft.cones.push(') !== -1, 'placing a cone captures a no-lap Start flag spot first');
+  assert.ok(drillsSrc.indexOf('var chosenStart = chosenNoLapStartFlag();\n    if (nextCones)') !== -1, 'applyRoute captures a no-lap Start flag spot first');
+})();
+
 console.log('speed skills flag offsets ok');

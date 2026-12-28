@@ -1,5 +1,6 @@
 // Bugbot round on PR #275: unit switch rescales flag offsets, Start flag adjusts
 // with cones but no lap, and tapping an already selected button clears flag mode.
+// Round 2: a Start flag moved before the first lap stays put once the first lap exists.
 // node tests/speed-skills-flag-bugbot-ui.test.js [url]
 const assert = require('assert');
 const fs = require('fs');
@@ -283,6 +284,91 @@ function close(a, b, eps, label) {
   assert.strictEqual(m.start, 'false');
   assert.strictEqual(n.__errors.length, 0, n.__errors.join('\n'));
   await n.close();
+
+
+  // 4. Bugbot round 2: a Start flag moved before the first lap stays on the chosen spot once the first lap exists.
+  async function moveStartFlag(page) {
+    await page.click('#drill-flag-start');
+    await page.waitForSelector('#drill-flag-hint');
+    let st = await snap(page);
+    const box = await canvasBox(page);
+    await drag(page, { x: box.left + st.startFlag.x, y: box.top + st.startFlag.y }, { x: box.left + st.startFlag.x + 10, y: box.top + st.startFlag.y - 7 });
+    await page.waitForFunction(function () { return !!WBDrills.snapshot().startFlagOffset; });
+    await new Promise(function (r) { setTimeout(r, 100); });
+    st = await snap(page);
+    assert.ok(st.startFlagOffset, 'start flag moved before the first lap');
+    return st;
+  }
+  async function tapConeAt(page, x, y) {
+    await page.$eval('#drill-tool-cone', function (el) { el.scrollIntoView({ block: 'center' }); });
+    const on = await page.$eval('#drill-tool-cone', function (el) { return el.classList.contains('on'); });
+    if (!on) await page.click('#drill-tool-cone');
+    await page.$eval('#drill-canvas', function (el) { el.scrollIntoView({ block: 'center' }); });
+    const at = await page.evaluate(function (x, y) { return WBDrills.yardToClient(x, y); }, x, y);
+    const before = (await snap(page)).cones.length;
+    if (page.__afterConeTool) page.__afterConeTool(await snap(page));
+    await page.touchscreen.tap(at.x, at.y);
+    await page.waitForFunction(function (n) { return WBDrills.snapshot().cones.length === n + 1; }, {}, before);
+    await new Promise(function (r) { setTimeout(r, 150); });
+    return snap(page);
+  }
+  function gridSquare(st) {
+    const yards = st.zoom >= 4 ? 1 : 5;
+    return (st.unit === 'metric' ? yards / G.METERS_PER_YARD : yards) * st.zoom;
+  }
+
+  // 4a. 2 cones, 0 laps: adding the first lap (a cone further along the same line) keeps the flag put.
+  const t2 = await openSetup(browser, '#/drills/' + DRILL_ID + '/setup', drillRow({}, {
+    cones: [{ n: 1, x: 40, y: 40 }, { n: 2, x: 55, y: 40 }],
+    segments: []
+  }));
+  let before2 = await moveStartFlag(t2);
+  assert.ok(Math.abs(gridSquare(before2) - 24) > 1, '2 cones: grid square differs from the 24px default (' + gridSquare(before2) + ')');
+  t2.__afterConeTool = function (st) { before2 = st; };
+  const after2 = await tapConeAt(t2, 61, 40);
+  assert.ok(after2.segments.length >= 1, '2 cones: first lap created');
+  assert.ok(Math.hypot(after2.startFlag.x - before2.startFlag.x, after2.startFlag.y - before2.startFlag.y) < 0.05,
+    '2 cones: Start flag stays at the chosen spot after the first lap (' + JSON.stringify(before2.startFlag) + ' -> ' + JSON.stringify(after2.startFlag) + ')');
+  assert.strictEqual(t2.__errors.length, 0, t2.__errors.join('\n'));
+  await t2.close();
+
+  // 4b. 1 cone, 0 laps: Cone 2 placed north or west keeps the flag on the chosen spot (or clamped within 2 squares).
+  for (const dir of [{ name: 'north', dx: 0, dy: 15 }, { name: 'west', dx: -25, dy: 0 }]) {
+    const t1 = await openSetup(browser, '#/drills/new');
+    await t1.tap('#drill-tool-cone');
+    const bb = G.bounds();
+    const mx = (bb.minX + bb.maxX) / 2;
+    const my = (bb.minY + bb.maxY) / 2;
+    await t1.$eval('#drill-canvas', function (el) { el.scrollIntoView({ block: 'center' }); });
+    const first = await t1.evaluate(function (x, y) { return WBDrills.yardToClient(x, y); }, mx, my);
+    await t1.touchscreen.tap(first.x, first.y);
+    await t1.waitForFunction(function () { return WBDrills.snapshot().cones.length === 1; });
+    let before1 = await moveStartFlag(t1);
+    assert.strictEqual(before1.segments.length, 0, dir.name + ': still no lap');
+    const c1 = before1.cones[0];
+    let before1Placed = before1;
+    t1.__afterConeTool = function (st) { before1Placed = st; };
+    const after1 = await tapConeAt(t1, c1.x + dir.dx, c1.y + dir.dy);
+    before1 = before1Placed;
+    assert.ok(after1.segments.length >= 1, dir.name + ': first lap created');
+    const unitPx = after1.zoom;
+    const moved = Math.hypot(after1.startFlag.x - before1.startFlag.x, after1.startFlag.y - before1.startFlag.y);
+    const fromAnchor = Math.hypot(before1.startFlag.x - after1.startFlagAnchor.x, before1.startFlag.y - after1.startFlagAnchor.y) / unitPx;
+    if (fromAnchor <= 2) {
+      assert.ok(moved < 0.05, '1 cone, Cone 2 ' + dir.name + ': Start flag stays at the chosen spot (moved ' + moved.toFixed(3) + 'px)');
+    } else {
+      const now = Math.hypot(after1.startFlag.x - after1.startFlagAnchor.x, after1.startFlag.y - after1.startFlagAnchor.y) / unitPx;
+      assert.ok(Math.abs(now - 2) < 0.01, '1 cone, Cone 2 ' + dir.name + ': clamped onto the 2-square radius (' + now + ')');
+      const vx = before1.startFlag.x - after1.startFlagAnchor.x;
+      const vy = before1.startFlag.y - after1.startFlagAnchor.y;
+      const wx = after1.startFlag.x - after1.startFlagAnchor.x;
+      const wy = after1.startFlag.y - after1.startFlagAnchor.y;
+      assert.ok(vx * wy - vy * wx < 1e-3 * Math.hypot(vx, vy) * Math.hypot(wx, wy) + 1e-6 && vx * wx + vy * wy > 0,
+        '1 cone, Cone 2 ' + dir.name + ': clamp points toward the chosen spot');
+    }
+    assert.strictEqual(t1.__errors.length, 0, t1.__errors.join('\n'));
+    await t1.close();
+  }
 
   await browser.close();
   console.log('speed skills flag bugbot ui ok');

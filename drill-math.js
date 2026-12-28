@@ -1018,8 +1018,8 @@
     var tri = coneTriangle(anchor);
     return polysHit(parts[0], tri) || polysHit(parts[1], tri);
   }
-  function startFlagAt(cone, next, side) {
-    var plan = runnerPlan([cone, next || { n: 0, x: cone.x + 40, y: cone.y }], side === 'left' ? 'left' : 'right');
+  function startFlagAt(cone, next, side, squareSize) {
+    var plan = runnerPlan([cone, next || { n: 0, x: cone.x + 40, y: cone.y }], side === 'left' ? 'left' : 'right', null, squareSize);
     return plan.startFlag;
   }
   function turnBetween(a, b, c) {
