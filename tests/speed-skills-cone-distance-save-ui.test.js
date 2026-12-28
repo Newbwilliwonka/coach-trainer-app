@@ -634,6 +634,75 @@ async function saveAndWait(page) {
     assert.strictEqual(page.__errors.length, 0, page.__errors.join('\n'));
     await page.close();
 
+    // Distance boxes allow at most 1 decimal. Typing or pasting 10.25 stops at 10.2.
+    page = await openSetup(browser, '#/drills/new');
+    await placeCones(page, [[cx - 16, cy], [cx + 16, cy]]);
+    await typeDistance(page, 0, '10.25');
+    boxes = await distValues(page);
+    assert.strictEqual(boxes[0], '10.2', 'typing 10.25 caps at 10.2: ' + boxes[0]);
+    await page.evaluate(function () {
+      var el = document.getElementById('drill-dist-0');
+      el.focus();
+      el.select();
+      el.value = '10.25';
+      el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste', data: '10.25' }));
+    });
+    boxes = await distValues(page);
+    assert.strictEqual(boxes[0], '10.2', 'pasting 10.25 caps at 10.2: ' + boxes[0]);
+
+    await typeDistance(page, 0, '10.5');
+    boxes = await distValues(page);
+    assert.strictEqual(boxes[0], '10.5', 'a typed 1-decimal distance stays 10.5: ' + boxes[0]);
+    await page.$eval('button[data-unit="metric"]', function (el) { el.scrollIntoView({ block: 'center' }); });
+    await page.tap('button[data-unit="metric"]');
+    await page.waitForFunction(function () { return WBDrills.snapshot().unit === 'metric'; });
+    boxes = await distValues(page);
+    assert.ok(/^\d+(\.\d)?$/.test(boxes[0]), 'yards to meters shows at most 1 decimal: ' + boxes[0]);
+    assert.strictEqual(boxes[0], '9.6', '10.5 yd converts to 9.6 m: ' + boxes[0]);
+    await page.tap('button[data-unit="imperial"]');
+    await page.waitForFunction(function () { return WBDrills.snapshot().unit === 'imperial'; });
+    boxes = await distValues(page);
+    assert.ok(/^\d+(\.\d)?$/.test(boxes[0]), 'meters to yards shows at most 1 decimal: ' + boxes[0]);
+    await nameDrill(page, 'Typed tenth');
+    const typedSaved = await saveAndWait(page);
+    assert.ok(typedSaved && typedSaved.data.segments[0], 'typed 1-decimal distance saves');
+    boxes = await distValues(page);
+    assert.strictEqual(boxes[0], '10.5', 'typed 10.5 reopens unchanged: ' + boxes[0]);
+    assert.strictEqual(page.__errors.length, 0, page.__errors.join('\n'));
+    await page.close();
+
+    // An older saved manual distance with 2 decimals stays readable and does not break setup.
+    page = await openSetup(browser, '#/drills/new');
+    await page.evaluate(function () {
+      window.__drillRows.push({
+        id: 'dddddddd-dddd-4ddd-8ddd-000000000274',
+        name: 'Older decimals',
+        unit: 'imperial',
+        sort_order: 8,
+        created_at: '2026-12-06T00:00:09Z',
+        updated_at: '2026-12-06T01:00:00Z',
+        data: {
+          start: 'right',
+          cones: [{ n: 1, x: 20, y: 27.5 }, { n: 2, x: 50, y: 27.5 }],
+          segments: [{ from: 1, to: 2, distance: 10.25, distanceUnit: 'yd', event: '', move: 'sprint', turn: 'auto' }]
+        }
+      });
+      location.hash = '#/drills/dddddddd-dddd-4ddd-8ddd-000000000274/setup';
+    });
+    await page.waitForSelector('#drill-dist-0');
+    await page.waitForFunction(function () { return WBDrills.snapshot() && WBDrills.snapshot().name === 'Older decimals'; });
+    const older = await page.evaluate(function () {
+      var err = document.getElementById('drill-error');
+      return {
+        value: document.getElementById('drill-dist-0').value,
+        error: err ? { hidden: err.hidden, text: (err.textContent || '').trim() } : null
+      };
+    });
+    assert.ok(older.value === '10.25' || older.value === '10.3' || older.value === '10.2', 'older saved distance stays a readable number: ' + older.value);
+    assert.ok(!older.error || older.error.hidden || older.error.text === '', 'older saved distance does not show an error: ' + (older.error && older.error.text));
+    assert.strictEqual(page.__errors.length, 0, page.__errors.join('\n'));
+    await page.close();
+
     console.log('speed skills cone distance and save heading ui ok');
   } finally {
     await browser.close();

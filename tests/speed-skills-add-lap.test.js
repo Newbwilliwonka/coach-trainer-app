@@ -66,8 +66,9 @@ assert.strictEqual(shownDistance('3.5', '3.'), '3.5');
 assert.strictEqual(shownDistance('0.', '0'), '0.');
 assert.strictEqual(shownDistance('.', ''), '0.');
 assert.strictEqual(shownDistance('.5', '0.'), '0.5');
-assert.strictEqual(shownDistance('12.25', '12.2'), '12.25');
-assert.strictEqual(shownDistance('3.3333', '3.333'), '3.333');
+assert.strictEqual(shownDistance('12.25', '12.2'), '12.2');
+assert.strictEqual(shownDistance('10.25', '10.2'), '10.2');
+assert.strictEqual(shownDistance('3.3333', '3.333'), '3.3');
 assert.strictEqual(shownDistance('1234', '123'), '123');
 
 const parseSrc = drillsSrc.match(/function parseDistance\(text\) \{[\s\S]*?\n  \}/);
@@ -75,6 +76,7 @@ assert.ok(parseSrc, 'parseDistance is present');
 const parseDistance = new Function('trim', 'return (' + parseSrc[0] + ');')(function (v) { return String(v == null ? '' : v).trim(); });
 assert.strictEqual(parseDistance('3.'), 3);
 assert.strictEqual(parseDistance('3.5'), 3.5);
+assert.strictEqual(parseDistance('10.25'), 10.25);
 assert.strictEqual(parseDistance('0.'), null);
 assert.strictEqual(parseDistance('.'), null);
 

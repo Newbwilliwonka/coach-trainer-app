@@ -33,7 +33,10 @@ const formatNum = new Function('finite', 'return (' + formatSrc[0] + ');')(funct
 assert.strictEqual(formatNum(10), '10');
 assert.strictEqual(formatNum(10.0), '10');
 assert.strictEqual(formatNum(12.5), '12.5');
-assert.strictEqual(formatNum(4.572), '4.572');
+assert.strictEqual(formatNum(4.572), '4.6');
+assert.strictEqual(formatNum(10.25), '10.3');
+assert.strictEqual(formatNum(0.04), '0.1');
+assert.strictEqual(formatNum(9.14), '9.1');
 
 const autoSrc = drillsSrc.match(/function formatAutoDistance\(n\) \{[\s\S]*?\n  \}/);
 assert.ok(autoSrc, 'formatAutoDistance is present');

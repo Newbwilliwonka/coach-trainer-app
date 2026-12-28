@@ -212,7 +212,7 @@ async function tapSel(page, sel) {
   let afterAdd = await snap(page);
   assert.deepStrictEqual(afterAdd.segments.map(function (seg) { return [seg.from, seg.to]; }), [[1, 2], [2, 3], [3, 1]]);
   assert.strictEqual(JSON.stringify(afterAdd.cones), conesBefore, '+ leg does not move cones');
-  assert.ok(Math.abs(Number(afterAdd.segments[2].distanceText) - 4.572) < 0.01, 'return distance auto-fills');
+  assert.strictEqual(afterAdd.segments[2].distanceText, '4.6', 'return distance auto-fills at 1 decimal: ' + afterAdd.segments[2].distanceText);
   assert.strictEqual(afterAdd.segments[2].event, '');
   assert.strictEqual(afterAdd.segments[2].move, 'sprint');
   const lastTurn = await page.evaluate(function () {

@@ -130,7 +130,10 @@
   }
   function formatNum(n) {
     if (!finite(n)) return '';
-    return String(Math.round(n * 1000) / 1000);
+    var rounded = Math.round(n * 10) / 10;
+    // A tiny positive distance must not show 0, because 0 is not a valid distance.
+    if (n > 0 && !(rounded > 0)) return '0.1';
+    return String(rounded);
   }
   function formatAutoDistance(n) {
     if (!finite(n) || !(n > 0)) return '';
@@ -2516,12 +2519,13 @@
     var text = String(raw == null ? '' : raw);
     var prev = String(previous == null ? '' : previous);
     if (text === prev && !/^\d{0,3}(\.\d+)?$/.test(text)) return text;
-    // A yard/foot or metric conversion can leave one decimal. Keep it.
-    // Stripping the point would glue 3.333 into 333.
+    // Distance boxes allow at most 1 decimal place.
+    // Extra decimals are dropped, so a pasted 10.25 becomes 10.2.
+    // Stripping the point would glue 10.25 into 1025.
     if (text.indexOf('.') !== -1) {
       var bits = text.split('.');
       var whole = bits[0].replace(/\D/g, '').slice(0, 3).replace(/^0+(?=\d)/, '');
-      var frac = bits.slice(1).join('').replace(/\D/g, '').slice(0, 3);
+      var frac = bits.slice(1).join('').replace(/\D/g, '').slice(0, 1);
       // Keep a trailing point while the coach is still typing "3." on the way to "3.5".
       if (!whole) whole = '0';
       return whole + '.' + frac;
@@ -2549,7 +2553,7 @@
     var bits = next.split('.');
     var whole = (bits[0] || '').replace(/\D/g, '');
     var frac = bits.length > 1 ? bits.slice(1).join('').replace(/\D/g, '') : '';
-    if (whole.length > 3 || frac.length > 3) e.preventDefault();
+    if (whole.length > 3 || frac.length > 1) e.preventDefault();
   }
   function onInput(e) {
     if (busy || !draft) return;

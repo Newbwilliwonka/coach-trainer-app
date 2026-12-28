@@ -828,11 +828,11 @@ async function tapYard(page, x, y) {
     el.value = '3.333';
     el.dispatchEvent(new Event('input', { bubbles: true }));
   });
-  assert.strictEqual(await page.$eval('#drill-dist-0', function (el) { return el.value; }), '3.333');
+  assert.strictEqual(await page.$eval('#drill-dist-0', function (el) { return el.value; }), '3.3');
   await page.focus('#drill-dist-0');
   await page.keyboard.press('End');
   await page.keyboard.press('Backspace');
-  assert.strictEqual(await page.$eval('#drill-dist-0', function (el) { return el.value; }), '3.33');
+  assert.strictEqual(await page.$eval('#drill-dist-0', function (el) { return el.value; }), '3.');
   const turnIndex = await page.evaluate(function () {
     var chips = document.querySelectorAll('.drill-turn');
     var i;
