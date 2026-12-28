@@ -2292,35 +2292,93 @@
     filterDrillHistoryRows: function (sessions, drills, players, tries, userId, clientId) {
       return filterDrillHistoryRows(sessions, drills, players, tries, userId, clientId);
     },
-    loadDrillHistory: function (clientId) {
-      return signedUser().then(function (ctx) {
-        if (!ctx.user) return { sessions: [], drills: [], players: [], tries: [] };
-        var sessionsQ = ctx.c.from('drill_sessions').select('id,trainer_id,run_id,status,started_at,ended_at,local_date,timezone,created_at').order('ended_at', { ascending: false });
-        return sessionsQ.then(function (sessionRes) {
-          if (sessionRes.error) throw sessionRes.error;
-          var sessions = Array.isArray(sessionRes.data) ? sessionRes.data : [];
-          if (!sessions.length) return { sessions: [], drills: [], players: [], tries: [] };
-          var ids = sessions.map(function (row) { return row.id; });
-          return Promise.all([
-            ctx.c.from('drill_session_drills').select('id,session_id,position,drill_id,drill_name,unit,word,tries_per_player,drill_snapshot').in('session_id', ids).order('position', { ascending: true }),
-            ctx.c.from('drill_session_players').select('id,session_id,line_order,client_id,display_name,manual_expires_at,merged_at').in('session_id', ids).order('line_order', { ascending: true })
-          ]).then(function (parts) {
-            if (parts[0].error) throw parts[0].error;
-            if (parts[1].error) throw parts[1].error;
-            var drills = Array.isArray(parts[0].data) ? parts[0].data : [];
-            var players = Array.isArray(parts[1].data) ? parts[1].data : [];
-            var drillIds = drills.map(function (row) { return row.id; }).filter(Boolean);
-            var triesQ = drillIds.length
-              ? ctx.c.from('drill_session_tries').select('id,session_drill_id,player_id,try_number,total_ms,lap_splits_ms,event_results,recorded_at').in('session_drill_id', drillIds)
-              : Promise.resolve({ data: [], error: null });
-            return triesQ.then(function (tryRes) {
-              if (tryRes.error) throw tryRes.error;
-              return filterDrillHistoryRows(sessions, drills, players, Array.isArray(tryRes.data) ? tryRes.data : [], ctx.user.id, clientId);
+    loadDrillHistory: function (clientId, opts) {
+      opts = opts || {};
+      var offset = Math.max(0, Number(opts.offset) || 0);
+      var limit = Math.max(1, Number(opts.limit) || 30);
+      function chunkIds(ids, size) {
+        var out = [];
+        var i;
+        for (i = 0; i < ids.length; i += size) out.push(ids.slice(i, i + size));
+        return out;
+      }
+      function loadInChunks(c, table, cols, col, ids, orderCol) {
+        var chunks = chunkIds(ids, 50);
+        return chunks.reduce(function (prev, chunk) {
+          return prev.then(function (acc) {
+            return c.from(table).select(cols).in(col, chunk).order(orderCol, { ascending: true }).then(function (res) {
+              if (res.error) throw res.error;
+              return acc.concat(Array.isArray(res.data) ? res.data : []);
             });
           });
-        });
+        }, Promise.resolve([]));
+      }
+      function loadTriesPaged(c, drillIds) {
+        var chunks = chunkIds(drillIds, 50);
+        return chunks.reduce(function (prev, chunk) {
+          return prev.then(function (acc) {
+            function page(from) {
+              return c.from('drill_session_tries')
+                .select('id,session_drill_id,player_id,try_number,total_ms,lap_splits_ms,event_results,recorded_at')
+                .in('session_drill_id', chunk)
+                .order('id', { ascending: true })
+                .range(from, from + 999)
+                .then(function (res) {
+                  if (res.error) throw res.error;
+                  var rows = Array.isArray(res.data) ? res.data : [];
+                  acc = acc.concat(rows);
+                  if (rows.length < 1000) return acc;
+                  return page(from + 1000);
+                });
+            }
+            return page(0);
+          });
+        }, Promise.resolve([]));
+      }
+      return signedUser().then(function (ctx) {
+        if (!ctx.user) return { sessions: [], drills: [], players: [], tries: [], hasMore: false, nextOffset: offset };
+        var sessionsQ = ctx.c.from('drill_sessions').select(clientId
+          ? 'id,trainer_id,run_id,status,started_at,ended_at,local_date,timezone,created_at,drill_session_players!inner(client_id)'
+          : 'id,trainer_id,run_id,status,started_at,ended_at,local_date,timezone,created_at');
+        if (clientId) sessionsQ = sessionsQ.eq('drill_session_players.client_id', clientId);
+        return sessionsQ
+          .order('ended_at', { ascending: false })
+          .order('id', { ascending: false })
+          .range(offset, offset + limit - 1)
+          .then(function (sessionRes) {
+            if (sessionRes.error) throw sessionRes.error;
+            var sessions = (Array.isArray(sessionRes.data) ? sessionRes.data : []).map(function (row) {
+              if (!row || !row.drill_session_players) return row;
+              var copy = {};
+              Object.keys(row).forEach(function (key) {
+                if (key !== 'drill_session_players') copy[key] = row[key];
+              });
+              return copy;
+            });
+            var hasMore = sessions.length === limit;
+            var nextOffset = offset + sessions.length;
+            if (!sessions.length) {
+              return { sessions: [], drills: [], players: [], tries: [], hasMore: false, nextOffset: nextOffset };
+            }
+            var ids = sessions.map(function (row) { return row.id; });
+            return Promise.all([
+              loadInChunks(ctx.c, 'drill_session_drills', 'id,session_id,position,drill_id,drill_name,unit,word,tries_per_player,drill_snapshot', 'session_id', ids, 'position'),
+              loadInChunks(ctx.c, 'drill_session_players', 'id,session_id,line_order,client_id,display_name,manual_expires_at,merged_at', 'session_id', ids, 'line_order')
+            ]).then(function (parts) {
+              var drills = parts[0];
+              var players = parts[1];
+              var drillIds = drills.map(function (row) { return row.id; }).filter(Boolean);
+              var triesP = drillIds.length ? loadTriesPaged(ctx.c, drillIds) : Promise.resolve([]);
+              return triesP.then(function (tries) {
+                var filtered = filterDrillHistoryRows(sessions, drills, players, tries, ctx.user.id, clientId);
+                filtered.hasMore = hasMore;
+                filtered.nextOffset = nextOffset;
+                return filtered;
+              });
+            });
+          });
       }).then(function (out) { return out; }, function () {
-        return { error: true, sessions: [], drills: [], players: [], tries: [] };
+        return { error: true, sessions: [], drills: [], players: [], tries: [], hasMore: false, nextOffset: offset };
       });
     },
     sendWorkout: function (deliveries, name, items, sourceId) {

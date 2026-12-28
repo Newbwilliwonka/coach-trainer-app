@@ -2391,6 +2391,8 @@ body.r5-page button.hx-row{
   background:transparent;border-top:1px solid rgba(15,23,42,.14);border-radius:0
 }
 body.r5-page #history-list button.hx-row:first-child{border-top:0}
+#history-drill-error{text-align:center;margin:12px 0 0}
+#history-drill-more,#history-drill-retry{display:block;width:100%;margin-top:12px;text-align:center}
 body.r5-page button.hx-row::after{color:#374151}
 body.r5-page button.hx-row .mute{color:#374151}
 body.r5-page .hx-thumb{border-radius:4px}

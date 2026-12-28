@@ -95,13 +95,38 @@
   function spin(label) {
     return root.WBSpinner ? WBSpinner.html({ label: label || 'Saving' }) : '';
   }
+  var TRY_CAP_MS = 59 * 60 * 1000 + 59 * 1000;
+  var SESSION_CAP_MS = 6 * 60 * 60 * 1000;
   function elapsed() {
     if (!state) return 0;
-    if (!state.running) return state.elapsed;
-    return state.elapsed + (performance.now() - state.startedAt);
+    var ms = state.running ? state.elapsed + (performance.now() - state.startedAt) : state.elapsed;
+    if (ms > TRY_CAP_MS) return TRY_CAP_MS;
+    return ms;
+  }
+  function playerIndexById(id) {
+    if (!state || !id) return -1;
+    var i;
+    for (i = 0; i < state.line.length; i++) {
+      if (state.line[i] && state.line[i].id === id) return i;
+    }
+    return -1;
   }
   function currentPlayer() {
-    return state && state.line[state.playerIndex] || null;
+    if (!state) return null;
+    var idx = playerIndexById(state.playerId);
+    if (idx >= 0) {
+      state.playerIndex = idx;
+      return state.line[idx];
+    }
+    return state.line[state.playerIndex] || null;
+  }
+  function setCurrentPlayer(player) {
+    if (!state) return;
+    state.playerId = player && player.id ? player.id : '';
+    state.playerIndex = player ? Math.max(0, playerIndexById(state.playerId)) : 0;
+  }
+  function trySaved(rec) {
+    return !!(rec && !rec.skipped && rec.totalMs != null && isFinite(rec.totalMs));
   }
   function currentTryNo() {
     var player = currentPlayer();
@@ -120,11 +145,21 @@
     function frame() {
       if (!state || !state.running) return;
       var clock = document.getElementById('ss-clock');
-      if (clock) clock.textContent = formatClock(elapsed());
+      var now = elapsed();
+      if (clock) clock.textContent = formatClock(now);
       var live = document.getElementById('ss-live-split');
       if (live) {
         var last = state.splits.length ? state.splits[state.splits.length - 1] : 0;
-        live.textContent = formatSplit(elapsed() - last);
+        live.textContent = formatSplit(now - last);
+      }
+      if (now >= TRY_CAP_MS) {
+        state.elapsed = TRY_CAP_MS;
+        state.running = false;
+        state.finished = true;
+        state.tryUnsaved = true;
+        stopTick();
+        paint();
+        return;
       }
       tickRaf = requestAnimationFrame(frame);
     }
@@ -138,6 +173,7 @@
     state.splits = [];
     state.events = {};
     state.finished = false;
+    state.tryUnsaved = false;
   }
   function blankLaps() {
     var segs = state.segments;
@@ -181,9 +217,11 @@
     for (var t = 1; t <= tries; t++) h += '<span>Try ' + t + '</span>';
     if (!locked) h += '<span></span>';
     h += '</div>';
+    var currentIdx = playerIndexById(state.playerId);
+    if (currentIdx < 0) currentIdx = state.playerIndex;
     state.line.forEach(function (player, i) {
-      var now = i === state.playerIndex;
-      var next = i === state.playerIndex + 1 || (state.playerIndex === state.line.length - 1 && i === 0 && currentTryNo() < state.triesPerPlayer);
+      var now = i === currentIdx;
+      var next = i === currentIdx + 1 || (currentIdx === state.line.length - 1 && i === 0 && currentTryNo() < state.triesPerPlayer);
       if (state.screen !== 'run') { now = false; next = false; }
       h += '<div class="ss-line-row" data-line="' + i + '" style="grid-template-columns:' + cols + '"' + (locked ? '' : ' draggable="true"') + '>';
       if (!locked) h += gripHtml();
@@ -194,7 +232,8 @@
       h += '</span>';
       for (var n = 1; n <= tries; n++) {
         var rec = player.tries[n - 1];
-        h += '<span class="ss-try' + (rec ? ' has-time' : '') + '">' + (rec ? formatTry(rec.totalMs) : '-') + '</span>';
+        var saved = trySaved(rec);
+        h += '<span class="ss-try' + (saved ? ' has-time' : '') + '">' + (saved ? formatTry(rec.totalMs) : '-') + '</span>';
       }
       if (!locked) h += '<button type="button" class="ss-x" data-drop="' + i + '" aria-label="Remove ' + esc(player.name) + '">×</button>';
       h += '</div>';
@@ -343,7 +382,7 @@
     var fastest = null;
     state.line.forEach(function (player) {
       player.tries.forEach(function (rec) {
-        if (!rec) return;
+        if (!trySaved(rec)) return;
         if (best[player.id] == null || rec.totalMs < best[player.id]) best[player.id] = rec.totalMs;
         if (fastest == null || rec.totalMs < fastest) fastest = rec.totalMs;
       });
@@ -352,7 +391,9 @@
   }
   function tryCount() {
     var n = 0;
-    state.line.forEach(function (player) { n += player.tries.length; });
+    state.line.forEach(function (player) {
+      player.tries.forEach(function (rec) { if (trySaved(rec)) n += 1; });
+    });
     return n;
   }
   function summaryHtml() {
@@ -433,6 +474,7 @@
   function removeFromLine(index) {
     var player = state.line[index];
     if (!player) return;
+    var removingCurrent = state.screen === 'run' && player.id === state.playerId;
     state.line.splice(index, 1);
     state.pool.push({
       id: player.id,
@@ -440,10 +482,49 @@
       name: player.name,
       short: player.name.split(/\s+/)[0]
     });
+    if (state.screen !== 'run') return;
+    if (!state.line.length) {
+      resetClock();
+      state.playerId = '';
+      state.playerIndex = 0;
+      state.screen = 'ready';
+      return;
+    }
+    if (removingCurrent) {
+      resetClock();
+      pickNextPlayer(index - 1);
+      return;
+    }
+    currentPlayer();
+  }
+  function pickNextPlayer(fromIndex) {
+    if (!state.line.length) {
+      finishSession();
+      return;
+    }
+    var i;
+    for (i = 1; i <= state.line.length; i++) {
+      var idx = (fromIndex + i + state.line.length) % state.line.length;
+      if (state.line[idx].tries.length < state.triesPerPlayer) {
+        setCurrentPlayer(state.line[idx]);
+        return;
+      }
+    }
+    finishSession();
   }
   function recordTry() {
     var player = currentPlayer();
     if (!player || !state.finished) return;
+    if (state.tryUnsaved || state.elapsed >= TRY_CAP_MS) {
+      player.tries.push({
+        tryNumber: player.tries.length + 1,
+        totalMs: null,
+        skipped: true,
+        lapSplitsMs: [],
+        eventResults: {}
+      });
+      return;
+    }
     player.tries.push({
       tryNumber: player.tries.length + 1,
       totalMs: Math.max(1, Math.round(state.elapsed)),
@@ -456,21 +537,20 @@
   function advancePlayer() {
     if (state.finished) recordTry();
     resetClock();
-    var i;
-    for (i = 1; i <= state.line.length; i++) {
-      var idx = (state.playerIndex + i) % state.line.length;
-      if (state.line[idx].tries.length < state.triesPerPlayer) {
-        state.playerIndex = idx;
-        paint();
-        return;
-      }
+    if (!state.line.length) {
+      finishSession();
+      return;
     }
-    finishSession();
+    var current = currentPlayer();
+    var from = current ? playerIndexById(current.id) : state.playerIndex;
+    pickNextPlayer(from < 0 ? 0 : from);
+    if (state.screen === 'run') paint();
   }
   function payload() {
     var tries = [];
     state.line.forEach(function (player, lineIndex) {
       player.tries.forEach(function (rec) {
+        if (!trySaved(rec)) return;
         tries.push({
           drillPosition: 1,
           lineOrder: lineIndex + 1,
@@ -484,7 +564,7 @@
     return {
       runId: state.runId,
       startedAt: state.startedIso,
-      endedAt: state.endedIso || nowIso(),
+      endedAt: cappedEndedAt(state.startedIso, state.endedIso || nowIso()),
       timezone: zone(),
       localDate: localDate(),
       drills: [{
@@ -506,10 +586,18 @@
       tries: tries
     };
   }
+  function cappedEndedAt(startedIso, endedIso) {
+    var startMs = Date.parse(startedIso);
+    var endMs = Date.parse(endedIso);
+    if (!isFinite(startMs) || !isFinite(endMs)) return endedIso;
+    if (endMs < startMs) return startedIso;
+    if (endMs > startMs + SESSION_CAP_MS) return new Date(startMs + SESSION_CAP_MS).toISOString();
+    return endedIso;
+  }
   function finishSession() {
     stopTick();
     if (root.WBDrills && WBDrills.stop) WBDrills.stop();
-    state.endedIso = nowIso();
+    state.endedIso = cappedEndedAt(state.startedIso, nowIso());
     state.screen = 'summary';
     state.saveError = false;
     var body = payload();
@@ -530,14 +618,17 @@
     state.saveError = false;
     paint();
     var save = ctx.saveDrillRun;
+    var token = life;
+    var runId = state.runId;
+    var savingState = state;
     Promise.resolve(save ? save(state.pendingPayload) : Promise.reject(new Error('Saving a Speed Skills run is not available yet.'))).then(function () {
-      if (!state) return;
+      if (token !== life || !state || state !== savingState || state.runId !== runId) return;
       state.saving = false;
       state.saveError = false;
       state.saved = true;
       paint();
     }, function () {
-      if (!state) return;
+      if (token !== life || !state || state !== savingState || state.runId !== runId) return;
       state.saving = false;
       state.saveError = true;
       paint();
@@ -617,6 +708,7 @@
         if (root.WBDrills && WBDrills.stop) WBDrills.stop();
         state.screen = 'run';
         state.playerIndex = 0;
+        state.playerId = state.line[0] ? state.line[0].id : '';
         state.startedIso = nowIso();
         resetClock();
         paint();
@@ -679,7 +771,7 @@
         if (from === to || from < 0) return;
         var moved = state.line.splice(from, 1)[0];
         state.line.splice(to, 0, moved);
-        if (state.playerIndex === from) state.playerIndex = to;
+        currentPlayer();
         paint();
       }
     };
@@ -728,12 +820,14 @@
         screen: 'ready',
         paintedScreen: '',
         playerIndex: 0,
+        playerId: '',
         running: false,
         elapsed: 0,
         startedAt: 0,
         splits: [],
         events: {},
         finished: false,
+        tryUnsaved: false,
         runId: uid(),
         startedIso: nowIso(),
         endedIso: '',

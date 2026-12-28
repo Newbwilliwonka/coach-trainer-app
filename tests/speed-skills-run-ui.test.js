@@ -21,7 +21,7 @@ function drillRow() {
     data: {
       cones: [{ n: 1, x: 20, y: 20 }, { n: 2, x: 40, y: 20 }, { n: 3, x: 40, y: 35 }],
       segments: [
-        { from: 1, to: 2, distance: 20, distanceUnit: 'yd', angle: 0, side: null, event: 'cut' },
+        { from: 1, to: 2, distance: 20, distanceUnit: 'yd', angle: 0, side: null, event: 'cut', eventIcon: 'hurdle', eventSpots: [0.5] },
         { from: 2, to: 3, distance: 15, distanceUnit: 'yd', angle: 90, side: 'left', event: '' },
         { from: 3, to: 1, distance: 25, distanceUnit: 'yd', angle: 90, side: 'left', event: '' }
       ],
@@ -81,28 +81,56 @@ async function open(browser) {
           }
           return Promise.resolve('session-1');
         };
-        value.loadDrillHistory = function () {
-          var saved = (window.__savedRuns || [])[0];
-          if (!saved) return Promise.resolve({ sessions: [], drills: [], players: [], tries: [] });
+        value.workoutCopies = function () { return Promise.resolve([]); };
+        value.shareSetting = function () { return Promise.resolve(null); };
+        value.myHistory = function () {
+          if (!window.__historyWorkout) return Promise.resolve({ sets: [], sessions: [], exercises: [] });
           return Promise.resolve({
-            sessions: [{ id: 'session-1', local_date: saved.localDate, trainer_id: 'allow-test' }],
-            drills: [{ id: 'drill-1', session_id: 'session-1', drill_name: saved.drills[0].drillName, word: saved.drills[0].word }],
-            players: saved.players.map(function (player, i) {
-              return { id: 'player-' + (i + 1), session_id: 'session-1', display_name: player.displayName, client_id: player.clientId };
-            }),
-            tries: saved.tries.map(function (attempt) {
-              return {
-                session_drill_id: 'drill-1',
-                player_id: 'player-' + attempt.lineOrder,
-                try_number: attempt.tryNumber,
-                total_ms: attempt.totalMs,
-                lap_splits_ms: attempt.lapSplitsMs,
-                event_results: attempt.eventResults
-              };
-            })
+            sessions: [{ id: 'ws1', local_date: '2026-12-20', started_at: '2026-12-20T15:00:00.000Z', workout_name: 'Lower strength', status: 'completed' }],
+            sets: [{ session_id: 'ws1', library_exercise_id: '0101', exercise_name: 'Barbell squat', mode: 'reps', set_number: 1, status: 'completed', display_unit: 'lb', actual_reps: 5, actual_weight_kg: 61.23, planned_reps: 5, planned_weight_kg: 61.23, removed: false }],
+            exercises: []
           });
         };
-        value.myHistory = function () { return Promise.resolve({ sets: [], sessions: [], exercises: [] }); };
+        value.loadDrillHistory = function (clientId, opts) {
+          opts = opts || {};
+          var offset = opts.offset || 0;
+          if (window.__drillHistoryFail) {
+            return Promise.resolve({ error: true, sessions: [], drills: [], players: [], tries: [], hasMore: false, nextOffset: offset });
+          }
+          if (!window.__drillHistoryMany) {
+            var saved = (window.__savedRuns || [])[0];
+            if (!saved) return Promise.resolve({ sessions: [], drills: [], players: [], tries: [] });
+            return Promise.resolve({
+              sessions: [{ id: 'session-1', local_date: saved.localDate, trainer_id: 'allow-test' }],
+              drills: [{ id: 'drill-1', session_id: 'session-1', drill_name: saved.drills[0].drillName, word: saved.drills[0].word }],
+              players: saved.players.map(function (player, i) {
+                return { id: 'player-' + (i + 1), session_id: 'session-1', display_name: player.displayName, client_id: player.clientId };
+              }),
+              tries: saved.tries.map(function (attempt) {
+                return {
+                  session_drill_id: 'drill-1',
+                  player_id: 'player-' + attempt.lineOrder,
+                  try_number: attempt.tryNumber,
+                  total_ms: attempt.totalMs,
+                  lap_splits_ms: attempt.lapSplitsMs,
+                  event_results: attempt.eventResults
+                };
+              })
+            });
+          }
+          var sessions = [];
+          var i;
+          for (i = 0; i < 31; i++) sessions.push({ id: 'ds' + i, local_date: '2026-12-28', trainer_id: 'allow-test' });
+          var pageRows = sessions.slice(offset, offset + 30);
+          return Promise.resolve({
+            sessions: pageRows,
+            drills: pageRows.map(function (session) { return { id: session.id + '-d', session_id: session.id, drill_name: 'Shuttle', word: 'lap' }; }),
+            players: pageRows.map(function (session) { return { id: session.id + '-p', session_id: session.id, display_name: 'Maya Ruiz' }; }),
+            tries: pageRows.map(function (session) { return { session_drill_id: session.id + '-d', player_id: session.id + '-p', try_number: 1, total_ms: 9410, lap_splits_ms: [9410], event_results: {} }; }),
+            hasMore: offset + pageRows.length < sessions.length,
+            nextOffset: offset + pageRows.length
+          });
+        };
       }
     });
   }, drillRow(), MAYA, JORDAN);
@@ -292,6 +320,151 @@ async function finishTry(page) {
   assert.ok(history.drills.indexOf('Shuttle') !== -1);
   assert.ok(history.drills.indexOf('try') !== -1);
   assert.ok(history.sets.indexOf('1 set') === -1);
+
+  await page.goto(URL + '#/drills/' + DRILL + '/view', { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#drill-setup[data-drill-mode="view"] #drill-canvas');
+  const viewBefore = await page.evaluate(function () { return WBDrills.snapshot(); });
+  const viewCone = await page.evaluate(function () { return WBDrills.yardToClient(20, 20); });
+  await page.mouse.move(viewCone.x, viewCone.y);
+  await page.mouse.down();
+  await page.mouse.move(viewCone.x + 36, viewCone.y + 28);
+  await page.mouse.up();
+  const viewAfter = await page.evaluate(function () { return WBDrills.snapshot(); });
+  assert.deepStrictEqual(viewAfter.cones, viewBefore.cones);
+  assert.deepStrictEqual(viewAfter.segments.map(function (seg) { return seg.eventSpots || []; }), viewBefore.segments.map(function (seg) { return seg.eventSpots || []; }));
+
+  await page.goto(URL + '#/drills/' + DRILL + '/run', { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#drill-run[data-screen="ready"] #drill-canvas');
+  const readyBefore = await page.evaluate(function () { return WBDrills.snapshot(); });
+  const readyCone = await page.evaluate(function () { return WBDrills.yardToClient(20, 20); });
+  await page.mouse.move(readyCone.x, readyCone.y);
+  await page.mouse.down();
+  await page.mouse.move(readyCone.x + 36, readyCone.y + 28);
+  await page.mouse.up();
+  const readyAfter = await page.evaluate(function () { return WBDrills.snapshot(); });
+  assert.deepStrictEqual(readyAfter.cones, readyBefore.cones);
+  assert.deepStrictEqual(readyAfter.segments.map(function (seg) { return seg.eventSpots || []; }), readyBefore.segments.map(function (seg) { return seg.eventSpots || []; }));
+
+  await page.click('[data-pool]');
+  await page.click('[data-pool]');
+  await page.click('#ss-ready');
+  await page.waitForSelector('#ss-go');
+  await finishTry(page);
+  await page.evaluate(function () {
+    var line = document.getElementById('ss-line');
+    var rows = line.querySelectorAll('[data-line]');
+    var data = new DataTransfer();
+    data.setData('text/plain', 'line:1');
+    rows[0].dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
+  });
+  assert.strictEqual(await page.$eval('.ss-watch-name', function (el) { return el.textContent; }), 'Maya Ruiz');
+  await page.click('#ss-next');
+  await page.waitForFunction(function () { return document.querySelector('.ss-watch-name').textContent === 'Jordan Lee'; });
+  const mayaTry = await page.evaluate(function () {
+    var rows = Array.prototype.map.call(document.querySelectorAll('#ss-line .ss-line-row'), function (row) {
+      return { name: row.querySelector('.ss-line-name').textContent, time: row.querySelector('.ss-try').textContent };
+    });
+    return rows;
+  });
+  assert.ok(mayaTry.some(function (row) { return row.name.indexOf('Maya Ruiz') !== -1 && row.time !== '-'; }));
+  assert.ok(mayaTry.some(function (row) { return row.name.indexOf('Jordan Lee') !== -1 && row.time === '-'; }));
+
+  await finishTry(page);
+  await page.click('[data-drop="1"]');
+  await page.waitForFunction(function () { return document.querySelector('.ss-watch-name').textContent === 'Jordan Lee'; });
+  const afterDrop = await page.evaluate(function () {
+    return Array.prototype.map.call(document.querySelectorAll('#ss-line .ss-line-row'), function (row) {
+      return { name: row.querySelector('.ss-line-name').textContent, time: row.querySelector('.ss-try').textContent };
+    });
+  });
+  assert.strictEqual(afterDrop.length, 1);
+  assert.ok(afterDrop[0].name.indexOf('Jordan Lee') !== -1);
+  assert.strictEqual(afterDrop[0].time, '-');
+  await page.click('[data-drop="0"]');
+  await page.waitForSelector('#drill-run[data-screen="ready"]');
+
+  await page.evaluate(function () {
+    window.__saveWait = [];
+    WBAuth.saveDrillRun = function (payload) {
+      return new Promise(function (resolve) {
+        window.__saveWait.push({ payload: payload, resolve: resolve });
+      });
+    };
+  });
+  await page.click('[data-pool]');
+  await page.click('#ss-ready');
+  await page.waitForSelector('#ss-go');
+  await finishTry(page);
+  await page.click('#ss-complete');
+  await page.waitForSelector('#ss-save-wait');
+  await page.goto(URL + '#/workouts', { waitUntil: 'domcontentloaded' });
+  await page.goto(URL + '#/drills/' + DRILL + '/run', { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#drill-run[data-screen="ready"]');
+  await page.evaluate(function () {
+    (window.__saveWait || []).forEach(function (item) { item.resolve('late'); });
+  });
+  await new Promise(function (resolve) { setTimeout(resolve, 80); });
+  assert.strictEqual(await page.$eval('#drill-run', function (el) { return el.getAttribute('data-screen'); }), 'ready');
+  assert.strictEqual(await page.evaluate(function () { return document.body.innerText.indexOf('saved to history') !== -1; }), false);
+
+  await page.evaluate(function () {
+    window.__savedRuns = [];
+    WBAuth.saveDrillRun = function (payload) {
+      window.__savedRuns.push(payload);
+      return Promise.resolve('session-timer');
+    };
+  });
+  await page.click('[data-pool]');
+  await page.click('#ss-ready');
+  await page.waitForSelector('#ss-go');
+  await page.evaluate(function () {
+    var real = performance.now.bind(performance);
+    window.__clockBase = real();
+    performance.now = function () { return window.__clockBase; };
+  });
+  await page.click('#ss-go');
+  await page.waitForFunction(function () { return document.getElementById('ss-go').textContent === 'Lap'; });
+  await page.evaluate(function () { window.__clockBase += 60 * 60 * 1000; });
+  await page.waitForFunction(function () { return document.getElementById('ss-clock').textContent === '59:59.00'; });
+  await page.click('#ss-next');
+  await page.click('#ss-complete');
+  await page.waitForSelector('#drill-run[data-screen="summary"]');
+  const capped = await page.evaluate(function () {
+    return {
+      saved: (window.__savedRuns || []).length,
+      summary: document.querySelector('.ss-best-table').innerText
+    };
+  });
+  assert.strictEqual(capped.saved, 0);
+  assert.ok(capped.summary.indexOf('–') !== -1 || capped.summary.indexOf('-') !== -1);
+
+  await page.evaluate(function () {
+    window.__historyWorkout = true;
+    window.__drillHistoryMany = true;
+    window.__drillHistoryFail = false;
+  });
+  await page.goto(URL + '#/workouts', { waitUntil: 'domcontentloaded' });
+  await page.goto(URL + '#/history', { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#history-drill-more');
+  assert.strictEqual(await page.$$eval('#history-drills .hx-session', function (nodes) { return nodes.length; }), 30);
+  await page.click('#history-drill-more');
+  await page.waitForFunction(function () { return document.querySelectorAll('#history-drills .hx-session').length === 31; });
+  assert.strictEqual(await page.$('#history-drill-more'), null);
+
+  await page.evaluate(function () { window.__drillHistoryFail = true; });
+  await page.goto(URL + '#/workouts', { waitUntil: 'domcontentloaded' });
+  await page.goto(URL + '#/history', { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#history-drill-error');
+  const drillFail = await page.evaluate(function () {
+    return {
+      note: document.getElementById('history-drill-error').textContent,
+      retry: !!document.getElementById('history-drill-retry'),
+      workout: document.body.innerText.indexOf('Lower strength') !== -1
+    };
+  });
+  assert.strictEqual(drillFail.note, "Couldn't load Speed Skills history");
+  assert.strictEqual(drillFail.retry, true);
+  assert.strictEqual(drillFail.workout, true);
 
   assert.deepStrictEqual(page.__errors, []);
   await browser.close();

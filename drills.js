@@ -2284,6 +2284,14 @@
       kind = 'cone';
       coneN = hit.n;
     }
+    if (viewOnly()) {
+      // Look-only View and Ready preview: a drag pans and never moves the drill.
+      active = {
+        id: e.pointerId, x: p.x, y: p.y, kind: 'pan', moved: false, coneN: 0,
+        originX: cam.originX, originY: cam.originY
+      };
+      return;
+    }
     if (flagAdjust === 'start' || flagAdjust === 'finish') {
       // Flag adjust: one thumb moves the selected flag instead of panning.
       active = { id: e.pointerId, x: p.x, y: p.y, kind: 'flag-adjust', moved: false, coneN: 0 };
@@ -2416,6 +2424,7 @@
     var p = pointers[e.pointerId];
     if (Math.hypot(p.x - active.x, p.y - active.y) >= 8) active.moved = true;
     if (!active.moved) return;
+    if (viewOnly() && active.kind !== 'pan') return;
     if (active.kind === 'pan') {
       cam.originX = active.originX + (p.x - active.x);
       cam.originY = active.originY + (p.y - active.y);
