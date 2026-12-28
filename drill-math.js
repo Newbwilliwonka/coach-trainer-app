@@ -1803,6 +1803,8 @@
     copyEventFields: copyEventFields,
     hurdleView: hurdleView,
     snapHurdleHeading: snapHurdleHeading,
+    ladderView: ladderView,
+    snapLadderHeading: snapLadderHeading,
     headingFromDelta: headingFromDelta,
     legLength: legLength,
     pointOnLeg: pointOnLeg,
@@ -1851,7 +1853,7 @@
     return nextConeChoice(cones, start, 0);
   }
   function eventIconOk(value) {
-    return typeof value === 'string' && /^[a-z][a-z0-9_]{0,31}$/.test(value);
+    return value === 'hurdle' || value === 'agility_ladder' || value === 'agility_ladder_elevated';
   }
 
   function roundEventT(t) {
@@ -2077,7 +2079,8 @@
     delete saved.eventSpots;
     if (!eventIconOk(icon)) return saved;
     saved.eventIcon = icon;
-    if (spots.length) saved.eventSpots = spots;
+    // Ladders sit at the center of the leg, so they never keep hurdle spots.
+    if (icon === 'hurdle' && spots.length) saved.eventSpots = spots;
     return saved;
   }
   function cloneSeg(seg) {
@@ -2143,6 +2146,64 @@
     var near = far === 'A' ? 'B' : 'A';
     var order = ['post' + far, 'foot' + far, 'post' + near, 'foot' + near, 'bar'];
     return order.map(function (name) { return seg[name]; });
+  }
+
+  // Approved agility-ladder views. Geometry matches the 32×32 icon at 0°
+  // (rails x 3..24) and the 22.5° direction set. 180°–337.5° reuse 0°–157.5°.
+  var LADDER_LEN = 21.0;
+  var LADDER_A_SHEAR = 5.0;
+  var LADDER_B_ACROSS = 5.0;
+  var LADDER_RUNGS = 4;
+  var LADDER_SW_RAIL = 2.0;
+  var LADDER_SW_RUNG = 1.8;
+  var LADDER_FILL = '#cbd5e1';
+
+  function snapLadderHeading(deg) {
+    var n = Number(deg);
+    if (!finite(n)) n = 0;
+    var wrapped = ((n % 360) + 360) % 360;
+    var snapped = (Math.round(wrapped / 22.5) % 16) * 22.5;
+    return snapped % 180;
+  }
+  function ladderPoint(x, y) {
+    return { x: x, y: y };
+  }
+  // Ground-position corners and rungs, centered on the origin.
+  // Screen y grows downward, matching headingFromDelta.
+  function ladderView(deg) {
+    var heading = snapLadderHeading(deg);
+    var t = heading * Math.PI / 180;
+    var rx = Math.cos(t);
+    var ry = Math.sin(t);
+    var nx = Math.sin(t);
+    var ny = -Math.cos(t);
+    var dx = LADDER_A_SHEAR * rx + LADDER_B_ACROSS * nx;
+    var dy = LADDER_A_SHEAR * ry + LADDER_B_ACROSS * ny;
+    var c0 = ladderPoint(-LADDER_LEN / 2 * rx - dx / 2, -LADDER_LEN / 2 * ry - dy / 2);
+    var c1 = ladderPoint(LADDER_LEN / 2 * rx - dx / 2, LADDER_LEN / 2 * ry - dy / 2);
+    var c2 = ladderPoint(LADDER_LEN / 2 * rx + dx / 2, LADDER_LEN / 2 * ry + dy / 2);
+    var c3 = ladderPoint(-LADDER_LEN / 2 * rx + dx / 2, -LADDER_LEN / 2 * ry + dy / 2);
+    var rungs = [];
+    var i;
+    for (i = 0; i < LADDER_RUNGS; i++) {
+      var u = i / (LADDER_RUNGS - 1);
+      rungs.push([
+        ladderPoint(c0.x + (c1.x - c0.x) * u, c0.y + (c1.y - c0.y) * u),
+        ladderPoint(c3.x + (c2.x - c3.x) * u, c3.y + (c2.y - c3.y) * u)
+      ]);
+    }
+    return {
+      heading: heading,
+      c0: c0,
+      c1: c1,
+      c2: c2,
+      c3: c3,
+      corners: [c0, c1, c2, c3],
+      rungs: rungs,
+      railWidth: LADDER_SW_RAIL,
+      rungWidth: LADDER_SW_RUNG,
+      fill: LADDER_FILL
+    };
   }
   function legLength(pts) {
     var list = pts || [];
