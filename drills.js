@@ -130,7 +130,67 @@
   }
   function formatNum(n) {
     if (!finite(n)) return '';
-    return String(Math.round(n * 1000) / 1000);
+    var rounded = Math.round(n * 10) / 10;
+    // A tiny positive distance must not show 0, because 0 is not a valid distance.
+    if (n > 0 && !(rounded > 0)) return '0.1';
+    return String(rounded);
+  }
+  function formatAutoDistance(n) {
+    if (!finite(n) || !(n > 0)) return '';
+    var rounded = Math.round(n * 10) / 10;
+    // A tiny positive leg must not show 0, because 0 is not a valid distance.
+    if (!(rounded > 0)) return '0.1';
+    return String(rounded);
+  }
+  function clearAutoDistance(seg) {
+    if (!seg) return;
+    delete seg.autoExact;
+    delete seg.autoShown;
+  }
+  function rememberAutoDistance(seg, exact, shown) {
+    if (!seg) return;
+    if (!(exact > 0) || !finite(exact) || !shown) {
+      clearAutoDistance(seg);
+      return;
+    }
+    seg.autoExact = exact;
+    seg.autoShown = shown;
+  }
+  function autoDistanceStillShown(seg) {
+    return !!(seg && seg.autoExact > 0 && finite(seg.autoExact) && seg.autoShown != null && trim(seg.distanceText) === seg.autoShown);
+  }
+  // Fit and Save use the real measured length while the box still shows the
+  // auto-filled rounding. A later manual edit uses the typed number instead.
+  function distanceForCheck(seg) {
+    if (autoDistanceStillShown(seg)) return seg.autoExact;
+    return parseDistance(seg.distanceText);
+  }
+  function coneByNIn(cones, n) {
+    var i;
+    for (i = 0; i < (cones || []).length; i++) {
+      if (cones[i] && cones[i].n === n) return cones[i];
+    }
+    return null;
+  }
+  // A saved auto-filled leg stores the real measured length. When that saved
+  // length still matches the cones, show the clean 1-decimal box again.
+  function restoreAutoDistances(cones, segments) {
+    (segments || []).forEach(function (seg) {
+      if (!seg) return;
+      var saved = Number(seg.distanceText);
+      if (!finite(saved) || !(saved > 0)) return;
+      var a = coneByNIn(cones, seg.from);
+      var b = coneByNIn(cones, seg.to);
+      if (!a || !b) return;
+      var unit = seg.distanceUnit === 'ft' ? 'ft' : (seg.distanceUnit === 'm' ? 'm' : 'yd');
+      var measured = math().distance(a, b, unit);
+      if (measured == null || !finite(measured) || !(measured > 0)) return;
+      if (Math.abs(measured - saved) > 0.001) return;
+      var shown = formatAutoDistance(measured);
+      if (!shown) return;
+      seg.distanceText = shown;
+      rememberAutoDistance(seg, measured, shown);
+    });
   }
   function gridCaption() {
     var unit = draft && draft.unit === 'metric' ? 'm' : 'yd';
@@ -194,6 +254,7 @@
       if (math() && math().copyEventFields) math().copyEventFields(seg, rowSeg);
       return rowSeg;
     });
+    restoreAutoDistances(cones, segments);
     var start = data.start === 'left' || data.start === 'right'
       ? data.start
       : math().startFromSegments(data.segments);
@@ -1074,7 +1135,7 @@
     var row = {
       from: seg.from,
       to: seg.to,
-      distance: parseDistance(seg.distanceText),
+      distance: distanceForCheck(seg),
       distanceUnit: draft.unit === 'metric' ? 'm' : (seg.distanceUnit === 'ft' ? 'ft' : 'yd'),
       event: trim(seg.event),
       move: seg.move === 'shuffle' || seg.move === 'backpedal' ? seg.move : 'sprint',
@@ -1557,8 +1618,32 @@
     schedulePlay(700);
   }
   var degCommittedOnEnter = false;
+  // Tapping a distance box selects its number so typing replaces it.
+  // The mouseup that ends that same tap would otherwise drop the caret
+  // into the number and clear the selection, so skip that one mouseup.
+  var distSelectOnMouseUp = null;
+  var distPointerFocus = null;
+  function onDistPointerDown(e) {
+    var t = e.target;
+    // Only the tap that first focuses the box should keep the whole number selected.
+    distPointerFocus = (t && t.dataset && t.dataset.dist != null && document.activeElement !== t) ? t : null;
+  }
+  function onDistMouseUp(e) {
+    var armed = distSelectOnMouseUp;
+    distSelectOnMouseUp = null;
+    var t = e.target;
+    if (!armed || t !== armed) return;
+    e.preventDefault();
+    try { t.select(); } catch (err) {}
+  }
   function onFocusIn(e) {
     var t = e.target;
+    if (t && t.dataset && t.dataset.dist != null) {
+      try { t.select(); } catch (err) {}
+      distSelectOnMouseUp = distPointerFocus === t ? t : null;
+      distPointerFocus = null;
+      return;
+    }
     if (!t || t.id !== 'drill-deg-input') return;
     degCommittedOnEnter = false;
     t.value = String(t.value || '').replace(/°/g, '');
@@ -1593,9 +1678,35 @@
     var unit = draft.unit === 'metric' ? 'm' : (seg.distanceUnit === 'ft' ? 'ft' : 'yd');
     var n = math().distance(a, b, unit);
     if (n == null) return;
-    seg.distanceText = formatNum(n);
+    // Auto-filled cone distances show at most 1 decimal, with no trailing .0.
+    // The real measured length is kept so Fit and Save do not use the rounding.
+    seg.distanceText = formatAutoDistance(n);
     seg.distanceUnit = unit;
+    rememberAutoDistance(seg, n, seg.distanceText);
     seg.bad = false;
+  }
+  // After a cone is placed or dragged, write the measured length into every
+  // distance box for a leg that touches that cone. The boxes stay editable.
+  function fillConeDistances(coneN) {
+    if (!draft || !coneN) return;
+    (draft.segments || []).forEach(function (seg) {
+      if (!seg) return;
+      if (seg.from !== coneN && seg.to !== coneN) return;
+      fillSegDistance(seg);
+    });
+  }
+  function paintDistanceBoxes() {
+    if (!draft) return;
+    (draft.segments || []).forEach(function (seg, i) {
+      var el = document.getElementById('drill-dist-' + i);
+      if (!el || !seg) return;
+      el.value = seg.distanceText || '';
+      if (seg.distanceText) el.classList.remove('is-empty');
+    });
+  }
+  function applyConeDistanceFill(coneN) {
+    fillConeDistances(coneN);
+    paintDistanceBoxes();
   }
   function coneSpotKey(cones, n) {
     var i;
@@ -1613,6 +1724,8 @@
         to: coneSpotKey(cones, seg.to),
         distanceText: seg.distanceText,
         distanceUnit: seg.distanceUnit,
+        autoExact: seg.autoExact,
+        autoShown: seg.autoShown,
         turnChoice: seg.turnChoice || 'auto',
         lastTurnSide: seg.lastTurnSide || null,
         bad: !!seg.bad
@@ -1641,6 +1754,8 @@
         seg.distanceText = prev.distanceText;
         seg.distanceUnit = prev.distanceUnit;
         seg.bad = prev.bad;
+        if (prev.autoExact > 0 && prev.autoShown != null) rememberAutoDistance(seg, prev.autoExact, prev.autoShown);
+        else clearAutoDistance(seg);
       } else {
         fillSegDistance(seg);
       }
@@ -1811,8 +1926,11 @@
     var p = localPoint(e);
     pointers[e.pointerId] = p;
     if (Object.keys(pointers).length >= 2) {
-      // A second finger ends a cone drag, so check hurdles that no longer fit.
-      if (!pinched && active && active.kind === 'cone' && active.moved) pruneHurdlesThatNoLongerFit();
+      // A second finger ends a cone drag, so fill distances and check hurdles.
+      if (!pinched && active && active.kind === 'cone' && active.moved) {
+        applyConeDistanceFill(active.coneN);
+        pruneHurdlesThatNoLongerFit();
+      }
       pinched = true;
       active = null;
       dragging = 0;
@@ -1955,8 +2073,11 @@
     if (e.cancelable) e.preventDefault();
     pointers[e.pointerId] = localPoint(e);
     if (Object.keys(pointers).length >= 2) {
-      // A second finger ends a cone drag, so check hurdles that no longer fit.
-      if (!pinched && active && active.kind === 'cone' && active.moved) pruneHurdlesThatNoLongerFit();
+      // A second finger ends a cone drag, so fill distances and check hurdles.
+      if (!pinched && active && active.kind === 'cone' && active.moved) {
+        applyConeDistanceFill(active.coneN);
+        pruneHurdlesThatNoLongerFit();
+      }
       pinched = true;
       active = null;
       dragging = 0;
@@ -2000,7 +2121,9 @@
     else if (draft.cones.length) from = draft.cones[0].n;
     draft.cones.push({ n: n, x: spot.x, y: spot.y });
     if (from && from !== n) {
-      draft.segments.push({ from: from, to: n, distanceText: '', distanceUnit: defaultUnit(), event: '', bad: false });
+      var nextSeg = { from: from, to: n, distanceText: '', distanceUnit: defaultUnit(), event: '', bad: false };
+      draft.segments.push(nextSeg);
+      fillSegDistance(nextSeg);
     }
     draft.error = '';
     paint();
@@ -2008,6 +2131,7 @@
   }
   function onPointerCancel(e) {
     if (active && String(active.id) === String(e.pointerId) && active.kind === 'cone' && active.moved) {
+      applyConeDistanceFill(active.coneN);
       pruneHurdlesThatNoLongerFit();
     }
     delete pointers[e.pointerId];
@@ -2059,7 +2183,10 @@
       return;
     }
     if (act.moved) {
-      if (act.kind === 'cone') pruneHurdlesThatNoLongerFit();
+      if (act.kind === 'cone') {
+        applyConeDistanceFill(act.coneN);
+        pruneHurdlesThatNoLongerFit();
+      }
       if (placeLap >= 0) {
         placeLap = -1;
         paint();
@@ -2146,10 +2273,21 @@
     syncFromDom();
     draft.segments.forEach(function (seg) {
       var target = next === 'metric' ? 'm' : 'yd';
-      var n = parseDistance(seg.distanceText);
+      var stillAuto = autoDistanceStillShown(seg);
+      var n = stillAuto ? seg.autoExact : parseDistance(seg.distanceText);
       if (n != null && seg.distanceUnit !== target) {
         var converted = math().convert(n, seg.distanceUnit, target);
-        if (converted != null) seg.distanceText = formatNum(converted);
+        if (converted != null) {
+          if (stillAuto) {
+            seg.distanceText = formatAutoDistance(converted);
+            rememberAutoDistance(seg, converted, seg.distanceText);
+          } else {
+            seg.distanceText = formatNum(converted);
+            clearAutoDistance(seg);
+          }
+        }
+      } else if (!stillAuto) {
+        clearAutoDistance(seg);
       }
       seg.distanceUnit = target;
     });
@@ -2227,7 +2365,7 @@
         var text = trim(seg.distanceText);
         var distance = null;
         if (text !== '') {
-          distance = parseDistance(seg.distanceText);
+          distance = distanceForCheck(seg);
           if (distance == null) invalidFit = true;
         }
         var row = packParsedSeg(seg);
@@ -2381,12 +2519,13 @@
     var text = String(raw == null ? '' : raw);
     var prev = String(previous == null ? '' : previous);
     if (text === prev && !/^\d{0,3}(\.\d+)?$/.test(text)) return text;
-    // A yard/foot or metric conversion can leave one decimal. Keep it.
-    // Stripping the point would glue 3.333 into 333.
+    // Distance boxes allow at most 1 decimal place.
+    // Extra decimals are dropped, so a pasted 10.25 becomes 10.2.
+    // Stripping the point would glue 10.25 into 1025.
     if (text.indexOf('.') !== -1) {
       var bits = text.split('.');
       var whole = bits[0].replace(/\D/g, '').slice(0, 3).replace(/^0+(?=\d)/, '');
-      var frac = bits.slice(1).join('').replace(/\D/g, '').slice(0, 3);
+      var frac = bits.slice(1).join('').replace(/\D/g, '').slice(0, 1);
       // Keep a trailing point while the coach is still typing "3." on the way to "3.5".
       if (!whole) whole = '0';
       return whole + '.' + frac;
@@ -2414,7 +2553,7 @@
     var bits = next.split('.');
     var whole = (bits[0] || '').replace(/\D/g, '');
     var frac = bits.length > 1 ? bits.slice(1).join('').replace(/\D/g, '') : '';
-    if (whole.length > 3 || frac.length > 3) e.preventDefault();
+    if (whole.length > 3 || frac.length > 1) e.preventDefault();
   }
   function onInput(e) {
     if (busy || !draft) return;
@@ -2426,6 +2565,7 @@
         var next = shownDistance(t.value, seg.distanceText);
         if (next !== t.value) t.value = next;
         seg.distanceText = t.value;
+        if (!autoDistanceStillShown(seg)) clearAutoDistance(seg);
       }
       t.classList.remove('is-empty');
     }
@@ -2449,7 +2589,7 @@
     var parsed = [];
     var missing = false;
     draft.segments.forEach(function (seg) {
-      var distance = parseDistance(seg.distanceText);
+      var distance = distanceForCheck(seg);
       var eventName = trim(seg.event);
       seg.bad = distance == null;
       if (distance == null) missing = true;
@@ -2460,7 +2600,7 @@
     if (missing) return fail('Enter the distance.');
     var badEvent = draft.segments.some(function (seg) { return seg.badEvent; });
     if (badEvent) return fail('That event name could not be saved.');
-    var laid = math().layoutDrill(draft.cones, parsed, draft.start);
+    var laid = math().fitDrill(draft.cones, parsed, draft.start);
     if (!laid) return fail('Move the cones apart.');
     if (laid.mismatch) return fail('That return does not match the cones.');
     if (laid.scaled) return fail('That drill does not fit on the field.');
@@ -2551,6 +2691,8 @@
     rootEl.addEventListener('beforeinput', onBeforeInput);
     rootEl.addEventListener('input', onInput);
     rootEl.addEventListener('focusin', onFocusIn);
+    rootEl.addEventListener('pointerdown', onDistPointerDown);
+    rootEl.addEventListener('mouseup', onDistMouseUp);
     rootEl.addEventListener('focusout', onFocusOut);
     rootEl.addEventListener('keydown', onKeyDown);
     paint();
