@@ -3599,7 +3599,8 @@
     var bare = landingOn || accessWaitOn || page === 'signin' || page === 'join' || page === 'forgot' || page === 'reset' || trialBare;
     document.documentElement.classList.toggle('wb-bare', bare);
     var parts = hashBody().split('/');
-    var live = page === 'circuits' && (parts[2] === 'run' || parts[2] === 'view' || parts[2] === 'prepare');
+    var live = (page === 'circuits' && (parts[2] === 'run' || parts[2] === 'view' || parts[2] === 'prepare'))
+      || (page === 'drills' && parts[2] === 'run');
     var player = page === 'play' || page === 'view' || document.body.classList.contains('playing');
     var gate = page === 'subscriptions' && (
       !!document.getElementById('level-lock') ||
@@ -3664,7 +3665,8 @@
     var plan = !playing && !bare && document.body.classList.contains('wp-plan');
     var nameGate = !!(document.getElementById('profile-sheet') && document.getElementById('profile-sheet').getAttribute('data-required') === '1');
     var account = !playing && !bare && ownAccountPage() && !nameGate;
-    var on = !playing && !bare && (page === 'workouts' || (page === 'drills' && setup) || builder || exercise || plan || account);
+    var drillLive = page === 'drills' && (parts[2] === 'view' || parts[2] === 'run' || setup);
+    var on = !playing && !bare && (page === 'workouts' || drillLive || builder || exercise || plan || account);
     document.body.classList.toggle('field-page', on);
     document.body.classList.toggle('wp-builder', builder);
     document.body.classList.toggle('wp-exercise', exercise);
@@ -4054,6 +4056,7 @@
     if (window.WBPlayer && WBPlayer.unmount) WBPlayer.unmount();
     if (window.WBCircuits && WBCircuits.stop) WBCircuits.stop();
     if (window.WBDrills && WBDrills.stop) WBDrills.stop();
+    if (window.WBDrillRun && WBDrillRun.stop) WBDrillRun.stop();
     if (window.WBCircuitSession && WBCircuitSession.stop) WBCircuitSession.stop();
     if (window.WBPreview && WBPreview.unmount) WBPreview.unmount();
     syncHeaderSignOut();
@@ -9503,8 +9506,11 @@
     else if (page === 'circuits') addFiles(files, CIRCUIT_FILES);
     else if (page === 'drills') {
       var drillBits = hashBody().split('/');
-      if (drillBits[1] === 'new' || drillBits[2] === 'setup') {
+      if (drillBits[1] === 'new' || drillBits[2] === 'setup' || drillBits[2] === 'view') {
         addFiles(files, ['drill-math.js', 'drills.js']);
+        addFiles(styles, ['drills.css']);
+      } else if (drillBits[2] === 'run') {
+        addFiles(files, ['drill-math.js', 'drills.js', 'drills-run.js']);
         addFiles(styles, ['drills.css']);
       }
     }
@@ -9561,6 +9567,7 @@
     window.WBCircuitSession && WBCircuitSession.stop();
     window.WBCircuits && WBCircuits.stop();
     window.WBDrills && WBDrills.stop();
+    window.WBDrillRun && WBDrillRun.stop();
     window.WBPreview && WBPreview.unmount();
     document.body.classList.remove('playing', 'wp-plan');
     // Previous page is still mounted. Drop a leftover plan note before chrome
@@ -9836,7 +9843,9 @@
   var editDraft = null;
   var historyListView = 'workout';
   var historySets = [];
+  var historyDrills = { sessions: [], drills: [], players: [], tries: [], hasMore: false, cursor: null };
   var historyUnavailable = false;
+  var historyDrillBusy = false;
   function historyParts() {
     return hashBody().split('/');
   }
@@ -9959,6 +9968,14 @@
       if (onTrackingClick(e)) return;
       if (onDashboardClick(e)) return;
       if (which !== 'history') return;
+      if (e.target.closest('#history-drill-retry')) {
+        reloadDrillHistory(!!(historyDrills && historyDrills.moreFailed));
+        return;
+      }
+      if (e.target.closest('#history-drill-more')) {
+        reloadDrillHistory(true);
+        return;
+      }
       var viewBtn = e.target.closest('[data-history-view]');
       if (viewBtn) {
         var nextView = viewBtn.getAttribute('data-history-view') === 'exercise' ? 'exercise' : 'workout';
@@ -10767,6 +10784,85 @@
     if (hashPage() === 'tracking' && hashBody().split('/')[1] === 'dashboard') return renderDashboard(token);
     return renderHistory(token);
   }
+  function drillHistoryChrome() {
+    if (historyDrills && historyDrills.error) {
+      return "<p class=\"mute\" id=\"history-drill-error\">Couldn't load Speed Skills history</p>" +
+        '<button type="button" id="history-drill-retry">Retry</button>';
+    }
+    if (historyDrills && historyDrills.hasMore) {
+      return '<button type="button" id="history-drill-more">Load more</button>';
+    }
+    return '';
+  }
+  function mergeDrillHistory(base, extra) {
+    base = base || { sessions: [], drills: [], players: [], tries: [] };
+    extra = extra || { sessions: [], drills: [], players: [], tries: [] };
+    function concat(a, b) {
+      var seen = {};
+      var out = [];
+      (Array.isArray(a) ? a : []).concat(Array.isArray(b) ? b : []).forEach(function (row) {
+        var id = row && row.id;
+        if (!id || seen[id]) return;
+        seen[id] = true;
+        out.push(row);
+      });
+      return out;
+    }
+    return {
+      sessions: concat(base.sessions, extra.sessions),
+      drills: concat(base.drills, extra.drills),
+      players: concat(base.players, extra.players),
+      tries: concat(base.tries, extra.tries),
+      hasMore: !!extra.hasMore,
+      cursor: extra.cursor || null,
+      error: !!extra.error,
+      moreFailed: false
+    };
+  }
+  function keepDrillHistoryAfterMoreFail() {
+    return {
+      sessions: historyDrills && historyDrills.sessions ? historyDrills.sessions : [],
+      drills: historyDrills && historyDrills.drills ? historyDrills.drills : [],
+      players: historyDrills && historyDrills.players ? historyDrills.players : [],
+      tries: historyDrills && historyDrills.tries ? historyDrills.tries : [],
+      hasMore: !!(historyDrills && historyDrills.hasMore),
+      cursor: historyDrills && historyDrills.cursor ? historyDrills.cursor : null,
+      error: true,
+      moreFailed: true
+    };
+  }
+  function reloadDrillHistory(more) {
+    if (historyDrillBusy) return;
+    var clientId = trainerAccount() ? activeTrackingClient() : '';
+    var token = routeToken;
+    var key = historyFocusKey();
+    var cursor = more ? (historyDrills && historyDrills.cursor) || null : null;
+    historyDrillBusy = true;
+    var pending;
+    try {
+      pending = WBAuth.loadDrillHistory ? WBAuth.loadDrillHistory(clientId || '', { cursor: cursor, limit: 30 }) : Promise.resolve({ sessions: [], drills: [], players: [], tries: [] });
+    } catch (e) {
+      pending = Promise.resolve({ error: true, sessions: [], drills: [], players: [], tries: [] });
+    }
+    function stale() {
+      var nowClient = trainerAccount() ? activeTrackingClient() : '';
+      return token !== routeToken || nowClient !== clientId || !historyViewCurrent(token, key);
+    }
+    Promise.resolve(pending).then(function (pack) {
+      historyDrillBusy = false;
+      if (stale()) return;
+      if (more && pack && pack.error) historyDrills = keepDrillHistoryAfterMoreFail();
+      else if (more && pack && !pack.error) historyDrills = mergeDrillHistory(historyDrills, pack);
+      else historyDrills = pack || { sessions: [], drills: [], players: [], tries: [], hasMore: false, cursor: null };
+      paintHistory('', historySets, historyUnavailable);
+    }, function () {
+      historyDrillBusy = false;
+      if (stale()) return;
+      if (more) historyDrills = keepDrillHistoryAfterMoreFail();
+      else historyDrills = { error: true, sessions: [], drills: [], players: [], tries: [], hasMore: false, cursor: null };
+      paintHistory('', historySets, historyUnavailable);
+    });
+  }
   function paintHistory(key, sets, unavailable) {
     if (!key && !showingHistoryList()) return;
     historySets = sets || [];
@@ -10781,10 +10877,13 @@
     }
     var opts = historyOpts();
     if (unavailable) opts.unavailable = true;
+    opts.drillHistory = historyDrills;
     if (!key) {
       opts.view = historyListView === 'exercise' ? 'exercise' : 'workout';
       var rows = opts.view === 'exercise' ? WBHistory.list(sets) : WBHistory.workouts(sets);
-      var body = rows.length ? WBHistory.listHtml(sets, opts) : WBHistory.emptyHtml(opts);
+      var hasDrills = !!(historyDrills && historyDrills.sessions && historyDrills.sessions.length);
+      var body = (rows.length || hasDrills) ? WBHistory.listHtml(sets, opts) : WBHistory.emptyHtml(opts);
+      body += drillHistoryChrome();
       paintTracking('history', pickerHtml(activeTrackingClient()) + body, true);
       bindHistoryImages();
       var box = document.getElementById('history-q');
@@ -10873,12 +10972,24 @@
         if (clientId) pending = WBAuth.clientTracking ? WBAuth.clientTracking(clientId) : Promise.resolve({ error: true, sets: [], sessions: [], exercises: [] });
         else pending = WBAuth.myHistory ? WBAuth.myHistory() : Promise.resolve({ sets: [], sessions: [], exercises: [] });
       } catch (e) { pending = Promise.resolve({ error: true, sets: [], sessions: [], exercises: [] }); }
-      Promise.resolve(pending).then(function (res) {
+      var drillsPending = Promise.resolve({ sessions: [], drills: [], players: [], tries: [], hasMore: false, cursor: null });
+      try {
+        if (window.WBAuth && WBAuth.loadDrillHistory) drillsPending = WBAuth.loadDrillHistory(clientId || '', { limit: 30 });
+      } catch (e2) { drillsPending = Promise.resolve({ error: true, sessions: [], drills: [], players: [], tries: [], hasMore: false, cursor: null }); }
+      drillsPending = Promise.resolve(drillsPending).then(function (pack) { return pack; }, function () {
+        return { error: true, sessions: [], drills: [], players: [], tries: [], hasMore: false, cursor: null };
+      });
+      Promise.all([Promise.resolve(pending), Promise.resolve(drillsPending)]).then(function (pair) {
         if (!historyViewCurrent(token, key)) return;
+        var res = pair[0];
+        historyDrillBusy = false;
+        historyDrills = pair[1] || { sessions: [], drills: [], players: [], tries: [], hasMore: false, cursor: null };
         var sets = WBHistory.fromRows(res && res.sessions, res && res.sets, res && res.exercises);
-        paintHistory(key, sets, !!(res && (res.unavailable || res.error) && !sets.length));
+        paintHistory(key, sets, !!(res && (res.unavailable || res.error) && !sets.length && !(historyDrills.sessions && historyDrills.sessions.length)));
       }, function () {
         if (!historyViewCurrent(token, key)) return;
+        historyDrillBusy = false;
+        historyDrills = { error: true, sessions: [], drills: [], players: [], tries: [], hasMore: false, cursor: null };
         paintHistory(key, [], true);
       });
     });
@@ -11143,7 +11254,6 @@
     next.push(row);
     drillRows = sortDrillRows(next);
   }
-  // Edit opens Setup. View and Run stay on the placeholder until those screens land.
   function openDrillScreen() {
     var parts = hashBody().split('/');
     var id = '';
@@ -11151,7 +11261,8 @@
     var creating = id === 'new';
     var mode = creating ? 'setup' : (parts[2] || '');
     if (!creating && (!id || (mode !== 'setup' && mode !== 'view' && mode !== 'run'))) return goWorkouts();
-    if (!creating && mode !== 'setup') return openDrillPlaceholder();
+    if (!creating && mode === 'run') return openDrillRun();
+    if (!creating && mode === 'view') return openDrillView();
     backBtn.hidden = false;
     app.onclick = null;
     app.oninput = null;
@@ -11190,20 +11301,78 @@
     });
     syncChrome();
   }
-  function openDrillPlaceholder() {
+  function drillMountOpts(id, mode) {
+    return {
+      app: app,
+      titleEl: titleEl,
+      go: go,
+      toast: toast,
+      mode: mode,
+      row: drillById(id),
+      id: id,
+      loadDrill: function (drillId) {
+        var known = drillById(drillId);
+        if (known) return Promise.resolve(known);
+        return readDrills().then(function () { return drillById(drillId) || null; });
+      },
+      onRendered: function () { syncChrome(); }
+    };
+  }
+  function openDrillView() {
     var parts = hashBody().split('/');
     var id = '';
     try { id = decodeURIComponent(parts[1] || ''); } catch (e) { id = parts[1] || ''; }
-    var mode = parts[2] || 'setup';
-    if (!id || (mode !== 'setup' && mode !== 'view' && mode !== 'run')) return goWorkouts();
-    var row = drillById(id);
-    titleEl.textContent = row && row.name ? row.name : 'Drill';
+    if (!id) return goWorkouts();
     backBtn.hidden = false;
-    app.innerHTML = '<p id="drill-setup" data-drill-id="' + esc(id) + '" data-drill-mode="' + mode + '">Drill setup coming soon</p>';
-    syncR5Page();
     app.onclick = null;
     app.oninput = null;
     app.onchange = null;
+    if (!window.WBDrills) {
+      titleEl.textContent = 'Drill';
+      app.innerHTML = '<p class="mute" id="drill-setup" data-drill-mode="view">Drill view is not available yet.</p>';
+      syncChrome();
+      return;
+    }
+    WBDrills.mount(drillMountOpts(id, 'view'));
+    syncChrome();
+  }
+  function openDrillRun() {
+    var parts = hashBody().split('/');
+    var id = '';
+    try { id = decodeURIComponent(parts[1] || ''); } catch (e) { id = parts[1] || ''; }
+    if (!id) return goWorkouts();
+    backBtn.hidden = false;
+    app.onclick = null;
+    app.oninput = null;
+    app.onchange = null;
+    if (!window.WBDrillRun) {
+      titleEl.textContent = 'Drill';
+      app.innerHTML = '<p class="mute" id="drill-run" data-drill-mode="run">Drill run is not available yet.</p>';
+      syncChrome();
+      return;
+    }
+    WBDrillRun.mount({
+      app: app,
+      titleEl: titleEl,
+      go: go,
+      toast: toast,
+      row: drillById(id),
+      id: id,
+      selfId: cachedProfile && cachedProfile.id,
+      loadDrill: function (drillId) {
+        var known = drillById(drillId);
+        if (known) return Promise.resolve(known);
+        return readDrills().then(function () { return drillById(drillId) || null; });
+      },
+      loadRoster: function () {
+        return WBAuth.roster ? WBAuth.roster() : Promise.resolve({ clients: [] });
+      },
+      saveDrillRun: function (payload) {
+        if (!window.WBAuth || !WBAuth.saveDrillRun) return Promise.reject(new Error('Saving a Speed Skills run is not available yet.'));
+        return WBAuth.saveDrillRun(payload);
+      },
+      onRendered: function () { syncChrome(); }
+    });
     syncChrome();
   }
   // One lock for load, move, and delete. The spinner stays up until the

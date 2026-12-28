@@ -293,6 +293,33 @@
     var fit = math().scale(Math.max(1, w), Math.max(1, h));
     return fit ? fit.pxPerYard : 2;
   }
+  function centerDraftOnField() {
+    if (!draft || !draft.cones.length || !math() || !math().bounds) return;
+    var box = math().bounds();
+    var minX = Infinity;
+    var maxX = -Infinity;
+    var minY = Infinity;
+    var maxY = -Infinity;
+    draft.cones.forEach(function (cone) {
+      minX = Math.min(minX, cone.x);
+      maxX = Math.max(maxX, cone.x);
+      minY = Math.min(minY, cone.y);
+      maxY = Math.max(maxY, cone.y);
+    });
+    var dx = (box.minX + box.maxX) / 2 - (minX + maxX) / 2;
+    var dy = (box.minY + box.maxY) / 2 - (minY + maxY) / 2;
+    if (Math.abs(dx) < 0.001 && Math.abs(dy) < 0.001) return;
+    draft.cones.forEach(function (cone) {
+      var x = cone.x + dx;
+      var y = cone.y + dy;
+      if (x < box.minX) x = box.minX;
+      if (x > box.maxX) x = box.maxX;
+      if (y < box.minY) y = box.minY;
+      if (y > box.maxY) y = box.maxY;
+      cone.x = x;
+      cone.y = y;
+    });
+  }
   function fitField() {
     var canvas = canvasEl();
     if (!canvas || !cam) return;
@@ -325,12 +352,21 @@
     var x1 = maxX + pad;
     var y0 = minY - pad;
     var y1 = maxY + pad;
+    // Keep the frame on the field so Fit does not open blank off-field corners.
+    var fieldW = math().GRID_LENGTH_YD;
+    var fieldH = math().GRID_WIDTH_YD;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > fieldW) x1 = fieldW;
+    if (y1 > fieldH) y1 = fieldH;
+    if (x1 - x0 < 1) { x0 = minX; x1 = maxX; }
+    if (y1 - y0 < 1) { y0 = minY; y1 = maxY; }
     var w = canvas.clientWidth;
     var h = canvas.clientHeight;
     function apply(ax, ay, bx, by) {
       var worldW = Math.max(bx - ax, 1);
       var worldH = Math.max(by - ay, 1);
-      var margin = 40;
+      var margin = screenMode() === 'preview' ? 16 : 40;
       var px = Math.min((w - margin * 2) / worldW, (h - margin * 2) / worldH);
       if (!isFinite(px) || px <= 0) return false;
       cam.pxPerYard = px;
@@ -350,6 +386,12 @@
       if (ny0 > y0) ny0 = y0;
       if (nx1 < x1) nx1 = x1;
       if (ny1 < y1) ny1 = y1;
+      if (viewOnly()) {
+        if (nx0 < 0) nx0 = 0;
+        if (ny0 < 0) ny0 = 0;
+        if (nx1 > math().GRID_LENGTH_YD) nx1 = math().GRID_LENGTH_YD;
+        if (ny1 > math().GRID_WIDTH_YD) ny1 = math().GRID_WIDTH_YD;
+      }
       var prev = cam.pxPerYard;
       var px = apply(nx0, ny0, nx1, ny1);
       if (!px) return false;
@@ -509,9 +551,10 @@
   // Screen limits. Corner controls push the safe box in on that corner's sides.
   function overlayLimits(w, h, px) {
     var edge = 8;
-    var blocks = [
-      { x0: w - 8 - 76 - 4, y0: 0, x1: w, y1: 8 + 44 + 4, east: true, north: true },
-    ];
+    var blocks = [];
+    if (screenMode() !== 'preview') {
+      blocks.push({ x0: w - 8 - 76 - 4, y0: 0, x1: w, y1: 8 + 44 + 4, east: true, north: true });
+    }
     // Play/Stop now lives in the Fit bar. Only the reduced-motion lap stepper
     // still sits in the bottom-left of the grid.
     if (reducedMotion()) {
@@ -1589,9 +1632,20 @@
     if (name) return name;
     return editingId ? 'Drill' : 'New drill';
   }
+  function screenMode() {
+    return (ctx && ctx.mode) || 'setup';
+  }
+  function viewOnly() {
+    var mode = screenMode();
+    return mode === 'view' || mode === 'preview';
+  }
   function paintTitle() {
     if (!ctx || !ctx.titleEl || !draft || renaming) return;
     var el = ctx.titleEl;
+    if (viewOnly()) {
+      el.textContent = headerName();
+      return;
+    }
     el.innerHTML = '<button type="button" id="drill-name-btn" class="bar-name drill-bar-name" aria-label="Rename drill">' +
       '<span class="drill-bar-name-text">' + esc(headerName()) + '</span>' +
       '<span class="name-pen" aria-hidden="true">✎</span></button>';
@@ -2020,6 +2074,25 @@
 
   function html() {
     var h = '';
+    if (viewOnly()) {
+      if (screenMode() !== 'preview') {
+        h += '<div class="drill-fit-row">';
+        h += '<div class="drill-fit-bar" id="drill-fit-bar" role="group" aria-label="Replay, Fit, rotate and flip">';
+        h += '<button type="button" id="drill-replay" aria-label="Replay">' + playIcon() + '</button>';
+        h += '<button type="button" id="drill-fit-apply">' + fitIcon() + 'Fit</button>';
+        h += '<button type="button" id="drill-rotate-left" aria-label="Rotate left 90 degrees">' + rotateIcon('left') + '</button>';
+        h += '<button type="button" id="drill-rotate-right" aria-label="Rotate right 90 degrees">' + rotateIcon('right') + '</button>';
+        h += '<button type="button" id="drill-flip" aria-label="Flip start side">' + flipIcon() + '</button>';
+        h += '</div></div>';
+      }
+      h += '<div class="drill-canvas-wrap">';
+      h += '<canvas id="drill-canvas" aria-label="Drill grid"></canvas>';
+      h += '<div id="drill-stepper" class="drill-stepper"' + (reducedMotion() ? '' : ' hidden') + '>';
+      h += '<button type="button" id="drill-step-prev" aria-label="Previous ' + wordLabel() + '">‹</button>';
+      h += '<span id="drill-step-count">0/0</span>';
+      h += '<button type="button" id="drill-step-next" aria-label="Next ' + wordLabel() + '">›</button></div></div>';
+      return h;
+    }
     h += '<div class="drill-top-row">';
     h += '<div class="drill-top-col">';
     h += '<label id="drill-units-label">Units</label>';
@@ -2124,7 +2197,10 @@
     }
     layoutTries = 0;
     if (observer) observer.disconnect();
-    observer = new root.ResizeObserver(function () { draw(); });
+    observer = new root.ResizeObserver(function () {
+      if (screenMode() === 'preview' && draft && draft.cones.length) fitCones();
+      draw();
+    });
     observer.observe(canvas);
     if (!cam) {
       cam = { pxPerYard: 1, originX: 0, originY: 0 };
@@ -2207,6 +2283,14 @@
     } else if (hit) {
       kind = 'cone';
       coneN = hit.n;
+    }
+    if (viewOnly()) {
+      // Look-only View and Ready preview: a drag pans and never moves the drill.
+      active = {
+        id: e.pointerId, x: p.x, y: p.y, kind: 'pan', moved: false, coneN: 0,
+        originX: cam.originX, originY: cam.originY
+      };
+      return;
     }
     if (flagAdjust === 'start' || flagAdjust === 'finish') {
       // Flag adjust: one thumb moves the selected flag instead of panning.
@@ -2340,6 +2424,7 @@
     var p = pointers[e.pointerId];
     if (Math.hypot(p.x - active.x, p.y - active.y) >= 8) active.moved = true;
     if (!active.moved) return;
+    if (viewOnly() && active.kind !== 'pan') return;
     if (active.kind === 'pan') {
       cam.originX = active.originX + (p.x - active.x);
       cam.originY = active.originY + (p.y - active.y);
@@ -2578,6 +2663,29 @@
   }
   function onClick(e) {
     if (busy || !draft) return;
+    if (viewOnly()) {
+      var viewBtn = e.target.closest('button');
+      if (!viewBtn) return;
+      if (viewBtn.id === 'drill-replay') {
+        if (playing) { stopPlay(); draw(); syncReplay(); }
+        else startPlay(true);
+        return;
+      }
+      if (viewBtn.id === 'drill-fit-apply') {
+        centerDraftOnField();
+        if (draft.cones.length) fitCones();
+        else fitField();
+        draw();
+        return;
+      }
+      if (viewBtn.id === 'drill-rotate-left' || viewBtn.id === 'drill-rotate-right' || viewBtn.id === 'drill-flip') {
+        // View transforms stay in memory and are never saved.
+      } else if (viewBtn.id === 'drill-step-prev' || viewBtn.id === 'drill-step-next') {
+        // Reduced-motion lap stepper stays available on View.
+      } else {
+        return;
+      }
+    }
     if (e.target && e.target.id === 'drill-sheet') {
       sheetLap = -1;
       eventSheetLap = -1;
@@ -2968,6 +3076,20 @@
     if (!laid) return fail('Move the cones apart.');
     if (laid.mismatch) return fail('That return does not match the cones.');
     if (laid.scaled) return fail('That drill does not fit on the field.');
+    // Fit already centers the figure on the usable field. Keep that same
+    // centering on save so a drill drawn near a corner is not stored there.
+    if (laid.cones && laid.cones.length) {
+      draft.cones.forEach(function (cone) {
+        var spot = null;
+        var i;
+        for (i = 0; i < laid.cones.length; i++) {
+          if (laid.cones[i] && laid.cones[i].n === cone.n) spot = laid.cones[i];
+        }
+        if (!spot) return;
+        cone.x = spot.x;
+        cone.y = spot.y;
+      });
+    }
     hurdleNoteFromSave = false;
     pruneSavedHurdles(laid);
     var payload = {
@@ -3038,6 +3160,7 @@
     if (token !== life || !math()) return;
     cleanup();
     draft = row ? fromRow(row) : blank();
+    if (viewOnly()) centerDraftOnField();
     coneMode = false;
     flagAdjust = '';
     originalName = row && row.name ? trim(row.name) : '';
@@ -3047,7 +3170,7 @@
     sheetNote = '';
     paintTitle();
     document.body.classList.add('field-page');
-    ctx.app.innerHTML = '<div id="drill-setup" class="ex-form" data-drill-mode="setup" data-drill-id="' + esc(editingId) + '"></div>';
+    ctx.app.innerHTML = '<div id="drill-setup" class="ex-form" data-drill-mode="' + esc(screenMode()) + '" data-drill-id="' + esc(editingId) + '"></div>';
     var rootEl = document.getElementById('drill-setup');
     // The red hurdle-removed note clears on the next user action.
     rootEl.addEventListener('pointerdown', function () {
@@ -3088,14 +3211,14 @@
     }
     if (ctx.id && !ctx.row) {
       if (ctx.titleEl) ctx.titleEl.textContent = 'Drill';
-      ctx.app.innerHTML = '<div id="drill-setup" data-drill-mode="setup" data-drill-id="' + esc(ctx.id) + '"><div class="drill-wait">' + spin('Loading') + '</div></div>';
+      ctx.app.innerHTML = '<div id="drill-setup" data-drill-mode="' + esc(screenMode()) + '" data-drill-id="' + esc(ctx.id) + '"><div class="drill-wait">' + spin('Loading') + '</div></div>';
       var pending;
       try { pending = ctx.loadDrill ? ctx.loadDrill(ctx.id) : Promise.resolve(null); }
       catch (err) { pending = Promise.reject(err); }
       Promise.resolve(pending).then(function (row) {
         if (token !== life) return;
         if (!row) {
-          ctx.app.innerHTML = '<p class="mute" id="drill-setup" data-drill-mode="setup">That drill was not found.</p>';
+          ctx.app.innerHTML = '<p class="mute" id="drill-setup" data-drill-mode="' + esc(screenMode()) + '">That drill was not found.</p>';
           return;
         }
         begin(row, token);

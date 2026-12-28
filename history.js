@@ -685,16 +685,68 @@
       button('history-by-exercise', 'exercise', 'By exercise', !workoutOn) +
       '</div>';
   }
+  function formatSplitMs(ms) {
+    if (ms == null || !isFinite(Number(ms))) return '–';
+    return (Math.round(Number(ms) / 10) / 100).toFixed(2);
+  }
+  function drillHistoryHtml(pack) {
+    pack = pack || {};
+    var sessions = Array.isArray(pack.sessions) ? pack.sessions : [];
+    var drills = Array.isArray(pack.drills) ? pack.drills : [];
+    var players = Array.isArray(pack.players) ? pack.players : [];
+    var tries = Array.isArray(pack.tries) ? pack.tries : [];
+    if (!sessions.length) return '';
+    var h = '<section class="hx-drill" id="history-drills"><h2>Speed Skills</h2>';
+    sessions.forEach(function (session) {
+      var day = formatDay(session.local_date || session.localDate);
+      var sessionDrills = drills.filter(function (row) { return row.session_id === session.id; });
+      sessionDrills.forEach(function (drill) {
+        var word = drill.word === 'leg' ? 'Leg' : 'Lap';
+        h += '<article class="card hx-session" data-origin="drill" data-drill-session="' + esc(session.id) + '">';
+        h += '<div class="row"><div class="name grow">' + esc(drill.drill_name || drill.drillName || 'Drill') + '</div>';
+        if (day) h += '<div class="mute">' + esc(day) + '</div>';
+        h += '</div>';
+        var sessionPlayers = players.filter(function (row) { return row.session_id === session.id; });
+        sessionPlayers.forEach(function (player) {
+          var playerTries = tries.filter(function (row) {
+            return row.session_drill_id === drill.id && row.player_id === player.id;
+          }).sort(function (a, b) { return a.try_number - b.try_number; });
+          if (!playerTries.length) return;
+          h += '<div class="hx-attempt"><div class="hx-set-top"><span class="hx-set-no">' + esc(player.display_name || player.displayName || 'Player') + '</span>';
+          h += '<span class="mute">' + playerTries.length + (playerTries.length === 1 ? ' try' : ' tries') + '</span></div>';
+          playerTries.forEach(function (attempt) {
+            h += '<div class="hx-actual">Try ' + attempt.try_number + ' · ' + esc(formatSplitMs(attempt.total_ms || attempt.totalMs)) + '</div>';
+            var splits = attempt.lap_splits_ms || attempt.lapSplitsMs || [];
+            var events = attempt.event_results || attempt.eventResults || {};
+            if (splits.length) {
+              h += '<ul class="hx-laps">';
+              splits.forEach(function (split, i) {
+                var mark = events[String(i + 1)] || events[i + 1] || '';
+                h += '<li class="hx-lap"><span>' + esc(word) + ' ' + (i + 1) + '</span><b>' + esc(formatSplitMs(split)) + '</b>';
+                if (mark === 'pass' || mark === 'fail') h += '<span class="hx-badge">' + (mark === 'pass' ? 'Pass' : 'Fail') + '</span>';
+                h += '</li>';
+              });
+              h += '</ul>';
+            }
+          });
+          h += '</div>';
+        });
+        h += '</article>';
+      });
+    });
+    return h + '</section>';
+  }
   function listHtml(sets, opts) {
     opts = opts || {};
     var view = opts.view === 'exercise' ? 'exercise' : 'workout';
     var rows = view === 'exercise' ? decorate(list(sets), opts) : workouts(sets);
-    if (!rows.length) return emptyHtml(opts);
+    var drills = drillHistoryHtml(opts.drillHistory);
+    if (!rows.length) return (drills ? '' : emptyHtml(opts)) + drills;
     var searchLabel = view === 'exercise' ? 'Search exercises' : 'Search workouts';
     var items = view === 'exercise' ? itemsHtml(rows) : workoutItemsHtml(rows);
     return viewToggle(view) +
       '<input id="history-q" type="search" aria-label="' + searchLabel + '" placeholder="' + searchLabel + '" autocomplete="off">' +
-      '<div id="history-list">' + items + '</div>';
+      '<div id="history-list">' + items + '</div>' + drills;
   }
   function cardioPart(text, changed) {
     if (!text) return '';
@@ -828,6 +880,7 @@
     workoutItemsHtml: workoutItemsHtml,
     detailHtml: detailHtml,
     sessionHtml: sessionHtml,
+    drillHistoryHtml: drillHistoryHtml,
     emptyHtml: emptyHtml,
     stillUrl: stillUrl,
     collectPages: collectPages,

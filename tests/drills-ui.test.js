@@ -324,15 +324,17 @@ function cardInfo(page) {
   await master.waitForSelector('#saved-drills-label');
 
   await master.click('#saved-drills [data-a="drill-view"]');
-  await master.waitForSelector('#drill-setup');
-  assert.strictEqual(await master.$eval('#drill-setup', function (el) { return el.getAttribute('data-drill-mode') + ' ' + el.textContent; }), 'view Drill setup coming soon');
+  await master.waitForSelector('#drill-setup[data-drill-mode="view"]');
+  assert.strictEqual(await master.$eval('#drill-setup', function (el) { return el.getAttribute('data-drill-mode'); }), 'view');
   assert.ok((await master.evaluate(function () { return location.hash; })).indexOf('/view') !== -1);
+  assert.ok(await master.$('#drill-fit-bar'));
+  assert.ok(!(await master.$('#drill-save')));
+  assert.strictEqual(await master.$eval('#title', function (el) { return el.textContent; }), 'Flying 10');
   await master.click('#back');
   await master.waitForSelector('[data-a="drill-run"]');
   await master.click('[data-a="drill-run"]');
-  await master.waitForSelector('#drill-setup');
-  assert.strictEqual(await master.$eval('#drill-setup', function (el) { return el.getAttribute('data-drill-mode'); }), 'run');
-  assert.strictEqual(await master.$eval('#drill-setup', function (el) { return el.textContent; }), 'Drill setup coming soon');
+  await master.waitForSelector('#drill-run[data-drill-mode="run"]');
+  assert.strictEqual(await master.$eval('#drill-run', function (el) { return el.getAttribute('data-drill-mode'); }), 'run');
   await master.click('#back');
   await master.waitForSelector('#saved-drills-label');
   await master.waitForSelector('[data-a="drill-del"]');

@@ -241,4 +241,19 @@ const joined = H.fromRows(
 assert.strictEqual(joined.length, 1);
 assert.strictEqual(H.detail(joined, 'lib-0101').days[0].sessions[0].sets[0].actual, '5 × 135 lb');
 
+const drillHtml = H.drillHistoryHtml({
+  sessions: [{ id: 'ds1', local_date: '2026-12-28' }],
+  drills: [{ id: 'dd1', session_id: 'ds1', drill_name: 'Shuttle', word: 'lap' }],
+  players: [{ id: 'dp1', session_id: 'ds1', display_name: 'Maya Ruiz' }],
+  tries: [{ session_drill_id: 'dd1', player_id: 'dp1', try_number: 1, total_ms: 9410, lap_splits_ms: [4120, 5290], event_results: { 1: 'pass' } }]
+});
+assert.ok(drillHtml.indexOf('Speed Skills') !== -1);
+assert.ok(drillHtml.indexOf('Shuttle') !== -1);
+assert.ok(drillHtml.indexOf('Maya Ruiz') !== -1);
+assert.ok(drillHtml.indexOf('1 try') !== -1);
+assert.ok(drillHtml.indexOf('Pass') !== -1);
+assert.ok(drillHtml.indexOf('Lap 1') !== -1);
+assert.ok(H.listHtml([], { drillHistory: { sessions: [{ id: 'ds1', local_date: '2026-12-28' }], drills: [{ id: 'dd1', session_id: 'ds1', drill_name: 'Shuttle', word: 'lap' }], players: [], tries: [] } }).indexOf('Speed Skills') !== -1);
+assert.strictEqual(H.workouts([]).length, 0);
+
 console.log('HISTORY OK');
