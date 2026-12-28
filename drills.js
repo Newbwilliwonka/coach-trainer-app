@@ -366,7 +366,7 @@
     function apply(ax, ay, bx, by) {
       var worldW = Math.max(bx - ax, 1);
       var worldH = Math.max(by - ay, 1);
-      var margin = 40;
+      var margin = screenMode() === 'preview' ? 16 : 40;
       var px = Math.min((w - margin * 2) / worldW, (h - margin * 2) / worldH);
       if (!isFinite(px) || px <= 0) return false;
       cam.pxPerYard = px;
@@ -551,9 +551,10 @@
   // Screen limits. Corner controls push the safe box in on that corner's sides.
   function overlayLimits(w, h, px) {
     var edge = 8;
-    var blocks = [
-      { x0: w - 8 - 76 - 4, y0: 0, x1: w, y1: 8 + 44 + 4, east: true, north: true },
-    ];
+    var blocks = [];
+    if (screenMode() !== 'preview') {
+      blocks.push({ x0: w - 8 - 76 - 4, y0: 0, x1: w, y1: 8 + 44 + 4, east: true, north: true });
+    }
     // Play/Stop now lives in the Fit bar. Only the reduced-motion lap stepper
     // still sits in the bottom-left of the grid.
     if (reducedMotion()) {
@@ -2196,7 +2197,10 @@
     }
     layoutTries = 0;
     if (observer) observer.disconnect();
-    observer = new root.ResizeObserver(function () { draw(); });
+    observer = new root.ResizeObserver(function () {
+      if (screenMode() === 'preview' && draft && draft.cones.length) fitCones();
+      draw();
+    });
     observer.observe(canvas);
     if (!cam) {
       cam = { pxPerYard: 1, originX: 0, originY: 0 };

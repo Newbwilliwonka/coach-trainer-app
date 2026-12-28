@@ -2,13 +2,17 @@
    The grid, lap list, tools, and sticky save bar live here. */
 #drill-setup[data-drill-mode="view"] .drill-fit-row{margin-top:6px}
 #drill-setup[data-drill-mode="preview"] .drill-canvas-wrap,
-#ss-grid .drill-canvas-wrap{margin-top:0}
+#ss-grid .drill-canvas-wrap{margin-top:0;height:216px}
 #ss-grid #drill-setup{min-height:0}
 #ss-grid #drill-setup.ex-form{padding-bottom:0;min-height:0}
 .ss-run{position:relative;padding-bottom:12px}
+body.r5-drills:has(#drill-run) main#app,
+body.field-page:has(#drill-run) main#app{padding:0 16px 24px}
+body.r5-drills:has(#drill-run[data-screen="summary"]) main#app,
+body.field-page:has(#drill-run[data-screen="summary"]) main#app{padding-bottom:12px}
 .ss-thumbs{
   display:flex;gap:10px;align-items:flex-start;overflow-x:auto;
-  margin:0 -12px 0;padding:10px 16px 8px;
+  margin:0 -16px 0;padding:10px 16px 8px;
   background:transparent;border-bottom:none;box-shadow:none
 }
 .ss-thumb{
@@ -20,7 +24,9 @@
 }
 .ss-thumb.is-active .ss-thumb-svg{border:1.5px solid #0f172a;border-radius:4px}
 .ss-thumb-name{font-size:12px;font-weight:700;color:#0f172a}
-.ss-grid{margin:0 0 8px}
+.ss-grid{margin:10px 0 8px}
+.ss-run[data-screen="run"] .ss-watch{margin-top:10px}
+.ss-run[data-screen="summary"]{padding-bottom:0}
 .ss-ready-meta{
   display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin:4px 0 12px;
   padding-bottom:12px;border-bottom:1px solid rgba(107,114,128,.28)
@@ -87,7 +93,7 @@
   display:block;margin:10px auto 0;min-width:88px;background:#e5e7eb;color:#111827;border:1px solid #6b7280;border-radius:4px
 }
 .ss-watch{
-  background:#fff;border:1px solid #d1d5db;border-radius:4px;min-height:228px;
+  background:#fff;border:1px solid #d1d5db;border-radius:4px;min-height:234px;
   padding:28px 12px 36px;text-align:center;margin-bottom:12px;
   display:flex;flex-direction:column;justify-content:center
 }
@@ -96,7 +102,7 @@
 .ss-clock.is-idle{color:#64748b}
 .ss-try-meta{display:flex;justify-content:space-between;font-size:18px;font-weight:700;color:#111827}
 .ss-player-line{color:#2563eb;font-size:18px;font-weight:700;margin:2px 0 10px}
-.ss-go{width:100%;margin:0 0 12px;border-radius:4px;height:54px;min-height:54px;font-size:18px;font-weight:700}
+.ss-go{width:100%;margin:0 0 12px;border-radius:4px;height:48px;min-height:48px;font-size:18px;font-weight:700}
 .ss-lap-name.is-live{font-weight:800}
 .ss-laps{margin:0 0 12px}
 .ss-lap-head,.ss-lap{
@@ -137,7 +143,7 @@
 .ss-run[data-screen="summary"] .ss-thumbs{margin-bottom:0}
 .ss-summary-box{
   background:#fff;border-radius:0;min-height:240px;padding:40px 16px;text-align:center;
-  margin:0 -12px 18px;width:calc(100% + 24px);box-sizing:border-box;
+  margin:0 -16px 18px;width:calc(100% + 32px);box-sizing:border-box;
   display:flex;flex-direction:column;justify-content:center;border-bottom:1px solid #d1d5db
 }
 .ss-summary-kicker{font-size:18px;font-weight:700}
@@ -419,7 +425,8 @@
   box-shadow:inset 0 1px 0 rgba(255,255,255,.35),inset 0 -3px 0 rgba(0,0,0,.28),0 2px 4px rgba(17,24,39,.35)
 }
 body.field-page main:has(#drill-setup.ex-form){padding-bottom:160px}
-body.field-page main:has(#ss-grid #drill-setup.ex-form){padding-bottom:108px}
+body.field-page main:has(#ss-grid #drill-setup.ex-form){padding-bottom:24px}
+body.r5-drills:has(#drill-run) main#app:has(#ss-grid #drill-setup.ex-form){padding:0 16px 24px}
 #drill-setup.ex-form{padding-bottom:96px}
 #ss-grid #drill-setup.ex-form{padding-bottom:0}
 body.field-page:has(#drill-setup.ex-form) #drill-setup input{scroll-margin-bottom:140px}

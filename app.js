@@ -3599,7 +3599,8 @@
     var bare = landingOn || accessWaitOn || page === 'signin' || page === 'join' || page === 'forgot' || page === 'reset' || trialBare;
     document.documentElement.classList.toggle('wb-bare', bare);
     var parts = hashBody().split('/');
-    var live = page === 'circuits' && (parts[2] === 'run' || parts[2] === 'view' || parts[2] === 'prepare');
+    var live = (page === 'circuits' && (parts[2] === 'run' || parts[2] === 'view' || parts[2] === 'prepare'))
+      || (page === 'drills' && parts[2] === 'run');
     var player = page === 'play' || page === 'view' || document.body.classList.contains('playing');
     var gate = page === 'subscriptions' && (
       !!document.getElementById('level-lock') ||
