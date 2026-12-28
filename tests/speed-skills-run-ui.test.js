@@ -152,7 +152,7 @@ async function finishTry(page) {
   await page.waitForSelector('#drill-run[data-screen="ready"]');
   const ready = await page.evaluate(function () {
     return {
-      thumbs: !!document.querySelector('.ss-thumbs, .drill-thumbs'),
+      thumbs: !!document.querySelector('#ss-thumbs .ss-thumb.is-active'),
       readyDisabled: document.getElementById('ss-ready').disabled,
       self: document.body.innerText.indexOf('Self') !== -1,
       late: document.body.innerText.indexOf('Add late arrival') !== -1,
@@ -161,7 +161,7 @@ async function finishTry(page) {
       example: document.body.innerText.indexOf('Example data') !== -1
     };
   });
-  assert.strictEqual(ready.thumbs, false);
+  assert.strictEqual(ready.thumbs, true);
   assert.strictEqual(ready.readyDisabled, true);
   assert.strictEqual(ready.self, false);
   assert.strictEqual(ready.late, false);
@@ -192,7 +192,10 @@ async function finishTry(page) {
       tap: document.body.innerText.indexOf('Tap for lap') !== -1,
       nextDrill: document.body.innerText.indexOf('Next drill') !== -1,
       scroll: window.scrollY || window.pageYOffset || 0,
-      readyRadius: getComputedStyle(document.getElementById('ss-go')).borderRadius
+      readyRadius: getComputedStyle(document.getElementById('ss-go')).borderRadius,
+      thumbs: !!document.querySelector('#ss-thumbs .ss-thumb.is-active'),
+      goH: getComputedStyle(document.getElementById('ss-go')).height,
+      idle: document.getElementById('ss-clock').classList.contains('is-idle')
     };
   });
   assert.strictEqual(start.clock, '0:00.00');
@@ -202,6 +205,9 @@ async function finishTry(page) {
   assert.strictEqual(start.nextDrill, false);
   assert.ok(start.scroll < 8, 'Start screen scrolls to the top');
   assert.strictEqual(start.readyRadius, '4px');
+  assert.strictEqual(start.thumbs, true);
+  assert.strictEqual(start.goH, '54px');
+  assert.strictEqual(start.idle, true);
 
   await page.click('#ss-go');
   await page.waitForFunction(function () { return document.getElementById('ss-go').textContent === 'Lap'; });

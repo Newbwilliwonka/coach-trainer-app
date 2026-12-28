@@ -325,6 +325,15 @@
     var x1 = maxX + pad;
     var y0 = minY - pad;
     var y1 = maxY + pad;
+    // Keep the frame on the field so Fit does not open blank off-field corners.
+    var fieldW = math().GRID_LENGTH_YD;
+    var fieldH = math().GRID_WIDTH_YD;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > fieldW) x1 = fieldW;
+    if (y1 > fieldH) y1 = fieldH;
+    if (x1 - x0 < 1) { x0 = minX; x1 = maxX; }
+    if (y1 - y0 < 1) { y0 = minY; y1 = maxY; }
     var w = canvas.clientWidth;
     var h = canvas.clientHeight;
     function apply(ax, ay, bx, by) {
@@ -3020,6 +3029,20 @@
     if (!laid) return fail('Move the cones apart.');
     if (laid.mismatch) return fail('That return does not match the cones.');
     if (laid.scaled) return fail('That drill does not fit on the field.');
+    // Fit already centers the figure on the usable field. Keep that same
+    // centering on save so a drill drawn near a corner is not stored there.
+    if (laid.cones && laid.cones.length) {
+      draft.cones.forEach(function (cone) {
+        var spot = null;
+        var i;
+        for (i = 0; i < laid.cones.length; i++) {
+          if (laid.cones[i] && laid.cones[i].n === cone.n) spot = laid.cones[i];
+        }
+        if (!spot) return;
+        cone.x = spot.x;
+        cone.y = spot.y;
+      });
+    }
     hurdleNoteFromSave = false;
     pruneSavedHurdles(laid);
     var payload = {

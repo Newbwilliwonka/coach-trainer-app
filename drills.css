@@ -6,13 +6,24 @@
 #ss-grid #drill-setup{min-height:0}
 #ss-grid #drill-setup.ex-form{padding-bottom:0;min-height:0}
 .ss-run{position:relative;padding-bottom:12px}
+.ss-thumbs{
+  display:flex;gap:10px;align-items:flex-start;overflow-x:auto;
+  margin:0 -12px 10px;padding:8px 12px 10px;
+  background:rgba(243,244,246,.55);border-bottom:1px solid rgba(107,114,128,.22)
+}
+.ss-thumb{
+  display:flex;flex-direction:column;align-items:center;gap:4px;flex:none;
+  padding:3px;border:2px solid transparent;border-radius:4px;background:transparent
+}
+.ss-thumb.is-active{border-color:#111827}
+.ss-thumb-name{font-size:12px;font-weight:600;color:#111827}
 .ss-grid{margin:0 0 8px}
 .ss-ready-meta{
   display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin:4px 0 12px;
   padding-bottom:12px;border-bottom:1px solid rgba(107,114,128,.28)
 }
-.ss-drill-name{font-size:28px;font-weight:800;color:#111827;line-height:1.1}
-.ss-of{margin-top:4px;color:#4b5563;font-size:15px}
+.ss-drill-name{font-size:20px;font-weight:700;color:#111827;line-height:1.1}
+.ss-of{margin-top:4px;color:#374151;font-size:14px;font-weight:500}
 .ss-stepper-wrap{display:flex;flex-direction:column;align-items:flex-start}
 .ss-stepper-label{font-size:13px;color:#4b5563;margin:0 0 4px}
 .ss-stepper{
@@ -30,7 +41,7 @@
   display:flex;align-items:center;justify-content:space-between;margin:8px 0
 }
 .ss-create-head span:first-child,.ss-line-head span:first-child,.ss-players-head span:first-child{
-  font-size:22px;font-weight:800;color:#111827
+  font-size:16px;font-weight:700;color:#111827
 }
 .ss-reorder,.ss-lock{color:#6b7280;font-size:13px}
 .ss-line-edit,.ss-line{margin:0 0 12px}
@@ -40,12 +51,12 @@
 .ss-grip,.ss-ord{width:22px;color:#374151;text-align:center;font-weight:700}
 .ss-lock{display:inline-flex;align-items:center;gap:4px}
 .ss-lock svg{display:block;flex:none}
-.ss-line-name{flex:1;font-weight:600;color:#111827}
-.ss-tries-n{color:#6b7280;font-size:14px}
+.ss-line-name{flex:1;font-weight:400;color:#111827}
+.ss-tries-n{color:#6b7280;font-size:14px;margin-left:auto}
 .ss-x{
   width:32px;height:32px;min-height:32px;margin:0;padding:0;border:0;background:transparent;color:#6b7280;font-size:20px;box-shadow:none
 }
-.ss-drag-note{text-align:center;color:#4b5563;margin:10px 0}
+.ss-drag-note{text-align:center;color:#111827;font-size:14px;font-weight:700;margin:10px 0}
 .ss-players{
   background:rgba(243,244,246,.30);border:1px solid #d1d5db;border-radius:4px;padding:10px 10px 12px;margin-bottom:16px
 }
@@ -64,7 +75,7 @@
   width:44px;height:44px;border-radius:50%;color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;font-size:13px
 }
 .ss-face-name{font-size:12px;color:#111827}
-.ss-ready{width:100%;margin:8px 0;border-radius:4px}
+.ss-ready{width:100%;margin:8px 0;border-radius:4px;height:48px;min-height:48px;font-size:16px;font-weight:700}
 .ss-back{
   display:block;margin:10px auto 0;min-width:88px;background:#e5e7eb;color:#111827;border:1px solid #6b7280;border-radius:4px
 }
@@ -75,13 +86,15 @@
 }
 .ss-watch-name{color:#2563eb;font-size:22px;font-weight:700;margin:0 0 28px}
 .ss-clock{font-size:56px;font-weight:800;letter-spacing:-1px;color:#111827;line-height:1}
+.ss-clock.is-idle{color:#64748b}
 .ss-try-meta{display:flex;justify-content:space-between;font-size:18px;font-weight:700;color:#111827}
 .ss-player-line{color:#2563eb;font-size:18px;font-weight:700;margin:2px 0 10px}
-.ss-go{width:100%;margin:0 0 12px;border-radius:4px}
+.ss-go{width:100%;margin:0 0 12px;border-radius:4px;height:54px;min-height:54px;font-size:18px;font-weight:700}
 .ss-lap-name.is-live{font-weight:800}
 .ss-laps{margin:0 0 12px}
 .ss-lap-head,.ss-lap{
-  display:grid;grid-template-columns:72px 28px 1fr 64px;align-items:center;gap:6px;min-height:36px
+  display:grid;grid-template-columns:72px 28px 1fr 64px;align-items:center;gap:6px;
+  min-height:44px;padding:6px 0;border-bottom:1px solid rgba(107,114,128,.2)
 }
 .ss-event-h{grid-column:3;text-align:center;color:#6b7280;font-size:13px}
 .ss-check{color:#059669;font-weight:800;text-align:center}
@@ -97,27 +110,35 @@
 .ss-pair button{
   flex:1;height:44px;border:1px solid #6b7280;border-radius:4px;background:#e5e7eb;color:#111827;font-weight:700
 }
-.ss-line-cols,.ss-line-row{display:grid;grid-template-columns:28px 1fr repeat(3,48px) 28px;gap:4px;align-items:center}
+.ss-line .ss-line-cols,.ss-line .ss-line-row{display:grid;grid-template-columns:28px 1fr repeat(3,48px) 28px;gap:4px;align-items:center}
+.ss-line-edit .ss-line-row{display:flex;align-items:center;gap:8px}
 .ss-line-cols{color:#6b7280;font-size:12px;margin-bottom:4px}
 .ss-try{text-align:center;font-variant-numeric:tabular-nums}
+.ss-try.has-time{font-weight:700;color:#111827}
 .ss-badge{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:4px;font-size:11px;color:#fff}
 .ss-badge.now{background:#111827}
 .ss-badge.next{background:#2563eb}
 .ss-complete{
   display:block;margin:16px auto 0;min-width:160px;background:#dc2626;color:#fff;border:0;border-radius:4px;font-weight:700
 }
+.ss-run[data-screen="summary"] .ss-thumbs{margin-bottom:0}
 .ss-summary-box{
-  background:#fff;border-radius:0;padding:28px 12px;text-align:center;
-  margin:8px -12px 18px;width:calc(100% + 24px);box-sizing:border-box
+  background:#fff;border-radius:0;min-height:240px;padding:40px 16px;text-align:center;
+  margin:0 -12px 18px;width:calc(100% + 24px);box-sizing:border-box;
+  display:flex;flex-direction:column;justify-content:center;border-bottom:1px solid #d1d5db
 }
 .ss-summary-kicker{font-size:18px;font-weight:700}
 .ss-summary-title{font-size:32px;font-weight:800;margin:8px 0}
 .ss-summary-sub{color:#4b5563}
-.ss-best h2{margin:0 0 6px;font-size:28px}
+.ss-best h2{margin:0 0 6px;font-size:20px;font-weight:700;color:#111827}
 .ss-best-note,.ss-saved-note{color:#4b5563;margin:0 0 12px}
 .ss-best-table{width:100%;border-collapse:collapse}
 .ss-best-table th,.ss-best-table td{padding:10px 4px;border-bottom:1px solid rgba(107,114,128,.25);text-align:left}
+.ss-best-table th{font-size:13px;font-weight:500;color:#6b7280}
+.ss-best-table th:not(:first-child),.ss-best-table td:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}
 .ss-best-table td.is-best{font-weight:800}
+.ss-summary-actions button{height:48px;min-height:48px;font-size:15px;font-weight:700}
+.ss-summary-actions #ss-history{background:#fff;color:#111827;border:1px solid #6b7280}
 .ss-summary-actions .pri{background:#2563eb;color:#fff;border-color:#2563eb}
 .ss-save-wait{
   position:absolute;inset:0;z-index:4;display:flex;align-items:center;justify-content:center;background:rgba(219,228,238,.55)

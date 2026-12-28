@@ -191,7 +191,7 @@
       h += '</span>';
       for (var n = 1; n <= tries; n++) {
         var rec = player.tries[n - 1];
-        h += '<span class="ss-try">' + (rec ? formatTry(rec.totalMs) : '–') + '</span>';
+        h += '<span class="ss-try' + (rec ? ' has-time' : '') + '">' + (rec ? formatTry(rec.totalMs) : '–') + '</span>';
       }
       if (!locked) h += '<button type="button" class="ss-x" data-drop="' + i + '" aria-label="Remove ' + esc(player.name) + '">×</button>';
       h += '</div>';
@@ -199,9 +199,72 @@
     h += '</div>';
     return h;
   }
+  function thumbSvg(row) {
+    var cones = (row && row.data && row.data.cones) || [];
+    var segs = (row && row.data && row.data.segments) || [];
+    var w = 76;
+    var h = 48;
+    var pad = 8;
+    var spots = [];
+    cones.forEach(function (cone) {
+      if (!cone || typeof cone.x !== 'number' || typeof cone.y !== 'number') return;
+      spots.push(cone);
+    });
+    var bg = '<rect width="76" height="48" rx="4" fill="#1e2937"/>';
+    if (!spots.length) {
+      return '<svg class="ss-thumb-svg" viewBox="0 0 76 48" width="76" height="48" aria-hidden="true">' + bg + '</svg>';
+    }
+    var minX = Infinity;
+    var maxX = -Infinity;
+    var minY = Infinity;
+    var maxY = -Infinity;
+    spots.forEach(function (cone) {
+      minX = Math.min(minX, cone.x);
+      maxX = Math.max(maxX, cone.x);
+      minY = Math.min(minY, cone.y);
+      maxY = Math.max(maxY, cone.y);
+    });
+    var sx = Math.max(maxX - minX, 1);
+    var sy = Math.max(maxY - minY, 1);
+    var scale = Math.min((w - pad * 2) / sx, (h - pad * 2) / sy);
+    function px(cone) {
+      return {
+        x: pad + (cone.x - minX) * scale,
+        y: h - pad - (cone.y - minY) * scale
+      };
+    }
+    var byN = {};
+    spots.forEach(function (cone) { byN[cone.n] = cone; });
+    var d = '';
+    if (segs.length && byN[segs[0].from]) {
+      var p0 = px(byN[segs[0].from]);
+      d = 'M' + p0.x.toFixed(1) + ' ' + (p0.y - 4).toFixed(1);
+      segs.forEach(function (seg) {
+        var cone = byN[seg.to];
+        if (!cone) return;
+        var p = px(cone);
+        d += 'L' + p.x.toFixed(1) + ' ' + (p.y - 4).toFixed(1);
+      });
+    }
+    var marks = '';
+    spots.forEach(function (cone) {
+      var p = px(cone);
+      marks += '<path fill="#ea580c" d="M' + p.x.toFixed(1) + ' ' + (p.y - 4).toFixed(1) + 'l3.2 5.2h-6.4z"/>';
+    });
+    return '<svg class="ss-thumb-svg" viewBox="0 0 76 48" width="76" height="48" aria-hidden="true">' + bg +
+      (d ? '<path d="' + d + '" fill="none" stroke="#60a5fa" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>' : '') +
+      marks + '</svg>';
+  }
+  function carouselHtml() {
+    var row = state.row;
+    return '<div class="ss-thumbs" id="ss-thumbs">' +
+      '<div class="ss-thumb is-active">' + thumbSvg(row) +
+      '<span class="ss-thumb-name">' + esc(row.name) + '</span></div></div>';
+  }
   function readyHtml() {
     var row = state.row;
     var h = '<div id="drill-run" class="ss-run" data-drill-mode="run" data-screen="ready" data-drill-id="' + esc(row.id) + '">';
+    h += carouselHtml();
     h += '<div id="ss-grid" class="ss-grid"></div>';
     h += '<div class="ss-ready-meta">';
     h += '<div class="ss-ready-name"><div class="ss-drill-name">' + esc(row.name) + '</div>';
@@ -251,10 +314,12 @@
     var btn = 'Start';
     if (state.running) btn = state.splits.length + 1 >= state.segments.length ? 'Finish' : lapWord();
     else if (state.finished) btn = 'Start';
+    var idleClock = !state.running && !state.finished;
     var h = '<div id="drill-run" class="ss-run" data-drill-mode="run" data-screen="run" data-drill-id="' + esc(state.row.id) + '">';
+    h += carouselHtml();
     h += '<div class="ss-watch">';
     h += '<div class="ss-watch-name">' + esc(player ? player.name : '') + '</div>';
-    h += '<div class="ss-clock" id="ss-clock">' + formatClock(elapsed()) + '</div>';
+    h += '<div class="ss-clock' + (idleClock ? ' is-idle' : '') + '" id="ss-clock">' + formatClock(elapsed()) + '</div>';
     h += '</div>';
     h += '<div class="ss-try-meta"><span>' + esc(state.row.name) + '</span><span>Try ' + tryNo + ' of ' + state.triesPerPlayer + '</span></div>';
     h += '<div class="ss-player-line">' + esc(player ? player.name : '') + '</div>';
@@ -287,10 +352,12 @@
     var stats = bestTimes();
     var tries = tryCount();
     var h = '<div id="drill-run" class="ss-run" data-drill-mode="run" data-screen="summary" data-drill-id="' + esc(state.row.id) + '">';
+    h += carouselHtml();
     h += '<div class="ss-summary-box">';
     h += '<div class="ss-summary-kicker">Session complete</div>';
     h += '<div class="ss-summary-title">1 drill, ' + state.line.length + ' player' + (state.line.length === 1 ? '' : 's') + '</div>';
-    h += '<div class="ss-summary-sub">' + tries + ' tr' + (tries === 1 ? 'y' : 'ies') + ' saved to history</div>';
+    if (state.saving) h += '<div class="ss-summary-sub">Saving to history...</div>';
+    else if (state.saved) h += '<div class="ss-summary-sub">' + tries + ' tr' + (tries === 1 ? 'y' : 'ies') + ' saved to history</div>';
     h += '</div>';
     h += '<div class="ss-best"><h2>Best times</h2>';
     h += '<p class="ss-best-note">Fastest try for each player. Bold is the fastest on each drill.</p>';
@@ -316,14 +383,17 @@
   }
   function paint() {
     if (!ctx || !state) return;
+    var fromReady = state.paintedScreen === 'ready' && state.screen === 'run';
+    var toSummary = state.paintedScreen !== 'summary' && state.screen === 'summary';
     if (state.screen === 'ready') ctx.app.innerHTML = readyHtml();
     else if (state.screen === 'summary') ctx.app.innerHTML = summaryHtml();
     else ctx.app.innerHTML = runHtml();
     bind();
     if (state.screen === 'ready') mountGrid();
-    if (state.screen === 'run' || state.screen === 'summary') {
+    if (fromReady || toSummary) {
       try { root.scrollTo(0, 0); } catch (e) {}
     }
+    state.paintedScreen = state.screen;
     if (ctx.onRendered) ctx.onRendered();
   }
   function mountGrid() {
@@ -649,6 +719,7 @@
         line: [],
         pool: [],
         screen: 'ready',
+        paintedScreen: '',
         playerIndex: 0,
         running: false,
         elapsed: 0,
