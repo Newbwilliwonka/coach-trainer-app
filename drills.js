@@ -1589,9 +1589,20 @@
     if (name) return name;
     return editingId ? 'Drill' : 'New drill';
   }
+  function screenMode() {
+    return (ctx && ctx.mode) || 'setup';
+  }
+  function viewOnly() {
+    var mode = screenMode();
+    return mode === 'view' || mode === 'preview';
+  }
   function paintTitle() {
     if (!ctx || !ctx.titleEl || !draft || renaming) return;
     var el = ctx.titleEl;
+    if (viewOnly()) {
+      el.textContent = headerName();
+      return;
+    }
     el.innerHTML = '<button type="button" id="drill-name-btn" class="bar-name drill-bar-name" aria-label="Rename drill">' +
       '<span class="drill-bar-name-text">' + esc(headerName()) + '</span>' +
       '<span class="name-pen" aria-hidden="true">✎</span></button>';
@@ -2020,6 +2031,25 @@
 
   function html() {
     var h = '';
+    if (viewOnly()) {
+      if (screenMode() !== 'preview') {
+        h += '<div class="drill-fit-row">';
+        h += '<div class="drill-fit-bar" id="drill-fit-bar" role="group" aria-label="Replay, Fit, rotate and flip">';
+        h += '<button type="button" id="drill-replay" aria-label="Replay">' + playIcon() + '</button>';
+        h += '<button type="button" id="drill-fit-apply">' + fitIcon() + 'Fit</button>';
+        h += '<button type="button" id="drill-rotate-left" aria-label="Rotate left 90 degrees">' + rotateIcon('left') + '</button>';
+        h += '<button type="button" id="drill-rotate-right" aria-label="Rotate right 90 degrees">' + rotateIcon('right') + '</button>';
+        h += '<button type="button" id="drill-flip" aria-label="Flip start side">' + flipIcon() + '</button>';
+        h += '</div></div>';
+      }
+      h += '<div class="drill-canvas-wrap">';
+      h += '<canvas id="drill-canvas" aria-label="Drill grid"></canvas>';
+      h += '<div id="drill-stepper" class="drill-stepper"' + (reducedMotion() ? '' : ' hidden') + '>';
+      h += '<button type="button" id="drill-step-prev" aria-label="Previous ' + wordLabel() + '">‹</button>';
+      h += '<span id="drill-step-count">0/0</span>';
+      h += '<button type="button" id="drill-step-next" aria-label="Next ' + wordLabel() + '">›</button></div></div>';
+      return h;
+    }
     h += '<div class="drill-top-row">';
     h += '<div class="drill-top-col">';
     h += '<label id="drill-units-label">Units</label>';
@@ -2578,6 +2608,28 @@
   }
   function onClick(e) {
     if (busy || !draft) return;
+    if (viewOnly()) {
+      var viewBtn = e.target.closest('button');
+      if (!viewBtn) return;
+      if (viewBtn.id === 'drill-replay') {
+        if (playing) { stopPlay(); draw(); syncReplay(); }
+        else startPlay(true);
+        return;
+      }
+      if (viewBtn.id === 'drill-fit-apply') {
+        if (draft.cones.length) fitCones();
+        else fitField();
+        draw();
+        return;
+      }
+      if (viewBtn.id === 'drill-rotate-left' || viewBtn.id === 'drill-rotate-right' || viewBtn.id === 'drill-flip') {
+        // View transforms stay in memory and are never saved.
+      } else if (viewBtn.id === 'drill-step-prev' || viewBtn.id === 'drill-step-next') {
+        // Reduced-motion lap stepper stays available on View.
+      } else {
+        return;
+      }
+    }
     if (e.target && e.target.id === 'drill-sheet') {
       sheetLap = -1;
       eventSheetLap = -1;
@@ -3047,7 +3099,7 @@
     sheetNote = '';
     paintTitle();
     document.body.classList.add('field-page');
-    ctx.app.innerHTML = '<div id="drill-setup" class="ex-form" data-drill-mode="setup" data-drill-id="' + esc(editingId) + '"></div>';
+    ctx.app.innerHTML = '<div id="drill-setup" class="ex-form" data-drill-mode="' + esc(screenMode()) + '" data-drill-id="' + esc(editingId) + '"></div>';
     var rootEl = document.getElementById('drill-setup');
     // The red hurdle-removed note clears on the next user action.
     rootEl.addEventListener('pointerdown', function () {
@@ -3088,14 +3140,14 @@
     }
     if (ctx.id && !ctx.row) {
       if (ctx.titleEl) ctx.titleEl.textContent = 'Drill';
-      ctx.app.innerHTML = '<div id="drill-setup" data-drill-mode="setup" data-drill-id="' + esc(ctx.id) + '"><div class="drill-wait">' + spin('Loading') + '</div></div>';
+      ctx.app.innerHTML = '<div id="drill-setup" data-drill-mode="' + esc(screenMode()) + '" data-drill-id="' + esc(ctx.id) + '"><div class="drill-wait">' + spin('Loading') + '</div></div>';
       var pending;
       try { pending = ctx.loadDrill ? ctx.loadDrill(ctx.id) : Promise.resolve(null); }
       catch (err) { pending = Promise.reject(err); }
       Promise.resolve(pending).then(function (row) {
         if (token !== life) return;
         if (!row) {
-          ctx.app.innerHTML = '<p class="mute" id="drill-setup" data-drill-mode="setup">That drill was not found.</p>';
+          ctx.app.innerHTML = '<p class="mute" id="drill-setup" data-drill-mode="' + esc(screenMode()) + '">That drill was not found.</p>';
           return;
         }
         begin(row, token);

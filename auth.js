@@ -2275,6 +2275,67 @@
         return res.data;
       });
     },
+    saveDrillRun: function (run) {
+      return db().then(function (c) { return c.rpc('drill_save_run', { p_run: run || {} }); }).then(function (res) {
+        if (res.error) throw drillRunError(res.error);
+        return res.data;
+      });
+    },
+    mergeDrillManualPlayer: function (playerId, clientId) {
+      return db().then(function (c) {
+        return c.rpc('drill_merge_manual_player', { p_player_id: playerId, p_client_id: clientId });
+      }).then(function (res) {
+        if (res.error) throw drillRunError(res.error);
+        return res.data;
+      });
+    },
+    loadDrillHistory: function (clientId) {
+      return signedUser().then(function (ctx) {
+        if (!ctx.user) return { sessions: [], drills: [], players: [], tries: [] };
+        var sessionsQ = ctx.c.from('drill_sessions').select('id,trainer_id,run_id,status,started_at,ended_at,local_date,timezone,created_at').order('ended_at', { ascending: false });
+        return sessionsQ.then(function (sessionRes) {
+          if (sessionRes.error) throw sessionRes.error;
+          var sessions = Array.isArray(sessionRes.data) ? sessionRes.data : [];
+          if (!sessions.length) return { sessions: [], drills: [], players: [], tries: [] };
+          var ids = sessions.map(function (row) { return row.id; });
+          return Promise.all([
+            ctx.c.from('drill_session_drills').select('id,session_id,position,drill_id,drill_name,unit,word,tries_per_player,drill_snapshot').in('session_id', ids).order('position', { ascending: true }),
+            ctx.c.from('drill_session_players').select('id,session_id,line_order,client_id,display_name,manual_expires_at,merged_at').in('session_id', ids).order('line_order', { ascending: true }),
+            ctx.c.from('drill_session_tries').select('id,session_drill_id,player_id,try_number,total_ms,lap_splits_ms,event_results,recorded_at')
+          ]).then(function (parts) {
+            if (parts[0].error) throw parts[0].error;
+            if (parts[1].error) throw parts[1].error;
+            if (parts[2].error) throw parts[2].error;
+            var drills = Array.isArray(parts[0].data) ? parts[0].data : [];
+            var players = Array.isArray(parts[1].data) ? parts[1].data : [];
+            var tries = Array.isArray(parts[2].data) ? parts[2].data : [];
+            if (clientId) {
+              players = players.filter(function (row) { return row && String(row.client_id) === String(clientId); });
+              var keepPlayers = {};
+              players.forEach(function (row) { keepPlayers[row.id] = true; });
+              tries = tries.filter(function (row) { return keepPlayers[row.player_id]; });
+              var keepSessions = {};
+              players.forEach(function (row) { keepSessions[row.session_id] = true; });
+              sessions = sessions.filter(function (row) { return keepSessions[row.id]; });
+              drills = drills.filter(function (row) { return keepSessions[row.session_id]; });
+            } else if (ctx.user && sessions.length && sessions[0].trainer_id !== ctx.user.id) {
+              players = players.filter(function (row) { return row && String(row.client_id) === String(ctx.user.id); });
+              var ownPlayers = {};
+              players.forEach(function (row) { ownPlayers[row.id] = true; });
+              tries = tries.filter(function (row) { return ownPlayers[row.player_id]; });
+            }
+            var drillIds = {};
+            drills.forEach(function (row) { drillIds[row.id] = true; });
+            var playerIds = {};
+            players.forEach(function (row) { playerIds[row.id] = true; });
+            tries = tries.filter(function (row) { return drillIds[row.session_drill_id] && playerIds[row.player_id]; });
+            return { sessions: sessions, drills: drills, players: players, tries: tries };
+          });
+        });
+      }).then(function (out) { return out; }, function () {
+        return { error: true, sessions: [], drills: [], players: [], tries: [] };
+      });
+    },
     sendWorkout: function (deliveries, name, items, sourceId) {
       return workoutRpc('workout_send', {
         p_deliveries: deliveries || [],
@@ -2987,6 +3048,19 @@
     var line = msg.split('\n')[0];
     if (line && line.length < 180) return new Error(line);
     return new Error('Could not use group circuits.');
+  }
+  function drillRunError(err) {
+    var msg = String((err && (err.message || err.details || err.hint)) || '');
+    var code = String(err && err.code || '');
+    var out;
+    if (/schema cache|could not find the function|PGRST202|PGRST205|42883|42P01/i.test(msg + ' ' + code)) {
+      out = new Error('Saving a Speed Skills run is not available yet.');
+    } else {
+      var line = msg.split('\n')[0];
+      out = new Error(line || 'Could not save the run.');
+    }
+    if (code) out.code = code;
+    return out;
   }
   function drillError(err) {
     var msg = String((err && (err.message || err.details || err.hint || err.code)) || '');

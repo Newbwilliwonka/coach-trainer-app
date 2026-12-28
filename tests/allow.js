@@ -30,6 +30,8 @@ async function stubAuth(page, opts) {
       api.hubMarkPostRead = function () { return Promise.resolve(null); };
       api.circuits = function () { return Promise.resolve([]); };
       api.drills = function () { return Promise.resolve([]); };
+      api.loadDrillHistory = function () { return Promise.resolve({ sessions: [], drills: [], players: [], tries: [] }); };
+      api.saveDrillRun = function () { return Promise.resolve('saved-run'); };
       api.reorderDrills = function () { return Promise.resolve(true); };
       api.deleteDrill = function () { return Promise.resolve(true); };
       api.circuitGuestPlacements = function () { return Promise.resolve([]); };

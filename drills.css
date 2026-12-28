@@ -1,5 +1,120 @@
 /* Speed Skills setup. Fields and switches use the exercise form.
    The grid, lap list, tools, and sticky save bar live here. */
+#drill-setup[data-drill-mode="view"] .drill-fit-row{margin-top:6px}
+#drill-setup[data-drill-mode="preview"] .drill-canvas-wrap,
+#ss-grid .drill-canvas-wrap{margin-top:0}
+#ss-grid #drill-setup{min-height:0}
+.ss-run{position:relative;padding-bottom:12px}
+.ss-grid{margin:0 0 12px}
+.ss-ready-meta{
+  display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin:4px 0 16px
+}
+.ss-drill-name{font-size:28px;font-weight:800;color:#111827;line-height:1.1}
+.ss-of{margin-top:4px;color:#4b5563;font-size:15px}
+.ss-stepper-wrap{display:flex;flex-direction:column;align-items:flex-start}
+.ss-stepper-label{font-size:13px;color:#4b5563;margin:0 0 4px}
+.ss-stepper{
+  display:inline-flex;align-items:center;height:36px;border:1px solid #6b7280;border-radius:4px;background:#fff;overflow:hidden;
+  box-shadow:0 1px 0 rgba(255,255,255,.65) inset,0 1px 2px rgba(17,24,39,.16),0 3px 6px rgba(17,24,39,.10)
+}
+.ss-stepper button{
+  width:36px;height:34px;min-height:34px;margin:0;border:0;border-radius:0;background:#fff;color:#111827;font-size:20px;font-weight:700;box-shadow:none
+}
+.ss-stepper span{min-width:28px;text-align:center;font-weight:700}
+.ss-create-head,.ss-line-head,.ss-players-head{
+  display:flex;align-items:center;justify-content:space-between;margin:8px 0
+}
+.ss-create-head span:first-child,.ss-line-head span:first-child,.ss-players-head span:first-child{
+  font-size:22px;font-weight:800;color:#111827
+}
+.ss-reorder,.ss-lock{color:#6b7280;font-size:13px}
+.ss-line-edit,.ss-line{margin:0 0 12px}
+.ss-line-row{
+  display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 0;border-bottom:1px solid rgba(107,114,128,.25)
+}
+.ss-grip,.ss-ord{width:22px;color:#6b7280;text-align:center}
+.ss-line-name{flex:1;font-weight:600;color:#111827}
+.ss-tries-n{color:#6b7280;font-size:14px}
+.ss-x{
+  width:32px;height:32px;min-height:32px;margin:0;padding:0;border:0;background:transparent;color:#6b7280;font-size:20px;box-shadow:none
+}
+.ss-drag-note{text-align:center;color:#4b5563;margin:10px 0}
+.ss-players{
+  background:rgba(243,244,246,.30);border:1px solid #d1d5db;border-radius:4px;padding:10px 10px 12px;margin-bottom:16px
+}
+.ss-players-head button{
+  height:32px;min-height:32px;margin:0;padding:0 10px;border:1px solid #93c5fd;border-radius:4px;background:#fff;color:#2563eb;font-weight:700;box-shadow:none
+}
+.ss-manual-row{display:flex;gap:8px;margin:8px 0}
+.ss-manual-row input{
+  flex:1;height:40px;border:1px solid #8a94a3;border-radius:4px;background:#fff;padding:0 10px
+}
+.ss-avatars{display:grid;grid-template-columns:repeat(6,1fr);gap:8px 4px;margin-top:8px}
+.ss-avatar{
+  display:flex;flex-direction:column;align-items:center;gap:4px;margin:0;padding:0;border:0;background:transparent;box-shadow:none;min-height:0
+}
+.ss-face{
+  width:44px;height:44px;border-radius:50%;color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;font-size:13px
+}
+.ss-face-name{font-size:12px;color:#111827}
+.ss-ready{width:100%;margin:8px 0}
+.ss-back{
+  display:block;margin:10px auto 0;min-width:88px;background:#e5e7eb;color:#111827;border:1px solid #6b7280;border-radius:4px
+}
+.ss-watch{
+  background:#fff;border:1px solid #d1d5db;border-radius:4px;padding:18px 12px 22px;text-align:center;margin-bottom:12px
+}
+.ss-watch-name{color:#2563eb;font-size:22px;font-weight:700;margin:4px 0 18px}
+.ss-clock{font-size:56px;font-weight:800;letter-spacing:-1px;color:#111827;line-height:1}
+.ss-try-meta{display:flex;justify-content:space-between;font-size:18px;font-weight:700;color:#111827}
+.ss-player-line{color:#2563eb;font-size:18px;font-weight:700;margin:2px 0 10px}
+.ss-go{width:100%;margin:0 0 12px}
+.ss-laps{margin:0 0 12px}
+.ss-lap-head,.ss-lap{
+  display:grid;grid-template-columns:72px 28px 1fr 64px;align-items:center;gap:6px;min-height:36px
+}
+.ss-event-h{grid-column:3;text-align:center;color:#6b7280;font-size:13px}
+.ss-check{color:#059669;font-weight:800;text-align:center}
+.ss-passfail{display:flex;justify-content:center;gap:6px}
+.ss-passfail button{
+  min-width:58px;height:30px;min-height:30px;margin:0;padding:0 8px;border:1px solid #d1d5db;border-radius:4px;background:#fff;color:#111827;font-weight:700;box-shadow:none
+}
+.ss-passfail button.on.pass{background:#16a34a;border-color:#16a34a;color:#fff}
+.ss-passfail button.on.fail{background:#dc2626;border-color:#dc2626;color:#fff}
+.ss-split{text-align:right;font-variant-numeric:tabular-nums}
+.ss-split.is-live{color:#2563eb;font-weight:700}
+.ss-pair{display:flex;gap:10px;margin:8px 0 14px}
+.ss-pair button{
+  flex:1;height:44px;border:1px solid #6b7280;border-radius:4px;background:#e5e7eb;color:#111827;font-weight:700
+}
+.ss-line-cols,.ss-line-row{display:grid;grid-template-columns:28px 1fr repeat(3,48px) 28px;gap:4px;align-items:center}
+.ss-line-cols{color:#6b7280;font-size:12px;margin-bottom:4px}
+.ss-try{text-align:center;font-variant-numeric:tabular-nums}
+.ss-badge{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:4px;font-size:11px;color:#fff}
+.ss-badge.now{background:#111827}
+.ss-badge.next{background:#2563eb}
+.ss-complete{
+  display:block;margin:16px auto 0;min-width:160px;background:#dc2626;color:#fff;border:0;border-radius:4px;font-weight:700
+}
+.ss-summary-box{
+  background:#fff;border-radius:4px;padding:28px 16px;text-align:center;margin:8px 0 18px
+}
+.ss-summary-kicker{font-size:18px;font-weight:700}
+.ss-summary-title{font-size:32px;font-weight:800;margin:8px 0}
+.ss-summary-sub{color:#4b5563}
+.ss-best h2{margin:0 0 6px;font-size:28px}
+.ss-best-note,.ss-saved-note{color:#4b5563;margin:0 0 12px}
+.ss-best-table{width:100%;border-collapse:collapse}
+.ss-best-table th,.ss-best-table td{padding:10px 4px;border-bottom:1px solid rgba(107,114,128,.25);text-align:left}
+.ss-best-table td.is-best{font-weight:800}
+.ss-summary-actions .pri{background:#2563eb;color:#fff;border-color:#2563eb}
+.ss-save-wait{
+  position:absolute;inset:0;z-index:4;display:flex;align-items:center;justify-content:center;background:rgba(219,228,238,.55)
+}
+.hx-drill{margin-top:16px}
+.hx-drill h2{margin:16px 0 8px}
+.hx-attempt{margin:8px 0;padding:8px 0;border-bottom:1px solid rgba(107,114,128,.2)}
+
 #drill-setup{position:relative}
 #drill-setup.ex-form{
   display:flex;flex-direction:column;min-height:calc(100dvh - 108px)
