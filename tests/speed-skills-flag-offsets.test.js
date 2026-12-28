@@ -144,4 +144,30 @@ assert.ok(startRotAt > mismatchAt && finishRotAt > mismatchAt, 'mismatched rotat
 assert.ok(startRotAt > scaledAt && finishRotAt > scaledAt, 'rotate that does not fit leaves flag offsets unchanged');
 assert.ok(startRotAt < conesAt && finishRotAt < conesAt, 'flag offsets turn together with the cones');
 
+// Unit switch rescales flag offsets so a flag keeps its real distance from its spot.
+const unitStart = drillsSrc.indexOf('function setUnit(next) {');
+const unitEnd = drillsSrc.indexOf('function onClick(e) {', unitStart);
+assert.ok(unitStart !== -1 && unitEnd > unitStart, 'setUnit found');
+const unitSrc = drillsSrc.slice(unitStart, unitEnd);
+assert.ok(unitSrc.indexOf('math().flagUnitYards(prevUnit) / math().flagUnitYards(next)') !== -1, 'unit switch scales by flag square size');
+assert.ok(unitSrc.indexOf('draft.startFlag = math().cloneFlagOffset({ dx: draft.startFlag.dx * scale') !== -1, 'unit switch rescales start offset');
+assert.ok(unitSrc.indexOf('draft.finishFlag = math().cloneFlagOffset({ dx: draft.finishFlag.dx * scale') !== -1, 'unit switch rescales finish offset');
+assert.ok(unitSrc.indexOf('draft.unit = next;') > unitSrc.indexOf('var prevUnit'), 'previous unit captured before switching');
+const toMetric = G.flagUnitYards('imperial') / G.flagUnitYards('metric');
+const toYard = G.flagUnitYards('metric') / G.flagUnitYards('imperial');
+near(toMetric, G.METERS_PER_YARD, 1e-12, 'Yard -> Meter scale');
+near(toYard, 1 / G.METERS_PER_YARD, 1e-12, 'Meter -> Yard scale');
+const edgeMetric = G.cloneFlagOffset({ dx: 0, dy: 2 * toYard });
+assert.deepStrictEqual(edgeMetric, { dx: 0, dy: 2 }, 'Meter edge offset clamps to radius 2 in Yard');
+
+// Start flag anchor falls back to the drawn start flag when cones exist but no lap does.
+assert.ok(drillsSrc.indexOf('function flagAnchorFor(kind, plan) {') !== -1, 'flag anchor helper exists');
+assert.ok(drillsSrc.indexOf('var anchor = flagAnchorFor(flagAdjust, plan);') !== -1, 'radius and drag use the anchor helper');
+assert.strictEqual(drillsSrc.split('var anchor = flagAnchorFor(flagAdjust, plan);').length - 1, 2, 'radius and drag both use the anchor helper');
+
+// A no-op button that ended flag adjustment still repaints to clear the hint.
+assert.ok(drillsSrc.indexOf('function repaintClearedFlagHint(hideFlagHint) {') !== -1, 'stale flag hint repaint helper exists');
+assert.ok(drillsSrc.indexOf('setUnit(t.dataset.unit);\n      repaintClearedFlagHint(hideFlagHint);') !== -1, 'unit tap repaints a cleared flag hint');
+assert.ok(drillsSrc.indexOf('setWord(t.dataset.word);\n      repaintClearedFlagHint(hideFlagHint);') !== -1, 'Lap/Leg tap repaints a cleared flag hint');
+
 console.log('speed skills flag offsets ok');

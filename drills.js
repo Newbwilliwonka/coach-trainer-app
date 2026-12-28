@@ -865,9 +865,22 @@
       square: flag.square
     };
   }
+  // Default (un-offset) spot a flag is measured from. With cones but no lap yet
+  // there is no plan, so the Start flag falls back to the spot placeFlag() draws.
+  function flagAnchorFor(kind, plan) {
+    if (plan) {
+      var fromPlan = kind === 'finish' ? plan.finishFlagAnchor : plan.startFlagAnchor;
+      if (fromPlan) return fromPlan;
+    }
+    if (kind !== 'start' || !draft || !draft.cones.length || !cam || !math()) return null;
+    var base = yardToScreen(draft.cones[0].x, draft.cones[0].y);
+    var c2 = secondCone();
+    var next = c2 ? yardToScreen(c2.x, c2.y) : null;
+    return math().startFlagAt(base, next, draft.start) || null;
+  }
   function drawFlagRadius(ctx2, plan) {
-    if (!flagAdjust || !plan) return;
-    var anchor = flagAdjust === 'finish' ? plan.finishFlagAnchor : plan.startFlagAnchor;
+    if (!flagAdjust) return;
+    var anchor = flagAnchorFor(flagAdjust, plan);
     if (!anchor) return;
     var radius = 2 * flagUnitPx(true);
     ctx2.save();
@@ -2126,8 +2139,7 @@
   function moveSelectedFlag(sx, sy) {
     if (!draft || (flagAdjust !== 'start' && flagAdjust !== 'finish')) return;
     var plan = runPlan || buildPlan(true);
-    if (!plan) return;
-    var anchor = flagAdjust === 'finish' ? plan.finishFlagAnchor : plan.startFlagAnchor;
+    var anchor = flagAnchorFor(flagAdjust, plan);
     if (!anchor) return;
     var next = math().flagOffsetFromPoint(anchor, { x: sx, y: sy }, flagUnitPx(true), true);
     var packed = math().cloneFlagOffset(next);
@@ -2413,6 +2425,7 @@
   function setUnit(next) {
     if ((next !== 'imperial' && next !== 'metric') || !draft || draft.unit === next || busy) return;
     syncFromDom();
+    var prevUnit = draft.unit === 'metric' ? 'metric' : 'imperial';
     draft.segments.forEach(function (seg) {
       var target = next === 'metric' ? 'm' : 'yd';
       var stillAuto = autoDistanceStillShown(seg);
@@ -2433,6 +2446,15 @@
       }
       seg.distanceUnit = target;
     });
+    // Flag offsets are counted in 1-yard or 1-meter squares, so switching units
+    // rescales them to keep each flag the same real distance from its spot.
+    var scale = math().flagUnitYards(prevUnit) / math().flagUnitYards(next);
+    if (draft.startFlag) {
+      draft.startFlag = math().cloneFlagOffset({ dx: draft.startFlag.dx * scale, dy: draft.startFlag.dy * scale });
+    }
+    if (draft.finishFlag) {
+      draft.finishFlag = math().cloneFlagOffset({ dx: draft.finishFlag.dx * scale, dy: draft.finishFlag.dy * scale });
+    }
     draft.unit = next;
     paint();
   }
@@ -2669,6 +2691,7 @@
     }
     if (t.id === 'drill-deg-minus' || t.id === 'drill-deg-plus') {
       stepDegrees(t.id === 'drill-deg-minus' ? -1 : 1);
+      repaintClearedFlagHint(hideFlagHint);
       return;
     }
     if (t.dataset.turn != null || t.dataset.move != null) {
@@ -2685,6 +2708,7 @@
         syncFromDom();
         applyTurnChoice(sheetLap, pick);
       }
+      repaintClearedFlagHint(hideFlagHint);
       return;
     }
     if (t.dataset.setMove) {
@@ -2693,12 +2717,29 @@
         segM.move = t.dataset.setMove;
         paint();
       }
+      repaintClearedFlagHint(hideFlagHint);
       return;
     }
-    if (t.dataset.unit) return setUnit(t.dataset.unit);
-    if (t.dataset.word) return setWord(t.dataset.word);
-    if (t.id === 'drill-add-lap') return addLap();
-    if (t.dataset.delLap != null) return removeLap(Number(t.dataset.delLap));
+    if (t.dataset.unit) {
+      setUnit(t.dataset.unit);
+      repaintClearedFlagHint(hideFlagHint);
+      return;
+    }
+    if (t.dataset.word) {
+      setWord(t.dataset.word);
+      repaintClearedFlagHint(hideFlagHint);
+      return;
+    }
+    if (t.id === 'drill-add-lap') {
+      addLap();
+      repaintClearedFlagHint(hideFlagHint);
+      return;
+    }
+    if (t.dataset.delLap != null) {
+      removeLap(Number(t.dataset.delLap));
+      repaintClearedFlagHint(hideFlagHint);
+      return;
+    }
     if (t.dataset.destOpen != null) {
       syncFromDom();
       var openAt = Number(t.dataset.destOpen);
@@ -2706,7 +2747,19 @@
       paint();
       return;
     }
-    if (t.dataset.destPick != null) return pickDestination(Number(t.dataset.destPick), Number(t.dataset.to));
+    if (t.dataset.destPick != null) {
+      pickDestination(Number(t.dataset.destPick), Number(t.dataset.to));
+      repaintClearedFlagHint(hideFlagHint);
+      return;
+    }
+    // Any other button (or none matched) still has to clear the flag hint it turned off.
+    repaintClearedFlagHint(hideFlagHint);
+  }
+  // A tap that ended flag adjustment cleared flagAdjust, but a no-op button
+  // (such as the already selected Yard or Lap) returns without repainting.
+  // Repaint then so the hint strip, pressed flag button, and dashed circle clear.
+  function repaintClearedFlagHint(hideFlagHint) {
+    if (hideFlagHint && !flagAdjust && document.getElementById('drill-flag-hint')) paint();
   }
   function shownDistance(raw, previous) {
     var text = String(raw == null ? '' : raw);
@@ -2976,10 +3029,10 @@
       flagAdjust: flagAdjust,
       startFlagOffset: math().cloneFlagOffset(draft.startFlag),
       finishFlagOffset: math().cloneFlagOffset(draft.finishFlag),
-      startFlagAnchor: runPlan && runPlan.startFlagAnchor ? {
-        x: runPlan.startFlagAnchor.x,
-        y: runPlan.startFlagAnchor.y
-      } : null,
+      startFlagAnchor: (function () {
+        var a = flagAnchorFor('start', runPlan);
+        return a ? { x: a.x, y: a.y } : null;
+      })(),
       finishFlagAnchor: runPlan && runPlan.finishFlagAnchor ? {
         x: runPlan.finishFlagAnchor.x,
         y: runPlan.finishFlagAnchor.y
