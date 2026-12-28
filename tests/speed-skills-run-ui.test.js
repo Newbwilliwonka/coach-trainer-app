@@ -158,7 +158,15 @@ async function finishTry(page) {
       late: document.body.innerText.indexOf('Add late arrival') !== -1,
       tries: document.getElementById('ss-tries-n').textContent,
       of: document.querySelector('.ss-of').textContent,
-      example: document.body.innerText.indexOf('Example data') !== -1
+      example: document.body.innerText.indexOf('Example data') !== -1,
+      dragNotes: (document.body.innerText.match(/Drag players into the line/g) || []).length,
+      face: (function () {
+        var el = document.querySelector('.ss-face');
+        if (!el) return null;
+        var box = el.getBoundingClientRect();
+        return { w: Math.round(box.width), h: Math.round(box.height) };
+      })(),
+      thumbBg: getComputedStyle(document.querySelector('.ss-thumb-svg')).backgroundColor
     };
   });
   assert.strictEqual(ready.thumbs, true);
@@ -168,6 +176,9 @@ async function finishTry(page) {
   assert.strictEqual(ready.tries, '3');
   assert.strictEqual(ready.of, '1 of 3');
   assert.strictEqual(ready.example, false);
+  assert.strictEqual(ready.dragNotes, 1);
+  assert.deepStrictEqual(ready.face, { w: 44, h: 44 });
+  assert.strictEqual(ready.thumbBg, 'rgb(255, 255, 255)');
   await page.click('#ss-tries-plus');
   await page.waitForFunction(function () { return document.getElementById('ss-tries-n').textContent === '4'; });
   await page.click('#ss-tries-minus');

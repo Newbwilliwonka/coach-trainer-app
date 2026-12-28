@@ -13,9 +13,12 @@
 }
 .ss-thumb{
   display:flex;flex-direction:column;align-items:center;gap:4px;flex:none;
-  padding:3px;border:2px solid transparent;border-radius:4px;background:transparent
+  padding:0;border:0;background:transparent
 }
-.ss-thumb.is-active{border-color:#111827}
+.ss-thumb-svg{
+  display:block;width:64px;height:64px;background:#fff;border:1.5px solid #d1d5db;border-radius:4px
+}
+.ss-thumb.is-active .ss-thumb-svg{border:1.5px solid #111827;border-radius:4px}
 .ss-thumb-name{font-size:12px;font-weight:600;color:#111827}
 .ss-grid{margin:0 0 8px}
 .ss-ready-meta{
@@ -69,10 +72,13 @@
 }
 .ss-avatars{display:grid;grid-template-columns:repeat(6,1fr);gap:8px 4px;margin-top:8px}
 .ss-avatar{
-  display:flex;flex-direction:column;align-items:center;gap:4px;margin:0;padding:0;border:0;background:transparent;box-shadow:none;min-height:0
+  display:flex;flex-direction:column;align-items:center;gap:4px;margin:0;padding:0;border:0;background:transparent;box-shadow:none;
+  height:auto;min-height:0
 }
 .ss-face{
-  width:44px;height:44px;border-radius:50%;color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;font-size:13px
+  width:44px;height:44px;min-width:44px;min-height:44px;aspect-ratio:1 / 1;flex:none;padding:0;
+  border-radius:50%;color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;font-size:13px;
+  box-sizing:border-box
 }
 .ss-face-name{font-size:12px;color:#111827}
 .ss-ready{width:100%;margin:8px 0;border-radius:4px;height:48px;min-height:48px;font-size:16px;font-weight:700}

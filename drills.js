@@ -293,6 +293,33 @@
     var fit = math().scale(Math.max(1, w), Math.max(1, h));
     return fit ? fit.pxPerYard : 2;
   }
+  function centerDraftOnField() {
+    if (!draft || !draft.cones.length || !math() || !math().bounds) return;
+    var box = math().bounds();
+    var minX = Infinity;
+    var maxX = -Infinity;
+    var minY = Infinity;
+    var maxY = -Infinity;
+    draft.cones.forEach(function (cone) {
+      minX = Math.min(minX, cone.x);
+      maxX = Math.max(maxX, cone.x);
+      minY = Math.min(minY, cone.y);
+      maxY = Math.max(maxY, cone.y);
+    });
+    var dx = (box.minX + box.maxX) / 2 - (minX + maxX) / 2;
+    var dy = (box.minY + box.maxY) / 2 - (minY + maxY) / 2;
+    if (Math.abs(dx) < 0.001 && Math.abs(dy) < 0.001) return;
+    draft.cones.forEach(function (cone) {
+      var x = cone.x + dx;
+      var y = cone.y + dy;
+      if (x < box.minX) x = box.minX;
+      if (x > box.maxX) x = box.maxX;
+      if (y < box.minY) y = box.minY;
+      if (y > box.maxY) y = box.maxY;
+      cone.x = x;
+      cone.y = y;
+    });
+  }
   function fitField() {
     var canvas = canvasEl();
     if (!canvas || !cam) return;
@@ -359,6 +386,12 @@
       if (ny0 > y0) ny0 = y0;
       if (nx1 < x1) nx1 = x1;
       if (ny1 < y1) ny1 = y1;
+      if (viewOnly()) {
+        if (nx0 < 0) nx0 = 0;
+        if (ny0 < 0) ny0 = 0;
+        if (nx1 > math().GRID_LENGTH_YD) nx1 = math().GRID_LENGTH_YD;
+        if (ny1 > math().GRID_WIDTH_YD) ny1 = math().GRID_WIDTH_YD;
+      }
       var prev = cam.pxPerYard;
       var px = apply(nx0, ny0, nx1, ny1);
       if (!px) return false;
@@ -2626,6 +2659,7 @@
         return;
       }
       if (viewBtn.id === 'drill-fit-apply') {
+        centerDraftOnField();
         if (draft.cones.length) fitCones();
         else fitField();
         draw();
@@ -3113,6 +3147,7 @@
     if (token !== life || !math()) return;
     cleanup();
     draft = row ? fromRow(row) : blank();
+    if (viewOnly()) centerDraftOnField();
     coneMode = false;
     flagAdjust = '';
     originalName = row && row.name ? trim(row.name) : '';

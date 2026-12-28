@@ -202,17 +202,22 @@
   function thumbSvg(row) {
     var cones = (row && row.data && row.data.cones) || [];
     var segs = (row && row.data && row.data.segments) || [];
-    var w = 76;
-    var h = 48;
+    var w = 64;
+    var h = 64;
     var pad = 8;
     var spots = [];
     cones.forEach(function (cone) {
       if (!cone || typeof cone.x !== 'number' || typeof cone.y !== 'number') return;
       spots.push(cone);
     });
-    var bg = '<rect width="76" height="48" rx="4" fill="#1e2937"/>';
+    var bg = '<rect width="64" height="64" fill="#ffffff"/>';
+    var grid = '';
+    var g;
+    for (g = 8; g < 64; g += 8) {
+      grid += '<path d="M' + g + ' 0V64M0 ' + g + 'H64" stroke="#e5e7eb" stroke-width="1"/>';
+    }
     if (!spots.length) {
-      return '<svg class="ss-thumb-svg" viewBox="0 0 76 48" width="76" height="48" aria-hidden="true">' + bg + '</svg>';
+      return '<svg class="ss-thumb-svg" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true">' + bg + grid + '</svg>';
     }
     var minX = Infinity;
     var maxX = -Infinity;
@@ -251,8 +256,8 @@
       var p = px(cone);
       marks += '<path fill="#ea580c" d="M' + p.x.toFixed(1) + ' ' + (p.y - 4).toFixed(1) + 'l3.2 5.2h-6.4z"/>';
     });
-    return '<svg class="ss-thumb-svg" viewBox="0 0 76 48" width="76" height="48" aria-hidden="true">' + bg +
-      (d ? '<path d="' + d + '" fill="none" stroke="#60a5fa" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>' : '') +
+    return '<svg class="ss-thumb-svg" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true">' + bg + grid +
+      (d ? '<path d="' + d + '" fill="none" stroke="#2563eb" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>' : '') +
       marks + '</svg>';
   }
   function carouselHtml() {
@@ -277,7 +282,6 @@
     h += '</div></div></div>';
     h += '<div class="ss-create-head"><span>Create line</span><span class="ss-reorder">Drag to reorder</span></div>';
     h += '<div class="ss-line-edit" id="ss-line-edit">';
-    if (!state.line.length) h += '<p class="ss-empty-line">Drag players into the line</p>';
     state.line.forEach(function (player, i) {
       h += '<div class="ss-line-row" data-line="' + i + '" draggable="true">';
       h += '<span class="ss-grip" aria-hidden="true">⋮⋮</span>';
