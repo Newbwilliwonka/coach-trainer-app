@@ -155,6 +155,7 @@ function layout(page) {
       apply: r('#drill-fit-apply'),
       left: r('#drill-rotate-left'),
       right: r('#drill-rotate-right'),
+      flip: r('#drill-flip'),
       close: r('#drill-fit-close'),
       wrap: r('.drill-canvas-wrap'),
       oldInside: !!document.querySelector('.drill-canvas-wrap #drill-fit'),
@@ -163,7 +164,7 @@ function layout(page) {
         right: (document.getElementById('drill-rotate-right') || {}).ariaLabel || null
       },
       replay: !!document.getElementById('drill-replay'),
-      tools: !!document.getElementById('drill-tool-cone') && !!document.getElementById('drill-start-side'),
+      tools: !!document.getElementById('drill-tool-cone') && !!document.getElementById('drill-flag-start') && !!document.getElementById('drill-flag-finish'),
       save: !!document.getElementById('drill-save'),
       error: (function () { var e = document.getElementById('drill-error'); return e ? { text: e.textContent.trim(), hidden: e.hidden } : null; })()
     };
@@ -196,7 +197,7 @@ function turnChips(page) {
   assert.ok(L.bar, 'permanent Fit bar shown');
   assert.ok(await page.$('.drill-fit-bar #drill-replay'), 'Play sits in the Fit bar');
   assert.strictEqual(await page.$('.drill-canvas-wrap #drill-replay'), null, 'in-grid Play removed');
-  near(L.bar.w, 266, 1, 'bar width');
+  near(L.bar.w, 326, 1, 'bar width');
   near(L.bar.h, 44, 0.5, 'bar height');
   near(L.row.h, 44, 0.5, 'row height');
   near(L.row.y - L.units.bottom, 14, 1, '14px below Units');
@@ -206,7 +207,8 @@ function turnChips(page) {
   near(L.apply.w, 84, 1, 'Fit option width');
   near(L.left.w, 60, 1, 'rotate left width');
   near(L.right.w, 60, 1, 'rotate right width');
-  assert.ok(L.play.x < L.apply.x && L.apply.x < L.left.x && L.left.x < L.right.x, 'order Play, Fit, left, right');
+  near(L.flip.w, 60, 1, 'flip width');
+  assert.ok(L.play.x < L.apply.x && L.apply.x < L.left.x && L.left.x < L.right.x && L.right.x < L.flip.x, 'order Play, Fit, left, right, flip');
   assert.strictEqual(L.bar.bg, 'rgb(255, 255, 255)');
   assert.strictEqual(L.bar.radius, '4px');
   assert.ok(L.replay && L.tools && L.save, 'replay, tools, save kept');

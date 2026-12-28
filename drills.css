@@ -46,14 +46,35 @@
 .drill-fit-bar button + button{border-left:1px solid #6b7280}
 .drill-fit-bar #drill-fit-apply{width:84px;gap:6px}
 .drill-fit-bar #drill-fit-apply svg{width:16px;height:16px;display:block}
-.drill-fit-bar #drill-replay,.drill-fit-bar #drill-rotate-left,.drill-fit-bar #drill-rotate-right{width:60px}
+.drill-fit-bar #drill-replay,.drill-fit-bar #drill-rotate-left,.drill-fit-bar #drill-rotate-right,.drill-fit-bar #drill-flip{width:60px}
 .drill-fit-bar #drill-replay svg{width:20px;height:20px;display:block}
 .drill-fit-bar #drill-rotate-left svg,.drill-fit-bar #drill-rotate-right svg{width:24px;height:24px;display:block}
-#drill-setup .drill-tools{width:100%;margin-top:12px}
-#drill-setup .drill-tools button{
-  display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:14px;font-weight:700
+.drill-fit-bar #drill-flip svg{width:22px;height:22px;display:block}
+#drill-setup .drill-tools{
+  width:100%;margin-top:12px;border-radius:4px;overflow:hidden
 }
+#drill-setup .drill-tools button{
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  padding:0 2px;white-space:nowrap;
+  font-size:15px;font-weight:600;color:#111827
+}
+#drill-setup .drill-tools button + button{border-left:1px solid #e5e7eb}
 #drill-setup .drill-tools svg{width:22px;height:22px;display:block;flex:none}
+#drill-setup .drill-tools #drill-flag-start svg,
+#drill-setup .drill-tools #drill-flag-finish svg{width:15px;height:15px}
+#drill-setup .drill-tools button.on{color:#fff}
+.drill-flag-hint{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  width:100%;height:33px;margin-top:8px;padding:0 6px 0 10px;
+  background:rgba(243,244,246,0.30);border:1px solid #d1d5db;border-radius:4px;
+  color:#111827;font-size:13px;box-sizing:border-box
+}
+#drill-flag-reset{
+  flex:none;height:25px;min-height:25px;margin:0;padding:0 10px;
+  border:1px solid #6b7280;border-radius:4px;background:#e5e7eb;color:#111827;
+  font-size:13px;font-weight:700;
+  box-shadow:0 1px 0 rgba(255,255,255,.65) inset,0 1px 2px rgba(17,24,39,.16),0 3px 6px rgba(17,24,39,.10)
+}
 .drill-top-row{
   display:flex;align-items:flex-end;gap:12px;width:100%;margin-top:6px
 }

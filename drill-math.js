@@ -1018,8 +1018,8 @@
     var tri = coneTriangle(anchor);
     return polysHit(parts[0], tri) || polysHit(parts[1], tri);
   }
-  function startFlagAt(cone, next, side) {
-    var plan = runnerPlan([cone, next || { n: 0, x: cone.x + 40, y: cone.y }], side === 'left' ? 'left' : 'right');
+  function startFlagAt(cone, next, side, squareSize) {
+    var plan = runnerPlan([cone, next || { n: 0, x: cone.x + 40, y: cone.y }], side === 'left' ? 'left' : 'right', null, squareSize);
     return plan.startFlag;
   }
   function turnBetween(a, b, c) {
@@ -1625,6 +1625,112 @@
     return clampSpot(point.x, point.y);
   }
 
+  var FLAG_RADIUS = 2;
+
+  function roundFlag(value) {
+    if (!finite(value)) return 0;
+    var n = Math.round(value * 1e6) / 1e6;
+    return n === 0 ? 0 : n;
+  }
+  // Clamp a manual flag offset to radius 2, round to 6 decimals, and
+  // normalize -0 to 0. Zero offsets stay { dx: 0, dy: 0 } here; callers
+  // omit them from saved data.
+  function clampFlagOffset(dx, dy) {
+    var x = finite(dx) ? dx : 0;
+    var y = finite(dy) ? dy : 0;
+    var r = Math.hypot(x, y);
+    if (r > FLAG_RADIUS && r > 0) {
+      x = x * FLAG_RADIUS / r;
+      y = y * FLAG_RADIUS / r;
+    }
+    x = roundFlag(x);
+    y = roundFlag(y);
+    r = Math.hypot(x, y);
+    if (r > FLAG_RADIUS && r > 0) {
+      x = roundFlag(x * FLAG_RADIUS / r);
+      y = roundFlag(y * FLAG_RADIUS / r);
+    }
+    return { dx: x, dy: y };
+  }
+  function cloneFlagOffset(off) {
+    if (!off || typeof off !== 'object') return null;
+    var packed = clampFlagOffset(off.dx, off.dy);
+    if (packed.dx === 0 && packed.dy === 0) return null;
+    return { dx: packed.dx, dy: packed.dy };
+  }
+  function rotateFlagOffset(off, direction) {
+    var src = cloneFlagOffset(off);
+    if (!src) return null;
+    // World y increases upward. Left is counter-clockwise, right is clockwise.
+    if (direction === 'right') return cloneFlagOffset({ dx: src.dy, dy: -src.dx });
+    return cloneFlagOffset({ dx: -src.dy, dy: src.dx });
+  }
+  // Reflect left/right across a leg axis. Blind dx = -dx is wrong once the
+  // drill has been rotated, because the leg is no longer horizontal.
+  function reflectFlagOffset(off, dir) {
+    var src = cloneFlagOffset(off);
+    if (!src) return null;
+    if (!dir || !finite(dir.x) || !finite(dir.y)) return { dx: src.dx, dy: src.dy };
+    var len = Math.hypot(dir.x, dir.y);
+    if (!(len > 0)) return { dx: src.dx, dy: src.dy };
+    var ux = dir.x / len;
+    var uy = dir.y / len;
+    var along = src.dx * ux + src.dy * uy;
+    var acrossX = src.dx - along * ux;
+    var acrossY = src.dy - along * uy;
+    return cloneFlagOffset({ dx: along * ux - acrossX, dy: along * uy - acrossY });
+  }
+  function cloneFlagMark(flag) {
+    if (!flag) return null;
+    return {
+      x: flag.x,
+      y: flag.y,
+      ax: flag.ax,
+      ay: flag.ay,
+      px: flag.px,
+      py: flag.py,
+      pennant: flag.pennant,
+      side: flag.side,
+      kind: flag.kind,
+      square: flag.square
+    };
+  }
+  function shiftFlagMark(flag, off, squarePx, yDown) {
+    var out = cloneFlagMark(flag);
+    if (!out) return null;
+    var packed = cloneFlagOffset(off);
+    if (!packed) return out;
+    var px = finite(squarePx) && squarePx > 0 ? squarePx : 1;
+    out.x += packed.dx * px;
+    out.y += (yDown ? -packed.dy : packed.dy) * px;
+    return out;
+  }
+  // Apply saved start/finish offsets on a runner plan. Setup and Play/Run
+  // both use this so a moved flag stays on the same relative spot.
+  function applyFlagOffsets(plan, startOff, finishOff, squarePx, yDown) {
+    if (!plan) return plan;
+    var next = {};
+    var key;
+    for (key in plan) {
+      if (Object.prototype.hasOwnProperty.call(plan, key)) next[key] = plan[key];
+    }
+    next.startFlagAnchor = cloneFlagMark(plan.startFlag);
+    next.finishFlagAnchor = cloneFlagMark(plan.finishFlag);
+    next.startFlag = shiftFlagMark(plan.startFlag, startOff, squarePx, yDown);
+    next.finishFlag = shiftFlagMark(plan.finishFlag, finishOff, squarePx, yDown);
+    return next;
+  }
+  function flagOffsetFromPoint(anchor, point, squarePx, yDown) {
+    if (!anchor || !point || !finite(point.x) || !finite(point.y)) return { dx: 0, dy: 0 };
+    var px = finite(squarePx) && squarePx > 0 ? squarePx : 1;
+    var dx = (point.x - anchor.x) / px;
+    var dy = (yDown ? (anchor.y - point.y) : (point.y - anchor.y)) / px;
+    return clampFlagOffset(dx, dy);
+  }
+  function flagUnitYards(unit) {
+    return unit === 'metric' ? (1 / METERS_PER_YARD) : 1;
+  }
+
   var api = {
     GRID_LENGTH_YD: GRID_LENGTH_YD,
     GRID_WIDTH_YD: GRID_WIDTH_YD,
@@ -1702,7 +1808,16 @@
     pointOnLeg: pointOnLeg,
     projectOnLeg: projectOnLeg,
     clampEventT: clampEventT,
-    HURDLE_H: 12.04
+    HURDLE_H: 12.04,
+    FLAG_RADIUS: FLAG_RADIUS,
+    clampFlagOffset: clampFlagOffset,
+    cloneFlagOffset: cloneFlagOffset,
+    rotateFlagOffset: rotateFlagOffset,
+    reflectFlagOffset: reflectFlagOffset,
+    cloneFlagMark: cloneFlagMark,
+    applyFlagOffsets: applyFlagOffsets,
+    flagOffsetFromPoint: flagOffsetFromPoint,
+    flagUnitYards: flagUnitYards
   };
 
   function paceWord(value) {

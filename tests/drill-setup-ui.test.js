@@ -330,7 +330,7 @@ async function tapYard(page, x, y) {
   assert.strictEqual(lapUi.heads, 1);
   assert.strictEqual(lapUi.head, 'LAP Distance Turn');
   assert.deepStrictEqual(lapUi.labels, ['Units', 'Lap / Leg']);
-  assert.deepStrictEqual(lapUi.tools, ['Cone', 'Start side']);
+  assert.deepStrictEqual(lapUi.tools, ['Cone', 'Start flag', 'Finish flag']);
   assert.ok(lapUi.events.length >= 1);
   lapUi.events.forEach(function (event) {
     assert.strictEqual(event.placeholder, 'Event (optional)');
@@ -762,7 +762,7 @@ async function tapYard(page, x, y) {
   require('child_process').execFileSync('ffmpeg', ['-y', '-i', tStartRaw, '-vf', 'scale=iw*2:ih*2:flags=neighbor', path.join(OUT, 'tdrill-start-map-2x.png')], { stdio: 'ignore' });
   await page.evaluate(function () { window.scrollTo(0, 0); });
   await page.screenshot({ path: path.join(OUT, 'setup-tdrill-right.png') });
-  await page.tap('#drill-start-side');
+  await page.tap('#drill-flip');
   await page.waitForFunction(function () { return WBDrills.snapshot().start === 'left'; });
   const leftChip = await page.$eval('#drill-angle-0', function (el) { return el.textContent.replace(/\s+/g, ' ').trim(); });
   assert.ok(leftChip.indexOf('90') !== -1, leftChip);
