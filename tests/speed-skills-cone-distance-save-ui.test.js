@@ -32,7 +32,8 @@ function byN(cones, n) {
   return cones.filter(function (c) { return c.n === n; })[0];
 }
 function formatNum(n) {
-  return String(Math.round(n * 1000) / 1000);
+  // Auto-filled cone distances round to at most 1 decimal, dropping a trailing .0.
+  return String(Math.round(n * 10) / 10);
 }
 function measured(cones, from, to, unit) {
   return formatNum(G.distance(byN(cones, from), byN(cones, to), unit));
@@ -208,6 +209,26 @@ async function saveAndWait(page) {
     s = await snap(page);
     boxes = await distValues(page);
     assert.strictEqual(boxes[1], measured(s.cones, 2, 3, 'yd'), 'placing cone 3 fills the new leg');
+    boxes.forEach(function (value) {
+      assert.ok(/^\d+(\.\d)?$/.test(value), 'auto-filled placement distance has at most 1 decimal and no trailing .0: ' + value);
+    });
+
+    // Tap the auto-filled box (do not pre-select) and type 15. The tap should
+    // highlight the number so 15 replaces it instead of appending (301).
+    await page.$eval('#drill-dist-0', function (el) { el.scrollIntoView({ block: 'center' }); });
+    const beforeTap = (await distValues(page))[0];
+    await page.tap('#drill-dist-0');
+    const selection = await page.$eval('#drill-dist-0', function (el) {
+      return { start: el.selectionStart, end: el.selectionEnd, len: String(el.value).length, value: el.value, active: document.activeElement === el };
+    });
+    assert.strictEqual(selection.active, true, 'tapping the distance box focuses it');
+    assert.strictEqual(selection.value, beforeTap);
+    assert.strictEqual(selection.start, 0, 'tap selects from the start of the distance');
+    assert.strictEqual(selection.end, selection.len, 'tap selects the whole distance');
+    await page.keyboard.type('15');
+    assert.strictEqual((await distValues(page))[0], '15', 'typing 15 after tapping an auto-filled distance replaces it');
+    await page.evaluate(function () { document.activeElement.blur(); });
+
 
     const beforeDrag = boxes.slice();
     await dragCone(page, 2, cx + 18, cy + 6);
@@ -217,6 +238,24 @@ async function saveAndWait(page) {
     assert.strictEqual(boxes[1], measured(s.cones, 2, 3, 'yd'), 'dragging cone 2 updates 2→3');
     assert.notStrictEqual(boxes[0], beforeDrag[0]);
     assert.notStrictEqual(boxes[1], beforeDrag[1]);
+    boxes.forEach(function (value) {
+      assert.ok(/^\d+(\.\d)?$/.test(value), 'auto-filled drag distance has at most 1 decimal and no trailing .0: ' + value);
+    });
+    assert.ok(boxes.some(function (value) { return value.indexOf('.') !== -1; }), 'a dragged diagonal keeps one decimal: ' + boxes.join(', '));
+
+    // A mouse click on the dragged auto-filled box also selects the whole number,
+    // so typing 15 replaces it instead of appending.
+    await page.$eval('#drill-dist-1', function (el) { el.scrollIntoView({ block: 'center' }); });
+    const clickBox = await (await page.$('#drill-dist-1')).boundingBox();
+    await page.mouse.click(clickBox.x + clickBox.width / 2, clickBox.y + clickBox.height / 2);
+    const clickSel = await page.$eval('#drill-dist-1', function (el) {
+      return { start: el.selectionStart, end: el.selectionEnd, len: String(el.value).length };
+    });
+    assert.strictEqual(clickSel.start, 0, 'click selects from the start of the distance');
+    assert.strictEqual(clickSel.end, clickSel.len, 'click selects the whole distance');
+    await page.keyboard.type('15');
+    assert.strictEqual((await distValues(page))[1], '15', 'typing 15 after clicking an auto-filled distance replaces it');
+    await page.evaluate(function () { document.activeElement.blur(); });
 
     await typeDistance(page, 0, '12');
     await typeDistance(page, 1, '9');

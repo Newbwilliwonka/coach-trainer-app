@@ -466,11 +466,11 @@ async function tapYard(page, x, y) {
   await page.waitForFunction(function () { return document.body.innerText.indexOf('Shuttle') !== -1 && !!document.getElementById('saved-drills-label'); });
   await page.tap('[data-a="drill-open"]');
   await page.waitForFunction(function () {
-    return window.WBDrills && WBDrills.snapshot && WBDrills.snapshot().name === 'Shuttle' && WBDrills.snapshot().cones.length === 4;
+    return window.WBDrills && WBDrills.snapshot && WBDrills.snapshot() && WBDrills.snapshot().name === 'Shuttle' && WBDrills.snapshot().cones.length === 4;
   });
   await page.tap('#drill-save-new');
   await page.waitForFunction(function () {
-    return window.WBDrills && WBDrills.snapshot && WBDrills.snapshot().name === 'Shuttle (edited)' && location.hash.indexOf('/setup') !== -1;
+    return window.WBDrills && WBDrills.snapshot && WBDrills.snapshot() && WBDrills.snapshot().name === 'Shuttle (edited)' && location.hash.indexOf('/setup') !== -1;
   });
   const copies = await page.evaluate(function () { return window.__drillSaves.map(function (row) { return row.name; }); });
   assert.deepStrictEqual(copies, ['Shuttle', 'Shuttle (edited)']);
@@ -821,7 +821,7 @@ async function tapYard(page, x, y) {
     }
   });
   await page.waitForFunction(function () {
-    return window.WBDrills && WBDrills.snapshot && document.getElementById('drill-canvas') && WBDrills.snapshot().name === 'Shuttle' && document.querySelector('.drill-turn');
+    return window.WBDrills && WBDrills.snapshot && WBDrills.snapshot() && document.getElementById('drill-canvas') && WBDrills.snapshot().name === 'Shuttle' && document.querySelector('.drill-turn');
   });
   await page.evaluate(function () {
     var el = document.getElementById('drill-dist-0');
@@ -851,7 +851,7 @@ async function tapYard(page, x, y) {
   await page.screenshot({ path: path.join(OUT, 'reload-before.png') });
   await page.evaluate(function () { document.getElementById('drill-save').click(); });
   await page.waitForFunction(function () {
-    return window.WBDrills && WBDrills.snapshot && document.getElementById('drill-canvas') && WBDrills.snapshot().name === 'Shuttle'
+    return window.WBDrills && WBDrills.snapshot && WBDrills.snapshot() && document.getElementById('drill-canvas') && WBDrills.snapshot().name === 'Shuttle'
       && !document.getElementById('drill-wait');
   });
   const stored = await page.evaluate(function () {

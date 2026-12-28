@@ -35,6 +35,20 @@ assert.strictEqual(formatNum(10.0), '10');
 assert.strictEqual(formatNum(12.5), '12.5');
 assert.strictEqual(formatNum(4.572), '4.572');
 
+const autoSrc = drillsSrc.match(/function formatAutoDistance\(n\) \{[\s\S]*?\n  \}/);
+assert.ok(autoSrc, 'formatAutoDistance is present');
+const formatAutoDistance = new Function('finite', 'return (' + autoSrc[0] + ');')(function (n) {
+  return typeof n === 'number' && isFinite(n);
+});
+assert.strictEqual(formatAutoDistance(42.426), '42.4');
+assert.strictEqual(formatAutoDistance(19.295), '19.3');
+assert.strictEqual(formatAutoDistance(30), '30');
+assert.strictEqual(formatAutoDistance(30.000), '30');
+assert.strictEqual(formatAutoDistance(12.5), '12.5');
+const fillSeg = drillsSrc.slice(drillsSrc.indexOf('function fillSegDistance(seg)'), drillsSrc.indexOf('function fillConeDistances(coneN)'));
+assert.ok(fillSeg.indexOf('seg.distanceText = formatAutoDistance(n);') !== -1, 'cone auto-fill uses 1-decimal rounding');
+assert.ok(drillsSrc.indexOf("t.dataset.dist != null") !== -1 && drillsSrc.indexOf('t.select()') !== -1, 'focusing a distance box selects its number');
+
 assert.ok(drillsSrc.indexOf('function fillConeDistances(coneN)') !== -1, 'cone moves refill connected distance boxes');
 assert.ok(drillsSrc.indexOf('fillSegDistance(nextSeg);') !== -1, 'placing a 2nd cone fills the new distance box');
 assert.ok(drillsSrc.indexOf('applyConeDistanceFill(act.coneN);') !== -1, 'dropping a dragged cone fills distances');

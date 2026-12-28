@@ -132,6 +132,10 @@
     if (!finite(n)) return '';
     return String(Math.round(n * 1000) / 1000);
   }
+  function formatAutoDistance(n) {
+    if (!finite(n)) return '';
+    return String(Math.round(n * 10) / 10);
+  }
   function gridCaption() {
     var unit = draft && draft.unit === 'metric' ? 'm' : 'yd';
     var box = math().coneLimit(unit);
@@ -1557,8 +1561,32 @@
     schedulePlay(700);
   }
   var degCommittedOnEnter = false;
+  // Tapping a distance box selects its number so typing replaces it.
+  // The mouseup that ends that same tap would otherwise drop the caret
+  // into the number and clear the selection, so skip that one mouseup.
+  var distSelectOnMouseUp = null;
+  var distPointerFocus = null;
+  function onDistPointerDown(e) {
+    var t = e.target;
+    // Only the tap that first focuses the box should keep the whole number selected.
+    distPointerFocus = (t && t.dataset && t.dataset.dist != null && document.activeElement !== t) ? t : null;
+  }
+  function onDistMouseUp(e) {
+    var armed = distSelectOnMouseUp;
+    distSelectOnMouseUp = null;
+    var t = e.target;
+    if (!armed || t !== armed) return;
+    e.preventDefault();
+    try { t.select(); } catch (err) {}
+  }
   function onFocusIn(e) {
     var t = e.target;
+    if (t && t.dataset && t.dataset.dist != null) {
+      try { t.select(); } catch (err) {}
+      distSelectOnMouseUp = distPointerFocus === t ? t : null;
+      distPointerFocus = null;
+      return;
+    }
     if (!t || t.id !== 'drill-deg-input') return;
     degCommittedOnEnter = false;
     t.value = String(t.value || '').replace(/°/g, '');
@@ -1593,7 +1621,8 @@
     var unit = draft.unit === 'metric' ? 'm' : (seg.distanceUnit === 'ft' ? 'ft' : 'yd');
     var n = math().distance(a, b, unit);
     if (n == null) return;
-    seg.distanceText = formatNum(n);
+    // Auto-filled cone distances show at most 1 decimal, with no trailing .0.
+    seg.distanceText = formatAutoDistance(n);
     seg.distanceUnit = unit;
     seg.bad = false;
   }
@@ -2586,6 +2615,8 @@
     rootEl.addEventListener('beforeinput', onBeforeInput);
     rootEl.addEventListener('input', onInput);
     rootEl.addEventListener('focusin', onFocusIn);
+    rootEl.addEventListener('pointerdown', onDistPointerDown);
+    rootEl.addEventListener('mouseup', onDistMouseUp);
     rootEl.addEventListener('focusout', onFocusOut);
     rootEl.addEventListener('keydown', onKeyDown);
     paint();
