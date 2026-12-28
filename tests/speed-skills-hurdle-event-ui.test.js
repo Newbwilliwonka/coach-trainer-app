@@ -213,7 +213,7 @@ async function staleSaveCheck(browser, staleOutcome) {
       };
     });
     assert.strictEqual(picker.title, 'Event icon');
-    assert.deepStrictEqual(picker.tiles, ['Clear', 'Hurdle']);
+    assert.deepStrictEqual(picker.tiles, ['Clear', 'Hurdle', 'Agility ladder', 'Agility ladder (elevated)']);
     assert.strictEqual(picker.done, 'Done');
 
     await page.click('[data-event-pick="hurdle"]');

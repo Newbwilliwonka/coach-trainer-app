@@ -794,6 +794,7 @@
     if (plan && plan.finishFlag) drawMapFlag(ctx2, plan.finishFlag, true);
     if (flagAdjust === 'start' && startMark) drawFlagSelect(ctx2, startMark);
     if (flagAdjust === 'finish' && plan && plan.finishFlag) drawFlagSelect(ctx2, plan.finishFlag);
+    drawLadders(ctx2, plan);
     drawHurdles(ctx2, plan);
     if (dot) drawDot(ctx2, dot);
     (draft.cones || []).forEach(function (cone) {
@@ -1094,6 +1095,74 @@
       drawHurdleAt(ctx2, item.x, item.y, item.heading);
     });
   }
+  function isLadderIcon(icon) {
+    return icon === 'agility_ladder' || icon === 'agility_ladder_elevated';
+  }
+  function placedLadders(plan) {
+    var out = [];
+    if (!plan || !plan.legs || !draft) return out;
+    var cones = legConeScreens();
+    (draft.segments || []).forEach(function (seg, i) {
+      if (!seg || !isLadderIcon(seg.eventIcon)) return;
+      var leg = plan.legs[i];
+      if (!leg || leg.length < 2) return;
+      // Center the ladder halfway along the same runner-line path used for hurdles.
+      var at = cones[i] && cones[i + 1]
+        ? math().pointOnConeSpan(leg, cones[i], cones[i + 1], 0.5)
+        : math().pointOnLeg(leg, 0.5);
+      if (!at) return;
+      out.push({
+        lap: i,
+        x: at.x,
+        y: at.y,
+        heading: math().snapLadderHeading(at.heading),
+        elevated: seg.eventIcon === 'agility_ladder_elevated'
+      });
+    });
+    return out;
+  }
+  function drawLadderAt(ctx2, x, y, heading, elevated) {
+    var view = math().ladderView(heading);
+    // views.py units are the approved 32×32 icon. Scale with cone/hurdle size
+    // so the ladder stays a fixed on-screen size at every zoom.
+    var scale = math().iconSize() / 12;
+    ctx2.save();
+    ctx2.translate(x, y);
+    ctx2.scale(scale, scale);
+    if (elevated) {
+      ctx2.fillStyle = view.fill || '#cbd5e1';
+      ctx2.beginPath();
+      ctx2.moveTo(view.c0.x, view.c0.y);
+      ctx2.lineTo(view.c1.x, view.c1.y);
+      ctx2.lineTo(view.c2.x, view.c2.y);
+      ctx2.lineTo(view.c3.x, view.c3.y);
+      ctx2.closePath();
+      ctx2.fill();
+    }
+    ctx2.strokeStyle = INK;
+    ctx2.lineCap = 'round';
+    ctx2.lineJoin = 'round';
+    ctx2.lineWidth = view.railWidth;
+    ctx2.beginPath();
+    ctx2.moveTo(view.c0.x, view.c0.y);
+    ctx2.lineTo(view.c1.x, view.c1.y);
+    ctx2.moveTo(view.c3.x, view.c3.y);
+    ctx2.lineTo(view.c2.x, view.c2.y);
+    ctx2.stroke();
+    ctx2.lineWidth = view.rungWidth;
+    view.rungs.forEach(function (rung) {
+      ctx2.beginPath();
+      ctx2.moveTo(rung[0].x, rung[0].y);
+      ctx2.lineTo(rung[1].x, rung[1].y);
+      ctx2.stroke();
+    });
+    ctx2.restore();
+  }
+  function drawLadders(ctx2, plan) {
+    placedLadders(plan).forEach(function (item) {
+      drawLadderAt(ctx2, item.x, item.y, item.heading, item.elevated);
+    });
+  }
   function hitHurdle(x, y) {
     var plan = runPlan || buildPlan(true);
     var list = placedHurdles(plan);
@@ -1120,7 +1189,7 @@
       var on = placeLap === index && seg.eventIcon === 'hurdle';
       btn.classList.toggle('is-on', on);
       btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-      btn.innerHTML = seg.eventIcon === 'hurdle' ? tweakedHurdleIcon(24, on ? '#1e3a8a' : '#111827') : plusIcon();
+      btn.innerHTML = eventBoxInner(seg, on);
     });
   }
   function stopPlacement() {
@@ -1182,11 +1251,29 @@
       '<line x1="16.3" y1="16.6" x2="19.4" y2="16.6" stroke="' + stroke + '" stroke-width="1.8" stroke-linecap="round"/>' +
       '</svg>';
   }
+  function ladderIcon(size, elevated) {
+    var fill = elevated
+      ? '<polygon points="3.00,18.50 24.00,18.50 29.00,13.50 8.00,13.50" fill="#cbd5e1"/>'
+      : '';
+    return '<svg viewBox="0 0 32 32" width="' + size + '" height="' + size + '" aria-hidden="true" focusable="false">' +
+      fill +
+      '<line x1="3.00" y1="18.50" x2="24.00" y2="18.50" stroke="#111827" stroke-width="2.0" stroke-linecap="round"/>' +
+      '<line x1="8.00" y1="13.50" x2="29.00" y2="13.50" stroke="#111827" stroke-width="2.0" stroke-linecap="round"/>' +
+      '<line x1="3.00" y1="18.50" x2="8.00" y2="13.50" stroke="#111827" stroke-width="1.8" stroke-linecap="round"/>' +
+      '<line x1="10.00" y1="18.50" x2="15.00" y2="13.50" stroke="#111827" stroke-width="1.8" stroke-linecap="round"/>' +
+      '<line x1="17.00" y1="18.50" x2="22.00" y2="13.50" stroke="#111827" stroke-width="1.8" stroke-linecap="round"/>' +
+      '<line x1="24.00" y1="18.50" x2="29.00" y2="13.50" stroke="#111827" stroke-width="1.8" stroke-linecap="round"/>' +
+      '</svg>';
+  }
+  function eventBoxInner(seg, on) {
+    if (seg.eventIcon === 'hurdle') return tweakedHurdleIcon(24, on ? '#1e3a8a' : '#111827');
+    if (seg.eventIcon === 'agility_ladder') return ladderIcon(24, false);
+    if (seg.eventIcon === 'agility_ladder_elevated') return ladderIcon(24, true);
+    return plusIcon();
+  }
   function eventIconHtml(seg, index) {
     var on = placeLap === index && seg.eventIcon === 'hurdle';
-    var inner = plusIcon();
-    if (seg.eventIcon === 'hurdle') inner = tweakedHurdleIcon(24, on ? '#1e3a8a' : '#111827');
-    return '<button type="button" class="drill-event-icon' + (on ? ' is-on' : '') + '" data-event-icon="' + index + '" aria-label="Event icon from cone ' + esc(seg.from) + ' to cone ' + esc(seg.to) + '" aria-pressed="' + (on ? 'true' : 'false') + '">' + inner + '</button>';
+    return '<button type="button" class="drill-event-icon' + (on ? ' is-on' : '') + '" data-event-icon="' + index + '" aria-label="Event icon from cone ' + esc(seg.from) + ' to cone ' + esc(seg.to) + '" aria-pressed="' + (on ? 'true' : 'false') + '">' + eventBoxInner(seg, on) + '</button>';
   }
   function eventSheetHtml() {
     return '<div class="drill-sheet" id="drill-sheet" role="dialog" aria-label="Event icon">' +
@@ -1199,6 +1286,12 @@
       '<button type="button" class="drill-event-tile" data-event-pick="hurdle">' +
       tweakedHurdleIcon(30, '#111827') +
       '<span>Hurdle</span></button>' +
+      '<button type="button" class="drill-event-tile" data-event-pick="agility_ladder">' +
+      ladderIcon(30, false) +
+      '<span>Agility ladder</span></button>' +
+      '<button type="button" class="drill-event-tile" data-event-pick="agility_ladder_elevated">' +
+      ladderIcon(30, true) +
+      '<span>Agility ladder (elevated)</span></button>' +
       '</div>' +
       '<button type="button" class="pri" id="drill-event-done">Done</button></div></div>';
   }
@@ -1206,13 +1299,20 @@
     var seg = draft && draft.segments[lap];
     if (!seg) return;
     syncFromDom();
+    flagAdjust = '';
     if (pick === 'hurdle') {
+      if (seg.eventIcon !== 'hurdle') delete seg.eventSpots;
       seg.eventIcon = 'hurdle';
       if (!Array.isArray(seg.eventSpots)) delete seg.eventSpots;
       else seg.eventSpots = math().normalizeEventSpots(seg.eventSpots);
       if (!seg.eventSpots || !seg.eventSpots.length) delete seg.eventSpots;
       seg.event = 'Hurdle';
       placeLap = lap;
+    } else if (pick === 'agility_ladder' || pick === 'agility_ladder_elevated') {
+      seg.eventIcon = pick;
+      delete seg.eventSpots;
+      seg.event = pick === 'agility_ladder' ? 'Agility ladder' : 'Agility ladder (elevated)';
+      placeLap = -1;
     } else {
       delete seg.eventIcon;
       delete seg.eventSpots;
