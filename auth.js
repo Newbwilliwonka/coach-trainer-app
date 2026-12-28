@@ -2289,6 +2289,9 @@
         return res.data;
       });
     },
+    filterDrillHistoryRows: function (sessions, drills, players, tries, userId, clientId) {
+      return filterDrillHistoryRows(sessions, drills, players, tries, userId, clientId);
+    },
     loadDrillHistory: function (clientId) {
       return signedUser().then(function (ctx) {
         if (!ctx.user) return { sessions: [], drills: [], players: [], tries: [] };
@@ -2300,36 +2303,20 @@
           var ids = sessions.map(function (row) { return row.id; });
           return Promise.all([
             ctx.c.from('drill_session_drills').select('id,session_id,position,drill_id,drill_name,unit,word,tries_per_player,drill_snapshot').in('session_id', ids).order('position', { ascending: true }),
-            ctx.c.from('drill_session_players').select('id,session_id,line_order,client_id,display_name,manual_expires_at,merged_at').in('session_id', ids).order('line_order', { ascending: true }),
-            ctx.c.from('drill_session_tries').select('id,session_drill_id,player_id,try_number,total_ms,lap_splits_ms,event_results,recorded_at')
+            ctx.c.from('drill_session_players').select('id,session_id,line_order,client_id,display_name,manual_expires_at,merged_at').in('session_id', ids).order('line_order', { ascending: true })
           ]).then(function (parts) {
             if (parts[0].error) throw parts[0].error;
             if (parts[1].error) throw parts[1].error;
-            if (parts[2].error) throw parts[2].error;
             var drills = Array.isArray(parts[0].data) ? parts[0].data : [];
             var players = Array.isArray(parts[1].data) ? parts[1].data : [];
-            var tries = Array.isArray(parts[2].data) ? parts[2].data : [];
-            if (clientId) {
-              players = players.filter(function (row) { return row && String(row.client_id) === String(clientId); });
-              var keepPlayers = {};
-              players.forEach(function (row) { keepPlayers[row.id] = true; });
-              tries = tries.filter(function (row) { return keepPlayers[row.player_id]; });
-              var keepSessions = {};
-              players.forEach(function (row) { keepSessions[row.session_id] = true; });
-              sessions = sessions.filter(function (row) { return keepSessions[row.id]; });
-              drills = drills.filter(function (row) { return keepSessions[row.session_id]; });
-            } else if (ctx.user && sessions.length && sessions[0].trainer_id !== ctx.user.id) {
-              players = players.filter(function (row) { return row && String(row.client_id) === String(ctx.user.id); });
-              var ownPlayers = {};
-              players.forEach(function (row) { ownPlayers[row.id] = true; });
-              tries = tries.filter(function (row) { return ownPlayers[row.player_id]; });
-            }
-            var drillIds = {};
-            drills.forEach(function (row) { drillIds[row.id] = true; });
-            var playerIds = {};
-            players.forEach(function (row) { playerIds[row.id] = true; });
-            tries = tries.filter(function (row) { return drillIds[row.session_drill_id] && playerIds[row.player_id]; });
-            return { sessions: sessions, drills: drills, players: players, tries: tries };
+            var drillIds = drills.map(function (row) { return row.id; }).filter(Boolean);
+            var triesQ = drillIds.length
+              ? ctx.c.from('drill_session_tries').select('id,session_drill_id,player_id,try_number,total_ms,lap_splits_ms,event_results,recorded_at').in('session_drill_id', drillIds)
+              : Promise.resolve({ data: [], error: null });
+            return triesQ.then(function (tryRes) {
+              if (tryRes.error) throw tryRes.error;
+              return filterDrillHistoryRows(sessions, drills, players, Array.isArray(tryRes.data) ? tryRes.data : [], ctx.user.id, clientId);
+            });
           });
         });
       }).then(function (out) { return out; }, function () {
@@ -3048,6 +3035,47 @@
     var line = msg.split('\n')[0];
     if (line && line.length < 180) return new Error(line);
     return new Error('Could not use group circuits.');
+  }
+  function filterDrillHistoryRows(sessions, drills, players, tries, userId, clientId) {
+    sessions = Array.isArray(sessions) ? sessions.slice() : [];
+    drills = Array.isArray(drills) ? drills.slice() : [];
+    players = Array.isArray(players) ? players.slice() : [];
+    tries = Array.isArray(tries) ? tries.slice() : [];
+    var uid = userId == null ? '' : String(userId);
+    if (clientId) {
+      players = players.filter(function (row) { return row && String(row.client_id) === String(clientId); });
+      var keepPlayers = {};
+      players.forEach(function (row) { keepPlayers[row.id] = true; });
+      tries = tries.filter(function (row) { return keepPlayers[row.player_id]; });
+      var keepSessions = {};
+      players.forEach(function (row) { keepSessions[row.session_id] = true; });
+      sessions = sessions.filter(function (row) { return keepSessions[row.id]; });
+      drills = drills.filter(function (row) { return keepSessions[row.session_id]; });
+    } else if (uid) {
+      var coached = {};
+      sessions.forEach(function (row) {
+        if (row && String(row.trainer_id) === uid) coached[row.id] = true;
+      });
+      var played = {};
+      players.forEach(function (row) {
+        if (row && String(row.client_id) === uid) played[row.session_id] = true;
+      });
+      sessions = sessions.filter(function (row) { return row && (coached[row.id] || played[row.id]); });
+      var keep = {};
+      sessions.forEach(function (row) { keep[row.id] = true; });
+      drills = drills.filter(function (row) { return row && keep[row.session_id]; });
+      players = players.filter(function (row) {
+        if (!row || !keep[row.session_id]) return false;
+        if (coached[row.session_id]) return true;
+        return String(row.client_id) === uid;
+      });
+    }
+    var drillIds = {};
+    drills.forEach(function (row) { drillIds[row.id] = true; });
+    var playerIds = {};
+    players.forEach(function (row) { playerIds[row.id] = true; });
+    tries = tries.filter(function (row) { return row && drillIds[row.session_drill_id] && playerIds[row.player_id]; });
+    return { sessions: sessions, drills: drills, players: players, tries: tries };
   }
   function drillRunError(err) {
     var msg = String((err && (err.message || err.details || err.hint)) || '');

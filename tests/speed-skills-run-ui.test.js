@@ -181,6 +181,7 @@ async function finishTry(page) {
   await page.waitForFunction(function () { return document.body.innerText.indexOf('Walk On') !== -1; });
   await page.click('[data-pool]');
   await page.waitForFunction(function () { return !document.getElementById('ss-ready').disabled; });
+  await page.evaluate(function () { window.scrollTo(0, 240); });
   await page.click('#ss-ready');
   await page.waitForSelector('#drill-run[data-screen="run"]');
   const start = await page.evaluate(function () {
@@ -189,7 +190,9 @@ async function finishTry(page) {
       go: document.getElementById('ss-go').textContent,
       complete: document.getElementById('ss-complete').textContent,
       tap: document.body.innerText.indexOf('Tap for lap') !== -1,
-      nextDrill: document.body.innerText.indexOf('Next drill') !== -1
+      nextDrill: document.body.innerText.indexOf('Next drill') !== -1,
+      scroll: window.scrollY || window.pageYOffset || 0,
+      readyRadius: getComputedStyle(document.getElementById('ss-go')).borderRadius
     };
   });
   assert.strictEqual(start.clock, '0:00.00');
@@ -197,8 +200,25 @@ async function finishTry(page) {
   assert.strictEqual(start.complete, 'Drill complete');
   assert.strictEqual(start.tap, false);
   assert.strictEqual(start.nextDrill, false);
+  assert.ok(start.scroll < 8, 'Start screen scrolls to the top');
+  assert.strictEqual(start.readyRadius, '4px');
 
-  await finishTry(page);
+  await page.click('#ss-go');
+  await page.waitForFunction(function () { return document.getElementById('ss-go').textContent === 'Lap'; });
+  const live = await page.evaluate(function () {
+    return {
+      bold: getComputedStyle(document.querySelector('.ss-lap-name.is-live')).fontWeight,
+      lock: document.body.innerText.indexOf('Locked during the try') !== -1,
+      lockIcon: !!document.querySelector('.ss-lock svg')
+    };
+  });
+  assert.ok(Number(live.bold) >= 700, live.bold);
+  assert.strictEqual(live.lock, true);
+  assert.strictEqual(live.lockIcon, true);
+  await page.click('#ss-go');
+  await page.click('#ss-go');
+  await page.click('#ss-go');
+  await page.waitForFunction(function () { return document.getElementById('ss-go').textContent === 'Start'; });
   await page.click('[data-event="1"][data-mark="pass"]');
   await page.click('#ss-redo');
   await page.waitForFunction(function () { return document.getElementById('ss-clock').textContent === '0:00.00'; });
@@ -234,6 +254,9 @@ async function finishTry(page) {
   await finishTry(page);
   await page.click('#ss-complete');
   await page.waitForSelector('#ss-retry');
+  assert.strictEqual(await page.evaluate(function () {
+    return document.body.innerText.indexOf("Every try and every lap is saved to each player's history.") !== -1;
+  }), false);
   const firstRunId = await page.evaluate(function () { return window.__savedRuns[0].runId; });
   await page.click('#ss-retry');
   await page.waitForFunction(function () { return !document.getElementById('ss-retry'); });

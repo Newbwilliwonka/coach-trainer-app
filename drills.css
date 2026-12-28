@@ -4,10 +4,12 @@
 #drill-setup[data-drill-mode="preview"] .drill-canvas-wrap,
 #ss-grid .drill-canvas-wrap{margin-top:0}
 #ss-grid #drill-setup{min-height:0}
+#ss-grid #drill-setup.ex-form{padding-bottom:0;min-height:0}
 .ss-run{position:relative;padding-bottom:12px}
-.ss-grid{margin:0 0 12px}
+.ss-grid{margin:0 0 8px}
 .ss-ready-meta{
-  display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin:4px 0 16px
+  display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin:4px 0 12px;
+  padding-bottom:12px;border-bottom:1px solid rgba(107,114,128,.28)
 }
 .ss-drill-name{font-size:28px;font-weight:800;color:#111827;line-height:1.1}
 .ss-of{margin-top:4px;color:#4b5563;font-size:15px}
@@ -20,7 +22,10 @@
 .ss-stepper button{
   width:36px;height:34px;min-height:34px;margin:0;border:0;border-radius:0;background:#fff;color:#111827;font-size:20px;font-weight:700;box-shadow:none
 }
-.ss-stepper span{min-width:28px;text-align:center;font-weight:700}
+.ss-stepper span{
+  min-width:28px;height:34px;padding:0 8px;display:inline-flex;align-items:center;justify-content:center;
+  text-align:center;font-weight:700;border-left:1px solid #6b7280;border-right:1px solid #6b7280
+}
 .ss-create-head,.ss-line-head,.ss-players-head{
   display:flex;align-items:center;justify-content:space-between;margin:8px 0
 }
@@ -32,7 +37,9 @@
 .ss-line-row{
   display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 0;border-bottom:1px solid rgba(107,114,128,.25)
 }
-.ss-grip,.ss-ord{width:22px;color:#6b7280;text-align:center}
+.ss-grip,.ss-ord{width:22px;color:#374151;text-align:center;font-weight:700}
+.ss-lock{display:inline-flex;align-items:center;gap:4px}
+.ss-lock svg{display:block;flex:none}
 .ss-line-name{flex:1;font-weight:600;color:#111827}
 .ss-tries-n{color:#6b7280;font-size:14px}
 .ss-x{
@@ -57,18 +64,21 @@
   width:44px;height:44px;border-radius:50%;color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;font-size:13px
 }
 .ss-face-name{font-size:12px;color:#111827}
-.ss-ready{width:100%;margin:8px 0}
+.ss-ready{width:100%;margin:8px 0;border-radius:4px}
 .ss-back{
   display:block;margin:10px auto 0;min-width:88px;background:#e5e7eb;color:#111827;border:1px solid #6b7280;border-radius:4px
 }
 .ss-watch{
-  background:#fff;border:1px solid #d1d5db;border-radius:4px;padding:18px 12px 22px;text-align:center;margin-bottom:12px
+  background:#fff;border:1px solid #d1d5db;border-radius:4px;min-height:228px;
+  padding:28px 12px 36px;text-align:center;margin-bottom:12px;
+  display:flex;flex-direction:column;justify-content:center
 }
-.ss-watch-name{color:#2563eb;font-size:22px;font-weight:700;margin:4px 0 18px}
+.ss-watch-name{color:#2563eb;font-size:22px;font-weight:700;margin:0 0 28px}
 .ss-clock{font-size:56px;font-weight:800;letter-spacing:-1px;color:#111827;line-height:1}
 .ss-try-meta{display:flex;justify-content:space-between;font-size:18px;font-weight:700;color:#111827}
 .ss-player-line{color:#2563eb;font-size:18px;font-weight:700;margin:2px 0 10px}
-.ss-go{width:100%;margin:0 0 12px}
+.ss-go{width:100%;margin:0 0 12px;border-radius:4px}
+.ss-lap-name.is-live{font-weight:800}
 .ss-laps{margin:0 0 12px}
 .ss-lap-head,.ss-lap{
   display:grid;grid-template-columns:72px 28px 1fr 64px;align-items:center;gap:6px;min-height:36px
@@ -97,7 +107,8 @@
   display:block;margin:16px auto 0;min-width:160px;background:#dc2626;color:#fff;border:0;border-radius:4px;font-weight:700
 }
 .ss-summary-box{
-  background:#fff;border-radius:4px;padding:28px 16px;text-align:center;margin:8px 0 18px
+  background:#fff;border-radius:0;padding:28px 12px;text-align:center;
+  margin:8px -12px 18px;width:calc(100% + 24px);box-sizing:border-box
 }
 .ss-summary-kicker{font-size:18px;font-weight:700}
 .ss-summary-title{font-size:32px;font-weight:800;margin:8px 0}
@@ -373,7 +384,9 @@
   box-shadow:inset 0 1px 0 rgba(255,255,255,.35),inset 0 -3px 0 rgba(0,0,0,.28),0 2px 4px rgba(17,24,39,.35)
 }
 body.field-page main:has(#drill-setup.ex-form){padding-bottom:160px}
+body.field-page main:has(#ss-grid #drill-setup.ex-form){padding-bottom:108px}
 #drill-setup.ex-form{padding-bottom:96px}
+#ss-grid #drill-setup.ex-form{padding-bottom:0}
 body.field-page:has(#drill-setup.ex-form) #drill-setup input{scroll-margin-bottom:140px}
 @media (orientation:landscape) and (min-width:800px){
   body:has(#drill-setup) main{max-width:1080px}

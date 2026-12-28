@@ -148,7 +148,7 @@
       var split = done ? (i === 0 ? state.splits[0] : state.splits[i] - state.splits[i - 1]) : null;
       var mark = state.events[String(i + 1)] || '';
       h += '<div class="ss-lap' + (live ? ' is-live' : '') + '" data-lap="' + (i + 1) + '">';
-      h += '<span class="ss-lap-name">' + esc(word) + ' ' + (i + 1) + '</span>';
+      h += '<span class="ss-lap-name' + (live ? ' is-live' : '') + '">' + esc(word) + ' ' + (i + 1) + '</span>';
       h += '<span class="ss-check">' + (done ? '✓' : '') + '</span>';
       if (hasEvent(seg)) {
         h += '<span class="ss-passfail" role="group" aria-label="Event result">';
@@ -170,7 +170,7 @@
     var h = '<div class="ss-line" id="ss-line">';
     h += '<div class="ss-line-head"><span>Line</span>';
     h += locked
-      ? '<span class="ss-lock">Locked during the try</span>'
+      ? '<span class="ss-lock"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><rect x="3.2" y="7.2" width="9.6" height="6.4" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5.4 7.2V5.3a2.6 2.6 0 0 1 5.2 0v1.9" fill="none" stroke="currentColor" stroke-width="1.4"/></svg> Locked during the try</span>'
       : '<span class="ss-reorder">Drag to reorder</span>';
     h += '</div>';
     var cols = '28px 1fr' + new Array(tries + 1).join(' 48px') + (locked ? '' : ' 28px');
@@ -301,7 +301,7 @@
       h += '<tr><td>' + esc(player.name) + '</td><td' + (bold ? ' class="is-best"' : '') + '>' + (ms == null ? '–' : formatTry(ms)) + '</td></tr>';
     });
     h += '</tbody></table>';
-    h += '<p class="ss-saved-note">Every try and every lap is saved to each player\'s history.</p>';
+    if (state.saved) h += '<p class="ss-saved-note">Every try and every lap is saved to each player\'s history.</p>';
     if (state.saveError) {
       h += '<p class="errs" id="ss-save-error">Could not save this session.</p>';
       h += '<button type="button" class="pri" id="ss-retry">Retry</button>';
@@ -321,6 +321,9 @@
     else ctx.app.innerHTML = runHtml();
     bind();
     if (state.screen === 'ready') mountGrid();
+    if (state.screen === 'run' || state.screen === 'summary') {
+      try { root.scrollTo(0, 0); } catch (e) {}
+    }
     if (ctx.onRendered) ctx.onRendered();
   }
   function mountGrid() {
