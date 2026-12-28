@@ -93,9 +93,10 @@ async function open(browser) {
         };
         value.loadDrillHistory = function (clientId, opts) {
           opts = opts || {};
-          var offset = opts.offset || 0;
-          if (window.__drillHistoryFail) {
-            return Promise.resolve({ error: true, sessions: [], drills: [], players: [], tries: [], hasMore: false, nextOffset: offset });
+          window.__drillHistoryCalls = window.__drillHistoryCalls || [];
+          window.__drillHistoryCalls.push({ clientId: clientId || '', cursor: opts.cursor || null });
+          if (window.__drillHistoryFail || (window.__drillHistoryFailMore && opts.cursor)) {
+            return Promise.resolve({ error: true, sessions: [], drills: [], players: [], tries: [], hasMore: false, cursor: null });
           }
           if (!window.__drillHistoryMany) {
             var saved = (window.__savedRuns || [])[0];
@@ -120,15 +121,22 @@ async function open(browser) {
           }
           var sessions = [];
           var i;
-          for (i = 0; i < 31; i++) sessions.push({ id: 'ds' + i, local_date: '2026-12-28', trainer_id: 'allow-test' });
-          var pageRows = sessions.slice(offset, offset + 30);
+          for (i = 0; i < 31; i++) sessions.push({ id: 'ds' + i, local_date: '2026-12-28', ended_at: '2026-12-28T12:00:00Z', trainer_id: 'allow-test' });
+          var start = 0;
+          if (opts.cursor && opts.cursor.id) {
+            for (i = 0; i < sessions.length; i++) {
+              if (sessions[i].id === opts.cursor.id) { start = i + 1; break; }
+            }
+          }
+          var pageRows = sessions.slice(start, start + 30);
+          var last = pageRows.length ? pageRows[pageRows.length - 1] : null;
           return Promise.resolve({
             sessions: pageRows,
             drills: pageRows.map(function (session) { return { id: session.id + '-d', session_id: session.id, drill_name: 'Shuttle', word: 'lap' }; }),
             players: pageRows.map(function (session) { return { id: session.id + '-p', session_id: session.id, display_name: 'Maya Ruiz' }; }),
             tries: pageRows.map(function (session) { return { session_drill_id: session.id + '-d', player_id: session.id + '-p', try_number: 1, total_ms: 9410, lap_splits_ms: [9410], event_results: {} }; }),
-            hasMore: offset + pageRows.length < sessions.length,
-            nextOffset: offset + pageRows.length
+            hasMore: start + pageRows.length < sessions.length,
+            cursor: last ? { endedAt: last.ended_at, id: last.id } : null
           });
         };
       }
@@ -450,6 +458,47 @@ async function finishTry(page) {
   await page.click('#history-drill-more');
   await page.waitForFunction(function () { return document.querySelectorAll('#history-drills .hx-session').length === 31; });
   assert.strictEqual(await page.$('#history-drill-more'), null);
+
+  await page.evaluate(function () {
+    window.__drillHistoryFail = false;
+    window.__drillHistoryFailMore = true;
+    window.__drillHistoryCalls = [];
+  });
+  await page.goto(URL + '#/workouts', { waitUntil: 'domcontentloaded' });
+  await page.goto(URL + '#/history', { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#history-drill-more');
+  const beforeMoreFail = await page.evaluate(function () {
+    return (window.__drillHistoryCalls || []).slice();
+  });
+  assert.ok(beforeMoreFail.length >= 1);
+  assert.strictEqual(beforeMoreFail[beforeMoreFail.length - 1].cursor, null);
+  await page.click('#history-drill-more');
+  await page.waitForSelector('#history-drill-error');
+  const moreFail = await page.evaluate(function () {
+    const note = document.getElementById('history-drill-error');
+    const retry = document.getElementById('history-drill-retry');
+    const last = document.querySelector('#history-drills .hx-session:last-of-type') || document.querySelectorAll('#history-drills .hx-session')[29];
+    return {
+      count: document.querySelectorAll('#history-drills .hx-session').length,
+      note: note && note.textContent,
+      retry: !!retry,
+      noteBelow: !!(note && last && note.getBoundingClientRect().top >= last.getBoundingClientRect().bottom - 1),
+      calls: (window.__drillHistoryCalls || []).slice()
+    };
+  });
+  assert.strictEqual(moreFail.count, 30);
+  assert.strictEqual(moreFail.note, "Couldn't load Speed Skills history");
+  assert.strictEqual(moreFail.retry, true);
+  assert.strictEqual(moreFail.noteBelow, true);
+  const failedMore = moreFail.calls[moreFail.calls.length - 1];
+  assert.ok(failedMore.cursor && failedMore.cursor.id === 'ds29');
+  await page.evaluate(function () { window.__drillHistoryFailMore = false; });
+  await page.click('#history-drill-retry');
+  await page.waitForFunction(function () { return document.querySelectorAll('#history-drills .hx-session').length === 31; });
+  const retried = await page.evaluate(function () { return (window.__drillHistoryCalls || []).slice(); });
+  const retryCall = retried[retried.length - 1];
+  assert.ok(retryCall.cursor && retryCall.cursor.id === 'ds29');
+  assert.strictEqual(await page.$('#history-drill-error'), null);
 
   await page.evaluate(function () { window.__drillHistoryFail = true; });
   await page.goto(URL + '#/workouts', { waitUntil: 'domcontentloaded' });

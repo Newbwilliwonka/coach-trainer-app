@@ -2392,7 +2392,7 @@ body.r5-page button.hx-row{
 }
 body.r5-page #history-list button.hx-row:first-child{border-top:0}
 #history-drill-error{text-align:center;margin:12px 0 0}
-#history-drill-more,#history-drill-retry{display:block;width:100%;margin-top:12px;text-align:center;border-radius:4px}
+#history-drill-more,#history-drill-retry{display:block;width:100%;margin-top:12px;text-align:center;border:1px solid #6b7280;border-radius:4px}
 body.r5-page button.hx-row::after{color:#374151}
 body.r5-page button.hx-row .mute{color:#374151}
 body.r5-page .hx-thumb{border-radius:4px}

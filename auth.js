@@ -2294,8 +2294,63 @@
     },
     loadDrillHistory: function (clientId, opts) {
       opts = opts || {};
-      var offset = Math.max(0, Number(opts.offset) || 0);
       var limit = Math.max(1, Number(opts.limit) || 30);
+      var cursor = opts.cursor && opts.cursor.id ? opts.cursor : null;
+      var sessionCols = 'id,trainer_id,run_id,status,started_at,ended_at,local_date,timezone,created_at';
+      function stripEmbed(rows) {
+        return (Array.isArray(rows) ? rows : []).map(function (row) {
+          if (!row || !row.drill_session_players) return row;
+          var copy = {};
+          Object.keys(row).forEach(function (key) {
+            if (key !== 'drill_session_players') copy[key] = row[key];
+          });
+          return copy;
+        });
+      }
+      function quoteFilter(value) {
+        return '"' + String(value == null ? '' : value).replace(/"/g, '') + '"';
+      }
+      function applyCursor(query) {
+        if (!cursor) return query;
+        if (cursor.endedAt) {
+          return query.or('ended_at.lt.' + quoteFilter(cursor.endedAt) + ',and(ended_at.eq.' + quoteFilter(cursor.endedAt) + ',id.lt.' + quoteFilter(cursor.id) + ')');
+        }
+        return query.or('and(ended_at.is.null,id.lt.' + quoteFilter(cursor.id) + '),ended_at.not.is.null');
+      }
+      function pageSessions(c, uid, kind) {
+        var query = c.from('drill_sessions').select(kind === 'coached' ? sessionCols : sessionCols + ',drill_session_players!inner(client_id)');
+        if (kind === 'coached') query = query.eq('trainer_id', uid);
+        else query = query.eq('drill_session_players.client_id', kind === 'client' ? clientId : uid);
+        query = applyCursor(query);
+        return query.order('ended_at', { ascending: false }).order('id', { ascending: false }).limit(limit).then(function (res) {
+          if (res.error) throw res.error;
+          return stripEmbed(res.data);
+        });
+      }
+      function sessionCmp(a, b) {
+        var ae = a && a.ended_at ? String(a.ended_at) : '';
+        var be = b && b.ended_at ? String(b.ended_at) : '';
+        if (ae !== be) {
+          if (!ae) return -1;
+          if (!be) return 1;
+          return ae < be ? 1 : -1;
+        }
+        var ai = String(a && a.id || '');
+        var bi = String(b && b.id || '');
+        if (ai === bi) return 0;
+        return ai < bi ? 1 : -1;
+      }
+      function mergeOwn(coached, played) {
+        var seen = {};
+        var merged = [];
+        coached.concat(played).forEach(function (row) {
+          if (!row || !row.id || seen[row.id]) return;
+          seen[row.id] = true;
+          merged.push(row);
+        });
+        merged.sort(sessionCmp);
+        return merged;
+      }
       function chunkIds(ids, size) {
         var out = [];
         var i;
@@ -2336,29 +2391,28 @@
         }, Promise.resolve([]));
       }
       return signedUser().then(function (ctx) {
-        if (!ctx.user) return { sessions: [], drills: [], players: [], tries: [], hasMore: false, nextOffset: offset };
-        var sessionsQ = ctx.c.from('drill_sessions').select(clientId
-          ? 'id,trainer_id,run_id,status,started_at,ended_at,local_date,timezone,created_at,drill_session_players!inner(client_id)'
-          : 'id,trainer_id,run_id,status,started_at,ended_at,local_date,timezone,created_at');
-        if (clientId) sessionsQ = sessionsQ.eq('drill_session_players.client_id', clientId);
-        return sessionsQ
-          .order('ended_at', { ascending: false })
-          .order('id', { ascending: false })
-          .range(offset, offset + limit - 1)
-          .then(function (sessionRes) {
-            if (sessionRes.error) throw sessionRes.error;
-            var sessions = (Array.isArray(sessionRes.data) ? sessionRes.data : []).map(function (row) {
-              if (!row || !row.drill_session_players) return row;
-              var copy = {};
-              Object.keys(row).forEach(function (key) {
-                if (key !== 'drill_session_players') copy[key] = row[key];
-              });
-              return copy;
-            });
-            var hasMore = sessions.length === limit;
-            var nextOffset = offset + sessions.length;
+        if (!ctx.user) return { sessions: [], drills: [], players: [], tries: [], hasMore: false, cursor: null };
+        var pagesP = clientId
+          ? pageSessions(ctx.c, ctx.user.id, 'client').then(function (rows) {
+            return { sessions: rows, hasMore: rows.length === limit };
+          })
+          : Promise.all([
+            pageSessions(ctx.c, ctx.user.id, 'coached'),
+            pageSessions(ctx.c, ctx.user.id, 'played')
+          ]).then(function (pair) {
+            var merged = mergeOwn(pair[0], pair[1]);
+            return {
+              sessions: merged.slice(0, limit),
+              hasMore: pair[0].length === limit || pair[1].length === limit || merged.length > limit
+            };
+          });
+        return pagesP.then(function (page) {
+            var sessions = page.sessions;
+            var hasMore = page.hasMore;
+            var last = sessions.length ? sessions[sessions.length - 1] : null;
+            var nextCursor = last ? { endedAt: last.ended_at || null, id: last.id } : null;
             if (!sessions.length) {
-              return { sessions: [], drills: [], players: [], tries: [], hasMore: false, nextOffset: nextOffset };
+              return { sessions: [], drills: [], players: [], tries: [], hasMore: false, cursor: null };
             }
             var ids = sessions.map(function (row) { return row.id; });
             return Promise.all([
@@ -2372,13 +2426,13 @@
               return triesP.then(function (tries) {
                 var filtered = filterDrillHistoryRows(sessions, drills, players, tries, ctx.user.id, clientId);
                 filtered.hasMore = hasMore;
-                filtered.nextOffset = nextOffset;
+                filtered.cursor = nextCursor;
                 return filtered;
               });
             });
-          });
+        });
       }).then(function (out) { return out; }, function () {
-        return { error: true, sessions: [], drills: [], players: [], tries: [], hasMore: false, nextOffset: offset };
+        return { error: true, sessions: [], drills: [], players: [], tries: [], hasMore: false, cursor: null };
       });
     },
     sendWorkout: function (deliveries, name, items, sourceId) {

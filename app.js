@@ -9843,7 +9843,7 @@
   var editDraft = null;
   var historyListView = 'workout';
   var historySets = [];
-  var historyDrills = { sessions: [], drills: [], players: [], tries: [], hasMore: false, nextOffset: 0 };
+  var historyDrills = { sessions: [], drills: [], players: [], tries: [], hasMore: false, cursor: null };
   var historyUnavailable = false;
   var historyDrillBusy = false;
   function historyParts() {
@@ -9969,7 +9969,7 @@
       if (onDashboardClick(e)) return;
       if (which !== 'history') return;
       if (e.target.closest('#history-drill-retry')) {
-        reloadDrillHistory(false);
+        reloadDrillHistory(!!(historyDrills && historyDrills.moreFailed));
         return;
       }
       if (e.target.closest('#history-drill-more')) {
@@ -10814,8 +10814,21 @@
       players: concat(base.players, extra.players),
       tries: concat(base.tries, extra.tries),
       hasMore: !!extra.hasMore,
-      nextOffset: extra.nextOffset || 0,
-      error: !!extra.error
+      cursor: extra.cursor || null,
+      error: !!extra.error,
+      moreFailed: false
+    };
+  }
+  function keepDrillHistoryAfterMoreFail() {
+    return {
+      sessions: historyDrills && historyDrills.sessions ? historyDrills.sessions : [],
+      drills: historyDrills && historyDrills.drills ? historyDrills.drills : [],
+      players: historyDrills && historyDrills.players ? historyDrills.players : [],
+      tries: historyDrills && historyDrills.tries ? historyDrills.tries : [],
+      hasMore: !!(historyDrills && historyDrills.hasMore),
+      cursor: historyDrills && historyDrills.cursor ? historyDrills.cursor : null,
+      error: true,
+      moreFailed: true
     };
   }
   function reloadDrillHistory(more) {
@@ -10823,11 +10836,11 @@
     var clientId = trainerAccount() ? activeTrackingClient() : '';
     var token = routeToken;
     var key = historyFocusKey();
-    var offset = more ? (historyDrills && historyDrills.nextOffset) || 0 : 0;
+    var cursor = more ? (historyDrills && historyDrills.cursor) || null : null;
     historyDrillBusy = true;
     var pending;
     try {
-      pending = WBAuth.loadDrillHistory ? WBAuth.loadDrillHistory(clientId || '', { offset: offset, limit: 30 }) : Promise.resolve({ sessions: [], drills: [], players: [], tries: [] });
+      pending = WBAuth.loadDrillHistory ? WBAuth.loadDrillHistory(clientId || '', { cursor: cursor, limit: 30 }) : Promise.resolve({ sessions: [], drills: [], players: [], tries: [] });
     } catch (e) {
       pending = Promise.resolve({ error: true, sessions: [], drills: [], players: [], tries: [] });
     }
@@ -10838,13 +10851,15 @@
     Promise.resolve(pending).then(function (pack) {
       historyDrillBusy = false;
       if (stale()) return;
-      if (more && pack && !pack.error) historyDrills = mergeDrillHistory(historyDrills, pack);
-      else historyDrills = pack || { sessions: [], drills: [], players: [], tries: [], hasMore: false, nextOffset: 0 };
+      if (more && pack && pack.error) historyDrills = keepDrillHistoryAfterMoreFail();
+      else if (more && pack && !pack.error) historyDrills = mergeDrillHistory(historyDrills, pack);
+      else historyDrills = pack || { sessions: [], drills: [], players: [], tries: [], hasMore: false, cursor: null };
       paintHistory('', historySets, historyUnavailable);
     }, function () {
       historyDrillBusy = false;
       if (stale()) return;
-      historyDrills = { error: true, sessions: more && historyDrills ? historyDrills.sessions : [], drills: more && historyDrills ? historyDrills.drills : [], players: more && historyDrills ? historyDrills.players : [], tries: more && historyDrills ? historyDrills.tries : [], hasMore: false, nextOffset: offset };
+      if (more) historyDrills = keepDrillHistoryAfterMoreFail();
+      else historyDrills = { error: true, sessions: [], drills: [], players: [], tries: [], hasMore: false, cursor: null };
       paintHistory('', historySets, historyUnavailable);
     });
   }
@@ -10957,24 +10972,24 @@
         if (clientId) pending = WBAuth.clientTracking ? WBAuth.clientTracking(clientId) : Promise.resolve({ error: true, sets: [], sessions: [], exercises: [] });
         else pending = WBAuth.myHistory ? WBAuth.myHistory() : Promise.resolve({ sets: [], sessions: [], exercises: [] });
       } catch (e) { pending = Promise.resolve({ error: true, sets: [], sessions: [], exercises: [] }); }
-      var drillsPending = Promise.resolve({ sessions: [], drills: [], players: [], tries: [], hasMore: false, nextOffset: 0 });
+      var drillsPending = Promise.resolve({ sessions: [], drills: [], players: [], tries: [], hasMore: false, cursor: null });
       try {
-        if (window.WBAuth && WBAuth.loadDrillHistory) drillsPending = WBAuth.loadDrillHistory(clientId || '', { offset: 0, limit: 30 });
-      } catch (e2) { drillsPending = Promise.resolve({ error: true, sessions: [], drills: [], players: [], tries: [], hasMore: false, nextOffset: 0 }); }
+        if (window.WBAuth && WBAuth.loadDrillHistory) drillsPending = WBAuth.loadDrillHistory(clientId || '', { limit: 30 });
+      } catch (e2) { drillsPending = Promise.resolve({ error: true, sessions: [], drills: [], players: [], tries: [], hasMore: false, cursor: null }); }
       drillsPending = Promise.resolve(drillsPending).then(function (pack) { return pack; }, function () {
-        return { error: true, sessions: [], drills: [], players: [], tries: [], hasMore: false, nextOffset: 0 };
+        return { error: true, sessions: [], drills: [], players: [], tries: [], hasMore: false, cursor: null };
       });
       Promise.all([Promise.resolve(pending), Promise.resolve(drillsPending)]).then(function (pair) {
         if (!historyViewCurrent(token, key)) return;
         var res = pair[0];
         historyDrillBusy = false;
-        historyDrills = pair[1] || { sessions: [], drills: [], players: [], tries: [], hasMore: false, nextOffset: 0 };
+        historyDrills = pair[1] || { sessions: [], drills: [], players: [], tries: [], hasMore: false, cursor: null };
         var sets = WBHistory.fromRows(res && res.sessions, res && res.sets, res && res.exercises);
         paintHistory(key, sets, !!(res && (res.unavailable || res.error) && !sets.length && !(historyDrills.sessions && historyDrills.sessions.length)));
       }, function () {
         if (!historyViewCurrent(token, key)) return;
         historyDrillBusy = false;
-        historyDrills = { error: true, sessions: [], drills: [], players: [], tries: [], hasMore: false, nextOffset: 0 };
+        historyDrills = { error: true, sessions: [], drills: [], players: [], tries: [], hasMore: false, cursor: null };
         paintHistory(key, [], true);
       });
     });
