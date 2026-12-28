@@ -133,8 +133,61 @@
     return String(Math.round(n * 1000) / 1000);
   }
   function formatAutoDistance(n) {
-    if (!finite(n)) return '';
-    return String(Math.round(n * 10) / 10);
+    if (!finite(n) || !(n > 0)) return '';
+    var rounded = Math.round(n * 10) / 10;
+    // A tiny positive leg must not show 0, because 0 is not a valid distance.
+    if (!(rounded > 0)) return '0.1';
+    return String(rounded);
+  }
+  function clearAutoDistance(seg) {
+    if (!seg) return;
+    delete seg.autoExact;
+    delete seg.autoShown;
+  }
+  function rememberAutoDistance(seg, exact, shown) {
+    if (!seg) return;
+    if (!(exact > 0) || !finite(exact) || !shown) {
+      clearAutoDistance(seg);
+      return;
+    }
+    seg.autoExact = exact;
+    seg.autoShown = shown;
+  }
+  function autoDistanceStillShown(seg) {
+    return !!(seg && seg.autoExact > 0 && finite(seg.autoExact) && seg.autoShown != null && trim(seg.distanceText) === seg.autoShown);
+  }
+  // Fit and Save use the real measured length while the box still shows the
+  // auto-filled rounding. A later manual edit uses the typed number instead.
+  function distanceForCheck(seg) {
+    if (autoDistanceStillShown(seg)) return seg.autoExact;
+    return parseDistance(seg.distanceText);
+  }
+  function coneByNIn(cones, n) {
+    var i;
+    for (i = 0; i < (cones || []).length; i++) {
+      if (cones[i] && cones[i].n === n) return cones[i];
+    }
+    return null;
+  }
+  // A saved auto-filled leg stores the real measured length. When that saved
+  // length still matches the cones, show the clean 1-decimal box again.
+  function restoreAutoDistances(cones, segments) {
+    (segments || []).forEach(function (seg) {
+      if (!seg) return;
+      var saved = Number(seg.distanceText);
+      if (!finite(saved) || !(saved > 0)) return;
+      var a = coneByNIn(cones, seg.from);
+      var b = coneByNIn(cones, seg.to);
+      if (!a || !b) return;
+      var unit = seg.distanceUnit === 'ft' ? 'ft' : (seg.distanceUnit === 'm' ? 'm' : 'yd');
+      var measured = math().distance(a, b, unit);
+      if (measured == null || !finite(measured) || !(measured > 0)) return;
+      if (Math.abs(measured - saved) > 0.001) return;
+      var shown = formatAutoDistance(measured);
+      if (!shown) return;
+      seg.distanceText = shown;
+      rememberAutoDistance(seg, measured, shown);
+    });
   }
   function gridCaption() {
     var unit = draft && draft.unit === 'metric' ? 'm' : 'yd';
@@ -198,6 +251,7 @@
       if (math() && math().copyEventFields) math().copyEventFields(seg, rowSeg);
       return rowSeg;
     });
+    restoreAutoDistances(cones, segments);
     var start = data.start === 'left' || data.start === 'right'
       ? data.start
       : math().startFromSegments(data.segments);
@@ -1078,7 +1132,7 @@
     var row = {
       from: seg.from,
       to: seg.to,
-      distance: parseDistance(seg.distanceText),
+      distance: distanceForCheck(seg),
       distanceUnit: draft.unit === 'metric' ? 'm' : (seg.distanceUnit === 'ft' ? 'ft' : 'yd'),
       event: trim(seg.event),
       move: seg.move === 'shuffle' || seg.move === 'backpedal' ? seg.move : 'sprint',
@@ -1622,8 +1676,10 @@
     var n = math().distance(a, b, unit);
     if (n == null) return;
     // Auto-filled cone distances show at most 1 decimal, with no trailing .0.
+    // The real measured length is kept so Fit and Save do not use the rounding.
     seg.distanceText = formatAutoDistance(n);
     seg.distanceUnit = unit;
+    rememberAutoDistance(seg, n, seg.distanceText);
     seg.bad = false;
   }
   // After a cone is placed or dragged, write the measured length into every
@@ -1665,6 +1721,8 @@
         to: coneSpotKey(cones, seg.to),
         distanceText: seg.distanceText,
         distanceUnit: seg.distanceUnit,
+        autoExact: seg.autoExact,
+        autoShown: seg.autoShown,
         turnChoice: seg.turnChoice || 'auto',
         lastTurnSide: seg.lastTurnSide || null,
         bad: !!seg.bad
@@ -1693,6 +1751,8 @@
         seg.distanceText = prev.distanceText;
         seg.distanceUnit = prev.distanceUnit;
         seg.bad = prev.bad;
+        if (prev.autoExact > 0 && prev.autoShown != null) rememberAutoDistance(seg, prev.autoExact, prev.autoShown);
+        else clearAutoDistance(seg);
       } else {
         fillSegDistance(seg);
       }
@@ -2210,10 +2270,21 @@
     syncFromDom();
     draft.segments.forEach(function (seg) {
       var target = next === 'metric' ? 'm' : 'yd';
-      var n = parseDistance(seg.distanceText);
+      var stillAuto = autoDistanceStillShown(seg);
+      var n = stillAuto ? seg.autoExact : parseDistance(seg.distanceText);
       if (n != null && seg.distanceUnit !== target) {
         var converted = math().convert(n, seg.distanceUnit, target);
-        if (converted != null) seg.distanceText = formatNum(converted);
+        if (converted != null) {
+          if (stillAuto) {
+            seg.distanceText = formatAutoDistance(converted);
+            rememberAutoDistance(seg, converted, seg.distanceText);
+          } else {
+            seg.distanceText = formatNum(converted);
+            clearAutoDistance(seg);
+          }
+        }
+      } else if (!stillAuto) {
+        clearAutoDistance(seg);
       }
       seg.distanceUnit = target;
     });
@@ -2291,7 +2362,7 @@
         var text = trim(seg.distanceText);
         var distance = null;
         if (text !== '') {
-          distance = parseDistance(seg.distanceText);
+          distance = distanceForCheck(seg);
           if (distance == null) invalidFit = true;
         }
         var row = packParsedSeg(seg);
@@ -2490,6 +2561,7 @@
         var next = shownDistance(t.value, seg.distanceText);
         if (next !== t.value) t.value = next;
         seg.distanceText = t.value;
+        if (!autoDistanceStillShown(seg)) clearAutoDistance(seg);
       }
       t.classList.remove('is-empty');
     }
@@ -2513,7 +2585,7 @@
     var parsed = [];
     var missing = false;
     draft.segments.forEach(function (seg) {
-      var distance = parseDistance(seg.distanceText);
+      var distance = distanceForCheck(seg);
       var eventName = trim(seg.event);
       seg.bad = distance == null;
       if (distance == null) missing = true;

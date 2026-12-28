@@ -99,4 +99,35 @@ const flattened = G.layoutDrill(upright, [{ from: 1, to: 2, distance: 100, dista
 assert.strictEqual(flattened.scaled, false, 'layoutDrill still turns the first lap horizontal');
 near(headingDeg(flattened.cones), 0, 0.05, 'layoutDrill heading is still +x');
 
+
+assert.strictEqual(formatAutoDistance(0.04), '0.1', 'a tiny positive auto distance shows 0.1 instead of 0');
+assert.strictEqual(formatAutoDistance(0.049), '0.1');
+assert.strictEqual(formatAutoDistance(0.05), '0.1');
+assert.strictEqual(formatAutoDistance(0), '');
+assert.strictEqual(formatAutoDistance(-1), '');
+assert.ok(drillsSrc.indexOf('function distanceForCheck(seg)') !== -1, 'Fit and Save can use the measured auto-filled length');
+assert.ok(drillsSrc.indexOf('distance: distanceForCheck(seg)') !== -1, 'saved checks use the measured auto-filled length');
+
+// A closed triangle whose 1-decimal rounding drifts by more than 0.05 yards.
+const closed = [
+  { n: 1, x: 77.273429, y: 49.177317 },
+  { n: 2, x: 84.273427, y: 49.177317 },
+  { n: 3, x: 88.686944, y: 54.929124 }
+];
+const closedSegs = [{ from: 1, to: 2 }, { from: 2, to: 3 }, { from: 3, to: 1 }];
+const closedExact = closedSegs.map(function (seg) {
+  return G.distance(byN(closed, seg.from), byN(closed, seg.to), 'yd');
+});
+const closedRounded = closedExact.map(function (n) { return Math.round(n * 10) / 10; });
+function closedLayout(values) {
+  return G.fitDrill(closed, closedSegs.map(function (seg, i) {
+    return { from: seg.from, to: seg.to, distance: values[i], distanceUnit: 'yd' };
+  }), 'right');
+}
+assert.strictEqual(closedLayout(closedRounded).mismatch, true, 'rounded closed-return distances disagree with the drawn cones');
+assert.strictEqual(closedLayout(closedExact).mismatch, false, 'measured closed-return distances match the drawn cones');
+const manualWrong = closedRounded.slice();
+manualWrong[2] = 4;
+assert.strictEqual(closedLayout(manualWrong).mismatch, true, 'a manually typed impossible return still mismatches');
+
 console.log('speed skills cone distance and save heading ok');

@@ -458,6 +458,182 @@ async function saveAndWait(page) {
     assert.strictEqual(page.__errors.length, 0, page.__errors.join('\n'));
     await page.close();
 
+
+    // Closed return: dragged cones keep 1-decimal boxes, and Fit/Save use the real gap.
+    page = await openSetup(browser, '#/drills/new');
+    await placeCones(page, [[cx - 22, cy - 4], [cx + 18, cy - 4], [cx + 4, cy + 22]]);
+    async function dragConeMouse(n, x, y) {
+      await enableCone(page);
+      await page.$eval('#drill-canvas', function (el) { el.scrollIntoView({ block: 'center' }); });
+      const from = await page.evaluate(function (n) {
+        var cone = WBDrills.snapshot().cones.filter(function (c) { return c.n === n; })[0];
+        return WBDrills.yardToClient(cone.x, cone.y);
+      }, n);
+      const to = await page.evaluate(function (x, y) { return WBDrills.yardToClient(x, y); }, x, y);
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      for (var step = 1; step <= 16; step++) {
+        await page.mouse.move(from.x + (to.x - from.x) * step / 16, from.y + (to.y - from.y) * step / 16);
+      }
+      await page.mouse.up();
+      await new Promise(function (resolve) { setTimeout(resolve, 250); });
+    }
+    s = await snap(page);
+    let c1 = byN(s.cones, 1);
+    await dragConeMouse(2, c1.x + 7, c1.y);
+    s = await snap(page);
+    let c2 = byN(s.cones, 2);
+    const rad = 52.5 * Math.PI / 180;
+    await dragConeMouse(3, c2.x + 7.25 * Math.cos(rad), c2.y + 7.25 * Math.sin(rad));
+    await page.$eval('#drill-add-lap', function (el) { el.scrollIntoView({ block: 'center' }); });
+    await page.tap('#drill-add-lap');
+    await page.waitForFunction(function () { return WBDrills.snapshot().segments.length === 3; });
+    s = await snap(page);
+    boxes = await distValues(page);
+    assert.deepStrictEqual(s.segments.map(function (seg) { return [seg.from, seg.to]; }), [[1, 2], [2, 3], [3, 1]]);
+    boxes.forEach(function (value) {
+      assert.ok(/^\d+(\.\d)?$/.test(value), 'closed-return auto distance stays at most 1 decimal: ' + value);
+    });
+    const closedMeasured = s.segments.map(function (seg) {
+      return G.distance(byN(s.cones, seg.from), byN(s.cones, seg.to), 'yd');
+    });
+    const closedRounded = closedMeasured.map(function (n) { return Math.round(n * 10) / 10; });
+    const roundedClosed = G.fitDrill(s.cones, s.segments.map(function (seg, i) {
+      return { from: seg.from, to: seg.to, distance: closedRounded[i], distanceUnit: 'yd' };
+    }), s.start || 'right');
+    assert.strictEqual(roundedClosed.mismatch, true, 'this closed return would fail if Fit used the rounded boxes');
+    assert.ok(closedMeasured.some(function (n, i) { return Math.abs(n - closedRounded[i]) > 0.02; }), 'dragged closed return has rounding drift');
+
+    async function errorText() {
+      return page.$eval('#drill-error', function (el) { return { hidden: el.hidden, text: (el.textContent || '').trim() }; });
+    }
+    async function tapFit() {
+      await page.$eval('#drill-fit-apply', function (el) { el.scrollIntoView({ block: 'center' }); });
+      await page.tap('#drill-fit-apply');
+      await new Promise(function (resolve) { setTimeout(resolve, 300); });
+    }
+    await tapFit();
+    let fitErr = await errorText();
+    assert.ok(fitErr.hidden || fitErr.text === '', 'closed return with auto-filled distances passes Fit: ' + fitErr.text);
+    assert.notStrictEqual(fitErr.text, 'That return does not match the cones.');
+
+    await page.$eval('button[data-unit="metric"]', function (el) { el.scrollIntoView({ block: 'center' }); });
+    await page.tap('button[data-unit="metric"]');
+    await page.waitForFunction(function () { return WBDrills.snapshot().unit === 'metric'; });
+    boxes = await distValues(page);
+    boxes.forEach(function (value) {
+      assert.ok(/^\d+(\.\d)?$/.test(value), 'unit switch keeps 1-decimal auto distances: ' + value);
+    });
+    await tapFit();
+    fitErr = await errorText();
+    assert.ok(fitErr.hidden || fitErr.text === '', 'closed return still passes Fit after switching to meters: ' + fitErr.text);
+    await page.tap('button[data-unit="imperial"]');
+    await page.waitForFunction(function () { return WBDrills.snapshot().unit === 'imperial'; });
+    await tapFit();
+    fitErr = await errorText();
+    assert.ok(fitErr.hidden || fitErr.text === '', 'closed return still passes Fit after switching back to yards: ' + fitErr.text);
+
+    await page.$eval('#drill-rotate-left', function (el) { el.scrollIntoView({ block: 'center' }); });
+    await page.tap('#drill-rotate-left');
+    await new Promise(function (resolve) { setTimeout(resolve, 300); });
+    fitErr = await errorText();
+    assert.ok(fitErr.hidden || fitErr.text === '', 'closed return still passes after rotate: ' + fitErr.text);
+    boxes = await distValues(page);
+    boxes.forEach(function (value) {
+      assert.ok(/^\d+(\.\d)?$/.test(value), 'rotate keeps 1-decimal auto distances: ' + value);
+    });
+
+    await nameDrill(page, 'Closed return');
+    const closedSaved = await saveAndWait(page);
+    assert.ok(closedSaved && closedSaved.data && closedSaved.data.segments.length === 3, 'closed return saves');
+    boxes = await distValues(page);
+    boxes.forEach(function (value) {
+      assert.ok(/^\d+(\.\d)?$/.test(value), 'reopened closed return shows at most 1 decimal: ' + value);
+    });
+    await tapFit();
+    fitErr = await errorText();
+    assert.ok(fitErr.hidden || fitErr.text === '', 'reopened closed return still passes Fit: ' + fitErr.text);
+
+    await typeDistance(page, 2, '4');
+    await page.evaluate(function () { if (document.activeElement) document.activeElement.blur(); });
+    await tapFit();
+    fitErr = await errorText();
+    assert.strictEqual(fitErr.text, 'That return does not match the cones.', 'a manually typed impossible return still fails Fit');
+    await page.evaluate(function () { document.getElementById('drill-save').click(); });
+    await page.waitForFunction(function () {
+      var e = document.getElementById('drill-error');
+      return e && !e.hidden && e.textContent.indexOf('does not match') !== -1;
+    });
+    fitErr = await errorText();
+    assert.strictEqual(fitErr.text, 'That return does not match the cones.', 'a manually typed impossible return still fails Save');
+    await page.close();
+
+    // Tiny leg: dragging connected cones closer than 0.05 yards shows 0.1, not 0.
+    page = await openSetup(browser, '#/drills/new');
+    await placeCones(page, [[cx - 20, cy], [cx + 16, cy]]);
+    s = await snap(page);
+    c1 = byN(s.cones, 1);
+    await dragConeMouse(2, c1.x + 1.2, c1.y);
+    await page.$eval('#drill-canvas', function (el) { el.scrollIntoView({ block: 'center' }); });
+    const canvasRect = await page.$eval('#drill-canvas', function (el) {
+      var r = el.getBoundingClientRect();
+      return { x: r.x, y: r.y, w: r.width, h: r.height };
+    });
+    const pinch = await page.target().createCDPSession();
+    const midX = canvasRect.x + canvasRect.w / 2;
+    const midY = canvasRect.y + canvasRect.h / 2;
+    for (var round = 0; round < 3; round++) {
+      await pinch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: midX - 15, y: midY }, { x: midX + 15, y: midY }] });
+      for (var i = 1; i <= 10; i++) {
+        var spread = 15 + i * 14;
+        await pinch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: midX - spread, y: midY }, { x: midX + spread, y: midY }] });
+      }
+      await pinch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await new Promise(function (resolve) { setTimeout(resolve, 150); });
+    }
+    const coneOn = await page.$eval('#drill-tool-cone', function (el) { return el.getAttribute('aria-pressed') === 'true'; });
+    if (coneOn) await page.tap('#drill-tool-cone');
+    await page.$eval('#drill-canvas', function (el) { el.scrollIntoView({ block: 'center' }); });
+    const rectPan = await page.$eval('#drill-canvas', function (el) {
+      var r = el.getBoundingClientRect();
+      return { x: r.x, y: r.y, w: r.width, h: r.height };
+    });
+    const conePt = await page.evaluate(function () {
+      var c = WBDrills.snapshot().cones.filter(function (cone) { return cone.n === 1; })[0];
+      return WBDrills.yardToClient(c.x, c.y);
+    });
+    const panStartX = rectPan.x + 30;
+    const panStartY = rectPan.y + rectPan.h / 2;
+    await page.mouse.move(panStartX, panStartY);
+    await page.mouse.down();
+    await page.mouse.move(panStartX + (rectPan.x + rectPan.w / 2 - conePt.x), panStartY + (rectPan.y + rectPan.h / 2 - conePt.y), { steps: 12 });
+    await page.mouse.up();
+    await new Promise(function (resolve) { setTimeout(resolve, 200); });
+    s = await snap(page);
+    c1 = byN(s.cones, 1);
+    await dragConeMouse(2, c1.x + 0.03, c1.y);
+    s = await snap(page);
+    boxes = await distValues(page);
+    const tinyMeasured = G.distance(byN(s.cones, 1), byN(s.cones, 2), 'yd');
+    assert.ok(tinyMeasured > 0 && tinyMeasured < 0.05, 'connected cones were dragged closer than 0.05 yards: ' + tinyMeasured);
+    assert.notStrictEqual(boxes[0], '0', 'tiny leg does not auto-fill 0');
+    assert.strictEqual(boxes[0], '0.1', 'tiny positive leg shows 0.1');
+    await tapFit();
+    fitErr = await errorText();
+    assert.ok(fitErr.hidden || fitErr.text === '', 'tiny auto-filled leg passes Fit: ' + fitErr.text);
+    assert.notStrictEqual(fitErr.text, 'Enter a valid distance.');
+    await nameDrill(page, 'Tiny leg');
+    const tinySaved = await saveAndWait(page);
+    assert.ok(tinySaved && tinySaved.data.segments[0].distance > 0, 'tiny auto-filled leg saves its measured length');
+    assert.ok(tinySaved.data.segments[0].distance < 0.05, 'saved tiny leg keeps the real short length');
+    boxes = await distValues(page);
+    assert.strictEqual(boxes[0], '0.1', 'reopened tiny leg still shows 0.1, not 0');
+    await tapFit();
+    fitErr = await errorText();
+    assert.ok(fitErr.hidden || fitErr.text === '', 'reopened tiny leg passes Fit: ' + fitErr.text);
+    assert.strictEqual(page.__errors.length, 0, page.__errors.join('\n'));
+    await page.close();
+
     console.log('speed skills cone distance and save heading ui ok');
   } finally {
     await browser.close();
