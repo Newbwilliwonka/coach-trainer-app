@@ -43,8 +43,11 @@
     return m + ':' + p2(sec) + '.' + p2(h);
   }
   function formatSplit(ms) {
-    if (ms == null || !isFinite(ms)) return '–';
+    if (ms == null || !isFinite(ms)) return '-';
     return (Math.round(ms / 10) / 100).toFixed(2);
+  }
+  function gripHtml() {
+    return '<span class="ss-grip" aria-hidden="true"><svg viewBox="0 0 12 16" width="12" height="16"><circle cx="3.2" cy="3" r="1.15" fill="currentColor"/><circle cx="8.8" cy="3" r="1.15" fill="currentColor"/><circle cx="3.2" cy="8" r="1.15" fill="currentColor"/><circle cx="8.8" cy="8" r="1.15" fill="currentColor"/><circle cx="3.2" cy="13" r="1.15" fill="currentColor"/><circle cx="8.8" cy="13" r="1.15" fill="currentColor"/></svg></span>';
   }
   function formatTry(ms) {
     if (ms == null || !isFinite(ms)) return '–';
@@ -141,7 +144,7 @@
     var h = '';
     var word = lapWord();
     h += '<div class="ss-laps" id="ss-laps">';
-    h += '<div class="ss-lap-head"><span></span><span class="ss-event-h">Event</span><span></span></div>';
+    h += '<div class="ss-lap-head"><span></span><span></span><span class="ss-event-h">Event</span><span class="ss-time-h">Time</span></div>';
     segs.forEach(function (seg, i) {
       var done = i < state.splits.length;
       var live = state.running && i === state.splits.length;
@@ -149,7 +152,7 @@
       var mark = state.events[String(i + 1)] || '';
       h += '<div class="ss-lap' + (live ? ' is-live' : '') + '" data-lap="' + (i + 1) + '">';
       h += '<span class="ss-lap-name' + (live ? ' is-live' : '') + '">' + esc(word) + ' ' + (i + 1) + '</span>';
-      h += '<span class="ss-check">' + (done ? '✓' : '') + '</span>';
+      h += '<span class="ss-check">' + (done ? '<svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><path d="M3.4 9.3l3.5 3.5 7.7-7.8" fill="none" stroke="#059669" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>' : '') + '</span>';
       if (hasEvent(seg)) {
         h += '<span class="ss-passfail" role="group" aria-label="Event result">';
         h += '<button type="button" data-event="' + (i + 1) + '" data-mark="pass"' + (mark === 'pass' ? ' class="on pass"' : '') + '>Pass</button>';
@@ -158,8 +161,8 @@
       } else {
         h += '<span class="ss-passfail is-empty"></span>';
       }
-      h += '<span class="ss-split' + (live ? ' is-live' : '') + '"' + (live ? ' id="ss-live-split"' : '') + '>';
-      h += live ? formatSplit(elapsed() - (state.splits.length ? state.splits[state.splits.length - 1] : 0)) : (done ? formatSplit(split) : '–');
+      h += '<span class="ss-split' + (live ? ' is-live' : (done ? ' is-done' : '')) + '"' + (live ? ' id="ss-live-split"' : '') + '>';
+      h += live ? formatSplit(elapsed() - (state.splits.length ? state.splits[state.splits.length - 1] : 0)) : (done ? formatSplit(split) : '-');
       h += '</span></div>';
     });
     h += '</div>';
@@ -183,7 +186,7 @@
       var next = i === state.playerIndex + 1 || (state.playerIndex === state.line.length - 1 && i === 0 && currentTryNo() < state.triesPerPlayer);
       if (state.screen !== 'run') { now = false; next = false; }
       h += '<div class="ss-line-row" data-line="' + i + '" style="grid-template-columns:' + cols + '"' + (locked ? '' : ' draggable="true"') + '>';
-      if (!locked) h += '<span class="ss-grip" aria-hidden="true">⋮⋮</span>';
+      if (!locked) h += gripHtml();
       else h += '<span class="ss-ord">' + (i + 1) + '</span>';
       h += '<span class="ss-line-name">' + esc(player.name);
       if (now) h += ' <b class="ss-badge now">Now</b>';
@@ -191,7 +194,7 @@
       h += '</span>';
       for (var n = 1; n <= tries; n++) {
         var rec = player.tries[n - 1];
-        h += '<span class="ss-try' + (rec ? ' has-time' : '') + '">' + (rec ? formatTry(rec.totalMs) : '–') + '</span>';
+        h += '<span class="ss-try' + (rec ? ' has-time' : '') + '">' + (rec ? formatTry(rec.totalMs) : '-') + '</span>';
       }
       if (!locked) h += '<button type="button" class="ss-x" data-drop="' + i + '" aria-label="Remove ' + esc(player.name) + '">×</button>';
       h += '</div>';
@@ -284,7 +287,7 @@
     h += '<div class="ss-line-edit" id="ss-line-edit">';
     state.line.forEach(function (player, i) {
       h += '<div class="ss-line-row" data-line="' + i + '" draggable="true">';
-      h += '<span class="ss-grip" aria-hidden="true">⋮⋮</span>';
+      h += gripHtml();
       h += '<span class="ss-line-name">' + esc(player.name) + '</span>';
       h += '<span class="ss-tries-n">' + state.triesPerPlayer + ' tries</span>';
       h += '<button type="button" class="ss-x" data-drop="' + i + '" aria-label="Remove ' + esc(player.name) + '">×</button>';
