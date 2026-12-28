@@ -109,4 +109,39 @@ assert.ok(drillsSrc.indexOf('applyFlagOffsets') !== -1, 'setup applies saved off
 assert.ok(sql.indexOf("new.data - 'start' - 'word' - 'startFlag' - 'finishFlag'") !== -1);
 assert.ok(sql.indexOf('Move that flag closer to its spot.') !== -1);
 
+
+// Bent L-shape Flip: the whole drill mirrors across leg 1 (startDir = (1, 0)),
+// so an adjusted finish flag (0, +1) must become (0, -1), not stay (0, +1).
+const lShapeStartDir = { x: 1, y: 0 };
+const lShapeFinishDir = { x: 0, y: 1 };
+assert.deepStrictEqual(G.reflectFlagOffset({ dx: 0, dy: 1 }, lShapeStartDir), { dx: 0, dy: -1 }, 'L-shape finish flag mirrors across startDir');
+assert.deepStrictEqual(G.reflectFlagOffset({ dx: 0, dy: 1 }, lShapeFinishDir), { dx: 0, dy: 1 }, 'mirroring across the last leg would leave it unchanged');
+assert.deepStrictEqual(G.reflectFlagOffset({ dx: 0.5, dy: 0.75 }, lShapeStartDir), { dx: 0.5, dy: -0.75 }, 'L-shape start flag mirrors across startDir');
+const flipStart = drillsSrc.indexOf("if (t.id === 'drill-flip') {");
+const flipEnd = drillsSrc.indexOf("if (t.id === 'drill-replay')", flipStart);
+assert.ok(flipStart !== -1 && flipEnd > flipStart, 'flip handler found');
+const flipSrc = drillsSrc.slice(flipStart, flipEnd);
+assert.ok(flipSrc.indexOf('draft.startFlag = math().reflectFlagOffset(draft.startFlag, startDir);') !== -1, 'start flag reflects across startDir');
+assert.ok(flipSrc.indexOf('draft.finishFlag = math().reflectFlagOffset(draft.finishFlag, startDir);') !== -1, 'finish flag reflects across startDir');
+assert.ok(flipSrc.indexOf('finishDir') === -1, 'finish flag is not reflected across the last leg');
+assert.ok(flipSrc.indexOf('startDir = { x: 1, y: 0 };') !== -1, 'missing start direction falls back to horizontal');
+
+// A failed Rotate must not turn the flag offsets while the cones stay put.
+const rotStart = drillsSrc.indexOf("if (t.id === 'drill-fit-apply' || t.id === 'drill-rotate-left' || t.id === 'drill-rotate-right') {");
+const rotEnd = drillsSrc.indexOf("if (t.id === 'drill-save')", rotStart);
+assert.ok(rotStart !== -1 && rotEnd > rotStart, 'rotate handler found');
+const rotSrc = drillsSrc.slice(rotStart, rotEnd);
+const startRotAt = rotSrc.indexOf('draft.startFlag = math().rotateFlagOffset(draft.startFlag, turn);');
+const finishRotAt = rotSrc.indexOf('draft.finishFlag = math().rotateFlagOffset(draft.finishFlag, turn);');
+const notLaidAt = rotSrc.indexOf("if (!laid) return fail('Move the cones apart.');");
+const mismatchAt = rotSrc.indexOf("if (laid.mismatch) return fail('That return does not match the cones.');");
+const scaledAt = rotSrc.indexOf("if (laid.scaled) return fail('That drill does not fit on the field.');");
+const conesAt = rotSrc.indexOf('draft.cones.forEach(function (cone) {');
+assert.ok(startRotAt !== -1 && finishRotAt !== -1, 'rotate turns both flag offsets');
+assert.ok(notLaidAt !== -1 && mismatchAt !== -1 && scaledAt !== -1 && conesAt !== -1, 'rotate failure checks found');
+assert.ok(startRotAt > notLaidAt && finishRotAt > notLaidAt, 'failed rotate (!laid) leaves flag offsets unchanged');
+assert.ok(startRotAt > mismatchAt && finishRotAt > mismatchAt, 'mismatched rotate leaves flag offsets unchanged');
+assert.ok(startRotAt > scaledAt && finishRotAt > scaledAt, 'rotate that does not fit leaves flag offsets unchanged');
+assert.ok(startRotAt < conesAt && finishRotAt < conesAt, 'flag offsets turn together with the cones');
+
 console.log('speed skills flag offsets ok');

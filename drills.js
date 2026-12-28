@@ -2546,14 +2546,14 @@
       });
       if (invalidFit) return fail('Enter a valid distance.');
       var fitSource = turn ? math().rotateCones(draft.cones, turn) : draft.cones;
-      if (turn) {
-        draft.startFlag = math().rotateFlagOffset(draft.startFlag, turn);
-        draft.finishFlag = math().rotateFlagOffset(draft.finishFlag, turn);
-      }
       var laid = math().fitDrill(fitSource, parsedFit, draft.start);
       if (!laid) return fail('Move the cones apart.');
       if (laid.mismatch) return fail('That return does not match the cones.');
       if (laid.scaled) return fail('That drill does not fit on the field.');
+      if (turn) {
+        draft.startFlag = math().rotateFlagOffset(draft.startFlag, turn);
+        draft.finishFlag = math().rotateFlagOffset(draft.finishFlag, turn);
+      }
       draft.cones.forEach(function (cone) {
         var spot = null;
         var i;
@@ -2612,10 +2612,8 @@
       syncFromDom();
       var c1 = draft.cones[0];
       var next = draft.segments.length ? coneByN(draft.segments[0].to) : secondCone();
-      var lastFrom = draft.segments.length ? coneByN(draft.segments[draft.segments.length - 1].from) : null;
-      var lastTo = draft.segments.length ? coneByN(draft.segments[draft.segments.length - 1].to) : null;
       var startDir = c1 && next ? { x: next.x - c1.x, y: next.y - c1.y } : null;
-      var finishDir = lastFrom && lastTo ? { x: lastTo.x - lastFrom.x, y: lastTo.y - lastFrom.y } : startDir;
+      if (!startDir || !(Math.hypot(startDir.x, startDir.y) > 0)) startDir = { x: 1, y: 0 };
       if (c1 && next && (c1.x !== next.x || c1.y !== next.y)) {
         var moved = math().mirrorCones(draft.cones, c1, { x: next.x - c1.x, y: next.y - c1.y });
         draft.cones.forEach(function (cone) {
@@ -2628,7 +2626,7 @@
         });
       }
       draft.startFlag = math().reflectFlagOffset(draft.startFlag, startDir);
-      draft.finishFlag = math().reflectFlagOffset(draft.finishFlag, finishDir);
+      draft.finishFlag = math().reflectFlagOffset(draft.finishFlag, startDir);
       draft.start = draft.start === 'left' ? 'right' : 'left';
       draft.segments.forEach(function (seg) {
         if (seg.turnChoice === 'left') seg.turnChoice = 'right';
