@@ -1123,9 +1123,9 @@
   }
   function drawLadderAt(ctx2, x, y, heading, elevated) {
     var view = math().ladderView(heading);
-    // views.py units are the approved 32×32 icon. Scale with cone/hurdle size
-    // so the ladder stays a fixed on-screen size at every zoom.
-    var scale = math().iconSize() / 12;
+    // views.py units are the approved 32×32 icon. Scale 2× with cone/hurdle
+    // size so the ladder matches the approved v2 mockup (~56×14 px at 0°).
+    var scale = math().iconSize() / 6;
     ctx2.save();
     ctx2.translate(x, y);
     ctx2.scale(scale, scale);
@@ -1267,8 +1267,8 @@
   }
   function eventBoxInner(seg, on) {
     if (seg.eventIcon === 'hurdle') return tweakedHurdleIcon(24, on ? '#1e3a8a' : '#111827');
-    if (seg.eventIcon === 'agility_ladder') return ladderIcon(24, false);
-    if (seg.eventIcon === 'agility_ladder_elevated') return ladderIcon(24, true);
+    if (seg.eventIcon === 'agility_ladder') return ladderIcon(37, false);
+    if (seg.eventIcon === 'agility_ladder_elevated') return ladderIcon(37, true);
     return plusIcon();
   }
   function eventIconHtml(seg, index) {
@@ -1287,10 +1287,10 @@
       tweakedHurdleIcon(30, '#111827') +
       '<span>Hurdle</span></button>' +
       '<button type="button" class="drill-event-tile" data-event-pick="agility_ladder">' +
-      ladderIcon(30, false) +
+      ladderIcon(48, false) +
       '<span>Agility ladder</span></button>' +
       '<button type="button" class="drill-event-tile" data-event-pick="agility_ladder_elevated">' +
-      ladderIcon(30, true) +
+      ladderIcon(48, true) +
       '<span>Agility ladder (elevated)</span></button>' +
       '</div>' +
       '<button type="button" class="pri" id="drill-event-done">Done</button></div></div>';

@@ -99,7 +99,19 @@ async function pickerTiles(page) {
   });
 }
 
+async function waitForCanvasReady(page) {
+  await page.waitForFunction(function () {
+    var canvas = document.getElementById('drill-canvas');
+    if (!canvas || !window.WBDrills || !WBDrills.snapshot || !(WBDrills.snapshot().zoom > 0)) return false;
+    var rect = canvas.getBoundingClientRect();
+    if (!(rect.width > 0 && rect.height > 0)) return false;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    return canvas.width === Math.round(rect.width * dpr) && canvas.height === Math.round(rect.height * dpr);
+  });
+}
+
 async function midLeg(page, lap) {
+  await waitForCanvasReady(page);
   return page.evaluate(function (index) {
     var snap = WBDrills.snapshot();
     var order = [];
@@ -255,6 +267,7 @@ async function midLeg(page, lap) {
     await page.waitForSelector('#drill-sheet');
     await page.click('[data-event-pick="clear"]');
     await page.waitForFunction(function () { return !document.getElementById('drill-sheet'); });
+    await waitForCanvasReady(page);
     const cleared = await page.evaluate(function () {
       var seg = WBDrills.snapshot().segments[0];
       return {
