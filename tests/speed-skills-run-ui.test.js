@@ -307,6 +307,7 @@ async function finishTry(page) {
   await finishTry(page);
   await page.click('#ss-complete');
   await page.waitForSelector('#ss-retry');
+  assert.strictEqual(await page.$eval('#ss-save-error', function (el) { return el.textContent; }), 'network');
   assert.strictEqual(await page.evaluate(function () {
     return document.body.innerText.indexOf("Every try and every lap is saved to each player's history.") !== -1;
   }), false);

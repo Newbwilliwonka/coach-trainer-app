@@ -18,6 +18,8 @@ const publicLocs = [
 const locs = [];
 sitemap.replace(/<loc>([^<]+)<\/loc>/g, function (_, loc) { locs.push(loc); return _; });
 assert.deepStrictEqual(locs, publicLocs);
+assert.ok(sitemap.indexOf('<lastmod>2026-12-28</lastmod>') !== -1);
+assert.strictEqual((sitemap.match(/<lastmod>2026-12-21<\/lastmod>/g) || []).length, 3);
 assert.ok(sitemap.indexOf('http://www.sitemaps.org/schemas/sitemap/0.9') !== -1);
 ['#/account', '#/tracking', '#/history', '#/signin', '#/reset', 'index.html', 'dashboard'].forEach(function (blocked) {
   assert.strictEqual(sitemap.indexOf(blocked), -1, blocked + ' is not in the sitemap');

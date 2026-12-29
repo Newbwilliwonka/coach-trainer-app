@@ -174,8 +174,8 @@ async function layout(page) {
   const coach = await layout(trainer);
   assert.deepStrictEqual(coach.ids, ['circuits-open', 'speed-skills-open']);
   assert.strictEqual(coach.circuits.text, 'Circuits Master Trainer');
-  assert.strictEqual(coach.speed.text, 'Speed Skills Master Trainer Coming soon');
-  assert.strictEqual(coach.soon.text, 'Coming soon');
+  assert.strictEqual(coach.speed.text, 'Speed Skills Master Trainer Beta');
+  assert.strictEqual(coach.soon.text, 'Beta');
   assert.strictEqual(coach.soon.h, 16);
   assert.strictEqual(coach.soon.font, '11px');
   assert.strictEqual(coach.soon.radius, '4px');
@@ -233,18 +233,12 @@ async function layout(page) {
   assert.ok(Math.abs(at390.send.top - at390.neu.top) < 2, 'row 2 wraps at 390');
   await trainer.setViewport({ width: 412, height: 1180, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
   await trainer.click('#speed-skills-open');
-  await trainer.waitForFunction(function () {
-    var toast = document.getElementById('toast');
-    return toast && toast.classList.contains('show') && toast.textContent === 'Speed Skills is coming soon';
-  });
+  await trainer.waitForSelector('#level-note');
   assert.strictEqual(await trainer.evaluate(function () { return location.hash; }), '#/workouts');
-  assert.strictEqual(await trainer.$('#level-note'), null);
+  assert.ok((await trainer.$eval('#level-note', function (el) { return el.innerText; })).indexOf('Upgrade to Master Trainer') !== -1);
   assert.strictEqual(await trainer.$('#drill-canvas'), null);
-  await trainer.evaluate(function () {
-    var toast = document.getElementById('toast');
-    toast.classList.remove('show');
-    toast.textContent = '';
-  });
+  await trainer.click('#level-dismiss');
+  await trainer.waitForFunction(function () { return !document.getElementById('level-note'); });
   await trainer.click('#circuits-open');
   await trainer.waitForSelector('#level-note');
   const note = await trainer.$eval('#level-note', function (el) { return el.innerText; });
@@ -268,8 +262,8 @@ async function layout(page) {
   const master = await openTier(browser, 'master_trainer');
   const lead = await layout(master);
   assert.deepStrictEqual(lead.ids, ['circuits-open', 'speed-skills-open']);
-  assert.strictEqual(lead.speed.text, 'Speed Skills Master Trainer Coming soon');
-  assert.strictEqual(lead.soon.text, 'Coming soon');
+  assert.strictEqual(lead.speed.text, 'Speed Skills Master Trainer Beta');
+  assert.strictEqual(lead.soon.text, 'Beta');
   assert.strictEqual(lead.soon.inside, true);
   assert.strictEqual(lead.soon.belowLabel, true);
   assert.strictEqual(lead.soon.bg, 'rgb(254, 243, 199)');
@@ -281,8 +275,8 @@ async function layout(page) {
   assert.ok(lead.send.left >= lead.neu.right - 1);
   assert.ok(Math.abs(lead.send.top - lead.neu.top) < 2);
   assert.strictEqual(lead.workouts, 'Saved workouts');
-  assert.strictEqual(lead.drills, '');
-  assert.strictEqual(lead.emptyDrills, '');
+  assert.strictEqual(lead.drills, 'Saved drills');
+  assert.strictEqual(lead.emptyDrills, 'No drills yet.');
   assert.ok(lead.workoutsTop < lead.cardTop);
   assert.ok(lead.tileScroll <= 1);
   assert.ok(lead.actionScroll <= 1);
@@ -298,20 +292,11 @@ async function layout(page) {
   assert.strictEqual(dark.titleSelect, 'none');
   await master.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
   await master.click('#speed-skills-open');
-  await master.waitForFunction(function () {
-    var toast = document.getElementById('toast');
-    return toast && toast.classList.contains('show') && toast.textContent === 'Speed Skills is coming soon';
-  });
-  assert.strictEqual(await master.evaluate(function () { return location.hash; }), '#/workouts');
-  assert.strictEqual(await master.$('#drill-canvas'), null);
+  await master.waitForSelector('#drill-canvas');
+  assert.strictEqual(await master.evaluate(function () { return location.hash; }), '#/drills/new');
   assert.strictEqual(await master.$('#level-note'), null);
-  assert.strictEqual(await master.$('#saved-drills'), null);
-  await master.evaluate(function () { location.hash = '#/drills/new'; });
-  await master.waitForFunction(function () { return location.hash === '#/workouts' && !!document.getElementById('saved-workouts-label'); });
-  assert.strictEqual(await master.$('#drill-canvas'), null);
-  await master.evaluate(function () { location.hash = '#/drills/dddddddd-dddd-4ddd-8ddd-000000000099/setup'; });
-  await master.waitForFunction(function () { return location.hash === '#/workouts' && !!document.getElementById('saved-workouts-label'); });
-  assert.strictEqual(await master.$('#drill-canvas'), null);
+  await master.evaluate(function () { location.hash = '#/workouts'; });
+  await master.waitForSelector('#saved-drills-label');
   await master.click('#circuits-open');
   await master.waitForFunction(function () { return location.hash.indexOf('#/circuits') === 0; });
   assert.strictEqual(master.__errors.length, 0, master.__errors.join('\n'));
@@ -320,8 +305,8 @@ async function layout(page) {
   const owner = await openTier(browser, 'master_trainer', { email: '  KinisiAthletics@gmail.com  ' });
   const live = await layout(owner);
   assert.deepStrictEqual(live.ids, ['circuits-open', 'speed-skills-open']);
-  assert.strictEqual(live.speed.text, 'Speed Skills Master Trainer');
-  assert.strictEqual(live.soon, null);
+  assert.strictEqual(live.speed.text, 'Speed Skills Master Trainer Beta');
+  assert.strictEqual(live.soon.text, 'Beta');
   assert.strictEqual(live.workouts, 'Saved workouts');
   assert.strictEqual(live.drills, 'Saved drills');
   assert.strictEqual(live.emptyDrills, 'No drills yet.');

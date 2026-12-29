@@ -109,11 +109,10 @@ assert.strictEqual(byId.master_trainer.comingSoon.indexOf(byId.master_trainer.in
 assert.deepStrictEqual(byId.master_trainer.available, [
   'Invite up to 30 clients and enthusiasts',
   'Show a verified certification on your profile',
-  'Group circuit training with tracking'
-]);
-assert.deepStrictEqual(byId.master_trainer.comingSoon, [
+  'Group circuit training with tracking',
   'Create group speed and agility drills'
 ]);
+assert.deepStrictEqual(byId.master_trainer.comingSoon, []);
 assert.strictEqual(byId.master_trainer.highlight, 'Get found in the Trainer Hub by clients who have trained with a coach');
 assert.strictEqual(byId.master_trainer.recommended, false);
 assert.strictEqual(Mem.priceLine(byId.master_trainer), '$29.99 / month');
@@ -230,7 +229,7 @@ assert.strictEqual(Mem.payable(byId.free_client, true), null);
 assert.ok(Mem.payable(byId.master_trainer, true).cents > Mem.payable(byId.trainer, true).cents);
 assert.ok(Mem.payable(byId.trainer, true).cents > Mem.payable(byId.enthusiast, true).cents);
 
-// Card order lives in drawSubscriptions: highlight with the available list, then Coming soon.
+// Card order lives in drawSubscriptions: available list, then Trainer Hub highlight.
 (function () {
   var src = fs.readFileSync(path.join(__dirname, '../app.js'), 'utf8');
   var start = src.indexOf('function drawSubscriptions(');
@@ -239,12 +238,13 @@ assert.ok(Mem.payable(byId.trainer, true).cents > Mem.payable(byId.enthusiast, t
   var body = src.slice(start, end);
   var listAt = body.indexOf('t.available.forEach');
   var hubAt = body.indexOf("'<div class=\"hub\">");
-  var soonAt = body.indexOf('>Coming soon<');
-  assert.ok(listAt > 0 && hubAt > listAt && soonAt > hubAt);
+  assert.ok(listAt > 0 && hubAt > listAt);
+  assert.ok(body.indexOf('if (t.comingSoon.length)') !== -1);
+  assert.deepStrictEqual(byId.master_trainer.comingSoon, []);
   assert.strictEqual(body.indexOf("'<p class=\"invite\">'"), -1, 'no "Free with your trainer\'s invite code." line');
   var inviteOnlyAt = body.lastIndexOf('if (t.inviteOnly)');
   var cardAt = body.indexOf('fcInnerHtml()', inviteOnlyAt);
-  assert.ok(inviteOnlyAt > soonAt && cardAt > inviteOnlyAt);
+  assert.ok(inviteOnlyAt > hubAt && cardAt > inviteOnlyAt);
 })();
 
 console.log('MEMBERSHIP OK');

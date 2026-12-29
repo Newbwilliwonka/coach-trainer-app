@@ -171,7 +171,7 @@ function baseProfile(extra) {
   assert.ok(pickerView.text.indexOf('Get found in the Trainer Hub by clients who have trained with a coach') !== -1);
   assert.ok(pickerView.text.indexOf('Create group speed and agility drills') !== -1);
   assert.ok(pickerView.text.indexOf('TRAINER HUB') !== -1 || pickerView.text.indexOf('Trainer Hub') !== -1);
-  assert.ok(pickerView.text.indexOf('Coming soon') !== -1);
+  assert.strictEqual(pickerView.text.indexOf('Coming soon'), -1);
   assert.strictEqual(pickerView.text.indexOf('Free Client'), -1);
   assert.strictEqual(pickerView.text.indexOf('Choose Enthusiast'), -1);
   assert.strictEqual(pickerView.text.indexOf('Change subscription'), -1);
