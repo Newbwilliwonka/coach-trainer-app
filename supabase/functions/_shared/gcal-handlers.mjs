@@ -255,7 +255,25 @@ export function supabaseDb(admin) {
         calendar_summary: row.calendar_summary || CALENDAR_SUMMARY,
         needs_reconnect: row.status === 'needs_reconnect'
       }
+    },
+    async syncSecretOk(secret) {
+      try {
+        const { data, error } = await admin.rpc('gcal_sync_secret_ok', { p_secret: secret })
+        if (error) return false
+        return data === true
+      } catch (_err) {
+        return false
+      }
     }
+  }
+}
+
+export async function hasSyncSecret(db, header) {
+  if (!header || !/^[0-9a-f]{64}$/.test(header)) return false
+  try {
+    return (await db.syncSecretOk(header)) === true
+  } catch (_err) {
+    return false
   }
 }
 

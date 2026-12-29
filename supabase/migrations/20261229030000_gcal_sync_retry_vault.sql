@@ -3,9 +3,10 @@
 -- Do not run this from the app. Do not apply it to the live project until
 -- William approves it. Safe to run twice.
 --
--- Local Postgres tests have neither pg_net nor Vault. Missing extensions
--- do not fail this file. The secret is created inside the database and is
--- never selected into a notice, a return value, or this file.
+-- Local Postgres tests have neither pg_net nor Vault. Those setup steps
+-- run only when the catalog lists them. A real setup failure stops this
+-- file. The secret is created inside the database and is never selected
+-- into a notice, a return value, or this file.
 --
 -- Rollback (restores the previous notify and kick bodies, drops the RPC,
 -- leaves Vault and pg_net):
@@ -15,15 +16,18 @@ create schema if not exists extensions;
 
 do $ext$
 begin
-  create extension if not exists pg_net with schema extensions;
-exception when others then
-  null;
+  if exists (select 1 from pg_catalog.pg_available_extensions where name = 'pg_net') then
+    create extension if not exists pg_net with schema extensions;
+  end if;
 end
 $ext$;
 
 do $vault$
 begin
   if to_regclass('vault.secrets') is null then
+    return;
+  end if;
+  if to_regprocedure('vault.create_secret(text,text,text,uuid)') is null then
     return;
   end if;
   if exists (select 1 from vault.secrets where name = 'gcal_sync_secret') then
@@ -34,8 +38,6 @@ begin
     'gcal_sync_secret',
     'Google Calendar retry job'
   );
-exception when others then
-  null;
 end
 $vault$;
 
@@ -59,8 +61,13 @@ declare
   url text;
   secret text;
   net_ready boolean := false;
+  sent_name text;
 begin
   if p_user is null then
+    return;
+  end if;
+  sent_name := 'gcal.sent_' || pg_catalog.replace(p_user::text, '-', '');
+  if pg_catalog.current_setting(sent_name, true) = '1' then
     return;
   end if;
   select cfg.sync_url
@@ -99,6 +106,7 @@ begin
           ),
           pg_catalog.jsonb_build_object('user_id', p_user, 'source', 'trigger'),
           60000;
+  perform pg_catalog.set_config(sent_name, '1', true);
 exception when others then
   return;
 end;
@@ -218,3 +226,5 @@ exception when others then
   null;
 end
 $lock$;
+
+notify pgrst, 'reload schema';

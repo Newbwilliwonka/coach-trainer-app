@@ -8,7 +8,7 @@ import { withSupabase } from 'npm:@supabase/server@1'
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0'
 import { bridgeServiceRole } from '../_shared/stripe-env.ts'
 import { applyCors, preflightResponse } from '../_shared/billing-cors.mjs'
-import { handleSync, supabaseDb } from '../_shared/gcal-handlers.mjs'
+import { handleSync, hasSyncSecret, supabaseDb } from '../_shared/gcal-handlers.mjs'
 
 bridgeServiceRole()
 
@@ -50,22 +50,9 @@ async function userIdFromJwt(jwt: string): Promise<string> {
 
 const open = withSupabase({ auth: 'none' }, async (req, ctx) => {
   const token = bearer(req)
-  const db = Object.assign(supabaseDb(ctx.supabaseAdmin), {
-    async syncSecretOk(secret: string): Promise<boolean> {
-      try {
-        const { data, error } = await ctx.supabaseAdmin.rpc('gcal_sync_secret_ok', { p_secret: secret })
-        if (error) return false
-        return data === true
-      } catch (_err) {
-        return false
-      }
-    }
-  })
+  const db = supabaseDb(ctx.supabaseAdmin)
   let service = isService(token)
-  if (!service) {
-    const headerSecret = (req.headers.get('x-gcal-sync-secret') || '').trim()
-    if (/^[0-9a-f]{64}$/.test(headerSecret)) service = await db.syncSecretOk(headerSecret)
-  }
+  if (!service) service = await hasSyncSecret(db, req.headers.get('x-gcal-sync-secret') || '')
   const userId = service ? '' : await userIdFromJwt(token)
   return handleSync(req, {
     db: db,

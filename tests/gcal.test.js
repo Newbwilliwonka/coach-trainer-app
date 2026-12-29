@@ -884,22 +884,58 @@ function read(rel) {
     console.error = realError;
   }
 
+  const dummySecret = 'ab'.repeat(32);
+  let secretCalls = 0;
+  const secretDb = {
+    async syncSecretOk(secret) {
+      secretCalls += 1;
+      return secret === dummySecret;
+    }
+  };
+  assert.strictEqual(await handlers.hasSyncSecret(secretDb, ''), false);
+  assert.strictEqual(await handlers.hasSyncSecret(secretDb, null), false);
+  assert.strictEqual(await handlers.hasSyncSecret(secretDb, 'not-a-secret'), false);
+  assert.strictEqual(await handlers.hasSyncSecret(secretDb, 'A'.repeat(64)), false);
+  assert.strictEqual(secretCalls, 0);
+  assert.strictEqual(await handlers.hasSyncSecret(secretDb, dummySecret), true);
+  assert.strictEqual(await handlers.hasSyncSecret(secretDb, 'cd'.repeat(32)), false);
+  assert.strictEqual(secretCalls, 2);
+  assert.strictEqual(await handlers.hasSyncSecret({
+    async syncSecretOk() { throw new Error('rpc down'); }
+  }, dummySecret), false);
+  assert.strictEqual(await handlers.hasSyncSecret({
+    async syncSecretOk() { return 'true'; }
+  }, dummySecret), false);
+
+  const rpcErrorDb = handlers.supabaseDb({
+    rpc: function () { return Promise.resolve({ data: true, error: { message: 'rpc failed' } }); }
+  });
+  assert.strictEqual(await rpcErrorDb.syncSecretOk(dummySecret), false);
+  const rpcThrowDb = handlers.supabaseDb({
+    rpc: function () { return Promise.reject(new Error('rpc threw')); }
+  });
+  assert.strictEqual(await rpcThrowDb.syncSecretOk(dummySecret), false);
+  const rpcFalseDb = handlers.supabaseDb({
+    rpc: function () { return Promise.resolve({ data: false, error: null }); }
+  });
+  assert.strictEqual(await rpcFalseDb.syncSecretOk(dummySecret), false);
+  const rpcNullDb = handlers.supabaseDb({
+    rpc: function () { return Promise.resolve({ data: null, error: null }); }
+  });
+  assert.strictEqual(await rpcNullDb.syncSecretOk(dummySecret), false);
+  const rpcTrueDb = handlers.supabaseDb({
+    rpc: function (name, args) {
+      assert.strictEqual(name, 'gcal_sync_secret_ok');
+      assert.strictEqual(args.p_secret, dummySecret);
+      return Promise.resolve({ data: true, error: null });
+    }
+  });
+  assert.strictEqual(await rpcTrueDb.syncSecretOk(dummySecret), true);
+
   const syncFnSrc = read('supabase/functions/gcal-sync/index.ts');
-  assert.ok(syncFnSrc.indexOf('syncSecretOk') !== -1);
-  assert.ok(syncFnSrc.indexOf('gcal_sync_secret_ok') !== -1);
+  assert.ok(syncFnSrc.indexOf('hasSyncSecret') !== -1);
   assert.ok(syncFnSrc.indexOf('x-gcal-sync-secret') !== -1);
-  assert.ok(syncFnSrc.indexOf('if (error) return false') !== -1);
-  function serviceFromHeader(isServiceBearer, header, rpcOk) {
-    if (isServiceBearer) return true;
-    if (!header) return false;
-    if (!/^[0-9a-f]{64}$/.test(header)) return false;
-    return rpcOk === true;
-  }
-  assert.strictEqual(serviceFromHeader(false, '', true), false);
-  assert.strictEqual(serviceFromHeader(false, 'not-a-secret', true), false);
-  assert.strictEqual(serviceFromHeader(false, 'A'.repeat(64), true), false);
-  assert.strictEqual(serviceFromHeader(false, 'ab'.repeat(32), false), false);
-  assert.ok(syncFnSrc.indexOf('if (!service)') !== -1);
+  assert.ok(syncFnSrc.indexOf('syncSecretOk') === -1);
   assert.ok(/\[functions\.gcal-sync\]\s*verify_jwt = false/.test(read('supabase/config.toml')));
 
   const deniedDb = memory();

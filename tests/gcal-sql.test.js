@@ -376,9 +376,6 @@ end $$;
 insert into vault.secrets (name, decrypted_secret) values ('gcal_sync_secret', '${dummy}');
 
 do $$
-declare
-  claimed jsonb;
-  dirty timestamptz;
 begin
   if public.gcal_sync_secret_ok('${dummy}') is distinct from true then
     raise exception 'rpc missed a matching dummy secret';
@@ -413,7 +410,31 @@ begin
   if (select headers ? 'Authorization' from net.http_calls order by id desc limit 1) then
     raise exception 'notify still sent a bearer secret';
   end if;
+end $$;
 
+do $$
+begin
+  delete from net.http_calls;
+  perform private.gcal_notify_sync('${C}');
+  perform private.gcal_notify_sync('${C}');
+  if (select count(*) from net.http_calls) <> 1 then
+    raise exception 'two notifies in one transaction posted %', (select count(*) from net.http_calls);
+  end if;
+end $$;
+
+do $$
+begin
+  perform private.gcal_notify_sync('${C}');
+  if (select count(*) from net.http_calls) <> 2 then
+    raise exception 'later transaction did not post again';
+  end if;
+end $$;
+
+do $$
+declare
+  claimed jsonb;
+  dirty timestamptz;
+begin
   update public.gcal_connections
     set sync_locked_until = null, sync_lock_token = null
     where user_id = '${C}';
