@@ -1437,6 +1437,8 @@ export async function handleWebhook(input) {
   safeLog(input.log, {
     event_id: event.id,
     event_type: event.type,
+    customer_id: idOf(event.data && event.data.object && event.data.object.customer),
+    subscription_id: idOf(event.data && event.data.object && (event.data.object.subscription || event.data.object.id)),
     result: 'ok'
   })
   return { status: 200, body: { received: true } }

@@ -1,6 +1,6 @@
 -- Claim a Stripe event before the webhook runs, then finish or release it.
 -- Apply once in the Supabase SQL editor AFTER
--- 20261228033000_speed_skills_flag_offsets.sql.
+-- 20261228180000_speed_skills_run_sessions.sql.
 -- Do not run this from the app. Do not apply it to the live project until William approves it.
 -- Additive only. Existing stripe_events rows become done.
 -- stripe_event_begin is left unchanged so the deployed webhook keeps working
