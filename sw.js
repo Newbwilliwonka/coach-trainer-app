@@ -75,6 +75,8 @@ function shouldHandle(request) {
   catch (e) { return false; }
   if (url.origin !== self.location.origin) return false;
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+  var path = url.pathname || '';
+  if (path === '/robots.txt' || path === '/sitemap.xml') return false;
   return isShellDocument(request, url) || isStaticAsset(url);
 }
 function cacheable(response) {

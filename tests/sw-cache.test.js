@@ -128,6 +128,10 @@ function fire(worker, name, event) {
   assert.strictEqual(shell.shouldHandle(requestFor(ORIGIN + '/app.js', { headers: { apikey: 'public' } })), false);
   assert.strictEqual(shell.shouldHandle(requestFor(ORIGIN + '/icons/icon-192.png', { headers: { Range: 'bytes=0-10' } })), false);
   assert.strictEqual(shell.shouldHandle(requestFor(ORIGIN + '/sw.js')), false);
+  assert.strictEqual(shell.shouldHandle(requestFor(ORIGIN + '/robots.txt')), false);
+  assert.strictEqual(shell.shouldHandle(requestFor(ORIGIN + '/sitemap.xml')), false);
+  assert.strictEqual(shell.shouldHandle(requestFor(ORIGIN + '/robots.txt', { mode: 'navigate' })), false);
+  assert.strictEqual(shell.shouldHandle(requestFor(ORIGIN + '/sitemap.xml', { mode: 'navigate' })), false);
   assert.strictEqual(shell.shouldHandle(requestFor(ORIGIN + '/app.js')), true);
   assert.strictEqual(shell.shouldHandle(requestFor(ORIGIN + '/messages.js')), true);
   assert.strictEqual(shell.shouldHandle(requestFor(ORIGIN + '/style.css')), true);

@@ -2878,7 +2878,7 @@ body.r5-namegate #profile-sheet[data-required="1"] .pv-sheet-card{background:tra
 body.r5-namegate #profile-sheet[data-required="1"] .switch{border-radius:999px}
 
 /* Background Sweep Batch 8: Client view, Admin, Workout details,
-   Workout Builder, and the Speed Skills View/Run placeholder.
+   workout edit, and the Speed Skills View/Run placeholder.
    Reuses main's shared r5 mirror tiles. Scoped so other pages stay unchanged. */
 html.wb-app body.r5-page.field-page::after{
   content:none;background:none;background-image:none;mask-image:none;-webkit-mask-image:none;height:0
@@ -3096,7 +3096,7 @@ body.r5-builder .dock button[data-a=view]{
 body.r5-drills main#app{padding:12px 12px 120px}
 body.r5-drills #drill-setup{color:#374151}
 
-/* Background Sweep Batch 9: own Account, Workouts list, and Workout builder.
+/* Background Sweep Batch 9: own Account, Workouts list, and workout edit.
    Seamless r5 tiles reuse the shared mirror. Account View/Edit, Close, and
    30% read-only boxes stay on #/account so #/account/client/* is unchanged. */
 html.wb-app body.r5-page.field-page::before{
