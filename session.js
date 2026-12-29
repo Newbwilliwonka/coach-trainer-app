@@ -682,10 +682,10 @@
     if (!due.length || !clockApi()) return;
     clockApi().fireTone(due[due.length - 1].kind, { nodes: nodes, phase: state && state.phase, vis: null, at: Math.round(toMs) });
   }
-  function showSummary() {
+  function showSummary(keepFinish) {
     running = false;
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
-    stopTones();
+    if (!keepFinish) stopTones();
     if (clockApi()) clockApi().unlockScreen();
     record = model().sessionRecord(doc, state, startedAt, Date.now());
     mode = 'summary';
@@ -703,7 +703,7 @@
     syncAnchor();
     if (sound) playDue(state.elapsedMs);
     else toneMark = state.elapsedMs;
-    if (state.done) return showSummary();
+    if (state.done) return showSummary(!!sound);
     if (state.phase !== prevPhase || state.round !== prevRound) paint();
     else paintClock();
     var now = wall();

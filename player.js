@@ -12,10 +12,23 @@
 
   // ---------- feedback (audio and wake lock live in clock.js) ----------
   function ensureAudio() { WBClock.ensureAudio(); }
-  function beep() { WBClock.beep(S); }
-  function toneSchedule(workSec, n) { return WBClock.toneSchedule(workSec, n); }
+  function toneSchedule(workSec, n, finishLast) { return WBClock.toneSchedule(workSec, n, finishLast); }
   // Timer mode: back-to-back run of this exercise's consecutive sets (work -> rest -> work ...).
-  function timerSchedule(workSec, restSec, n, endsExercise) { return WBClock.timerSchedule(workSec, restSec, n, endsExercise); }
+  function timerSchedule(workSec, restSec, n, finishLast) { return WBClock.timerSchedule(workSec, restSec, n, finishLast); }
+  // Finish chime: last work of a standalone exercise, or the last work of a whole superset.
+  // A superset whose last exercise is rep-based gets no finish chime.
+  function runFinishes(lastIdx) {
+    var q = S.queue[lastIdx];
+    if (!q) return false;
+    if (!q.groupId) return true;
+    var next = S.queue[lastIdx + 1];
+    if (next && next.groupId === q.groupId) return false;
+    var mode = exOf(lastIdx).mode;
+    return mode === 'timer' || mode === 'intervals' || mode === 'cardio';
+  }
+  function buzz(pattern) {
+    if (navigator.vibrate) try { navigator.vibrate(pattern || [180, 90, 180]); } catch (e) {}
+  }
   function tone(at, f, dur) { WBClock.tone(at, f, dur, S.nodes); }
   function runMs() { // ms since Start of the current interval run (pauses excluded)
     if (!S.run || S.phase === 'standoff') return elapsed();
@@ -41,6 +54,16 @@
   function fireTone(kind) {
     if (!S.toneLog) S.toneLog = [];
     WBClock.fireTone(kind, { phase: S.phase, nodes: S.nodes, toneLog: S.toneLog, vis: visibleSecond(), at: Math.round(runMs()) });
+    if (kind === 'tick' || !S) return;
+    var ex = exOf(S.idx);
+    // The end of an interval bundle keeps its existing longer vibration. Every other
+    // double beep and the finish chime use the shorter pattern already used for rest and Cardio.
+    if (ex && ex.mode === 'intervals' && S.phase === 'work') {
+      var nx = S.idx + 1;
+      var bundleEnd = !(nx < S.queue.length && S.queue[nx].exerciseId === ex.id);
+      if (bundleEnd) { buzz([300, 100, 300]); return; }
+    }
+    buzz([180, 90, 180]);
   }
   function playDueTones() {
     if (!S || !S.run || !S.run.sched) return;
@@ -266,7 +289,7 @@
       if (ex.mode === 'intervals') { // 5s standoff, then the run continues through this exercise's consecutive intervals
         var n = 1; while (S.idx + n < S.queue.length && S.queue[S.idx + n].exerciseId === ex.id) n++;
         startTimer('standoff');
-        armRun({ firstSet: S.queue[S.idx].set, w: c.workSec, n: n, sched: toneSchedule(c.workSec, n) });
+        armRun({ firstSet: S.queue[S.idx].set, w: c.workSec, n: n, sched: toneSchedule(c.workSec, n, runFinishes(S.idx + n - 1)) });
         return render();
       }
       if (ex.mode === 'timer') { // back-to-back through consecutive same-exercise sets; rest only when effectiveRest says so
@@ -274,7 +297,7 @@
         // tn>1 only happens outside rotated supersets (ungrouped); those sets all take c.restSec.
         var rs = tn === 1 ? effectiveRest(S.idx) : (c.restSec > 0 ? c.restSec : 0), lst = S.queue[S.idx + tn - 1];
         startTimer('standoff');
-        armRun({ timer: true, firstSet: S.queue[S.idx].set, w: c.workSec, r: rs, n: tn, sched: timerSchedule(c.workSec, rs, tn, lst.set === lst.of) });
+        armRun({ timer: true, firstSet: S.queue[S.idx].set, w: c.workSec, r: rs, n: tn, sched: timerSchedule(c.workSec, rs, tn, runFinishes(S.idx + tn - 1)) });
         return render();
       }
       if (ex.mode === 'stopwatch') { r.laps = []; r.durationMs = 0; delete r.eventResults; } // redo starts unmarked
@@ -290,7 +313,7 @@
         r.laps.push({ lapMs: tot - prev, totalMs: tot });
         if (r.laps.length < c.lapCount) return render();
       }
-      S.acc = tot; S.running = false; r.durationMs = tot; log(S.idx); beep(); S.phase = 'complete'; return render();
+      S.acc = tot; S.running = false; r.durationMs = tot; log(S.idx); S.phase = 'complete'; return render();
     }
     togglePause(); // intervals, timers, and standoff: pause/resume. Rest is handled above.
   }
@@ -311,6 +334,9 @@
       log(S.idx);
       startTimer('rest');
       scheduleTones();
+      fireTone('rest');
+      S.toneMark = runMs();
+      S.beeps = (S.beeps || 0) + 1;
       return render();
     }
     var tx = S.idx + 1;
@@ -330,7 +356,10 @@
       // slice since the last pause. The open segment still owns that time.
       var capMs = (c.timeSec || 0) * 1000;
       if (!S.running && S.acc < capMs) S.acc = capMs;
-      sealCardio(true); beep(); return advance();
+      sealCardio(true);
+      fireTone(runFinishes(S.idx) ? 'done' : 'go');
+      S.beeps = (S.beeps || 0) + 1;
+      return advance();
     }
     if (S.phase === 'standoff') { startTimer('work'); S.t0 = now() - over; return render(); }
     if (ex.mode === 'intervals' && S.run) {
@@ -339,7 +368,6 @@
         var fromIv = S.idx;
         log(S.idx); armSlide(fromIv, nx); S.idx = nx; res(nx); startTimer('work'); S.t0 = now() - over; return render();
       }
-      if (navigator.vibrate) try { navigator.vibrate([300, 100, 300]); } catch (e) {}
       S.nodes = []; S.run = null; S.beeps = (S.beeps || 0) + 1;
       logOnLeave();
       return advance();
@@ -354,7 +382,7 @@
       return advance();
     }
     if (S.phase === 'rest') { commitSharedRestCardio(); logRound(S.idx); return advance(); } // end cue already played in tick, unless this is a skip
-    beep();
+    fireTone('go');
     if (ex.mode === 'intervals') {
       logOnLeave();
       return advance();
@@ -374,7 +402,7 @@
   function restEndCovered() {
     if (!(S.run && S.run.timer && S.run.sched)) return false;
     var end = timerRestEndSec();
-    return S.run.sched.some(function (x) { return Math.abs(x.t - end) < 0.05 && (x.kind === 'go' || x.kind === 'done'); });
+    return S.run.sched.some(function (x) { return Math.abs(x.t - end) < 0.05 && (x.kind === 'go' || x.kind === 'done' || x.kind === 'rest'); });
   }
   // Last 3 seconds of a rest that is not already on a tone schedule (reps, static hold).
   function cueRestTicks() {
@@ -394,7 +422,6 @@
   // Double beep at zero. Timer runs that already schedule go/done keep that tone instead.
   function cueRestEnd() {
     if (!S || S.phase !== 'rest' || S.noBeep || restEndCovered()) return;
-    if (navigator.vibrate) try { navigator.vibrate([180, 90, 180]); } catch (e) {}
     fireTone('go');
     S.beeps = (S.beeps || 0) + 1;
   }

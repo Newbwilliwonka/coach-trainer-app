@@ -344,12 +344,12 @@ function workout(name, items) {
   expectTone(tone[6], { kind: 'tick', vis: 3, phase: 'work', ro: '0:03', at: 12000 });
   expectTone(tone[7], { kind: 'tick', vis: 2, phase: 'work', ro: '0:02', at: 13000 });
   expectTone(tone[8], { kind: 'tick', vis: 1, phase: 'work', ro: '0:01', at: 14000 });
-  expectTone(tone[9], { kind: 'go', vis: 0, phase: 'work', ro: '0:05', at: 15000 });
+  expectTone(tone[9], { kind: 'done', vis: 0, phase: 'work', ro: '0:05', at: 15000 });
   assert.strictEqual(tone[9].phase, 'rest');
   expectTone(tone[10], { kind: 'tick', vis: 3, phase: 'rest', ro: '0:03', at: 17000 });
   expectTone(tone[11], { kind: 'tick', vis: 2, phase: 'rest', ro: '0:02', at: 18000 });
   expectTone(tone[12], { kind: 'tick', vis: 1, phase: 'rest', ro: '0:01', at: 19000 });
-  expectTone(tone[13], { kind: 'done', vis: 0, phase: 'rest', ro: '0:00', at: 20000 });
+  expectTone(tone[13], { kind: 'go', vis: 0, phase: 'rest', ro: '0:00', at: 20000 });
   // Each seek added one tone — no extra beeps from the jump.
   tone.forEach((row, i) => assert.strictEqual(row.n, i + 1, row.label));
 
@@ -365,8 +365,8 @@ function workout(name, items) {
     const origGain = AC.prototype.createGain;
     AC.prototype.createGain = function () {
       const g = origGain.call(this);
-      const ramp = g.gain.exponentialRampToValueAtTime.bind(g.gain);
-      g.gain.exponentialRampToValueAtTime = function (v, t) { peaks.push(v); return ramp(v, t); };
+      const ramp = g.gain.linearRampToValueAtTime.bind(g.gain);
+      g.gain.linearRampToValueAtTime = function (v, t) { peaks.push(v); return ramp(v, t); };
       return g;
     };
     const orig = performance.now.bind(performance);
@@ -398,8 +398,8 @@ function workout(name, items) {
   assert.strictEqual(repsCue.ended.idx, 1);
   assert.strictEqual(repsCue.ended.logged, true);
   assert.deepStrictEqual(repsCue.ended.kinds, ['tick:3:rest', 'tick:2:rest', 'tick:1:rest', 'go:0:rest']);
-  assert.ok(repsCue.ended.peaks.includes(1), JSON.stringify(repsCue.ended.peaks));
-  assert.ok(repsCue.ended.peaks.every(v => v <= 1), JSON.stringify(repsCue.ended.peaks));
+  assert.ok(repsCue.ended.peaks.includes(0.8), JSON.stringify(repsCue.ended.peaks));
+  assert.ok(repsCue.ended.peaks.every(v => v <= 0.8), JSON.stringify(repsCue.ended.peaks));
   await boot(repsRest);
   const skipped = await p.evaluate(() => {
     const orig = performance.now.bind(performance);

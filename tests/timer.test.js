@@ -20,13 +20,13 @@ const data = M.emptyData(); data.workouts.push(w);
   const st = () => p.evaluate(() => { const S = window.__wbPlayer; return { idx: S.idx, phase: S.phase, prompt: !!S.prompt, logged: Object.values(S.results).filter(r => r.logged).length, pending: (S.pending || []).map(x => x.t + x.kind[0]).join(' ') }; });
   await click('[data-details=run]'); await click('[data-p=primary]');
   let s = await st(); assert.strictEqual(s.phase, 'standoff');
-  assert.strictEqual(s.pending, '0t 1t 2t 3t 4t 5g 12t 13t 14t 15g 17t 18t 19t 20g 27t 28t 29t 30g 32t 33t 34t 35d');
+  assert.strictEqual(s.pending, '0t 1t 2t 3t 4t 5g 12t 13t 14t 15r 17t 18t 19t 20g 27t 28t 29t 30d 32t 33t 34t 35g');
   await adv(5100); s = await st(); assert.deepStrictEqual([s.idx, s.phase], [0, 'work']);
   await adv(10000); s = await st(); assert.deepStrictEqual([s.idx, s.phase, s.logged], [0, 'rest', 1]);  // logged as soon as rest starts
   await adv(5000); s = await st(); assert.deepStrictEqual([s.idx, s.phase, s.logged], [1, 'work', 1]);  // still logged when the next set begins
   await adv(10000); await adv(5000); s = await st(); assert.deepStrictEqual([s.idx, s.phase, s.logged], [2, 'ready', 2]); // next exercise waits
   await adv(20000); assert.strictEqual((await st()).phase, 'ready');
-  await click('[data-p=primary]'); s = await st(); assert.strictEqual(s.pending, '0t 1t 2t 3t 4t 5g 12t 13t 14t 15g 17t 18t 19t 20d');
+  await click('[data-p=primary]'); s = await st(); assert.strictEqual(s.pending, '0t 1t 2t 3t 4t 5g 12t 13t 14t 15d 17t 18t 19t 20g');
   await adv(5100); await adv(10000); s = await st(); assert.deepStrictEqual([s.phase, s.prompt, s.logged], ['rest', false, 3]); // logged at rest start; rest still runs
   await click('[data-st=workSec][data-d="5"]');                                       // edit during final rest
   assert.strictEqual(await p.$eval('[data-f=workSec]', e => e.value), '15');
