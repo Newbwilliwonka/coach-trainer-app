@@ -38,10 +38,6 @@ function dbMock(setup) {
     calls: calls,
     refunded: refunded,
     duplicateCleanup: duplicateCleanup,
-    eventSeen: async function (id) {
-      calls.push(['eventSeen', id]);
-      return setup.seen === true;
-    },
     findProfile: async function (customerId, userId) {
       calls.push(['findProfile', customerId, userId]);
       if (!profile) return null;
@@ -50,6 +46,11 @@ function dbMock(setup) {
     rpc: async function (name, args) {
       calls.push([name, args]);
       if (setup.failRpc === name) throw new Error(setup.failMessage || 'failed');
+      if (name === 'stripe_event_claim') {
+        if (setup.claim) return setup.claim;
+        return setup.seen === true ? 'done' : 'claimed';
+      }
+      if (name === 'stripe_event_finish' || name === 'stripe_event_release') return null;
       if (name === 'stripe_event_begin') return setup.begin === false ? false : true;
       if (name === 'record_refunded_subscription') {
         if (args && args.p_subscription_id) {
@@ -279,7 +280,8 @@ async function main() {
   assert.ok(names(partialStripe.calls).indexOf('subscriptions.cancel') === -1);
   assert.ok(names(partialDb.calls).indexOf('apply_stripe_membership') === -1);
   assert.ok(names(partialDb.calls).indexOf('clear_personal_beta_lock') === -1);
-  assert.ok(names(partialDb.calls).indexOf('stripe_event_begin') !== -1);
+  assert.ok(names(partialDb.calls).indexOf('stripe_event_claim') !== -1);
+  assert.ok(names(partialDb.calls).indexOf('stripe_event_finish') !== -1);
 
   const dupCharge = fullCharge({
     refunds: { data: [{ id: 're_dup', metadata: { duplicate_cleanup: 'true' } }] }
@@ -639,7 +641,8 @@ async function main() {
     return post(webhook, retrieveStripe, retrieveDb, refundEvent('evt_retrieve_fail', fullCharge()));
   });
   assert.ok(names(retrieveDb.calls).indexOf('clear_personal_beta_lock') === -1);
-  assert.ok(names(retrieveDb.calls).indexOf('stripe_event_begin') === -1);
+  assert.ok(names(retrieveDb.calls).indexOf('stripe_event_finish') === -1);
+  assert.ok(names(retrieveDb.calls).indexOf('stripe_event_release') !== -1);
 
   const unrecordedDb = dbMock({
     profile: payer({
