@@ -685,16 +685,13 @@
       button('history-by-exercise', 'exercise', 'By exercise', !workoutOn) +
       '</div>';
   }
-  function speedApi() {
-    if (root.WB && typeof root.WB.formatSpeedSplit === 'function') return root.WB;
-    if (typeof require === 'function') {
-      try { return require('./model.js'); } catch (e) { return null; }
-    }
-    return null;
-  }
   function formatSplitMs(ms) {
     if (ms == null || !isFinite(Number(ms))) return '–';
-    return speedApi().formatSpeedSplit(ms);
+    var n = Math.max(0, Math.floor(Number(ms)));
+    var cs = Math.floor(n / 10);
+    var sec = Math.floor(cs / 100);
+    var h = cs % 100;
+    return sec + '.' + (h < 10 ? '0' : '') + h;
   }
   function eventIconName(icon) {
     switch (icon) {

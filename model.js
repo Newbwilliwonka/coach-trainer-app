@@ -23,25 +23,6 @@
     function p2(n) { return (n < 10 ? '0' : '') + n; }
     return p2(m) + ':' + p2(sec) + '.' + p2(h);
   }
-  // Speed Skills hundredths. Drop anything below a hundredth. Never round up.
-  // Integer hundredths avoid showing an exact tenth one hundredth too low.
-  function speedHundredths(ms) {
-    var n = Number(ms);
-    if (!isFinite(n)) return 0;
-    n = Math.max(0, Math.floor(n));
-    return Math.floor(n / 10);
-  }
-  function formatSpeedClock(ms) {
-    var cs = speedHundredths(ms == null || ms === '' ? 0 : ms);
-    var m = Math.floor(cs / 6000), sec = Math.floor(cs / 100) % 60, h = cs % 100;
-    function p2(n) { return (n < 10 ? '0' : '') + n; }
-    return m + ':' + p2(sec) + '.' + p2(h);
-  }
-  function formatSpeedSplit(ms) {
-    var cs = speedHundredths(ms);
-    var sec = Math.floor(cs / 100), h = cs % 100;
-    return sec + '.' + (h < 10 ? '0' : '') + h;
-  }
   function toSec(min, sec) { var m = num(min) || 0, s = num(sec) || 0; return m * 60 + s; }
 
   // Default config for each mode. Every exercise stores ONLY its active mode's config in `modeConfig`.
@@ -520,7 +501,7 @@
 
   var api = {
     SCHEMA_VERSION: SCHEMA_VERSION, STORAGE_KEY: STORAGE_KEY, MODES: MODES, REPS_TYPES: REPS_TYPES, UNITS: UNITS,
-    SAVE_SESSIONS: SAVE_SESSIONS, REPS_MODE_TYPES: REPS_MODE_TYPES, repsText: repsText, uid: uid, clone: clone, formatStopwatch: formatStopwatch, speedHundredths: speedHundredths, formatSpeedClock: formatSpeedClock, formatSpeedSplit: formatSpeedSplit, migrate: migrate, num: num, fmtTime: fmtTime, toSec: toSec,
+    SAVE_SESSIONS: SAVE_SESSIONS, REPS_MODE_TYPES: REPS_MODE_TYPES, repsText: repsText, uid: uid, clone: clone, formatStopwatch: formatStopwatch, migrate: migrate, num: num, fmtTime: fmtTime, toSec: toSec,
     defaultModeConfig: defaultModeConfig, newExercise: newExercise, newWorkout: newWorkout, emptyData: emptyData,
     validateExercise: validateExercise, normalizeExercise: normalizeExercise, cleanMedia: cleanMedia, isLocalImageKey: isLocalImageKey, isExerciseImagePath: isExerciseImagePath, isDataImageUrl: isDataImageUrl, imageIdFromPath: imageIdFromPath, exerciseGifUrl: exerciseGifUrl, exerciseStillUrl: exerciseStillUrl, summarize: summarize,
     blocks: blocks, cleanGroups: cleanGroups, upsertExercise: upsertExercise, deleteExercise: deleteExercise,
