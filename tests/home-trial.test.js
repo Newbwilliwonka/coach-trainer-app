@@ -148,7 +148,62 @@ async function withPage(browser) {
     assert.strictEqual(trialView.hits.length, 0);
     assert.strictEqual(trial.scripts.length, 0);
     assert.strictEqual(trial.hits.length, 0);
+
+    async function backHome(page, open) {
+      await open(page);
+      await page.waitForSelector('#app .gate a.back-home');
+      const link = await page.evaluate(function () {
+        var a = document.querySelector('#app .gate a.back-home');
+        var sw = document.querySelector('[data-auth="switch"]');
+        return { href: a.getAttribute('href'), text: a.textContent, afterSwitch: !!(sw && sw.nextElementSibling === a), auth: a.hasAttribute('data-auth') };
+      });
+      assert.strictEqual(link.href, '/');
+      assert.strictEqual(link.text, 'Back to Home');
+      assert.strictEqual(link.afterSwitch, true);
+      assert.strictEqual(link.auth, false);
+      await Promise.all([
+        page.waitForNavigation({ waitUntil: 'domcontentloaded' }),
+        page.click('#app .gate a.back-home')
+      ]);
+      await page.waitForFunction(function () {
+        var landing = document.getElementById('landing');
+        return location.pathname === '/' && location.search === '' && (location.hash === '' || location.hash === '#') && landing && getComputedStyle(landing).display !== 'none';
+      });
+    }
+
+    await backHome(trial.page, function (page) { return page.goto(siteUrl(SITE, '/?trial=1'), { waitUntil: 'domcontentloaded' }); });
+    await trial.page.click('.landing-bar a[href="#/signin"]');
+    await trial.page.waitForFunction(function () { return location.hash === '#/signin' && location.search === ''; });
+    assert.strictEqual(await trial.page.evaluate(function () { return document.getElementById('title').textContent; }), 'Sign in');
     await trial.page.close();
+
+    const join = await withPage(browser);
+    await backHome(join.page, function (page) { return page.goto(siteUrl(SITE, '/#/join'), { waitUntil: 'domcontentloaded' }); });
+    await join.page.close();
+
+    const signin = await withPage(browser);
+    await backHome(signin.page, function (page) { return page.goto(siteUrl(SITE, '/#/signin'), { waitUntil: 'domcontentloaded' }); });
+    await signin.page.close();
+
+    const trialIn = await withPage(browser);
+    await trialIn.page.goto(siteUrl(SITE, '/?trial=1'), { waitUntil: 'domcontentloaded' });
+    await trialIn.page.waitForSelector('[data-auth="switch"]');
+    await trialIn.page.click('[data-auth="switch"]');
+    await trialIn.page.waitForFunction(function () { return location.hash === '#/signin' && location.search.indexOf('trial=1') !== -1; });
+    assert.strictEqual(await trialIn.page.evaluate(function () { return document.querySelector('.trial-callout') && document.querySelector('.trial-callout').textContent; }), 'Sign in to continue your 2-week free trial. $0 today.');
+    await backHome(trialIn.page, function () { return Promise.resolve(); });
+    await trialIn.page.close();
+
+    const flow = await withPage(browser);
+    await flow.page.goto(siteUrl(SITE, '/?trial=1'), { waitUntil: 'domcontentloaded' });
+    await flow.page.waitForSelector('[data-auth="up"]');
+    assert.strictEqual(await flow.page.$eval('[data-auth="up"]', function (el) { return el.textContent; }), 'Create account / redeem trial');
+    await flow.page.click('[data-auth="switch"]');
+    await flow.page.waitForFunction(function () { return location.hash === '#/signin' && location.search.indexOf('trial=1') !== -1 && document.querySelector('[data-auth="in"]'); });
+    await flow.page.click('[data-auth="forgot"]');
+    await flow.page.waitForFunction(function () { return location.hash === '#/forgot'; });
+    assert.strictEqual(await flow.page.$('#app .gate a.back-home'), null);
+    await flow.page.close();
   } finally {
     await browser.close();
   }

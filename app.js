@@ -2352,6 +2352,7 @@
     h += create
       ? '<button class="linkish" data-auth="switch" data-mode="in">Already have an account? Sign in</button>'
       : '<button class="linkish" data-auth="switch" data-mode="up">Create an account</button>';
+    h += '<a class="back-home" href="/">Back to Home</a>';
     h += '</div>';
     app.innerHTML = h;
     app.onclick = function (e) {

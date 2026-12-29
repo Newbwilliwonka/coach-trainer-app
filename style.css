@@ -233,6 +233,7 @@ button.lib-still-x{align-self:flex-end;width:48px;height:48px;min-width:48px;min
 .sales .lede{font-size:15px;line-height:1.4;margin:0 0 8px}
 .gate .card{padding:22px 18px}
 .linkish{display:block;width:100%;background:transparent;color:var(--pri);font-weight:600;min-height:44px;margin-top:4px}
+#app .gate a.back-home,#app .gate a.back-home:visited{display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:100%;height:44px;min-height:44px;margin:32px 0 0;padding:0 14px;border:0;background:transparent;color:var(--pri);font:600 14px/19.6px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-align:center;text-decoration:none}
 .sales{padding-top:0}
 .sales h2{font-size:22px;font-weight:800;line-height:1.15;margin:0 0 6px;letter-spacing:-.02em}
 .note{color:var(--mute);font-size:13px;margin:0 0 18px}
