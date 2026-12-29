@@ -8,6 +8,10 @@
   var state = null;
   var tickRaf = 0;
   var dragFrom = -1;
+  var holdDrag = null;
+  var HOLD_MS = 380;
+  var HOLD_SLOP = 10;
+  var touchMoveBlock = null;
 
   function esc(value) {
     return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
@@ -48,6 +52,77 @@
   }
   function gripHtml() {
     return '<span class="ss-grip" aria-hidden="true"><svg viewBox="0 0 12 16" width="12" height="16"><circle cx="3.2" cy="3" r="1.15" fill="currentColor"/><circle cx="8.8" cy="3" r="1.15" fill="currentColor"/><circle cx="3.2" cy="8" r="1.15" fill="currentColor"/><circle cx="8.8" cy="8" r="1.15" fill="currentColor"/><circle cx="3.2" cy="13" r="1.15" fill="currentColor"/><circle cx="8.8" cy="13" r="1.15" fill="currentColor"/></svg></span>';
+  }
+  function lineLocked() {
+    return !!(state && (state.running || (state.splits.length > 0 && !state.finished)));
+  }
+  function wideOrd() {
+    return !!(state && state.line.length >= 10);
+  }
+  function leadCol() {
+    return wideOrd() ? '44px' : '36px';
+  }
+  function clearHoldDrag() {
+    if (!holdDrag) return;
+    if (holdDrag.timer) clearTimeout(holdDrag.timer);
+    if (holdDrag.row) {
+      holdDrag.row.classList.remove('is-dragging');
+      holdDrag.row.style.removeProperty('--ss-drag-dy');
+    }
+    holdDrag = null;
+  }
+  function handleRowFromPoint(x, y, target) {
+    if (!state || !target || !target.closest) return null;
+    if (target.closest('.ss-x, button, .ss-try, .ss-tries-n')) return null;
+    if (state.screen === 'run' && lineLocked()) return null;
+    if (state.screen !== 'ready' && state.screen !== 'run') return null;
+    var row = target.closest('#ss-line-edit .ss-line-row, #ss-line .ss-line-row');
+    if (!row) return null;
+    var grip = row.querySelector('.ss-grip');
+    var name = row.querySelector('.ss-line-name');
+    if (!grip || !name) return null;
+    var gr = grip.getBoundingClientRect();
+    var nr = name.getBoundingClientRect();
+    var rr = row.getBoundingClientRect();
+    if (x < gr.left - 1 || x > nr.right + 1 || y < rr.top || y > rr.bottom) return null;
+    return row;
+  }
+  function dropIndexAt(x, y) {
+    var host = document.getElementById(state && state.screen === 'ready' ? 'ss-line-edit' : 'ss-line');
+    if (!host) return -1;
+    var rows = host.querySelectorAll('.ss-line-row');
+    if (!rows.length) return -1;
+    var i;
+    for (i = 0; i < rows.length; i++) {
+      var box = rows[i].getBoundingClientRect();
+      if (y >= box.top && y <= box.bottom) return Number(rows[i].dataset.line);
+    }
+    var first = rows[0].getBoundingClientRect();
+    var last = rows[rows.length - 1].getBoundingClientRect();
+    if (y < first.top) return 0;
+    if (y > last.bottom) return rows.length - 1;
+    return -1;
+  }
+  function reorderLine(from, to) {
+    if (!state || from === to || from < 0 || to < 0) return false;
+    if (from >= state.line.length || to >= state.line.length) return false;
+    var idleTurn = state.screen === 'run' && !state.running && !state.finished;
+    var slot = state.playerIndex;
+    var moved = state.line.splice(from, 1)[0];
+    if (!moved) return false;
+    state.line.splice(to, 0, moved);
+    if (idleTurn) {
+      if (slot < 0) slot = 0;
+      if (slot >= state.line.length) slot = state.line.length - 1;
+      if (state.line[slot] && state.line[slot].tries.length < state.triesPerPlayer) {
+        setCurrentPlayer(state.line[slot]);
+      } else {
+        pickNextPlayer(slot);
+      }
+    } else {
+      currentPlayer();
+    }
+    return true;
   }
   function formatTry(ms) {
     if (ms == null || !isFinite(ms)) return '–';
@@ -206,13 +281,13 @@
   }
   function lineTable(locked) {
     var tries = state.triesPerPlayer;
-    var h = '<div class="ss-line" id="ss-line">';
+    var h = '<div class="ss-line' + (!locked && wideOrd() ? ' is-wide-ord' : '') + '" id="ss-line">';
     h += '<div class="ss-line-head"><span>Line</span>';
     h += locked
       ? '<span class="ss-lock"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><rect x="3.2" y="7.2" width="9.6" height="6.4" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5.4 7.2V5.3a2.6 2.6 0 0 1 5.2 0v1.9" fill="none" stroke="currentColor" stroke-width="1.4"/></svg> Locked during the try</span>'
       : '<span class="ss-reorder">Drag to reorder</span>';
     h += '</div>';
-    var cols = '28px 1fr' + new Array(tries + 1).join(' 48px') + (locked ? '' : ' 28px');
+    var cols = (locked ? '28px' : leadCol()) + ' 1fr' + new Array(tries + 1).join(' 48px') + (locked ? '' : ' 28px');
     h += '<div class="ss-line-cols" style="grid-template-columns:' + cols + '"><span></span><span></span>';
     for (var t = 1; t <= tries; t++) h += '<span>Try ' + t + '</span>';
     if (!locked) h += '<span></span>';
@@ -223,8 +298,8 @@
       var now = i === currentIdx;
       var next = i === currentIdx + 1 || (currentIdx === state.line.length - 1 && i === 0 && currentTryNo() < state.triesPerPlayer);
       if (state.screen !== 'run') { now = false; next = false; }
-      h += '<div class="ss-line-row" data-line="' + i + '" style="grid-template-columns:' + cols + '"' + (locked ? '' : ' draggable="true"') + '>';
-      if (!locked) h += gripHtml();
+      h += '<div class="ss-line-row" data-line="' + i + '" style="grid-template-columns:' + cols + '">';
+      if (!locked) h += '<span class="ss-line-lead"><span class="ss-ord">' + (i + 1) + '</span>' + gripHtml() + '</span>';
       else h += '<span class="ss-ord">' + (i + 1) + '</span>';
       h += '<span class="ss-line-name">' + esc(player.name);
       if (now) h += ' <b class="ss-badge now">Now</b>';
@@ -323,9 +398,10 @@
     h += '<button type="button" id="ss-tries-plus" aria-label="More tries"' + (state.triesPerPlayer >= 9 ? ' disabled' : '') + '>+</button>';
     h += '</div></div></div>';
     h += '<div class="ss-create-head"><span>Create line</span><span class="ss-reorder">Drag to reorder</span></div>';
-    h += '<div class="ss-line-edit" id="ss-line-edit">';
+    h += '<div class="ss-line-edit' + (wideOrd() ? ' is-wide-ord' : '') + '" id="ss-line-edit">';
     state.line.forEach(function (player, i) {
-      h += '<div class="ss-line-row" data-line="' + i + '" draggable="true">';
+      h += '<div class="ss-line-row" data-line="' + i + '">';
+      h += '<span class="ss-ord">' + (i + 1) + '</span>';
       h += gripHtml();
       h += '<span class="ss-line-name">' + esc(player.name) + '</span>';
       h += '<span class="ss-tries-n">' + state.triesPerPlayer + ' tries</span>';
@@ -333,7 +409,7 @@
       h += '</div>';
     });
     h += '</div>';
-    h += '<p class="ss-drag-note">Drag players into the line</p>';
+    h += '<p class="ss-drag-note">Tap players into the line</p>';
     h += '<div class="ss-players" id="ss-players">';
     h += '<div class="ss-players-head"><span>Players</span><button type="button" id="ss-manual">+ Manual</button></div>';
     if (state.manualOpen) {
@@ -355,7 +431,7 @@
   }
   function runHtml() {
     var player = currentPlayer();
-    var locked = !!state.running || (state.splits.length > 0 && !state.finished);
+    var locked = lineLocked();
     var tryNo = Math.min(currentTryNo(), state.triesPerPlayer);
     var btn = 'Start';
     if (state.running) btn = state.splits.length + 1 >= state.segments.length ? 'Finish' : lapWord();
@@ -431,6 +507,7 @@
   }
   function paint() {
     if (!ctx || !state) return;
+    clearHoldDrag();
     var fromReady = state.paintedScreen === 'ready' && state.screen === 'run';
     var toSummary = state.paintedScreen !== 'summary' && state.screen === 'summary';
     if (state.screen === 'ready') ctx.app.innerHTML = readyHtml();
@@ -771,13 +848,72 @@
         var from = Number(raw.slice(5));
         var dest = e.target.closest('[data-line]');
         var to = dest ? Number(dest.dataset.line) : state.line.length - 1;
-        if (from === to || from < 0) return;
-        var moved = state.line.splice(from, 1)[0];
-        state.line.splice(to, 0, moved);
-        currentPlayer();
+        if (!reorderLine(from, to)) return;
         paint();
       }
     };
+    ctx.app.onpointerdown = function (e) {
+      if (e.button != null && e.button !== 0) return;
+      var row = handleRowFromPoint(e.clientX, e.clientY, e.target);
+      if (!row) return;
+      clearHoldDrag();
+      holdDrag = {
+        pointerId: e.pointerId,
+        from: Number(row.dataset.line),
+        row: row,
+        startX: e.clientX,
+        startY: e.clientY,
+        lastX: e.clientX,
+        lastY: e.clientY,
+        active: false,
+        timer: 0
+      };
+      holdDrag.timer = setTimeout(function () {
+        if (!holdDrag || holdDrag.active) return;
+        holdDrag.active = true;
+        holdDrag.timer = 0;
+        if (holdDrag.row) {
+          holdDrag.row.classList.add('is-dragging');
+          try { holdDrag.row.setPointerCapture(holdDrag.pointerId); } catch (err) {}
+        }
+      }, HOLD_MS);
+    };
+    ctx.app.onpointermove = function (e) {
+      if (!holdDrag || holdDrag.pointerId !== e.pointerId) return;
+      var dx = e.clientX - holdDrag.startX;
+      var dy = e.clientY - holdDrag.startY;
+      if (!holdDrag.active) {
+        if ((dx * dx + dy * dy) > HOLD_SLOP * HOLD_SLOP) clearHoldDrag();
+        return;
+      }
+      if (e.cancelable) e.preventDefault();
+      holdDrag.lastX = e.clientX;
+      holdDrag.lastY = e.clientY;
+      if (holdDrag.row) holdDrag.row.style.setProperty('--ss-drag-dy', dy + 'px');
+    };
+    function finishHoldDrag(e) {
+      if (!holdDrag || (e && holdDrag.pointerId !== e.pointerId)) return;
+      var active = holdDrag.active;
+      var from = holdDrag.from;
+      var x = e && e.type === 'pointerup' ? e.clientX : holdDrag.lastX;
+      var y = e && e.type === 'pointerup' ? e.clientY : holdDrag.lastY;
+      var to = active ? dropIndexAt(x, y) : -1;
+      clearHoldDrag();
+      if (!active) return;
+      if (!reorderLine(from, to)) return;
+      paint();
+    }
+    ctx.app.onpointerup = finishHoldDrag;
+    ctx.app.onpointercancel = function (e) {
+      if (!holdDrag || (e && holdDrag.pointerId !== e.pointerId)) return;
+      clearHoldDrag();
+    };
+    if (touchMoveBlock) ctx.app.removeEventListener('touchmove', touchMoveBlock);
+    touchMoveBlock = function (e) {
+      if (!holdDrag || !holdDrag.active) return;
+      if (e.cancelable) e.preventDefault();
+    };
+    ctx.app.addEventListener('touchmove', touchMoveBlock, { passive: false });
   }
   function loadPool() {
     var pending;
@@ -865,6 +1001,15 @@
   function stop() {
     life++;
     stopTick();
+    clearHoldDrag();
+    if (ctx && ctx.app) {
+      ctx.app.onpointerdown = null;
+      ctx.app.onpointermove = null;
+      ctx.app.onpointerup = null;
+      ctx.app.onpointercancel = null;
+      if (touchMoveBlock) ctx.app.removeEventListener('touchmove', touchMoveBlock);
+    }
+    touchMoveBlock = null;
     if (root.WBDrills && WBDrills.stop) WBDrills.stop();
     state = null;
     ctx = null;
