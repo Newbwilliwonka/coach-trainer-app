@@ -106,17 +106,14 @@ function dbMock(row, write) {
   const calls = [];
   return {
     calls: calls,
-    eventSeen: async function (id) {
-      calls.push(['eventSeen', id]);
-      return false;
-    },
     findProfile: async function (customerId) {
       calls.push(['findProfile', customerId]);
       return row;
     },
     rpc: async function (name, args) {
       calls.push([name, args]);
-      if (name === 'stripe_event_begin') return true;
+      if (name === 'stripe_event_claim') return 'claimed';
+      if (name === 'stripe_event_finish' || name === 'stripe_event_release') return null;
       if (name === 'claim_plan_end_email') {
         if (typeof write === 'function') {
           const custom = write(name, args);
@@ -144,17 +141,14 @@ function choiceDb(seed) {
   return {
     calls: calls,
     row: row,
-    eventSeen: async function (id) {
-      calls.push(['eventSeen', id]);
-      return false;
-    },
     findProfile: async function (customerId) {
       calls.push(['findProfile', customerId]);
       return Object.assign({}, row);
     },
     rpc: async function (name, args) {
       calls.push([name, args]);
-      if (name === 'stripe_event_begin') return true;
+      if (name === 'stripe_event_claim') return 'claimed';
+      if (name === 'stripe_event_finish' || name === 'stripe_event_release') return null;
       if (name === 'claim_plan_end_email') {
         if (!row.id || !row.plan_ended_at
             || String(row.plan_ended_at) !== String(args && args.p_plan_ended_at)) {
@@ -210,10 +204,10 @@ function freshWorkerEmails(evt, row) {
     '  resendKey: process.env.WB_RESEND,',
     '  fetch: async function () { emails += 1; return { ok: true, text: async function () { return ""; } }; },',
     '  db: {',
-    '    eventSeen: async function () { return false; },',
     '    findProfile: async function () { return row; },',
     '    rpc: async function (name, args) {',
-    '      if (name === "stripe_event_begin") return true;',
+    '      if (name === "stripe_event_claim") return "claimed";',
+    '      if (name === "stripe_event_finish" || name === "stripe_event_release") return null;',
     '      if (name === "claim_plan_end_email") {',
     '        if (row.plan_end_email_kind === "plan_ended" || row.plan_end_email_kind === "payment_failed") {',
     '          return { kind: row.plan_end_email_kind, claimed: false };',
@@ -418,7 +412,7 @@ async function main() {
   assert.ok(renewal.logs.some(function (row) { return row.result === 'payment_failed_email_sent'; }));
   assert.ok(!renewal.logs.some(function (row) { return String(row.result || '').indexOf('plan_ended_email') === 0; }));
   assert.ok(renewal.db.calls.some(function (row) { return row[0] === 'apply_stripe_membership' && row[1].p_action === 'end'; }));
-  assert.ok(renewal.db.calls.some(function (row) { return row[0] === 'stripe_event_begin'; }));
+  assert.ok(renewal.db.calls.some(function (row) { return row[0] === 'stripe_event_finish'; }));
   privateLogs(renewal.logs);
 
   const beta = await run(event('evt_renew_beta', 'invoice.payment_failed', renewalInvoice()), {
@@ -682,7 +676,7 @@ async function main() {
   assert.strictEqual(failed.result.status, 200);
   assert.strictEqual(failed.result.body.received, true);
   assert.ok(failed.db.calls.some(function (row) { return row[0] === 'apply_stripe_membership' && row[1].p_action === 'end'; }));
-  assert.ok(failed.db.calls.some(function (row) { return row[0] === 'stripe_event_begin'; }));
+  assert.ok(failed.db.calls.some(function (row) { return row[0] === 'stripe_event_finish'; }));
   assert.ok(failed.logs.some(function (row) { return row.result === 'payment_failed_email_failed' && row.note === 'Send failed.'; }));
   privateLogs(failed.logs);
   assert.strictEqual(failed.sent.has(USER + '/' + ENDED), false);
@@ -701,7 +695,7 @@ async function main() {
   });
   assert.strictEqual(httpFail.result.status, 200);
   assert.ok(httpFail.logs.some(function (row) { return row.result === 'payment_failed_email_failed'; }));
-  assert.ok(httpFail.db.calls.some(function (row) { return row[0] === 'stripe_event_begin'; }));
+  assert.ok(httpFail.db.calls.some(function (row) { return row[0] === 'stripe_event_finish'; }));
   privateLogs(httpFail.logs);
 
   const noKey = await run(event('evt_no_key', 'invoice.payment_failed', renewalInvoice()), {
@@ -1056,11 +1050,11 @@ async function main() {
   const staleSnap = Object.assign({}, staleLive, { plan_end_email_kind: null });
   const staleDb = {
     calls: [],
-    eventSeen: async function () { return false; },
     findProfile: async function () { return Object.assign({}, staleSnap); },
     rpc: async function (name, args) {
       staleDb.calls.push([name, args]);
-      if (name === 'stripe_event_begin') return true;
+      if (name === 'stripe_event_claim') return 'claimed';
+      if (name === 'stripe_event_finish' || name === 'stripe_event_release') return null;
       if (name === 'claim_plan_end_email') {
         if (staleLive.plan_end_email_kind) {
           return { kind: staleLive.plan_end_email_kind, claimed: false };
@@ -1107,7 +1101,8 @@ async function main() {
       sentEmails: new Set()
     });
   }, /claim write failed/);
-  assert.ok(!claimFailDb.calls.some(function (row) { return row[0] === 'stripe_event_begin'; }));
+  assert.ok(!claimFailDb.calls.some(function (row) { return row[0] === 'stripe_event_finish'; }));
+  assert.ok(claimFailDb.calls.some(function (row) { return row[0] === 'stripe_event_release'; }));
 
   const missingClaimDb = dbMock(profile(), function (name) {
     if (name === 'claim_plan_end_email') throw new Error('That plan end was not found.');
@@ -1131,7 +1126,8 @@ async function main() {
       sentEmails: new Set()
     });
   }, /That plan end was not found/);
-  assert.ok(!missingClaimDb.calls.some(function (row) { return row[0] === 'stripe_event_begin'; }));
+  assert.ok(!missingClaimDb.calls.some(function (row) { return row[0] === 'stripe_event_finish'; }));
+  assert.ok(missingClaimDb.calls.some(function (row) { return row[0] === 'stripe_event_release'; }));
 
   const planClaimFailDb = dbMock(scheduledProfile(), function (name) {
     if (name === 'claim_plan_end_email') throw new Error('claim write failed');
@@ -1160,7 +1156,8 @@ async function main() {
       sentEmails: new Set()
     });
   }, /claim write failed/);
-  assert.ok(!planClaimFailDb.calls.some(function (row) { return row[0] === 'stripe_event_begin'; }));
+  assert.ok(!planClaimFailDb.calls.some(function (row) { return row[0] === 'stripe_event_finish'; }));
+  assert.ok(planClaimFailDb.calls.some(function (row) { return row[0] === 'stripe_event_release'; }));
 
   const emailSrc = fs.readFileSync(path.join(shared, 'plan-end-email.mjs'), 'utf8');
   const webhookSrc = fs.readFileSync(path.join(shared, 'billing-webhook.mjs'), 'utf8');

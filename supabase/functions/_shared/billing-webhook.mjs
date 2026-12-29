@@ -1392,10 +1392,25 @@ export async function handleWebhook(input) {
   }
   if (!event || !event.id || !event.type) throw new BillingError('Invalid signature.', 400)
 
-  const seen = await input.db.eventSeen(event.id)
-  if (seen) {
+  let claim
+  try {
+    claim = await input.db.rpc('stripe_event_claim', {
+      p_event_id: event.id,
+      p_event_type: event.type
+    })
+  } catch (_err) {
+    throw new BillingError('Could not update billing.', 500)
+  }
+  if (claim === 'done') {
     safeLog(input.log, { event_id: event.id, event_type: event.type, result: 'duplicate' })
     return { status: 200, body: { received: true } }
+  }
+  if (claim === 'busy') {
+    safeLog(input.log, { event_id: event.id, event_type: event.type, result: 'busy' })
+    return { status: 409, body: { received: false } }
+  }
+  if (claim !== 'claimed') {
+    throw new BillingError('Could not update billing.', 500)
   }
 
   const mail = {
@@ -1404,17 +1419,25 @@ export async function handleWebhook(input) {
     sent: input.sentEmails instanceof Set ? input.sentEmails : null,
     log: input.log
   }
-  await dispatch(input.stripe, input.db, event, input.log, mail)
-  const recorded = await input.db.rpc('stripe_event_begin', {
-    p_event_id: event.id,
-    p_event_type: event.type
-  })
+  try {
+    await dispatch(input.stripe, input.db, event, input.log, mail)
+  } catch (err) {
+    try {
+      await input.db.rpc('stripe_event_release', { p_event_id: event.id })
+    } catch (_releaseErr) {
+      safeLog(input.log, { event_id: event.id, event_type: event.type, result: 'release_failed' })
+    }
+    throw err
+  }
+  try {
+    await input.db.rpc('stripe_event_finish', { p_event_id: event.id })
+  } catch (_err) {
+    throw new BillingError('Could not update billing.', 500)
+  }
   safeLog(input.log, {
     event_id: event.id,
     event_type: event.type,
-    customer_id: idOf(event.data && event.data.object && event.data.object.customer),
-    subscription_id: idOf(event.data && event.data.object && (event.data.object.subscription || event.data.object.id)),
-    result: recorded === false ? 'duplicate' : 'ok'
+    result: 'ok'
   })
   return { status: 200, body: { received: true } }
 }

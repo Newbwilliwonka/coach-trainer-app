@@ -91,10 +91,6 @@ function dbMock(setup) {
       calls.push(['loadProfile']);
       return setup.profile;
     },
-    eventSeen: async function (id) {
-      calls.push(['eventSeen', id]);
-      return setup.seen === true;
-    },
     findProfile: async function (customerId) {
       calls.push(['findProfile', customerId]);
       const found = setup.profiles && setup.profiles[customerId];
@@ -118,6 +114,11 @@ function dbMock(setup) {
         return { applied: true, duplicate: false };
       }
       if (name === 'keep_paid_subscription') return { applied: true };
+      if (name === 'stripe_event_claim') {
+        if (setup.claim) return setup.claim;
+        return setup.seen === true ? 'done' : 'claimed';
+      }
+      if (name === 'stripe_event_finish' || name === 'stripe_event_release') return null;
       if (name === 'stripe_event_begin') return setup.begin === false ? false : true;
       if (name === 'claim_plan_end_email') {
         return { kind: args && args.p_kind, claimed: true };
@@ -447,7 +448,9 @@ async function main() {
   assert.strictEqual(grant.p_subscription_id, 'sub_payer001');
   assert.strictEqual(grant.p_beta, true);
   assert.ok(names(paidDb.calls).indexOf('beta_reservation_confirm') === -1);
-  assert.ok(names(paidDb.calls).indexOf('stripe_event_begin') !== -1);
+  assert.ok(names(paidDb.calls).indexOf('stripe_event_claim') !== -1);
+  assert.ok(names(paidDb.calls).indexOf('stripe_event_finish') !== -1);
+  assert.ok(names(paidDb.calls).indexOf('stripe_event_begin') === -1);
   assert.ok(JSON.stringify(logs).indexOf('card') === -1);
   assert.ok(JSON.stringify(logs).indexOf(TEST_KEY) === -1);
 
@@ -463,7 +466,7 @@ async function main() {
     db: dup
   });
   assert.strictEqual(dupResult.status, 200);
-  assert.deepStrictEqual(names(dup.calls), ['eventSeen']);
+  assert.deepStrictEqual(names(dup.calls), ['stripe_event_claim']);
 
   await assert.rejects(function () {
     return webhook.handleWebhook({
@@ -905,6 +908,8 @@ async function main() {
       db: broken
     });
   }, /database down/);
+  assert.ok(names(broken.calls).indexOf('stripe_event_finish') === -1);
+  assert.ok(names(broken.calls).indexOf('stripe_event_release') !== -1);
   assert.ok(names(broken.calls).indexOf('stripe_event_begin') === -1);
 
   const comp = dbMock({
@@ -1957,7 +1962,8 @@ async function main() {
     db: lateDb
   });
   assert.strictEqual(late.status, 200);
-  assert.ok(names(lateDb.calls).indexOf('stripe_event_begin') !== -1);
+  assert.ok(names(lateDb.calls).indexOf('stripe_event_claim') !== -1);
+  assert.ok(names(lateDb.calls).indexOf('stripe_event_finish') !== -1);
 
   const attachFail = eventDb();
   const attachRpc = attachFail.rpc;
@@ -4004,6 +4010,85 @@ async function main() {
   assert.ok(indexSrc.indexOf('allow_promotion_codes') === -1);
   assert.ok(fs.readFileSync(path.join(shared, 'billing-checkout.mjs'), 'utf8').indexOf('allow_promotion_codes:') === -1);
   }
+
+  function claimInput(db, extra) {
+    return Object.assign({
+      stripe: stripeMock(),
+      secretKey: TEST_KEY,
+      testMode: 'true',
+      webhookSecret: 'whsec_' + 'example',
+      rawBody: '{}',
+      signature: 'good',
+      constructEvent: function () { return paidInvoice(); },
+      db: db
+    }, extra || {});
+  }
+
+  const claimFailDb = eventDb({ failRpc: 'stripe_event_claim', failMessage: 'claim down' });
+  await assert.rejects(function () {
+    return webhook.handleWebhook(claimInput(claimFailDb));
+  }, function (err) {
+    assert.strictEqual(err.status, 500);
+    return true;
+  });
+  assert.deepStrictEqual(names(claimFailDb.calls), ['stripe_event_claim']);
+
+  const doneDb = eventDb({ claim: 'done' });
+  const doneLogs = [];
+  const doneResult = await webhook.handleWebhook(claimInput(doneDb, {
+    log: function (fields) { doneLogs.push(fields); }
+  }));
+  assert.strictEqual(doneResult.status, 200);
+  assert.deepStrictEqual(names(doneDb.calls), ['stripe_event_claim']);
+  assert.ok(doneLogs.some(function (row) { return row.result === 'duplicate' && row.event_id === 'evt_paid001'; }));
+  assert.ok(JSON.stringify(doneLogs).indexOf('cus_') === -1);
+
+  const busyDb = eventDb({ claim: 'busy' });
+  const busyResult = await webhook.handleWebhook(claimInput(busyDb));
+  assert.strictEqual(busyResult.status, 409);
+  assert.deepStrictEqual(names(busyDb.calls), ['stripe_event_claim']);
+
+  const throwDb = eventDb({ failRpc: 'billing_write', failMessage: 'dispatch down' });
+  await assert.rejects(function () {
+    return webhook.handleWebhook(claimInput(throwDb));
+  }, /dispatch down/);
+  assert.ok(names(throwDb.calls).indexOf('stripe_event_claim') !== -1);
+  assert.ok(names(throwDb.calls).indexOf('stripe_event_release') !== -1);
+  assert.ok(names(throwDb.calls).indexOf('stripe_event_finish') === -1);
+  assert.ok(names(throwDb.calls).indexOf('findProfile') !== -1);
+
+  const finishFailDb = eventDb({ failRpc: 'stripe_event_finish', failMessage: 'finish down' });
+  await assert.rejects(function () {
+    return webhook.handleWebhook(claimInput(finishFailDb));
+  }, function (err) {
+    assert.strictEqual(err.status, 500);
+    return true;
+  });
+  assert.ok(names(finishFailDb.calls).indexOf('stripe_event_claim') !== -1);
+  assert.ok(names(finishFailDb.calls).indexOf('billing_write') !== -1);
+  assert.ok(names(finishFailDb.calls).indexOf('stripe_event_finish') !== -1);
+  assert.ok(names(finishFailDb.calls).indexOf('stripe_event_release') === -1);
+
+  const orderDb = eventDb();
+  const orderResult = await webhook.handleWebhook(claimInput(orderDb));
+  assert.strictEqual(orderResult.status, 200);
+  const orderNames = names(orderDb.calls);
+  assert.strictEqual(orderNames[0], 'stripe_event_claim');
+  assert.ok(orderNames.indexOf('billing_write') !== -1);
+  assert.strictEqual(orderNames[orderNames.length - 1], 'stripe_event_finish');
+  assert.ok(orderNames.indexOf('stripe_event_claim') < orderNames.indexOf('billing_write'));
+  assert.ok(orderNames.indexOf('billing_write') < orderNames.indexOf('stripe_event_finish'));
+  assert.ok(orderNames.indexOf('stripe_event_begin') === -1);
+
+  const claimWebhookSrc = fs.readFileSync(path.join(__dirname, '..', 'supabase/functions/_shared/billing-webhook.mjs'), 'utf8');
+  const claimHookSrc = fs.readFileSync(path.join(__dirname, '..', 'supabase/functions/stripe-webhook/index.ts'), 'utf8');
+  assert.ok(claimWebhookSrc.indexOf('eventSeen') === -1);
+  assert.ok(claimWebhookSrc.indexOf("rpc('stripe_event_begin'") === -1);
+  assert.ok(claimWebhookSrc.indexOf("rpc('stripe_event_claim'") !== -1);
+  assert.ok(claimWebhookSrc.indexOf("rpc('stripe_event_finish'") !== -1);
+  assert.ok(claimWebhookSrc.indexOf("rpc('stripe_event_release'") !== -1);
+  assert.ok(claimHookSrc.indexOf('eventSeen') === -1);
+  assert.ok(claimHookSrc.indexOf("from('stripe_events')") === -1);
 
   console.log('stripe functions ok');
 }

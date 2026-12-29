@@ -170,7 +170,6 @@ function makeDb(overrides = {}) {
         trial_rejected_at: null
       }, overrides.profile || {})
     },
-    eventSeen: async () => false,
     findProfile: async (customerId, userId) => {
       calls.push(['findProfile', customerId, userId])
       if (overrides.profile === null) return null
@@ -207,6 +206,8 @@ function makeDb(overrides = {}) {
       if (name === 'apply_stripe_membership') return { applied: true }
       if (name === 'billing_write') return Object.assign({ applied: true, duplicate: false, refunded: false, beta_locked: args && args.p_beta === true }, overrides.billingWriteResult || {})
       if (name === 'set_subscription_cancel') return null
+      if (name === 'stripe_event_claim') return 'claimed'
+      if (name === 'stripe_event_finish' || name === 'stripe_event_release') return null
       if (name === 'stripe_event_begin') return true
       return null
     }

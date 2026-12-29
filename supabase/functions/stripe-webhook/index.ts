@@ -49,11 +49,6 @@ export default {
         },
         resendKey: Deno.env.get('RESEND_API_KEY') || '',
         db: {
-          eventSeen: async function (id: string) {
-            const { data, error } = await admin.from('stripe_events').select('id').eq('id', id).maybeSingle()
-            if (error || !data) return false
-            return true
-          },
           findProfile: async function (customerId: string | null, userId: string | null) {
             const columns = 'id, complimentary, banned_at, billing_status, stripe_subscription_id, stripe_customer_id, email, display_name, membership, beta_locked, plan_ended_at, cancel_at, deletion_started_at, plan_end_email_kind, had_trainer_tier, trial_ends_at, trial_rejected_at'
             if (customerId) {
