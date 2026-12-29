@@ -48,13 +48,14 @@ assert.ok(css.indexOf('.legal-card a{color:#374151') !== -1);
 assert.ok(css.indexOf('.legal-date{margin:8px 0 0;color:#6b7280') !== -1);
 assert.strictEqual(css.indexOf('.legal-brand b{color:#60a5fa'), -1);
 
-function pageOk(html, title, otherHref, otherLabel) {
+function pageOk(html, title, otherHref, otherLabel, effective) {
+  effective = effective || 'November 30, 2026';
   assert.ok(html.indexOf('<html lang="en" class="legal-page">') === 0 || html.indexOf('<html lang="en" class="legal-page">') > 0);
   assert.ok(html.indexOf('<title>' + title + '</title>') !== -1);
   assert.ok(html.indexOf('href="style.css"') !== -1);
   assert.ok(html.indexOf('Coach Trainer <b>App</b>') !== -1);
   assert.ok(html.indexOf('<a href="./">Back to Coach Trainer App</a>') !== -1);
-  assert.ok(html.indexOf('Effective November 30, 2026') !== -1);
+  assert.ok(html.indexOf('Effective ' + effective) !== -1);
   assert.ok(html.indexOf('See also our <a href="' + otherHref + '">' + otherLabel + '</a>') !== -1);
   assert.ok(html.indexOf('Kinisi Athletics LLC') !== -1);
   assert.ok(html.indexOf('href="mailto:support@coachtrainerapp.com"') !== -1);
@@ -63,7 +64,7 @@ function pageOk(html, title, otherHref, otherLabel) {
   assert.strictEqual(html.indexOf('legal-who'), -1);
   assert.ok(html.indexOf('class="legal-toc"') !== -1);
   var h1At = html.indexOf('<h1>');
-  var dateAt = html.indexOf('class="legal-date">Effective November 30, 2026');
+  var dateAt = html.indexOf('class="legal-date">Effective ' + effective);
   var firstH2 = html.indexOf('<h2>');
   assert.ok(h1At > 0 && h1At < dateAt && dateAt < firstH2);
   var head = html.slice(h1At, firstH2);
@@ -115,7 +116,7 @@ assert.strictEqual(guidelines.toLowerCase().indexOf('hate' + ' speech'), -1);
 assert.strictEqual(guidelines.indexOf('supabase.js'), -1);
 assert.strictEqual(guidelines.indexOf('app.js'), -1);
 
-pageOk(privacy, 'Privacy Policy | Coach Trainer App', 'terms.html', 'Terms of Service');
+pageOk(privacy, 'Privacy Policy | Coach Trainer App', 'terms.html', 'Terms of Service', 'December 28, 2026');
 pageOk(terms, 'Terms of Service | Coach Trainer App', 'privacy.html', 'Privacy Policy');
 
 [

@@ -165,7 +165,7 @@
     if (clearGesture && clearGesture.el === el) return;
     clearPrefilled(el);
   });
-  function go(h) { location.hash = h; }
+  function go(h) { stopPublicAnalytics(); location.hash = h; }
   function hashBody() { return location.hash.replace(/^#\/?/, '').split('?')[0]; }
   function hashPage() { return hashBody().split('/')[0]; }
   // #/account/client/<id> is a linked trainer's view of that client's Account page.
@@ -2083,6 +2083,7 @@
     go('#/subscriptions');
   }
   function goTrialPicker() {
+    stopPublicAnalytics();
     try {
       var u = new URL(location.href);
       u.searchParams.set('trial', '1');
@@ -5001,7 +5002,118 @@
     } catch (e) {}
     return false;
   }
+  var GA_ID = 'G-YEWFXLKCVK';
+  var GA_TITLE = 'Coach Trainer App | Build, Run, and Track Client Training';
+  var gaStarted = false, gaStopsBound = false;
+  function gaBareHash() {
+    var hash = '';
+    try { hash = location.hash || ''; } catch (e) { return false; }
+    return hash === '' || hash === '#';
+  }
+  function gaQueryOk(search) {
+    var q = String(search || '');
+    if (q.charAt(0) === '?') q = q.slice(1);
+    if (!q) return true;
+    var allow = Object.create(null);
+    allow.utm_source = 1; allow.utm_medium = 1; allow.utm_campaign = 1; allow.utm_content = 1; allow.utm_term = 1;
+    var parts = q.split('&');
+    for (var i = 0; i < parts.length; i++) {
+      if (!parts[i]) continue;
+      var eq = parts[i].indexOf('=');
+      var nm = eq < 0 ? parts[i] : parts[i].slice(0, eq);
+      var val = eq < 0 ? '' : parts[i].slice(eq + 1);
+      try { nm = decodeURIComponent(nm.replace(/\+/g, ' ')); val = decodeURIComponent(val.replace(/\+/g, ' ')); } catch (e) { return false; }
+      if (!allow[nm] || !/^[A-Za-z0-9._-]{1,64}$/.test(val)) return false;
+    }
+    return true;
+  }
+  function gaAddressOk() {
+    try {
+      if (location.hostname !== 'coachtrainerapp.com') return false;
+      if (location.pathname !== '/' && location.pathname !== '/index.html') return false;
+      if (!gaBareHash()) return false;
+      return gaQueryOk(location.search || '');
+    } catch (e) { return false; }
+  }
+  function gaStorageClear() {
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var key = localStorage.key(i) || '';
+        if (key.indexOf('-auth-token') === -1 || key.indexOf('code-verifier') !== -1) continue;
+        if ((localStorage.getItem(key) || '').indexOf('access_token') !== -1) return false;
+      }
+      return true;
+    } catch (e) { return false; }
+  }
+  function gaReferrerOrigin() {
+    try {
+      if (!document.referrer) return '';
+      var origin = new URL(document.referrer).origin || '';
+      return origin === 'null' ? '' : origin;
+    } catch (e) { return ''; }
+  }
+  function stopPublicAnalytics() {
+    window['ga-disable-' + GA_ID] = true;
+    try { window.dataLayer = []; } catch (e) {}
+    try { window.gtag = function () {}; } catch (e2) {}
+  }
+  function bindPublicAnalyticsStops() {
+    if (gaStopsBound) return;
+    gaStopsBound = true;
+    window.addEventListener('hashchange', stopPublicAnalytics);
+    window.addEventListener('popstate', stopPublicAnalytics);
+    window.addEventListener('storage', function (e) {
+      if (e && String(e.key || '').indexOf('-auth-token') !== -1) stopPublicAnalytics();
+    });
+    if (landingEl) landingEl.addEventListener('click', function (e) {
+      var t = e && e.target;
+      if (!t || t.nodeType !== 1 || typeof t.closest !== 'function') return;
+      if (t.closest('a[href^="#/"], [data-landing-join], [data-landing-plan]')) stopPublicAnalytics();
+    }, true);
+    if (window.WBAuth && WBAuth.onAuth) {
+      WBAuth.onAuth(function (event, session) {
+        if (session) stopPublicAnalytics();
+      });
+    }
+  }
+  function startPublicAnalytics() {
+    try {
+      if (gaStarted || window['ga-disable-' + GA_ID]) return;
+      if (!window.__wbGaLanding) return;
+      if (!gaAddressOk() || !gaStorageClear() || signedInNow || recoveryLocked() || pendingCode() || inviteVisit) return;
+      gaStarted = true;
+      bindPublicAnalyticsStops();
+      if (window['ga-disable-' + GA_ID]) return;
+      window.dataLayer = window.dataLayer || [];
+      window.gtag = function () { window.dataLayer.push(arguments); };
+      window.gtag('consent', 'default', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' });
+      window.gtag('consent', 'default', { analytics_storage: 'denied', region: ['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE','IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE','IS','LI','NO','GB','CH','AX','GF','GP','MQ','RE','YT','MF'] });
+      window.gtag('set', {
+        page_location: 'https://coachtrainerapp.com/',
+        page_referrer: gaReferrerOrigin(),
+        page_title: GA_TITLE,
+        allow_google_signals: false,
+        allow_ad_personalization_signals: false
+      });
+      window.gtag('js', new Date());
+      window.gtag('config', GA_ID, {
+        send_page_view: true,
+        page_location: 'https://coachtrainerapp.com/',
+        page_referrer: gaReferrerOrigin(),
+        page_title: GA_TITLE,
+        allow_google_signals: false,
+        allow_ad_personalization_signals: false
+      });
+      if (window['ga-disable-' + GA_ID]) { stopPublicAnalytics(); return; }
+      var s = document.createElement('script');
+      s.async = true;
+      s.src = 'https://www.googletagmanager.com/gtag/js?id=' + GA_ID;
+      s.onload = function () { if (window['ga-disable-' + GA_ID]) stopPublicAnalytics(); };
+      document.head.appendChild(s);
+    } catch (e) { stopPublicAnalytics(); }
+  }
   function hideLanding() {
+    stopPublicAnalytics();
     document.documentElement.classList.add('wb-app');
     document.documentElement.classList.remove('wb-landing');
     syncChrome();
@@ -9535,6 +9647,7 @@
   window.WBEnsureScripts = function (files) { return loadFiles(files); };
   window.WBPageScripts = pageNeeds;
   function route() {
+    if (!gaBareHash()) stopPublicAnalytics();
     trialPickerLive = false;
     clearStaleTrialFlags();
     profileOpenGen++;
@@ -9666,7 +9779,11 @@
           hideLanding();
           return goTrialCreateAccount();
         }
-        if (publicRoot && !recoveryNow && (location.hash === '' || location.hash === '#')) return showLanding();
+        if (publicRoot && !recoveryNow && (location.hash === '' || location.hash === '#')) {
+          showLanding();
+          startPublicAnalytics();
+          return;
+        }
         hideLanding();
         return goSignedOutHome();
       }

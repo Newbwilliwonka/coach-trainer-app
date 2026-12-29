@@ -24,6 +24,37 @@
   var trialPick = /(?:^|[?&])trial=1(?:&|$)/.test(search);
   if (!marketing || authLink || stored || trialPick) document.documentElement.classList.add('wb-app');
   if (trialPick && !stored && (!hash || hash === '#' || hash === '#/')) document.documentElement.classList.add('wb-bare');
+  var gaOk = false;
+  try {
+    var gaHost = location.hostname === 'coachtrainerapp.com';
+    var gaPath = location.pathname === '/' || location.pathname === '/index.html';
+    var gaHash = !hash || hash === '#';
+    var gaQuery = true;
+    var q = search.charAt(0) === '?' ? search.slice(1) : search;
+    if (q) {
+      var allow = Object.create(null);
+      allow.utm_source = 1; allow.utm_medium = 1; allow.utm_campaign = 1; allow.utm_content = 1; allow.utm_term = 1;
+      var parts = q.split('&');
+      for (var qi = 0; qi < parts.length; qi++) {
+        if (!parts[qi]) continue;
+        var eq = parts[qi].indexOf('=');
+        var nm = eq < 0 ? parts[qi] : parts[qi].slice(0, eq);
+        var val = eq < 0 ? '' : parts[qi].slice(eq + 1);
+        try { nm = decodeURIComponent(nm.replace(/\+/g, ' ')); val = decodeURIComponent(val.replace(/\+/g, ' ')); } catch (qe) { gaQuery = false; }
+        if (!allow[nm] || !/^[A-Za-z0-9._-]{1,64}$/.test(val)) gaQuery = false;
+      }
+    }
+    var gaStore = true, gaHeld = false;
+    try {
+      for (var gi = 0; gi < localStorage.length; gi++) {
+        var gkey = localStorage.key(gi) || '';
+        if (gkey.indexOf('-auth-token') === -1 || gkey.indexOf('code-verifier') !== -1) continue;
+        if ((localStorage.getItem(gkey) || '').indexOf('access_token') !== -1) { gaHeld = true; break; }
+      }
+    } catch (se) { gaStore = false; }
+    gaOk = gaHost && gaPath && gaHash && gaQuery && gaStore && !gaHeld;
+  } catch (ge) { gaOk = false; }
+  window.__wbGaLanding = gaOk;
 })();
 </script>
 <meta name="theme-color" content="#111827">
