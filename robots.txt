@@ -1,0 +1,14 @@
+User-agent: *
+Allow: /
+Allow: /privacy.html
+Allow: /terms.html
+Allow: /guidelines.html
+Disallow: /?invite=
+Disallow: /?trial=1
+Disallow: /?code=
+Disallow: /?access_token=
+Disallow: /?token_hash=
+Disallow: /?error=
+Disallow: /?error_code=
+Disallow: /?wbout=
+Sitemap: https://coachtrainerapp.com/sitemap.xml

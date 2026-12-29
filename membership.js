@@ -120,11 +120,10 @@
       available: [
         'Invite up to 30 clients and enthusiasts',
         'Show a verified certification on your profile',
-        'Group circuit training with tracking'
-      ],
-      comingSoon: [
+        'Group circuit training with tracking',
         'Create group speed and agility drills'
       ],
+      comingSoon: [],
       highlight: 'Get found in the Trainer Hub by clients who have trained with a coach',
       cta: 'Choose Master Trainer'
     }

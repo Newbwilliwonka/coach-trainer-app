@@ -221,7 +221,7 @@ button.lib-still-x{align-self:flex-end;width:48px;height:48px;min-width:48px;min
 #toast.show{opacity:1}
 #speed-skills-open{position:relative}
 #speed-skills-open .speed-soon{
-  position:absolute;right:4px;bottom:4px;z-index:1;height:16px;padding:0 5px;border-radius:4px;
+  position:absolute;top:-7px;right:-6px;bottom:auto;z-index:1;height:16px;padding:0 5px;border-radius:4px;
   background:#fef3c7;color:#111827;font-size:11px;font-weight:700;line-height:16px;letter-spacing:0;
   pointer-events:none;white-space:nowrap
 }
@@ -2878,7 +2878,7 @@ body.r5-namegate #profile-sheet[data-required="1"] .pv-sheet-card{background:tra
 body.r5-namegate #profile-sheet[data-required="1"] .switch{border-radius:999px}
 
 /* Background Sweep Batch 8: Client view, Admin, Workout details,
-   Workout Builder, and the Speed Skills View/Run placeholder.
+   workout edit, and the Speed Skills View/Run placeholder.
    Reuses main's shared r5 mirror tiles. Scoped so other pages stay unchanged. */
 html.wb-app body.r5-page.field-page::after{
   content:none;background:none;background-image:none;mask-image:none;-webkit-mask-image:none;height:0
@@ -3096,7 +3096,7 @@ body.r5-builder .dock button[data-a=view]{
 body.r5-drills main#app{padding:12px 12px 120px}
 body.r5-drills #drill-setup{color:#374151}
 
-/* Background Sweep Batch 9: own Account, Workouts list, and Workout builder.
+/* Background Sweep Batch 9: own Account, Workouts list, and workout edit.
    Seamless r5 tiles reuse the shared mirror. Account View/Edit, Close, and
    30% read-only boxes stay on #/account so #/account/client/* is unchanged. */
 html.wb-app body.r5-page.field-page::before{

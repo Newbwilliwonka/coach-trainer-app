@@ -418,7 +418,7 @@
     h += '</tbody></table>';
     if (state.saved) h += '<p class="ss-saved-note">Every try and every lap is saved to each player\'s history.</p>';
     if (state.saveError) {
-      h += '<p class="errs" id="ss-save-error">Could not save this session.</p>';
+      h += '<p class="errs" id="ss-save-error">' + esc(state.saveErrorText || 'Could not save this session.') + '</p>';
       h += '<button type="button" class="pri" id="ss-retry">Retry</button>';
     }
     h += '<div class="ss-pair ss-summary-actions">';
@@ -616,6 +616,7 @@
     }
     state.saving = true;
     state.saveError = false;
+    state.saveErrorText = '';
     paint();
     var save = ctx.saveDrillRun;
     var token = life;
@@ -625,12 +626,14 @@
       if (token !== life || !state || state !== savingState || state.runId !== runId) return;
       state.saving = false;
       state.saveError = false;
+      state.saveErrorText = '';
       state.saved = true;
       paint();
-    }, function () {
+    }, function (err) {
       if (token !== life || !state || state !== savingState || state.runId !== runId) return;
       state.saving = false;
       state.saveError = true;
+      state.saveErrorText = (err && err.message === 'Speed drills are part of Master Trainer.') ? err.message : '';
       paint();
     });
   }
@@ -833,6 +836,7 @@
         endedIso: '',
         saving: false,
         saveError: false,
+        saveErrorText: '',
         saved: false,
         pendingPayload: null,
         manualOpen: false,

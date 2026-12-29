@@ -1,4 +1,4 @@
-// Saved drills on the Workouts page. Owner account only.
+// Saved drills on the Workouts page. Master Trainer tier.
 // No network and no live database.
 // node tests/drills-ui.test.js [url]
 const assert = require('assert');
@@ -238,10 +238,10 @@ function cardInfo(page) {
   await waiting.close();
 
   const otherMaster = await openTier(browser, 'master_trainer', drills());
-  await otherMaster.waitForSelector('#speed-skills-open');
-  assert.strictEqual(await otherMaster.$('#saved-drills-label'), null);
-  assert.strictEqual(await otherMaster.$('#saved-drills'), null);
-  assert.ok(await otherMaster.$('#speed-skills-open .speed-soon'));
+  await otherMaster.waitForSelector('#saved-drills-label');
+  assert.strictEqual(await otherMaster.$eval('#saved-drills-label', function (el) { return el.textContent; }), 'Saved drills');
+  assert.ok(await otherMaster.$('#saved-drills'));
+  assert.strictEqual(await otherMaster.$eval('#speed-skills-open .speed-soon', function (el) { return el.textContent; }), 'Beta');
   await otherMaster.close();
 
   const owner = { email: 'kinisiathletics@gmail.com' };

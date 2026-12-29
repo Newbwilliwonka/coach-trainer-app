@@ -15,7 +15,7 @@ A signed-out visit to `#/` shows the public landing page. A signed-in visit open
 
 ## What the app includes
 
-- Workout builder: sets and reps, intervals, timers, cardio, and supersets.
+- Workout editing: sets and reps, intervals, timers, cardio, and supersets.
 - Workout player, history, and tracking dashboards a trainer can freeze and share with a client.
 - Program calendar, with a private calendar feed and Google Calendar sync.
 - Exercise library animations, plus images a person adds for their own exercises (saved privately to the account, with a local IndexedDB cache `wb.exercise-images`).
