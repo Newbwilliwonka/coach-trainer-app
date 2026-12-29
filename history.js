@@ -687,7 +687,11 @@
   }
   function formatSplitMs(ms) {
     if (ms == null || !isFinite(Number(ms))) return '–';
-    return (Math.round(Number(ms) / 10) / 100).toFixed(2);
+    var n = Math.max(0, Math.floor(Number(ms)));
+    var cs = Math.floor(n / 10);
+    var sec = Math.floor(cs / 100);
+    var h = cs % 100;
+    return sec + '.' + (h < 10 ? '0' : '') + h;
   }
   function eventIconName(icon) {
     switch (icon) {

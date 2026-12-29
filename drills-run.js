@@ -46,9 +46,16 @@
     function p2(n) { return (n < 10 ? '0' : '') + n; }
     return m + ':' + p2(sec) + '.' + p2(h);
   }
+  function formatHundredths(ms) {
+    var n = Math.max(0, Math.floor(Number(ms)));
+    var cs = Math.floor(n / 10);
+    var sec = Math.floor(cs / 100);
+    var h = cs % 100;
+    return sec + '.' + (h < 10 ? '0' : '') + h;
+  }
   function formatSplit(ms) {
     if (ms == null || !isFinite(ms)) return '-';
-    return (Math.round(ms / 10) / 100).toFixed(2);
+    return formatHundredths(ms);
   }
   function gripHtml() {
     return '<span class="ss-grip" aria-hidden="true"><svg viewBox="0 0 12 16" width="12" height="16"><circle cx="3.2" cy="3" r="1.15" fill="currentColor"/><circle cx="8.8" cy="3" r="1.15" fill="currentColor"/><circle cx="3.2" cy="8" r="1.15" fill="currentColor"/><circle cx="8.8" cy="8" r="1.15" fill="currentColor"/><circle cx="3.2" cy="13" r="1.15" fill="currentColor"/><circle cx="8.8" cy="13" r="1.15" fill="currentColor"/></svg></span>';
@@ -126,7 +133,7 @@
   }
   function formatTry(ms) {
     if (ms == null || !isFinite(ms)) return '–';
-    return (Math.round(ms / 10) / 100).toFixed(2);
+    return formatHundredths(ms);
   }
   function wordOf(row) {
     var word = row && row.data && row.data.word;
@@ -625,9 +632,9 @@
     }
     player.tries.push({
       tryNumber: player.tries.length + 1,
-      totalMs: Math.max(1, Math.round(state.elapsed)),
+      totalMs: Math.max(1, Math.floor(state.elapsed)),
       lapSplitsMs: state.splits.map(function (at, i) {
-        return Math.max(1, Math.round(i === 0 ? at : at - state.splits[i - 1]));
+        return Math.max(1, Math.floor(i === 0 ? at : at - state.splits[i - 1]));
       }),
       eventResults: Object.assign({}, state.events)
     });
