@@ -1168,27 +1168,10 @@ body.circuit-on button.circuit-sm.ghost{margin-left:auto;background:#eff6ff;colo
 body.circuit-on .circuit-board{position:relative;background-color:#fff;background-image:linear-gradient(to right,rgba(229,231,235,.9) 1px,transparent 1px),linear-gradient(to bottom,rgba(229,231,235,.9) 1px,transparent 1px);background-size:24px 24px;background-position:-1px -1px;border:1px solid #e2e8f0;border-radius:14px;box-shadow:0 1px 2px rgba(0,0,0,.06);padding:12px 10px 10px}
 body.circuit-on .circuit-board.is-busy{pointer-events:none}
 body.circuit-on .circuit-arrows{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1;overflow:visible}
-body.circuit-on .circuit-setup .wb-grid,body.circuit-on .circuit-prepare .wb-grid{column-gap:28px;row-gap:28px}
-body.circuit-on main:has(#circuit-prepare){display:flex;flex-direction:column;height:calc(100vh - 96px);height:calc(100dvh - 96px);overflow:hidden;padding:10px 12px 8px}
-body.circuit-on #circuit-prepare{flex:1;height:calc(100vh - 120px);min-height:0;display:flex;flex-direction:column;gap:8px}
-body.circuit-on .circuit-prepare .circuit-board{flex:1 1 auto;min-height:160px;overflow:hidden;padding:0;touch-action:none;background-image:none;background:#fff}
-body.circuit-on .circuit-prepare .circuit-stage{position:absolute;left:0;top:0;box-sizing:border-box;padding:12px 28px;background-color:#fff;background-image:linear-gradient(to right,rgba(229,231,235,.9) 1px,transparent 1px),linear-gradient(to bottom,rgba(229,231,235,.9) 1px,transparent 1px);background-size:24px 24px;background-position:-1px -1px}
-body.circuit-on .circuit-prepare .circuit-stage .circuit-arrows{position:absolute;left:0;top:0;overflow:visible}
+body.circuit-on .circuit-setup .wb-grid{column-gap:28px;row-gap:28px}
 body.circuit-on .circuit-setup .wb-tile{min-height:88px;padding:6px 4px}
-body.circuit-on .circuit-prepare .wb-tile{min-height:96px;padding:8px 6px 8px}
-body.circuit-on .circuit-prepare .circuit-ex{min-height:0;padding:0 2px 2px}
-body.circuit-on .circuit-prepare .circuit-num{width:18px;height:18px;margin-bottom:2px;font-size:11px}
-body.circuit-on .circuit-prepare .c-faces{min-height:0;margin-top:2px}
-body.circuit-on .circuit-prepare .wb-tile .c-ava{width:28px;height:28px;min-width:28px;min-height:28px;font-size:11px}
-body.circuit-on .circuit-prepare .wb-tile button.c-person{min-height:0}
 .pv-invites{display:flex;flex-wrap:wrap;gap:8px}
 .pv-invite.on{box-shadow:0 0 0 2px var(--pri)}
-body.circuit-on .circuit-prepare-bench{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:0;border:2px dashed #cbd5e1;border-radius:14px;background:#fff;padding:6px 10px}
-body.circuit-on .circuit-prepare-bench .circuit-bench-label{width:auto;margin:0}
-body.circuit-on .circuit-prepare-bench p{flex:1 1 140px;margin:0;font-size:13px;line-height:1.3;color:var(--ink)}
-body.circuit-on .circuit-prepare-bench .c-faces{min-height:0;margin:0;width:auto;flex:1 1 100%;justify-content:flex-start}
-body.circuit-on .circuit-prepare-bench .c-faces:empty{display:none}
-body.circuit-on .circuit-prepare .c-faces{display:flex;flex-wrap:wrap;gap:8px}
 body.circuit-on .c-person,body.circuit-on [data-person]{touch-action:none}
 body.circuit-on .circuit-live .wb-grid{column-gap:18px;row-gap:28px}
 body.circuit-on .wb-cell{min-height:14px;border:0;border-radius:0;background:transparent;box-shadow:none}
@@ -1205,9 +1188,6 @@ body.circuit-on button.circuit-x{position:absolute;top:0;right:0;z-index:4;width
 body.circuit-on button.circuit-change{position:absolute;right:2px;bottom:2px;z-index:4;width:22px;height:22px;min-width:22px;min-height:22px;padding:0;border-radius:6px;background:transparent;color:#94a3b8}
 body.circuit-on .circuit-clients{background:#fff;border:1px solid #e2e8f0;border-radius:14px;box-shadow:0 1px 2px rgba(0,0,0,.06);padding:8px 10px 10px}
 body.circuit-on .circuit-people{display:flex;flex-wrap:wrap;gap:8px 6px;margin:8px 0 0}
-body.circuit-on .circuit-prepare .circuit-people{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px 4px}
-body.circuit-on .circuit-prepare .circuit-people .c-person{flex-direction:column;width:100%;min-width:0;min-height:0;gap:3px}
-body.circuit-on .circuit-prepare .circuit-people .c-name{display:block;max-width:100%;font-size:11px;font-weight:700;line-height:1.15;text-align:center;white-space:normal;overflow:hidden}
 body.circuit-on .c-ava{width:36px;height:36px;min-width:36px;min-height:36px;border-radius:50%;color:#fff;font-size:12px;font-weight:800;letter-spacing:-.02em;display:flex;align-items:center;justify-content:center;flex:none;overflow:hidden;border:2px solid #fff;box-shadow:0 0 0 1px rgba(17,24,39,.12)}
 body.circuit-on .c-ava.has-photo{padding:0}
 body.circuit-on .c-ava img,.wb-ghost.wb-face-ghost .c-ava img{width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;pointer-events:none;-webkit-user-drag:none}
