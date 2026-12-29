@@ -124,6 +124,9 @@ body.field-page:has(#drill-run[data-screen="summary"]) main#app{padding-bottom:3
 .ss-time-h{grid-column:4;text-align:right}
 .ss-check{display:flex;align-items:center;justify-content:center}
 .ss-check svg{display:block;width:18px;height:18px}
+.ss-lap .ss-event-stack{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-width:0;width:100%}
+.ss-event-name{display:block;width:100%;font:600 13px/18px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#111827;text-align:center;white-space:normal;overflow-wrap:anywhere}
+.ss-event-stack .ss-passfail{display:inline-flex;flex:none;width:auto}
 .ss-passfail{display:inline-flex;justify-content:center;align-items:stretch;gap:0}
 .ss-passfail button{
   min-width:58px;height:30px;min-height:30px;margin:0;padding:0 8px;border:1px solid #cbd5e1;border-radius:0;background:#fff;color:#111827;font-weight:700;box-shadow:none

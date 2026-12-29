@@ -146,6 +146,21 @@
     var icon = trim(seg.eventIcon);
     return !!(text || icon);
   }
+  function eventIconName(icon) {
+    switch (icon) {
+      case 'hurdle': return 'Hurdle';
+      case 'agility_ladder': return 'Agility ladder';
+      case 'agility_ladder_elevated': return 'Agility ladder (elevated)';
+      default: return '';
+    }
+  }
+  function eventDisplayName(seg) {
+    if (!seg) return '';
+    var text = typeof seg.event === 'string' ? trim(seg.event) : '';
+    if (text) return text.length > 80 ? text.slice(0, 80) : text;
+    if (typeof seg.eventIcon !== 'string') return '';
+    return eventIconName(trim(seg.eventIcon));
+  }
   function unitOf(row) {
     return row && row.unit === 'metric' ? 'm' : 'yd';
   }
@@ -265,10 +280,16 @@
       h += '<span class="ss-lap-name' + (live ? ' is-live' : '') + '">' + esc(word) + ' ' + (i + 1) + '</span>';
       h += '<span class="ss-check">' + (done ? '<svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><path d="M3.4 9.3l3.5 3.5 7.7-7.8" fill="none" stroke="#059669" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>' : '') + '</span>';
       if (hasEvent(seg)) {
+        var eventName = eventDisplayName(seg);
+        if (eventName) {
+          h += '<span class="ss-event-stack">';
+          h += '<span class="ss-event-name">' + esc(eventName) + '</span>';
+        }
         h += '<span class="ss-passfail" role="group" aria-label="Event result">';
         h += '<button type="button" data-event="' + (i + 1) + '" data-mark="pass"' + (mark === 'pass' ? ' class="on pass"' : '') + '>Pass</button>';
         h += '<button type="button" data-event="' + (i + 1) + '" data-mark="fail"' + (mark === 'fail' ? ' class="on fail"' : '') + '>Fail</button>';
         h += '</span>';
+        if (eventName) h += '</span>';
       } else {
         h += '<span class="ss-passfail is-empty"></span>';
       }

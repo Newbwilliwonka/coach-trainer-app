@@ -689,6 +689,26 @@
     if (ms == null || !isFinite(Number(ms))) return '–';
     return (Math.round(Number(ms) / 10) / 100).toFixed(2);
   }
+  function eventIconName(icon) {
+    switch (icon) {
+      case 'hurdle': return 'Hurdle';
+      case 'agility_ladder': return 'Agility ladder';
+      case 'agility_ladder_elevated': return 'Agility ladder (elevated)';
+      default: return '';
+    }
+  }
+  function snapshotEventName(drill, lapIndex) {
+    var snap = drill && drill.drill_snapshot;
+    var segs = snap && typeof snap === 'object' ? snap.segments : null;
+    var seg = Array.isArray(segs) ? segs[lapIndex] : null;
+    var text, icon;
+    if (!seg || typeof seg !== 'object') return '';
+    text = typeof seg.event === 'string' ? seg.event.replace(/^\s+|\s+$/g, '') : '';
+    if (text) return text.length > 80 ? text.slice(0, 80) : text;
+    if (typeof seg.eventIcon !== 'string') return '';
+    icon = seg.eventIcon.replace(/^\s+|\s+$/g, '');
+    return eventIconName(icon);
+  }
   function drillHistoryHtml(pack) {
     pack = pack || {};
     var sessions = Array.isArray(pack.sessions) ? pack.sessions : [];
@@ -722,9 +742,17 @@
               h += '<ul class="hx-laps">';
               splits.forEach(function (split, i) {
                 var mark = events[String(i + 1)] || events[i + 1] || '';
-                h += '<li class="hx-lap"><span>' + esc(word) + ' ' + (i + 1) + '</span><b>' + esc(formatSplitMs(split)) + '</b>';
-                if (mark === 'pass' || mark === 'fail') h += '<span class="hx-badge">' + (mark === 'pass' ? 'Pass' : 'Fail') + '</span>';
-                h += '</li>';
+                var eventName = (mark === 'pass' || mark === 'fail') ? snapshotEventName(drill, i) : '';
+                if (eventName) {
+                  h += '<li class="hx-lap has-event-name"><span>' + esc(word) + ' ' + (i + 1) + '</span><b>' + esc(formatSplitMs(split)) + '</b>';
+                  h += '<span class="hx-event-result"><span class="hx-event-name">' + esc(eventName) + '</span>';
+                  h += '<span class="hx-event-sep" aria-hidden="true">·</span>';
+                  h += '<span class="hx-badge">' + (mark === 'pass' ? 'Pass' : 'Fail') + '</span></span></li>';
+                } else {
+                  h += '<li class="hx-lap"><span>' + esc(word) + ' ' + (i + 1) + '</span><b>' + esc(formatSplitMs(split)) + '</b>';
+                  if (mark === 'pass' || mark === 'fail') h += '<span class="hx-badge">' + (mark === 'pass' ? 'Pass' : 'Fail') + '</span>';
+                  h += '</li>';
+                }
               });
               h += '</ul>';
             }

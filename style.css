@@ -1018,6 +1018,11 @@ button.hx-row .name{font-size:16px}
 .hx-plan{font-size:13px;color:var(--mute);margin-top:2px}
 .hx-laps,.hx-events{list-style:none;margin:8px 0 0;padding:0}
 .hx-lap{display:flex;align-items:center;gap:8px;font-size:14px;font-variant-numeric:tabular-nums;padding:2px 0}
+.hx-lap.has-event-name{flex-wrap:wrap;row-gap:8px}
+.hx-lap .hx-event-result{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%}
+.hx-lap .hx-event-sep{color:#374151;font-weight:400;flex:none}
+.hx-lap .hx-event-name{color:#111827;font-weight:500;min-width:0;max-width:100%;white-space:normal;overflow-wrap:break-word}
+.hx-lap.has-event-name .hx-badge{flex:none;white-space:nowrap}
 .hx-lap b{font-weight:700}
 .hx-lap i{margin-left:auto;color:var(--mute);font-style:normal;font-size:13px}
 .hx-counts{margin-top:8px;font-weight:600;font-size:14px}
