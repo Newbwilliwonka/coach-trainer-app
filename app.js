@@ -2352,6 +2352,7 @@
     h += create
       ? '<button class="linkish" data-auth="switch" data-mode="in">Already have an account? Sign in</button>'
       : '<button class="linkish" data-auth="switch" data-mode="up">Create an account</button>';
+    h += '<a class="back-home" href="/">Back to Home</a>';
     h += '</div>';
     app.innerHTML = h;
     app.onclick = function (e) {
@@ -5068,7 +5069,7 @@
     if (landingEl) landingEl.addEventListener('click', function (e) {
       var t = e && e.target;
       if (!t || t.nodeType !== 1 || typeof t.closest !== 'function') return;
-      if (t.closest('a[href^="#/"], [data-landing-join], [data-landing-plan]')) stopPublicAnalytics();
+      if (t.closest('a[href^="#/"], [data-landing-join], [data-landing-plan], a[href="/?trial=1"]')) stopPublicAnalytics();
     }, true);
     if (window.WBAuth && WBAuth.onAuth) {
       WBAuth.onAuth(function (event, session) {
