@@ -116,7 +116,7 @@ assert.strictEqual(guidelines.toLowerCase().indexOf('hate' + ' speech'), -1);
 assert.strictEqual(guidelines.indexOf('supabase.js'), -1);
 assert.strictEqual(guidelines.indexOf('app.js'), -1);
 
-pageOk(privacy, 'Privacy Policy | Coach Trainer App', 'terms.html', 'Terms of Service', 'December 28, 2026');
+pageOk(privacy, 'Privacy Policy | Coach Trainer App', 'terms.html', 'Terms of Service', 'December 29, 2026');
 pageOk(terms, 'Terms of Service | Coach Trainer App', 'privacy.html', 'Privacy Policy');
 
 [
@@ -162,7 +162,9 @@ pageOk(terms, 'Terms of Service | Coach Trainer App', 'privacy.html', 'Privacy P
   '>Google API Services User Data Policy</a>',
   '>Namecheap Privacy Policy</a>',
   '>Bunny.net</a>',
-  '>OpenStreetMap</a>'
+  '>OpenStreetMap</a>',
+  '<tr><th scope="row">Resend</th><td>Delivery of account and billing emails.</td></tr>',
+  '<a href="https://resend.com/legal/privacy-policy" rel="noopener noreferrer">Resend</a>'
 ].forEach(function (line) {
   assert.ok(privacy.indexOf(line) !== -1, line);
 });
