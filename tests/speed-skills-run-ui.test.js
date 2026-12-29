@@ -195,7 +195,7 @@ async function finishTry(page) {
       tries: document.getElementById('ss-tries-n').textContent,
       of: document.querySelector('.ss-of').textContent,
       example: document.body.innerText.indexOf('Example data') !== -1,
-      dragNotes: (document.body.innerText.match(/Drag players into the line/g) || []).length,
+      dragNotes: (document.body.innerText.match(/Tap players into the line/g) || []).length,
       face: (function () {
         var el = document.querySelector('.ss-face');
         if (!el) return null;
