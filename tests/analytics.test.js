@@ -22,7 +22,7 @@ assert.ok(app.indexOf('function go(h) { stopPublicAnalytics(); location.hash = h
 assert.ok(app.indexOf('function hideLanding() {\n    stopPublicAnalytics();') !== -1);
 assert.ok(app.indexOf('function goTrialPicker() {\n    stopPublicAnalytics();') !== -1);
 assert.strictEqual(app.indexOf('stopPublicAnalytics();\n      var joinBtn'), -1);
-assert.ok(app.indexOf('a[href^="#/"], [data-landing-join], [data-landing-plan]') !== -1);
+assert.ok(app.indexOf('a[href^="#/"], [data-landing-join], [data-landing-plan], a[href="/?trial=1"]') !== -1);
 assert.ok(app.indexOf('} catch (e) { stopPublicAnalytics(); }') !== -1);
 assert.ok(html.indexOf('Object.create(null)') !== -1);
 assert.ok(app.indexOf('Object.create(null)') !== -1);
