@@ -9475,7 +9475,7 @@
   var WORKOUT_FILES = ['cardio.js', 'names.js', 'media.js', 'clock.js', 'player.js', 'tracking.js', 'messages.js', 'sends.js', 'programs.js'];
   var PREVIEW_FILES = ['programs.js', 'cardio.js', 'media.js', 'calendar.js', 'sheet-drag.js', 'clock.js', 'player.js', 'tracking.js', 'messages.js', 'preview.js'];
   var TRACK_FILES = ['cardio.js', 'media.js', 'history.js', 'dashboard.js', 'shares.js', 'tracking.js', 'programs.js', 'calendar.js', 'sheet-drag.js', 'clock.js', 'player.js', 'preview.js'];
-  var CIRCUIT_FILES = ['circuit-model.js', 'drill-math.js', 'grid.js', 'board.js', 'circuits.js', 'circuit-history.js', 'clock.js', 'session.js'];
+  var CIRCUIT_FILES = ['circuit-model.js', 'drill-math.js', 'grid.js', 'circuits.js', 'circuit-history.js', 'clock.js', 'session.js'];
   var PLACE_FILES = ['vendor/leaflet/leaflet.js', 'places.js'];
   var PLACE_CSS = ['vendor/leaflet/leaflet.css'];
   function addFiles(into, list) {

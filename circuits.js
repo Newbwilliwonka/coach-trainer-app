@@ -1049,8 +1049,6 @@
       ctx.app.oninput = null;
       ctx.app.onkeydown = null;
       ctx.app.onpointerdown = null;
-      var map = ctx.app.querySelector('#circuit-board');
-      if (map && root.WBBoard) root.WBBoard.unmount(map);
     }
     ctx = null;
     draft = null;
