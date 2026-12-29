@@ -334,7 +334,9 @@
       log(S.idx);
       startTimer('rest');
       scheduleTones();
-      fireTone('rest');
+      // Last work of the exercise or superset keeps the finish chime even when skipped.
+      var lastOfRun = S.queue[S.idx].set === S.run.firstSet + S.run.n - 1;
+      fireTone(lastOfRun && runFinishes(S.idx) ? 'done' : 'rest');
       S.toneMark = runMs();
       S.beeps = (S.beeps || 0) + 1;
       return render();
