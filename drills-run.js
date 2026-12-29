@@ -633,7 +633,7 @@
       if (token !== life || !state || state !== savingState || state.runId !== runId) return;
       state.saving = false;
       state.saveError = true;
-      state.saveErrorText = (err && err.message) ? String(err.message) : 'Could not save this session.';
+      state.saveErrorText = (err && err.message === 'Speed drills are part of Master Trainer.') ? err.message : '';
       paint();
     });
   }

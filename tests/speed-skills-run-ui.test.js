@@ -307,7 +307,7 @@ async function finishTry(page) {
   await finishTry(page);
   await page.click('#ss-complete');
   await page.waitForSelector('#ss-retry');
-  assert.strictEqual(await page.$eval('#ss-save-error', function (el) { return el.textContent; }), 'network');
+  assert.strictEqual(await page.$eval('#ss-save-error', function (el) { return el.textContent; }), 'Could not save this session.');
   assert.strictEqual(await page.evaluate(function () {
     return document.body.innerText.indexOf("Every try and every lap is saved to each player's history.") !== -1;
   }), false);
@@ -317,6 +317,48 @@ async function finishTry(page) {
   const retry = await page.evaluate(function () { return window.__savedRuns.map(function (row) { return row.runId; }); });
   assert.strictEqual(retry[0], firstRunId);
   assert.strictEqual(retry[1], firstRunId);
+
+  await page.evaluate(function () {
+    window.__savedRuns = [];
+    WBAuth.saveDrillRun = function (payload) {
+      window.__savedRuns.push(payload);
+      var err = new Error('permission denied');
+      err.code = '42501';
+      return Promise.reject(err);
+    };
+  });
+  await page.goto(URL + '#/workouts', { waitUntil: 'domcontentloaded' });
+  await page.goto(URL + '#/drills/' + DRILL + '/run', { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#ss-ready');
+  await page.click('[data-pool]');
+  await page.click('#ss-ready');
+  await page.waitForSelector('#ss-go');
+  await finishTry(page);
+  await page.click('#ss-complete');
+  await page.waitForSelector('#ss-retry');
+  assert.strictEqual(await page.$eval('#ss-save-error', function (el) { return el.textContent; }), 'Could not save this session.');
+  assert.ok(await page.evaluate(function () { return (window.__savedRuns || []).length === 1 && !!window.__savedRuns[0].runId; }));
+
+  await page.evaluate(function () {
+    window.__savedRuns = [];
+    WBAuth.saveDrillRun = function (payload) {
+      window.__savedRuns.push(payload);
+      var err = new Error('Speed drills are part of Master Trainer.');
+      err.code = '42501';
+      return Promise.reject(err);
+    };
+  });
+  await page.goto(URL + '#/workouts', { waitUntil: 'domcontentloaded' });
+  await page.goto(URL + '#/drills/' + DRILL + '/run', { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#ss-ready');
+  await page.click('[data-pool]');
+  await page.click('#ss-ready');
+  await page.waitForSelector('#ss-go');
+  await finishTry(page);
+  await page.click('#ss-complete');
+  await page.waitForSelector('#ss-retry');
+  assert.strictEqual(await page.$eval('#ss-save-error', function (el) { return el.textContent; }), 'Speed drills are part of Master Trainer.');
+  assert.ok(await page.evaluate(function () { return (window.__savedRuns || []).length === 1 && !!window.__savedRuns[0].runId; }));
 
   await page.goto(URL + '#/history', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#history-drills');
