@@ -185,6 +185,16 @@ function read(rel) {
         bag.states = bag.states.filter(function (item) { return item.user_id !== id; });
         bag.queue = bag.queue.filter(function (item) { return item.user_id !== id; });
       },
+      async queueSync(id) {
+        if (bag.queue.filter(function (row) { return row.user_id === id; }).length) return;
+        const now = Date.now();
+        bag.queue.push({
+          user_id: id,
+          dirty_at: new Date(now).toISOString(),
+          attempts: 0,
+          next_retry_at: new Date(now + 5 * 60 * 1000).toISOString()
+        });
+      },
       async dueUsers() { return bag.queue.map(function (row) { return row.user_id; }); },
       async status(id) {
         const row = bag.connections[id];
@@ -242,6 +252,7 @@ function read(rel) {
   assert.strictEqual(db.bag.connections[user].calendar_id, 'cal-1');
   assert.ok(db.bag.connections[user].refresh_token.indexOf('refresh-1') === -1);
   assert.strictEqual(db.bag.map.length, 2);
+  assert.strictEqual(db.bag.queue.filter(function (row) { return row.user_id === user; }).length, 0);
   const again = await handlers.finishOauth({
     db: db,
     env: env,
@@ -724,6 +735,172 @@ function read(rel) {
   }, followUser);
   assert.strictEqual(followResult.ok, false);
   assert.deepStrictEqual(followFailures, [{ id: followUser, dirtyAt: newerAt }]);
+
+  const failFirst = memory();
+  const failUser = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+  failFirst.bag.approved[failUser] = true;
+  failFirst.bag.events[failUser] = { timezone: 'UTC', events: free };
+  const failStart = await handlers.startOauth({ db: failFirst, env: env, userId: failUser, origin: 'https://coachtrainerapp.com' });
+  const failState = new URL(JSON.parse(await failStart.text()).url).searchParams.get('state');
+  const failFetch = function (target, init) {
+    const href = String(target);
+    if (href.indexOf('oauth2.googleapis.com/token') !== -1) {
+      return jsonResponse(200, { access_token: 'access-fail', refresh_token: 'refresh-fail', expires_in: 3600 });
+    }
+    if (href.indexOf('/calendars') !== -1 && init && init.method === 'POST' && href.indexOf('/events') === -1) {
+      return jsonResponse(200, { id: 'cal-fail', summary: 'Coach Trainer' });
+    }
+    return jsonResponse(500, { error: 'google down' });
+  };
+  const failDone = await handlers.finishOauth({
+    db: failFirst,
+    env: env,
+    fetchImpl: failFetch,
+    url: 'https://thyrgloermygnezfareg.supabase.co/functions/v1/gcal-oauth?code=the-code&state=' + failState
+  });
+  assert.strictEqual(failDone.status, 302);
+  assert.strictEqual(failDone.headers.get('location'), 'https://coachtrainerapp.com/#/programs?gcal=connected');
+  assert.strictEqual(failFirst.bag.connections[failUser].calendar_id, 'cal-fail');
+  assert.strictEqual(failFirst.bag.queue.filter(function (row) { return row.user_id === failUser; }).length, 1);
+
+  function queueAdmin(opts) {
+    opts = opts || {};
+    return {
+      rpc: function () { return Promise.resolve({ data: null, error: null }); },
+      from: function (table) {
+        const state = { table: table, op: '', payload: null, filters: [] };
+        const api = {
+          select: function () { state.op = 'select'; return api; },
+          update: function (payload) { state.op = 'update'; state.payload = payload; return api; },
+          insert: function (payload) {
+            state.op = 'insert';
+            state.payload = payload;
+            return Promise.resolve({ error: opts.insertError || null });
+          },
+          upsert: function (payload, options) {
+            state.op = 'upsert';
+            state.payload = payload;
+            state.options = options;
+            return Promise.resolve({ error: opts.upsertError || null });
+          },
+          eq: function () { return api; },
+          maybeSingle: function () {
+            if (opts.readError) return Promise.resolve({ data: null, error: opts.readError });
+            return Promise.resolve({ data: opts.queueRow || null, error: null });
+          },
+          then: function (resolve, reject) {
+            const writeError = state.op === 'update'
+              ? (table === 'gcal_connections' ? opts.connError : opts.updateError)
+              : null;
+            return Promise.resolve({ error: writeError || null }).then(resolve, reject);
+          }
+        };
+        return api;
+      }
+    };
+  }
+  await assert.rejects(function () {
+    return handlers.supabaseDb(queueAdmin({ readError: { message: 'queue read failed' } })).failQueue(user, 'Google was down', claimedAt);
+  });
+  await assert.rejects(function () {
+    return handlers.supabaseDb(queueAdmin({ queueRow: null, insertError: { message: 'queue insert failed', code: 'XX000' } })).failQueue(user, 'Google was down', claimedAt);
+  });
+  await handlers.supabaseDb(queueAdmin({ queueRow: null, insertError: { message: 'duplicate', code: '23505' } })).failQueue(user, 'Google was down', claimedAt);
+  await assert.rejects(function () {
+    return handlers.supabaseDb(queueAdmin({
+      queueRow: { attempts: 1, dirty_at: newerAt },
+      updateError: { message: 'queue update failed' }
+    })).failQueue(user, 'Google was down', claimedAt);
+  });
+  await assert.rejects(function () {
+    return handlers.supabaseDb(queueAdmin({
+      queueRow: { attempts: 1, dirty_at: claimedAt },
+      updateError: { message: 'queue retry update failed' }
+    })).failQueue(user, 'Google was down', claimedAt);
+  });
+  await assert.rejects(function () {
+    return handlers.supabaseDb(queueAdmin({
+      queueRow: { attempts: 1, dirty_at: claimedAt },
+      connError: { message: 'connection write failed' }
+    })).failQueue(user, 'Google was down', claimedAt);
+  });
+  const capCalls = [];
+  const capAdmin = queueAdmin({ queueRow: { attempts: 1000, dirty_at: claimedAt } });
+  const capFrom = capAdmin.from;
+  capAdmin.from = function (table) {
+    const api = capFrom(table);
+    const update = api.update;
+    api.update = function (payload) { capCalls.push(payload); return update(payload); };
+    return api;
+  };
+  await handlers.supabaseDb(capAdmin).failQueue(user, 'Google was down', claimedAt);
+  assert.strictEqual(capCalls[0].attempts, 1000);
+
+  const queued = [];
+  const upsertAdmin = {
+    rpc: function () { return Promise.resolve({ data: null, error: null }); },
+    from: function () {
+      return {
+        upsert: function (payload, options) {
+          queued.push({ payload: payload, options: options });
+          return Promise.resolve({ error: null });
+        }
+      };
+    }
+  };
+  await handlers.supabaseDb(upsertAdmin).queueSync(user);
+  assert.strictEqual(queued.length, 1);
+  assert.strictEqual(queued[0].payload.user_id, user);
+  assert.strictEqual(queued[0].payload.attempts, 0);
+  assert.deepStrictEqual(queued[0].options, { onConflict: 'user_id', ignoreDuplicates: true });
+  assert.ok(Date.parse(queued[0].payload.next_retry_at) - Date.parse(queued[0].payload.dirty_at) === 5 * 60 * 1000);
+
+  const logged = [];
+  const realError = console.error;
+  console.error = function () { logged.push(Array.prototype.slice.call(arguments).join(' ')); };
+  try {
+    const queueFailDb = memory();
+    queueFailDb.bag.connections[user] = {
+      user_id: user,
+      refresh_token: await gcal.encryptSecret('refresh-queue', material),
+      access_token: await gcal.encryptSecret('access-queue', material),
+      token_expires_at: new Date(Date.now() + 3600000).toISOString(),
+      calendar_id: 'cal-queue',
+      status: 'connected',
+      calendar_summary: 'Coach Trainer'
+    };
+    queueFailDb.bag.events[user] = { timezone: 'UTC', events: free };
+    queueFailDb.failQueue = async function () { throw new Error('secret-should-not-log user ' + user); };
+    const queuedFail = await handlers.syncOne({
+      db: queueFailDb,
+      env: env,
+      fetchImpl: function () { return jsonResponse(500, { error: 'google down' }); }
+    }, user);
+    assert.strictEqual(queuedFail.ok, false);
+    assert.deepStrictEqual(logged, ['gcal queue write failed']);
+    assert.ok(logged.join(' ').indexOf('secret-should-not-log') === -1);
+    assert.ok(logged.join(' ').indexOf(user) === -1);
+  } finally {
+    console.error = realError;
+  }
+
+  const syncFnSrc = read('supabase/functions/gcal-sync/index.ts');
+  assert.ok(syncFnSrc.indexOf('syncSecretOk') !== -1);
+  assert.ok(syncFnSrc.indexOf('gcal_sync_secret_ok') !== -1);
+  assert.ok(syncFnSrc.indexOf('x-gcal-sync-secret') !== -1);
+  assert.ok(syncFnSrc.indexOf('if (error) return false') !== -1);
+  function serviceFromHeader(isServiceBearer, header, rpcOk) {
+    if (isServiceBearer) return true;
+    if (!header) return false;
+    if (!/^[0-9a-f]{64}$/.test(header)) return false;
+    return rpcOk === true;
+  }
+  assert.strictEqual(serviceFromHeader(false, '', true), false);
+  assert.strictEqual(serviceFromHeader(false, 'not-a-secret', true), false);
+  assert.strictEqual(serviceFromHeader(false, 'A'.repeat(64), true), false);
+  assert.strictEqual(serviceFromHeader(false, 'ab'.repeat(32), false), false);
+  assert.ok(syncFnSrc.indexOf('if (!service)') !== -1);
+  assert.ok(/\[functions\.gcal-sync\]\s*verify_jwt = false/.test(read('supabase/config.toml')));
 
   const deniedDb = memory();
   deniedDb.bag.approved[user] = false;

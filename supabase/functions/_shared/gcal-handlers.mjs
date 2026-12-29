@@ -183,25 +183,38 @@ export function supabaseDb(admin) {
       const { error } = await admin.rpc('gcal_release_sync', { p_user: userId, p_token: token })
       fail(error, 'Could not save Google Calendar.')
     },
+    async queueSync(userId) {
+      const now = Date.now()
+      const { error } = await admin.from('gcal_sync_queue').upsert({
+        user_id: userId,
+        dirty_at: new Date(now).toISOString(),
+        attempts: 0,
+        next_retry_at: new Date(now + 5 * 60 * 1000).toISOString()
+      }, { onConflict: 'user_id', ignoreDuplicates: true })
+      fail(error, 'Could not sync Google Calendar.')
+    },
     async failQueue(userId, message, claimedDirtyAt) {
-      const { data } = await admin.from('gcal_sync_queue').select('attempts, dirty_at').eq('user_id', userId).maybeSingle()
-      const attempts = ((data && data.attempts) || 0) + 1
+      const { data, error: readError } = await admin.from('gcal_sync_queue').select('attempts, dirty_at').eq('user_id', userId).maybeSingle()
+      fail(readError, 'Could not sync Google Calendar.')
+      const attempts = Math.min(1000, ((data && data.attempts) || 0) + 1)
       const delayMin = Math.min(60, Math.pow(2, Math.min(attempts, 6)))
       const next = new Date(Date.now() + delayMin * 60 * 1000).toISOString()
       const errorText = clip(message)
       if (!data) {
-        await admin.from('gcal_sync_queue').insert({
+        const { error } = await admin.from('gcal_sync_queue').insert({
           user_id: userId,
           dirty_at: new Date().toISOString(),
           attempts: attempts,
           next_retry_at: next,
           last_error: errorText
         })
+        if (!error || error.code !== '23505') fail(error, 'Could not sync Google Calendar.')
       } else if (dirtyMoved(data.dirty_at, claimedDirtyAt)) {
-        await admin.from('gcal_sync_queue').update({
+        const { error } = await admin.from('gcal_sync_queue').update({
           attempts: attempts,
           last_error: errorText
         }).eq('user_id', userId).eq('dirty_at', data.dirty_at)
+        fail(error, 'Could not sync Google Calendar.')
       } else {
         let update = admin.from('gcal_sync_queue').update({
           attempts: attempts,
@@ -209,12 +222,14 @@ export function supabaseDb(admin) {
           last_error: errorText
         }).eq('user_id', userId)
         if (claimedDirtyAt) update = update.eq('dirty_at', claimedDirtyAt)
-        await update
+        const { error } = await update
+        fail(error, 'Could not sync Google Calendar.')
       }
-      await admin.from('gcal_connections').update({
+      const { error } = await admin.from('gcal_connections').update({
         last_error: clip(message),
         updated_at: new Date().toISOString()
       }).eq('user_id', userId)
+      fail(error, 'Could not sync Google Calendar.')
     },
     async deleteUserRows(userId) {
       await admin.from('gcal_event_map').delete().eq('user_id', userId)
@@ -306,12 +321,12 @@ export async function finishOauth(ctx) {
       if (!created.ok || !created.json || !created.json.id) return redirect(origin, 'error')
       await ctx.db.saveCalendar(consumed.user_id, created.json.id, created.json.summary || CALENDAR_SUMMARY)
     }
-    await runSync({
-      db: ctx.db,
-      google: google,
-      userId: consumed.user_id,
-      material: material
-    })
+    try {
+      await ctx.db.queueSync(consumed.user_id)
+    } catch (_queue) {
+      console.error('gcal queue write failed')
+    }
+    await syncOne(ctx, consumed.user_id)
   } catch (_err) {
     // The calendar row is saved. The queue retries the push.
     if (!existing || !existing.calendar_id) {
@@ -368,7 +383,9 @@ export async function syncOne(ctx, userId) {
     })
     return result
   } catch (err) {
-    try { await ctx.db.failQueue(userId, err && err.message, err && err.gcalDirtyAt) } catch (_queue) {}
+    try { await ctx.db.failQueue(userId, err && err.message, err && err.gcalDirtyAt) } catch (_queue) {
+      console.error('gcal queue write failed')
+    }
     return { ok: false, error: clip(err && err.message) }
   }
 }
