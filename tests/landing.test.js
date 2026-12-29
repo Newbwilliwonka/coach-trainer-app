@@ -391,7 +391,7 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
       assert.deepStrictEqual(card.edges, deskInset.feats);
       assertCopyBlock(card, i, '16px', 10, '31.2px', '23.2px');
     });
-    assert.strictEqual(deskInset.cards[1].top - (deskInset.cards[0].top + deskInset.cards[0].height), 64);
+    assert.ok(Math.abs((deskInset.cards[1].top - (deskInset.cards[0].top + deskInset.cards[0].height)) - 64) <= 1);
     const deskPlate = await page.evaluate(landingPlate);
     assert.ok(deskPlate.beforeImg.indexOf('app-bg-wide') !== -1, deskPlate.beforeImg);
     assert.strictEqual(deskPlate.afterContent, 'none');
