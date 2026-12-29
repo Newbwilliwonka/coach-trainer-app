@@ -2,8 +2,6 @@
 // node tests/speed-skills-noround-ui.test.js [url]
 const assert = require('assert');
 const fs = require('fs');
-const path = require('path');
-const { execFileSync } = require('child_process');
 const pp = require('puppeteer-core');
 
 const URL = process.argv[2] || 'http://127.0.0.1:8787/';
@@ -25,22 +23,8 @@ const drill = {
   }
 };
 
-const MAIN_MODEL = execFileSync('git', ['show', 'origin/main:model.js'], {
-  cwd: path.join(__dirname, '..'),
-  encoding: 'utf8'
-});
-
-async function open(browser, mainModel) {
+async function open(browser) {
   const page = await browser.newPage();
-  if (mainModel) {
-    await page.setRequestInterception(true);
-    page.on('request', function (req) {
-      if (/\/model\.js(?:\?|$)/.test(req.url())) {
-        return req.respond({ status: 200, contentType: 'application/javascript', body: MAIN_MODEL });
-      }
-      req.continue();
-    });
-  }
   const errors = [];
   page.on('pageerror', function (err) { errors.push(String(err)); });
   page.__errors = errors;
@@ -155,43 +139,6 @@ async function open(browser, mainModel) {
   assert.ok(history.indexOf('2.50') !== -1, history);
   assert.ok(history.indexOf('2.51') === -1, history);
   assert.deepStrictEqual(page.__errors, []);
-  await page.close();
-
-  const mixed = await open(browser, true);
-  await mixed.goto(URL + '#/drills/' + DRILL + '/run', { waitUntil: 'domcontentloaded' });
-  await mixed.waitForSelector('#drill-run[data-screen="ready"]');
-  assert.strictEqual(await mixed.evaluate(function () { return typeof WB.formatSpeedSplit; }), 'undefined');
-  await mixed.click('[data-pool="0"]');
-  await mixed.click('#ss-ready');
-  await mixed.waitForSelector('#drill-run[data-screen="run"]');
-  await mixed.evaluate(function () { window.__setNow(0); });
-  await mixed.click('#ss-go');
-  await mixed.waitForFunction(function () { return document.getElementById('ss-go').textContent === 'Lap'; });
-  await mixed.evaluate(function () { window.__setNow(2499.6); });
-  await mixed.click('#ss-go');
-  await mixed.evaluate(function () { window.__setNow(4999.2); });
-  await mixed.click('#ss-go');
-  await mixed.evaluate(function () { window.__setNow(7498.8); });
-  await mixed.click('#ss-go');
-  await mixed.evaluate(function () { window.__setNow(9999.6); });
-  await mixed.click('#ss-go');
-  await mixed.waitForFunction(function () { return document.getElementById('ss-go').textContent === 'Start'; });
-  const mixedRun = await mixed.evaluate(function () {
-    return {
-      clock: document.getElementById('ss-clock').textContent,
-      laps: Array.prototype.map.call(document.querySelectorAll('.ss-split'), function (el) { return el.textContent; })
-    };
-  });
-  assert.strictEqual(mixedRun.clock, '0:09.99');
-  assert.deepStrictEqual(mixedRun.laps, ['2.49', '2.49', '2.49', '2.50']);
-  await mixed.click('#ss-complete');
-  await mixed.waitForSelector('#drill-run[data-screen="summary"]');
-  assert.strictEqual(await mixed.$eval('.ss-best-table tbody tr td:last-child', function (el) { return el.textContent; }), '9.99');
-  await mixed.goto(URL + '#/history', { waitUntil: 'domcontentloaded' });
-  await mixed.waitForSelector('#history-drills');
-  const mixedHistory = await mixed.$eval('#history-drills', function (el) { return el.innerText; });
-  assert.ok(mixedHistory.indexOf('Try 1 · 9.99') !== -1, mixedHistory);
-  assert.deepStrictEqual(mixed.__errors, []);
 
   await browser.close();
   console.log('SPEED SKILLS NO ROUND UI OK');

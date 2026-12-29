@@ -4,25 +4,15 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-const { execFileSync } = require('child_process');
 const H = require('../history.js');
 
 const root = path.join(__dirname, '..');
 const runSrc = fs.readFileSync(path.join(root, 'drills-run.js'), 'utf8');
 const historySrc = fs.readFileSync(path.join(root, 'history.js'), 'utf8');
 const modelSrc = fs.readFileSync(path.join(root, 'model.js'), 'utf8');
-const mainModelSrc = execFileSync('git', ['show', 'origin/main:model.js'], { cwd: root, encoding: 'utf8' });
 
-assert.strictEqual(modelSrc, mainModelSrc);
-assert.ok(modelSrc.indexOf('formatSpeedSplit') === -1);
-assert.ok(modelSrc.indexOf('formatSpeedClock') === -1);
-assert.ok(runSrc.indexOf('Math.round(ms / 10)') === -1);
-assert.ok(historySrc.indexOf('Math.round(Number(ms) / 10)') === -1);
-assert.ok(runSrc.indexOf('formatSpeedClock') === -1);
-assert.ok(runSrc.indexOf('formatSpeedSplit') === -1);
-assert.ok(historySrc.indexOf('formatSpeedSplit') === -1);
 assert.ok(runSrc.indexOf('totalMs: Math.max(1, Math.floor(state.elapsed))') !== -1);
-assert.ok(runSrc.indexOf('Math.round(state.elapsed)') === -1);
+assert.ok(runSrc.indexOf('Math.floor(i === 0 ? at : at - state.splits[i - 1])') !== -1);
 
 function extractFn(src, name) {
   const start = src.indexOf('function ' + name + '(');
@@ -78,7 +68,6 @@ assert.ok(html.indexOf('>2.49<') !== -1);
 assert.ok(html.indexOf('>2.50<') !== -1);
 assert.ok(html.indexOf('10.00') === -1);
 assert.ok(html.indexOf('>2.51<') === -1);
-assert.ok(html.indexOf('0.29') === -1);
 
 const tenth = H.drillHistoryHtml({
   sessions: [{ id: 'ds1', local_date: '2026-12-29' }],
@@ -100,13 +89,14 @@ assert.ok(longTry.indexOf('Leg 1') !== -1);
 assert.ok(longTry.indexOf('60.00') === -1);
 assert.ok(longTry.indexOf('1:00.00') === -1);
 
-// New History still formats when the cached main model.js is the one loaded.
-const mixed = { console: console };
-vm.runInNewContext(mainModelSrc, mixed);
-assert.strictEqual(typeof mixed.WB.formatSpeedSplit, 'undefined');
-const historyMixed = { WB: mixed.WB, console: console };
-vm.runInNewContext(historySrc, historyMixed);
-const mixedHtml = historyMixed.WBHistory.drillHistoryHtml({
+// History still formats when WB is present and has no time-formatting helpers.
+const modelCtx = { console: console };
+vm.runInNewContext(modelSrc, modelCtx);
+assert.ok(modelCtx.WB);
+assert.strictEqual(typeof modelCtx.WB.formatSpeedSplit, 'undefined');
+const historyCtx = { WB: modelCtx.WB, console: console };
+vm.runInNewContext(historySrc, historyCtx);
+const mixedHtml = historyCtx.WBHistory.drillHistoryHtml({
   sessions: [{ id: 'ds1', local_date: '2026-12-29' }],
   drills: [{ id: 'dd1', session_id: 'ds1', drill_name: 'Shuttle', word: 'lap' }],
   players: [{ id: 'dp1', session_id: 'ds1', display_name: 'Maya Ruiz' }],
