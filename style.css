@@ -221,7 +221,7 @@ button.lib-still-x{align-self:flex-end;width:48px;height:48px;min-width:48px;min
 #toast.show{opacity:1}
 #speed-skills-open{position:relative}
 #speed-skills-open .speed-soon{
-  position:absolute;right:4px;bottom:4px;z-index:1;height:16px;padding:0 5px;border-radius:4px;
+  position:absolute;top:-7px;right:-6px;bottom:auto;z-index:1;height:16px;padding:0 5px;border-radius:4px;
   background:#fef3c7;color:#111827;font-size:11px;font-weight:700;line-height:16px;letter-spacing:0;
   pointer-events:none;white-space:nowrap
 }

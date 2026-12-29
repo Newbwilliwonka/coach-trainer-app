@@ -83,8 +83,8 @@ async function layout(page) {
         radius: scs.borderRadius,
         bg: scs.backgroundColor,
         color: scs.color,
-        inside: sr.left >= br.left - 0.5 && sr.right <= br.right + 0.5 && sr.top >= br.top - 0.5 && sr.bottom <= br.bottom + 0.5,
-        belowLabel: sr.top >= lr.bottom - 1
+        inside: sr.left >= br.left - 0.5 && sr.right <= br.right + 8 && sr.top >= br.top - 10 && sr.bottom <= br.bottom + 0.5,
+        upperRight: sr.top < br.top + 4 && sr.right > br.right - 8 && sr.bottom < lr.bottom
       };
     }
     return {
@@ -182,7 +182,7 @@ async function layout(page) {
   assert.strictEqual(coach.soon.bg, 'rgb(254, 243, 199)');
   assert.strictEqual(coach.soon.color, 'rgb(17, 24, 39)');
   assert.strictEqual(coach.soon.inside, true);
-  assert.strictEqual(coach.soon.belowLabel, true);
+  assert.strictEqual(coach.soon.upperRight, true);
   assert.strictEqual(coach.calendar.text, 'Calendar');
   assert.ok(Math.abs(coach.calendar.top - coach.neu.top) < 2, 'Calendar sits on row 2');
   assert.ok(coach.calendar.left >= coach.neu.right - 1);
@@ -265,7 +265,7 @@ async function layout(page) {
   assert.strictEqual(lead.speed.text, 'Speed Skills Master Trainer Beta');
   assert.strictEqual(lead.soon.text, 'Beta');
   assert.strictEqual(lead.soon.inside, true);
-  assert.strictEqual(lead.soon.belowLabel, true);
+  assert.strictEqual(lead.soon.upperRight, true);
   assert.strictEqual(lead.soon.bg, 'rgb(254, 243, 199)');
   assert.strictEqual(lead.circuits.text, 'Circuits Master Trainer');
   assert.strictEqual(lead.runFill, 'currentColor');
