@@ -173,7 +173,7 @@ async function withPage(browser) {
 
     await backHome(trial.page, function (page) { return page.goto(siteUrl(SITE, '/?trial=1'), { waitUntil: 'domcontentloaded' }); });
     await trial.page.click('.landing-bar a[href="#/signin"]');
-    await trial.page.waitForFunction(function () { return location.hash === '#/signin' && location.search === ''; });
+    await trial.page.waitForFunction(function () { return location.hash === '#/signin' && location.search === '' && document.querySelector('[data-auth="in"]'); });
     assert.strictEqual(await trial.page.evaluate(function () { return document.getElementById('title').textContent; }), 'Sign in');
     await trial.page.close();
 
@@ -189,7 +189,7 @@ async function withPage(browser) {
     await trialIn.page.goto(siteUrl(SITE, '/?trial=1'), { waitUntil: 'domcontentloaded' });
     await trialIn.page.waitForSelector('[data-auth="switch"]');
     await trialIn.page.click('[data-auth="switch"]');
-    await trialIn.page.waitForFunction(function () { return location.hash === '#/signin' && location.search.indexOf('trial=1') !== -1; });
+    await trialIn.page.waitForFunction(function () { return location.hash === '#/signin' && location.search.indexOf('trial=1') !== -1 && document.querySelector('[data-auth="in"]'); });
     assert.strictEqual(await trialIn.page.evaluate(function () { return document.querySelector('.trial-callout') && document.querySelector('.trial-callout').textContent; }), 'Sign in to continue your 2-week free trial. $0 today.');
     await backHome(trialIn.page, function () { return Promise.resolve(); });
     await trialIn.page.close();
@@ -201,7 +201,7 @@ async function withPage(browser) {
     await flow.page.click('[data-auth="switch"]');
     await flow.page.waitForFunction(function () { return location.hash === '#/signin' && location.search.indexOf('trial=1') !== -1 && document.querySelector('[data-auth="in"]'); });
     await flow.page.click('[data-auth="forgot"]');
-    await flow.page.waitForFunction(function () { return location.hash === '#/forgot'; });
+    await flow.page.waitForFunction(function () { return location.hash === '#/forgot' && document.getElementById('title') && document.getElementById('title').textContent === 'Forgot password'; });
     assert.strictEqual(await flow.page.$('#app .gate a.back-home'), null);
     await flow.page.close();
   } finally {
