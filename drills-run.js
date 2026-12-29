@@ -11,6 +11,7 @@
   var holdDrag = null;
   var HOLD_MS = 380;
   var HOLD_SLOP = 10;
+  var touchMoveBlock = null;
 
   function esc(value) {
     return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
@@ -113,7 +114,11 @@
     if (idleTurn) {
       if (slot < 0) slot = 0;
       if (slot >= state.line.length) slot = state.line.length - 1;
-      setCurrentPlayer(state.line[slot] || null);
+      if (state.line[slot] && state.line[slot].tries.length < state.triesPerPlayer) {
+        setCurrentPlayer(state.line[slot]);
+      } else {
+        pickNextPlayer(slot);
+      }
     } else {
       currentPlayer();
     }
@@ -502,6 +507,7 @@
   }
   function paint() {
     if (!ctx || !state) return;
+    clearHoldDrag();
     var fromReady = state.paintedScreen === 'ready' && state.screen === 'run';
     var toSummary = state.paintedScreen !== 'summary' && state.screen === 'summary';
     if (state.screen === 'ready') ctx.app.innerHTML = readyHtml();
@@ -862,7 +868,6 @@
         active: false,
         timer: 0
       };
-      if (e.cancelable) e.preventDefault();
       holdDrag.timer = setTimeout(function () {
         if (!holdDrag || holdDrag.active) return;
         holdDrag.active = true;
@@ -901,9 +906,14 @@
     ctx.app.onpointerup = finishHoldDrag;
     ctx.app.onpointercancel = function (e) {
       if (!holdDrag || (e && holdDrag.pointerId !== e.pointerId)) return;
-      if (holdDrag.active) finishHoldDrag(e);
-      else clearHoldDrag();
+      clearHoldDrag();
     };
+    if (touchMoveBlock) ctx.app.removeEventListener('touchmove', touchMoveBlock);
+    touchMoveBlock = function (e) {
+      if (!holdDrag || !holdDrag.active) return;
+      if (e.cancelable) e.preventDefault();
+    };
+    ctx.app.addEventListener('touchmove', touchMoveBlock, { passive: false });
   }
   function loadPool() {
     var pending;
@@ -992,6 +1002,14 @@
     life++;
     stopTick();
     clearHoldDrag();
+    if (ctx && ctx.app) {
+      ctx.app.onpointerdown = null;
+      ctx.app.onpointermove = null;
+      ctx.app.onpointerup = null;
+      ctx.app.onpointercancel = null;
+      if (touchMoveBlock) ctx.app.removeEventListener('touchmove', touchMoveBlock);
+    }
+    touchMoveBlock = null;
     if (root.WBDrills && WBDrills.stop) WBDrills.stop();
     state = null;
     ctx = null;

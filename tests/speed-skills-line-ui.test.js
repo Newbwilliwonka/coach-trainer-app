@@ -108,7 +108,14 @@ async function holdDrag(page, from, to) {
   await new Promise(function (resolve) { setTimeout(resolve, 450); });
   await page.mouse.move(to.x, to.y, { steps: 10 });
   await page.mouse.up();
-  await new Promise(function (resolve) { setTimeout(resolve, 80); });
+  await new Promise(function (resolve) { setTimeout(resolve, 120); });
+}
+
+async function rowPoint(page, sel) {
+  return page.$eval(sel, function (el) {
+    var r = el.getBoundingClientRect();
+    return { x: r.left + Math.min(24, r.width / 2), y: r.top + r.height / 2 };
+  });
 }
 
 function lineNames(sel) {
@@ -145,12 +152,46 @@ function lineNames(sel) {
   assert.ok(Math.abs(ready.numX - 16) < 1.5, ready.numX);
   assert.ok(Math.abs(ready.gripX - 36) < 1.5, ready.gripX);
   assert.ok(Math.abs(ready.nameX - 56) < 1.5, ready.nameX);
+  assert.notStrictEqual(await page.$eval('#ss-line-edit .ss-line-row', function (el) { return getComputedStyle(el).touchAction; }), 'none');
+
+  await page.evaluate(function () { window.scrollTo(0, 0); });
+  const swipeFrom = await point(page, '#ss-line-edit [data-line="1"] .ss-line-name');
+  const beforeSwipe = await page.evaluate(function () {
+    return { y: window.scrollY || window.pageYOffset || 0, order: Array.prototype.map.call(document.querySelectorAll('#ss-line-edit .ss-line-name'), function (el) { return el.textContent; }) };
+  });
+  await page.touchscreen.touchStart(swipeFrom.x, swipeFrom.y);
+  await page.touchscreen.touchMove(swipeFrom.x, swipeFrom.y - 80);
+  await page.touchscreen.touchEnd();
+  await new Promise(function (resolve) { setTimeout(resolve, 80); });
+  const afterSwipe = await page.evaluate(function () {
+    return { y: window.scrollY || window.pageYOffset || 0, order: Array.prototype.map.call(document.querySelectorAll('#ss-line-edit .ss-line-name'), function (el) { return el.textContent; }) };
+  });
+  assert.ok(afterSwipe.y > beforeSwipe.y, 'swipe on a line row should scroll');
+  assert.deepStrictEqual(afterSwipe.order, beforeSwipe.order);
+  await showLine(page, '#ss-line-edit');
+  await new Promise(function (resolve) { setTimeout(resolve, 50); });
 
   const readyIcon = await point(page, '#ss-line-edit [data-line="0"] .ss-grip');
-  const readyDest = await point(page, '#ss-line-edit [data-line="1"] .ss-line-name');
+  const readyDest = await rowPoint(page, '#ss-line-edit [data-line="1"]');
+  const scrollBeforeDrag = await page.evaluate(function () { return window.scrollY || window.pageYOffset || 0; });
   await holdDrag(page, readyIcon, readyDest);
   assert.deepStrictEqual(await page.evaluate(lineNames, '#ss-line-edit'), ['Jordan Lee', 'Maya Ruiz', 'Ava Kim', 'Leo Grant']);
   assert.deepStrictEqual(await page.$$eval('#ss-line-edit .ss-ord', function (els) { return els.map(function (el) { return el.textContent; }); }), ['1', '2', '3', '4']);
+  assert.ok(Math.abs((await page.evaluate(function () { return window.scrollY || window.pageYOffset || 0; })) - scrollBeforeDrag) < 8);
+
+  const cancelFrom = await point(page, '#ss-line-edit [data-line="0"] .ss-grip');
+  await page.evaluate(function () {
+    window.__pid = null;
+    document.getElementById('app').addEventListener('pointerdown', function (e) { window.__pid = e.pointerId; }, { once: true });
+  });
+  await page.mouse.move(cancelFrom.x, cancelFrom.y);
+  await page.mouse.down();
+  await new Promise(function (resolve) { setTimeout(resolve, 450); });
+  await page.evaluate(function () {
+    document.getElementById('app').dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: window.__pid }));
+  });
+  await page.mouse.up();
+  assert.deepStrictEqual(await page.evaluate(lineNames, '#ss-line-edit'), ['Jordan Lee', 'Maya Ruiz', 'Ava Kim', 'Leo Grant']);
 
   await page.click('[data-drop="0"]');
   await page.waitForFunction(function () { return document.querySelectorAll('#ss-line-edit .ss-line-row').length === 3; });
@@ -280,6 +321,31 @@ function lineNames(sel) {
     assert.strictEqual(row.overlapGrip, false);
     assert.strictEqual(row.overlapName, false);
   });
+
+  await page.goto(URL + '#/workouts', { waitUntil: 'domcontentloaded' });
+  await page.goto(URL + '#/drills/' + DRILL + '/run', { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#drill-run[data-screen="ready"]');
+  await page.click('#ss-tries-minus');
+  await page.click('#ss-tries-minus');
+  await page.waitForFunction(function () { return document.getElementById('ss-tries-n').textContent === '1'; });
+  await addPlayers(page, 2);
+  await page.click('#ss-ready');
+  await page.waitForSelector('#ss-go');
+  await finishTry(page);
+  await page.click('#ss-next');
+  await page.waitForFunction(function () { return document.querySelector('.ss-watch-name').textContent === 'Jordan Lee'; });
+  await showLine(page, '#ss-line');
+  await holdDrag(page, await point(page, '#ss-line [data-line="0"] .ss-grip'), await point(page, '#ss-line [data-line="1"] .ss-line-name'));
+  const skipped = await page.evaluate(function () {
+    return {
+      order: Array.prototype.map.call(document.querySelectorAll('#ss-line .ss-line-name'), function (el) { return el.childNodes[0].textContent.trim(); }),
+      watch: document.querySelector('.ss-watch-name').textContent,
+      now: document.querySelector('.ss-badge.now').parentNode.childNodes[0].textContent.trim()
+    };
+  });
+  assert.deepStrictEqual(skipped.order, ['Jordan Lee', 'Maya Ruiz']);
+  assert.strictEqual(skipped.watch, 'Jordan Lee');
+  assert.strictEqual(skipped.now, 'Jordan Lee');
 
   assert.deepStrictEqual(page.__errors, []);
   await browser.close();

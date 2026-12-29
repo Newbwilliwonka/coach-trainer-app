@@ -64,8 +64,9 @@ body.field-page:has(#drill-run[data-screen="summary"]) main#app{padding-bottom:3
 .ss-line-lead{display:inline-flex;align-items:center;gap:8px}
 .ss-line-edit.is-wide-ord .ss-ord,.ss-line.is-wide-ord .ss-ord{width:20px}
 .ss-line-row.is-dragging .ss-grip,.ss-line-row.is-dragging .ss-line-name{position:relative;z-index:2;transform:translateY(var(--ss-drag-dy,0px))}
-.ss-line-edit .ss-line-row,.ss-line .ss-line-row:has(.ss-grip){touch-action:none}
-.ss-line-row.is-dragging{touch-action:none}
+.ss-line-edit .ss-grip,.ss-line-edit .ss-line-name,.ss-line .ss-line-lead,.ss-line .ss-line-name{
+  user-select:none;-webkit-user-select:none;-webkit-touch-callout:none
+}
 .ss-lock{display:inline-flex;align-items:center;gap:4px}
 .ss-lock svg{display:block;flex:none}
 .ss-line-name{flex:1;font-weight:400;color:#111827}
