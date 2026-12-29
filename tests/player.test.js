@@ -209,7 +209,7 @@ const data = M.emptyData(); data.workouts.push(w);
   s = await st(); assert.ok(s.results[6].logged); assert.strictEqual(s.idx, 7);
   // timer: work then rest
   assert.strictEqual(s.results[7].reps, 15); await p.$eval('[data-f=reps]', e => e.value = ''); await p.type('[data-f=reps]', '11');
-  await click('[data-p=primary]'); assert.strictEqual(await p.evaluate(() => window.__wbPlayer.pending.map(x => x.t + x.kind[0]).join(' ')), '0t 1t 2t 3t 4t 5g 32t 33t 34t 35g 42t 43t 44t 45d');
+  await click('[data-p=primary]'); assert.strictEqual(await p.evaluate(() => window.__wbPlayer.pending.map(x => x.t + x.kind[0]).join(' ')), '0t 1t 2t 3t 4t 5g 32t 33t 34t 35d 42t 43t 44t 45g');
   await adv(5100); await wait(300); await p.screenshot({ path: '/workspace/player-media-v3.png' }); await adv(30050); s = await st(); assert.strictEqual(s.phase, 'rest'); assert.ok(s.results[7].logged); assert.strictEqual(s.results[7].reps, 11); assert.strictEqual(s.name, 'Kettlebell swings');
   assert.ok(await p.$('.pl-agenda .pl-upnext'));
   await adv(10000); s = await st(); assert.strictEqual(s.name, 'Dumbbell row'); assert.ok(s.results[7].logged);

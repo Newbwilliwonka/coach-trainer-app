@@ -1561,15 +1561,25 @@
     var move = Number(moveSec) || 0;
     var n = Math.floor(Number(rounds) || 0);
     var copy = (schedule || []).map(function (ev) { return { t: ev.t, kind: ev.kind }; });
-    if (!(move > 0) || n < 1) return copy;
-    var end = 5 + (n - 1) * (work + move) + work;
+    var end = n < 1 ? 0 : (move > 0 ? 5 + (n - 1) * (work + move) + work : 5 + n * work);
     var out = [];
     copy.forEach(function (ev) {
-      if (ev.t > end + 0.001) return;
-      if (Math.abs(ev.t - end) < 0.001 && ev.kind === 'go') out.push({ t: ev.t, kind: 'done' });
+      if (move > 0 && n >= 1 && ev.t > end + 0.001) return;
+      if (move > 0 && n >= 1 && Math.abs(ev.t - end) < 0.001 && (ev.kind === 'go' || ev.kind === 'rest')) out.push({ t: ev.t, kind: 'done' });
       else out.push(ev);
     });
-    return out;
+    // A 0-second work can land two switch tones on the same moment. Keep one.
+    var collapsed = [];
+    out.forEach(function (ev) {
+      var prev = collapsed[collapsed.length - 1];
+      if (prev && Math.abs(prev.t - ev.t) < 0.001 && prev.kind !== 'tick' && ev.kind !== 'tick') {
+        if (ev.kind === 'done' || prev.kind === 'done') prev.kind = 'done';
+        else prev.kind = 'go';
+        return;
+      }
+      collapsed.push(ev);
+    });
+    return collapsed;
   }
 
   var api = {

@@ -51,10 +51,14 @@ assert.strictEqual(C.assignmentReady(doc.clients, benched), true);
 
 const playerSched = Clock.timerSchedule(10, 5, 2, true);
 assert.strictEqual(playerSched.map(function (x) { return x.t + x.kind[0]; }).join(' '),
-  '0t 1t 2t 3t 4t 5g 12t 13t 14t 15g 17t 18t 19t 20g 27t 28t 29t 30g 32t 33t 34t 35d');
+  '0t 1t 2t 3t 4t 5g 12t 13t 14t 15r 17t 18t 19t 20g 27t 28t 29t 30d 32t 33t 34t 35g');
 const trimmed = C.withoutFinalMove(playerSched, 10, 5, 2);
 assert.strictEqual(trimmed.map(function (x) { return x.t + x.kind[0]; }).join(' '),
-  '0t 1t 2t 3t 4t 5g 12t 13t 14t 15g 17t 18t 19t 20g 27t 28t 29t 30d');
+  '0t 1t 2t 3t 4t 5g 12t 13t 14t 15r 17t 18t 19t 20g 27t 28t 29t 30d');
+const zeroWork = C.withoutFinalMove(Clock.timerSchedule(0, 5, 2, true), 0, 5, 2);
+assert.strictEqual(zeroWork.map(function (x) { return x.t + x.kind[0]; }).join(' '),
+  '0t 1t 2t 3t 4t 5g 7t 8t 9t 10d');
+assert.strictEqual(zeroWork.filter(function (x) { return x.t === 5; }).length, 1);
 assert.ok(trimmed.every(function (x) { return x.t <= 30; }));
 
 function run(assigned) {

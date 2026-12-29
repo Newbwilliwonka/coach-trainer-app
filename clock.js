@@ -6,6 +6,9 @@
   var audio = null;
   var wake = null;
   var STANDOFF = 5;
+  var PEAK = 0.8;
+  var TONE = 0.15;
+  var GAP = 0.25;
 
   function ensureAudio() {
     try {
@@ -15,40 +18,41 @@
       if (audio.state === 'suspended') audio.resume();
     } catch (e) {}
   }
+  // Double 880 Hz start beep. Vibration stays with the caller that already had it.
   function beep(sink) {
-    var nav = root.navigator;
-    if (nav && nav.vibrate) try { nav.vibrate([180, 90, 180]); } catch (e) {}
-    if (!audio) return;
-    [0, 0.22].forEach(function (d) {
-      var o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + d;
-      o.frequency.value = 880; o.connect(g); g.connect(audio.destination);
-      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(1, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
-      o.start(t); o.stop(t + 0.18);
-    });
-    if (sink) sink.beeps = (sink.beeps || 0) + 1;
+    fireTone('go', sink);
   }
-  // Times in seconds from the moment Start is pressed. tick = single tone, go = double higher, done = completion.
-  function toneSchedule(workSec, n) {
+  // Times in seconds from the moment Start is pressed.
+  // tick = countdown, go = start of work, rest = work into rest, done = finish chime.
+  function toneSchedule(workSec, n, finishLast) {
+    if (finishLast == null) finishLast = true;
     var t = [], k, e, j;
     for (k = 0; k < STANDOFF; k++) t.push({ t: k, kind: 'tick' });
     t.push({ t: STANDOFF, kind: 'go' });
     for (k = 1; k <= n; k++) {
       e = STANDOFF + k * workSec;
       for (j = 3; j >= 1; j--) if (j < workSec) t.push({ t: e - j, kind: 'tick' });
-      t.push({ t: e, kind: k < n ? 'go' : 'done' });
+      t.push({ t: e, kind: k < n ? 'go' : (finishLast ? 'done' : 'go') });
     }
     return t;
   }
   // Timer mode: back-to-back run (work -> rest -> work ...). Rest only when restSec > 0.
-  function timerSchedule(workSec, restSec, n, endsExercise) {
+  // finishLast: the last work of this run is the finish of the exercise, or of the whole superset.
+  function timerSchedule(workSec, restSec, n, finishLast) {
+    if (finishLast == null) finishLast = true;
     var t = toneSchedule(workSec, 1); t.length = STANDOFF + 1; // standoff ticks + go
-    var cur = STANDOFF, k, q, j, ph, e, last;
+    var cur = STANDOFF, k, q, j, ph, e, last, lastWork;
     for (k = 1; k <= n; k++) {
       ph = restSec > 0 ? [workSec, restSec] : [workSec];
       for (q = 0; q < ph.length; q++) {
-        e = cur + ph[q]; last = k === n && q === ph.length - 1;
+        e = cur + ph[q];
+        last = k === n && q === ph.length - 1;
+        lastWork = k === n && q === 0;
         for (j = 3; j >= 1; j--) if (j < ph[q]) t.push({ t: e - j, kind: 'tick' });
-        if (!last) t.push({ t: e, kind: 'go' }); else if (endsExercise) t.push({ t: e, kind: 'done' });
+        if (q === 0 && restSec > 0) t.push({ t: e, kind: lastWork && finishLast ? 'done' : 'rest' });
+        else if (q === 0 && !last) t.push({ t: e, kind: 'go' });
+        else if (q === 0) t.push({ t: e, kind: finishLast ? 'done' : 'go' });
+        else t.push({ t: e, kind: 'go' });
         cur = e;
       }
     }
@@ -57,9 +61,14 @@
   function tone(at, f, dur, nodes) {
     if (!audio) return;
     var o = audio.createOscillator(), g = audio.createGain();
+    var hold = Math.max(0.01, dur - 0.04);
+    o.type = 'triangle';
     o.frequency.value = f; o.connect(g); g.connect(audio.destination);
-    g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(1, at + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
-    o.start(at); o.stop(at + dur + 0.02);
+    g.gain.setValueAtTime(0, at);
+    g.gain.linearRampToValueAtTime(PEAK, at + 0.01);
+    g.gain.setValueAtTime(PEAK, at + hold);
+    g.gain.linearRampToValueAtTime(0, at + dur);
+    o.start(at); o.stop(at + dur);
     if (nodes) nodes.push(o);
   }
   // sink: { toneLog, nodes, phase, vis, at }. The log is written before any oscillator starts.
@@ -69,9 +78,10 @@
     try {
       var t = audio.currentTime;
       var nodes = sink && sink.nodes;
-      if (kind === 'tick') tone(t, 660, 0.12, nodes);
-      else if (kind === 'go') { tone(t, 1320, 0.1, nodes); tone(t + 0.15, 1320, 0.1, nodes); }
-      else { tone(t, 880, 0.15, nodes); tone(t + 0.18, 1100, 0.15, nodes); tone(t + 0.36, 1320, 0.35, nodes); }
+      if (kind === 'tick') tone(t, 660, TONE, nodes);
+      else if (kind === 'go') { tone(t, 880, TONE, nodes); tone(t + GAP, 880, TONE, nodes); }
+      else if (kind === 'rest') { tone(t, 784, TONE, nodes); tone(t + GAP, 523, TONE, nodes); }
+      else { tone(t, 523, TONE, nodes); tone(t + GAP, 784, TONE, nodes); tone(t + GAP * 2, 1046, 0.35, nodes); }
     } catch (e) {}
   }
   function lockScreen() {
@@ -89,6 +99,7 @@
 
   var api = {
     STANDOFF: STANDOFF,
+    PEAK: PEAK,
     ensureAudio: ensureAudio,
     beep: beep,
     tone: tone,
