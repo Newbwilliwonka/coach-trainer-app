@@ -6,14 +6,21 @@ const path = require('path');
 
 const root = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const css = fs.readFileSync(path.join(root, 'style.css'), 'utf8');
 const TITLE = 'Professional training tools for managing clients and coaching programs.';
-const ROW = '<div class="landing-trial"><h1>' + TITLE + '</h1><div class="landing-trial-slot"><a href="/?trial=1">Start free trial</a></div></div>';
+const ROW = '<div class="landing-trial"><h1>' + TITLE + '</h1><div class="landing-trial-slot"><a href="/?trial=1"><span class="trial-label">Start free trial</span></a></div></div>';
 
 assert.strictEqual(html.split(ROW).length - 1, 1);
 assert.ok(html.indexOf('<div class="landing-shell landing-wrap">\n' + ROW + '\n<div class="landing-features">') !== -1);
 assert.strictEqual(html.split('href="/?trial=1"').length - 1, 1);
 assert.strictEqual(html.indexOf('data-landing-join'), -1);
 assert.strictEqual(html.indexOf('data-landing-plan'), -1);
+assert.ok(css.indexOf('.landing-trial a,.landing-trial a:visited{display:inline-flex;flex:none;align-items:center;justify-content:center;position:relative;box-sizing:border-box;width:100px;height:30px;padding:0 6px;border:0;border-radius:4px;background:#2563eb;color:#fff;font-size:12px;line-height:16px;font-weight:700') !== -1);
+assert.ok(css.indexOf('.landing-trial .trial-label{display:inline-block;transform:translateY(.5px)}') !== -1);
+assert.ok(css.indexOf('.landing-trial a::after{content:"";position:absolute;left:0;right:0;top:50%;height:44px;transform:translateY(-50%)}') !== -1);
+assert.ok(css.indexOf('#landing .landing-trial h1{flex:0 1 auto;width:100%;max-width:20em;min-width:0;margin:0;padding:0;font-size:clamp(35px,calc(35px + (100vw - 900px) * 5 / 96),40px);line-height:calc(48 / 44)') !== -1);
+assert.ok(css.indexOf('#landing .landing-trial a,#landing .landing-trial a:visited{display:inline-flex;position:relative;box-sizing:border-box;width:161.125px;height:48px;padding:0 24px;') !== -1);
+assert.ok(css.indexOf('font-size:16px;line-height:20px;font-weight:700;letter-spacing:0') !== -1);
 
 const SITE = process.argv[2];
 if (!SITE) {
@@ -105,6 +112,36 @@ async function withPage(browser) {
     assert.strictEqual(seen.landing, true);
     assert.strictEqual(seen.join, false);
     assert.strictEqual(seen.plan, false);
+
+    async function trialMetrics(page, width, height) {
+      await page.setViewport({ width: width, height: height, deviceScaleFactor: 1 });
+      return page.evaluate(function () {
+        var h1 = document.querySelector('#landing .landing-trial h1');
+        var btn = document.querySelector('#landing .landing-trial a[href="/?trial=1"]');
+        var box = btn.getBoundingClientRect();
+        var style = getComputedStyle(h1);
+        var line = parseFloat(style.lineHeight);
+        return {
+          width: box.width,
+          height: box.height,
+          fontSize: getComputedStyle(btn).fontSize,
+          titleSize: style.fontSize,
+          titleLines: Math.round(h1.getBoundingClientRect().height / line)
+        };
+      });
+    }
+    const phoneSize = await trialMetrics(home.page, 390, 844);
+    assert.ok(Math.abs(phoneSize.width - 100) < 0.1, 'phone button width ' + phoneSize.width);
+    assert.ok(Math.abs(phoneSize.height - 30) < 0.1, 'phone button height ' + phoneSize.height);
+    assert.strictEqual(phoneSize.fontSize, '12px');
+    assert.strictEqual(phoneSize.titleSize, '12.5px');
+    assert.strictEqual(phoneSize.titleLines, 2);
+    const deskSize = await trialMetrics(home.page, 1280, 800);
+    assert.ok(Math.abs(deskSize.width - 161.125) < 0.1, 'desktop button width ' + deskSize.width);
+    assert.ok(Math.abs(deskSize.height - 48) < 0.1, 'desktop button height ' + deskSize.height);
+    assert.strictEqual(deskSize.fontSize, '16px');
+    assert.strictEqual(deskSize.titleSize, '40px');
+    assert.strictEqual(deskSize.titleLines, 2);
 
     await home.page.evaluate(function () {
       document.addEventListener('click', function (e) {
