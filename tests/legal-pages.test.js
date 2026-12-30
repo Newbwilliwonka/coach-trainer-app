@@ -83,6 +83,16 @@ function pageOk(html, title, otherHref, otherLabel, effective) {
   assert.strictEqual(html.indexOf('vendor/supabase'), -1);
 }
 
+[
+  [privacy, 'https://coachtrainerapp.com/privacy.html'],
+  [terms, 'https://coachtrainerapp.com/terms.html'],
+  [guidelines, 'https://coachtrainerapp.com/guidelines.html']
+].forEach(function (row) {
+  assert.ok(row[0].indexOf('<link rel="canonical" href="' + row[1] + '">') !== -1, row[1] + ' canonical');
+  assert.ok(row[0].indexOf('<meta property="og:url" content="' + row[1] + '">') !== -1, row[1] + ' og:url');
+  assert.ok(row[0].indexOf('<meta property="og:type" content="website">') !== -1, row[1] + ' og:type');
+  assert.ok(row[0].indexOf('<meta name="twitter:card" content="summary">') !== -1, row[1] + ' twitter:card');
+});
 assert.ok(guidelines.indexOf('<html lang="en" class="legal-page">') !== -1);
 assert.ok(guidelines.indexOf('<title>Community Rules — Coach Trainer App</title>') !== -1);
 assert.ok(guidelines.indexOf('<h1>Community Rules of Conduct</h1>') !== -1);
