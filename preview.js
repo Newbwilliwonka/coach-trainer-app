@@ -399,6 +399,12 @@
     if (!state || token !== loadToken || gen !== pullGen || !Array.isArray(rows) || !data()) return;
     var dropped = data().programDrops || {};
     var timesPending = !!rows.timesPending;
+    if (state.profile && !masterTrainerCalendar()) {
+      data().programs = (data().programs || []).filter(function (row) {
+        if (!row || !row.pending || owners.indexOf(row.ownerId) < 0) return true;
+        return !clientLockedEntry(row);
+      });
+    }
     var merged = data().programs || [];
     owners.forEach(function (id) {
       var part = rows.filter(function (row) { return row && (row.owner_id || row.ownerId) === id; });

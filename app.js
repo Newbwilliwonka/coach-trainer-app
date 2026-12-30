@@ -1619,7 +1619,25 @@
     finally { applyingLibrary = false; }
     kickHeldUploads(userId);
   }
+  function lockedHeldProgram(row) {
+    if (circuitsAllowed(cachedProfile)) return false;
+    var item = row && row.items && row.items[0];
+    return !!(item && (item.source === 'drill_session' || item.source === 'circuit'));
+  }
   function kickHeldUploads(userId) {
+    var kept = [];
+    var droppedLocked = false;
+    (data.programs || []).forEach(function (row) {
+      if (row && row.pending && lockedHeldProgram(row)) {
+        droppedLocked = true;
+        return;
+      }
+      kept.push(row);
+    });
+    if (droppedLocked) {
+      data.programs = kept;
+      try { persistLocal(); } catch (eHold) {}
+    }
     (data.programs || []).forEach(function (row) {
       if (!row || !row.pending || !WBAuth.saveProgramEntry) return;
       Promise.resolve().then(function () { return WBAuth.saveProgramEntry(row); }).then(function () {}, function () {});
