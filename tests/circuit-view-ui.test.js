@@ -172,13 +172,20 @@ function assertSimplified(state, title) {
     var img = document.querySelector('#circuit-ex-sheet img.ex-gif');
     var close = document.querySelector('#circuit-ex-sheet [data-circuit-sheet="close"]');
     var media = document.querySelector('#circuit-ex-sheet .pl-screen');
+    var titleEl = document.querySelector('#circuit-ex-sheet h3');
+    var card = document.getElementById('circuit-ex-sheet');
+    var titleCs = titleEl ? getComputedStyle(titleEl) : null;
     return {
-      title: (document.querySelector('#circuit-ex-sheet h3') || {}).textContent || '',
+      title: titleEl ? titleEl.textContent : '',
       src: img ? img.getAttribute('src') : '',
       mediaH: media ? Math.round(media.getBoundingClientRect().height) : 0,
       close: close ? close.textContent : '',
       comingSoon: document.getElementById('circuit-ex-sheet').innerText.indexOf('Exercise media coming soon') !== -1,
-      tracked: !!document.querySelector('#circuit-ex-sheet #pv-not-tracked')
+      tracked: !!document.querySelector('#circuit-ex-sheet #pv-not-tracked'),
+      sheetTop: card ? Math.round(card.getBoundingClientRect().top) : 0,
+      sheetH: card ? Math.round(card.getBoundingClientRect().height) : 0,
+      titleSize: titleCs ? titleCs.fontSize : '',
+      titleWeight: titleCs ? titleCs.fontWeight : ''
     };
   });
   assert.strictEqual(sheet.title, 'Push-up');
@@ -187,6 +194,10 @@ function assertSimplified(state, title) {
   assert.strictEqual(sheet.close, 'Close');
   assert.strictEqual(sheet.comingSoon, false);
   assert.strictEqual(sheet.tracked, false);
+  assert.strictEqual(sheet.sheetTop, 418);
+  assert.strictEqual(sheet.sheetH, 414);
+  assert.strictEqual(sheet.titleSize, '20px');
+  assert.strictEqual(sheet.titleWeight, '800');
   await master.click('#circuit-ex-sheet [data-circuit-sheet="close"]');
   await master.waitForFunction(function () { return !document.getElementById('pv-sheet'); });
 
@@ -196,13 +207,19 @@ function assertSimplified(state, title) {
     return {
       title: (document.querySelector('#circuit-ex-sheet h3') || {}).textContent || '',
       text: document.getElementById('circuit-ex-sheet').innerText,
-      img: !!document.querySelector('#circuit-ex-sheet img.ex-gif')
+      img: !!document.querySelector('#circuit-ex-sheet img.ex-gif'),
+      sheetTop: Math.round(document.getElementById('circuit-ex-sheet').getBoundingClientRect().top),
+      titleSize: getComputedStyle(document.querySelector('#circuit-ex-sheet h3')).fontSize,
+      titleWeight: getComputedStyle(document.querySelector('#circuit-ex-sheet h3')).fontWeight
     };
   });
   assert.strictEqual(handmade.title, 'Battle ropes');
   assert.ok(handmade.text.indexOf('No Image Provided') !== -1, handmade.text);
   assert.ok(handmade.text.indexOf('Exercise media coming soon') === -1, handmade.text);
   assert.strictEqual(handmade.img, false);
+  assert.strictEqual(handmade.sheetTop, 418);
+  assert.strictEqual(handmade.titleSize, '20px');
+  assert.strictEqual(handmade.titleWeight, '800');
   await master.click('#circuit-ex-sheet [data-circuit-sheet="close"]');
   await master.waitForFunction(function () { return !document.getElementById('pv-sheet'); });
 

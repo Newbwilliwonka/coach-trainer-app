@@ -3373,12 +3373,23 @@ body.circuit-on.circuit-run .circuit-live[data-track="0"] .wb-tile,
 body.circuit-on.circuit-run .circuit-live[data-track="0"] .circuit-run-row{
   cursor:pointer
 }
+#circuit-ex-sheet{
+  min-height:414px
+}
+#circuit-ex-sheet h3.name{
+  margin-top:6px;
+  font-size:20px;
+  font-weight:800;
+  line-height:1.15;
+  letter-spacing:0
+}
 #circuit-ex-sheet .pl-screen{
   cursor:default;
   width:100%
 }
 #circuit-ex-sheet button[data-circuit-sheet="close"]{
-  border-radius:4px
+  border-radius:4px;
+  margin-top:auto
 }
 
 /* Public profile cards — Messages, Trainer Hub, Conversation v2 */
