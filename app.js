@@ -1620,15 +1620,19 @@
     kickHeldUploads(userId);
   }
   function lockedHeldProgram(row) {
-    if (circuitsAllowed(cachedProfile)) return false;
     var item = row && row.items && row.items[0];
     return !!(item && (item.source === 'drill_session' || item.source === 'circuit'));
   }
+  function heldProfileFor(userId) {
+    return !!(cachedProfile && userId && cachedProfile.id === userId);
+  }
   function kickHeldUploads(userId) {
+    var profileReady = heldProfileFor(userId);
+    var master = profileReady && circuitsAllowed(cachedProfile);
     var kept = [];
     var droppedLocked = false;
     (data.programs || []).forEach(function (row) {
-      if (row && row.pending && lockedHeldProgram(row)) {
+      if (row && row.pending && lockedHeldProgram(row) && profileReady && !master) {
         droppedLocked = true;
         return;
       }
@@ -1640,6 +1644,7 @@
     }
     (data.programs || []).forEach(function (row) {
       if (!row || !row.pending || !WBAuth.saveProgramEntry) return;
+      if (lockedHeldProgram(row) && !master) return;
       Promise.resolve().then(function () { return WBAuth.saveProgramEntry(row); }).then(function () {}, function () {});
     });
     Object.keys(data.programDrops || {}).forEach(function (id) {
