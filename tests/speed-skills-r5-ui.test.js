@@ -225,11 +225,27 @@ function circuitEntry() {
   await master.click('#ss-ready');
   await master.waitForSelector('#drill-run[data-screen="run"]');
   assert.strictEqual(await master.$eval('#ss-complete', function (el) { return el.textContent; }), 'End session');
+  const thumbBox = await master.evaluate(function () {
+    var svg = document.querySelector('#ss-thumbs .ss-thumb .ss-thumb-svg');
+    var btn = document.querySelector('#ss-thumbs button.ss-thumb');
+    var box = svg.getBoundingClientRect();
+    var btnBox = btn.getBoundingClientRect();
+    return {
+      w: Math.round(box.width),
+      h: Math.round(box.height),
+      btnH: Math.round(btnBox.height),
+      gap: getComputedStyle(document.getElementById('ss-thumbs')).gap
+    };
+  });
+  assert.deepStrictEqual({ w: thumbBox.w, h: thumbBox.h, gap: thumbBox.gap }, { w: 64, h: 64, gap: '12px' });
+  assert.ok(thumbBox.btnH >= 64, 'thumbnail button is not squashed');
   await master.click('[data-drill-thumb="0"]');
   assert.strictEqual(await master.$eval('#drill-run', function (el) { return el.getAttribute('data-screen'); }), 'run');
   await master.click('[data-drill-thumb="1"]');
   await master.waitForSelector('#drill-run[data-screen="ready"]');
   assert.strictEqual(await master.$eval('.ss-drill-name', function (el) { return el.textContent; }), 'Pro agility');
+  assert.strictEqual(await master.evaluate(function () { return window.scrollY || window.pageYOffset || 0; }), 0);
+  assert.ok(await master.$('#ss-grid canvas'));
   master.on('dialog', async function (dialog) {
     assert.strictEqual(dialog.message(), 'End session? Logged tries will be saved.');
     await dialog.dismiss();

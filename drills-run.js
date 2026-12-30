@@ -616,7 +616,8 @@
     else ctx.app.innerHTML = runHtml();
     bind();
     if (state.screen === 'ready') mountGrid();
-    if (fromReady || toSummary) {
+    var toReady = state.paintedScreen !== 'ready' && state.screen === 'ready';
+    if (fromReady || toSummary || toReady) {
       try { root.scrollTo(0, 0); } catch (e) {}
     }
     state.paintedScreen = state.screen;
