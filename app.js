@@ -1,4 +1,4 @@
-/* Coach Trainer App. Hash routes: #/ (signed-out landing; signed-in default is Account)  |  #/signin  |  #/join  |  #/forgot  |  #/reset  |  #/subscriptions  |  #/workouts  |  #/w/<id>  |  #/w/<id>/edit  |  #/w/<id>/ex/<exId or new>  |  #/play/<id>  |  #/view/<id>  |  #/programs  |  #/tracking  |  #/tracking/client/<id>  |  #/tracking/dashboard  |  #/tracking/dashboard/client/<id>  |  #/tracking/dashboard/share/<id>  |  #/history  |  #/history/<key>  |  #/history/session/<id>  |  #/history/client/<id>/<key>  |  #/history/client/<id>/session/<id>  |  #/messages  |  #/messages/<id>  |  #/hub  |  #/hub/new  |  #/hub/<id>  |  #/hub/find  |  #/hub/requests  |  #/circuits  |  #/circuits/new  |  #/circuits/<id>  |  #/circuits/<id>/run  |  #/drills  |  #/drills/new  |  #/drills/<id>/setup  |  #/drills/<id>/view  |  #/drills/<id>/run  |  #/drills/sessions/new  |  #/drills/sessions/<id>  |  #/drills/sessions/<id>/view  |  #/drills/sessions/<id>/run  |  #/drills/send  |  #/drills/received/<id>/view  |  #/drills/scheduled/<owner>/<id>/view  |  #/send  |  #/received  |  #/received/<id>  |  #/account  |  #/account/settings  |  #/account/client/<id>  |  #/admin
+/* Coach Trainer App. Hash routes: #/ (signed-out landing; signed-in default is Account)  |  #/signin  |  #/join  |  #/forgot  |  #/reset  |  #/subscriptions  |  #/workouts  |  #/w/<id>  |  #/w/<id>/edit  |  #/w/<id>/ex/<exId or new>  |  #/play/<id>  |  #/view/<id>  |  #/programs  |  #/tracking  |  #/tracking/client/<id>  |  #/tracking/dashboard  |  #/tracking/dashboard/client/<id>  |  #/tracking/dashboard/share/<id>  |  #/history  |  #/history/<key>  |  #/history/session/<id>  |  #/history/client/<id>/<key>  |  #/history/client/<id>/session/<id>  |  #/messages  |  #/messages/<id>  |  #/hub  |  #/hub/new  |  #/hub/<id>  |  #/hub/find  |  #/hub/requests  |  #/circuits  |  #/circuits/new  |  #/circuits/<id>  |  #/circuits/<id>/run  |  #/drills  |  #/drills/new  |  #/drills/<id>/setup  |  #/drills/<id>/view  |  #/drills/<id>/run  |  #/drills/sessions/new  |  #/drills/sessions/<id>  |  #/drills/sessions/<id>/view  |  #/drills/sessions/<id>/run  |  #/drills/send  |  #/drills/received/<id>/view  |  #/drills/scheduled/<owner>/<id>/view  |  #/drills/scheduled/<owner>/<id>/run  |  #/send  |  #/received  |  #/received/<id>  |  #/account  |  #/account/settings  |  #/account/client/<id>  |  #/admin
    A signed-out visit with no hash shows the public landing page. A signed-in visit with no hash, #, or #/ opens Account. */
 (function () {
   'use strict';
@@ -3727,7 +3727,7 @@
     var plan = !playing && !bare && document.body.classList.contains('wp-plan');
     var nameGate = !!(document.getElementById('profile-sheet') && document.getElementById('profile-sheet').getAttribute('data-required') === '1');
     var account = !playing && !bare && ownAccountPage() && !nameGate;
-    var drillLive = page === 'drills' && (parts[2] === 'view' || parts[2] === 'run' || parts[3] === 'view' || parts[3] === 'run' || parts[4] === 'view' || setup);
+    var drillLive = page === 'drills' && (parts[2] === 'view' || parts[2] === 'run' || parts[3] === 'view' || parts[3] === 'run' || parts[4] === 'view' || parts[4] === 'run' || setup);
     var sendSessions = page === 'drills' && parts[1] === 'send';
     var on = !playing && !bare && !sendSessions && (page === 'workouts' || page === 'drills' || drillLive || builder || exercise || plan || account);
     document.body.classList.toggle('field-page', on);
@@ -9573,6 +9573,9 @@
       loadGuestCircuits: function (clientId) {
         return WBAuth.circuitGuestPlacements ? WBAuth.circuitGuestPlacements(clientId) : Promise.resolve([]);
       },
+      leaveGuestCircuit: function (placementId) {
+        return WBAuth.circuitGuestRemove ? WBAuth.circuitGuestRemove(placementId) : Promise.reject(new Error('Could not remove that circuit.'));
+      },
       resetCalendar: function (zone) { return WBAuth.resetCalendarFeed ? WBAuth.resetCalendarFeed(zone) : Promise.reject(Object.assign(new Error('local'), { local: true })); },
       onTracked: function () { capturePlayedSession(); },
       onRendered: function () { syncChrome(); }
@@ -9700,7 +9703,7 @@
         addFiles(files, ['drill-math.js', 'drills.js']);
         if (drillBits[3] === 'view' || drillBits[4] === 'view') addFiles(files, ['drills-run.js']);
         addFiles(styles, ['drills.css']);
-      } else if (drillBits[2] === 'run' || drillBits[3] === 'run') {
+      } else if (drillBits[2] === 'run' || drillBits[3] === 'run' || drillBits[4] === 'run') {
         addFiles(files, ['drill-math.js', 'drills.js', 'drills-run.js']);
         addFiles(styles, ['drills.css']);
       } else if (drillBits[1] === 'sessions') {
@@ -11464,6 +11467,7 @@
     if (!id) return renderSessionsPage();
     if (id === 'sessions') return openSessionRoute(parts);
     if (id === 'send') return openSendSessions();
+    if (id === 'scheduled' && parts[4] === 'run') return openScheduledSessionRun(parts);
     if (id === 'received' || id === 'scheduled') return openSharedSessionView(parts);
     var creating = id === 'new';
     var mode = creating ? 'setup' : (parts[2] || '');
@@ -12169,6 +12173,58 @@
       }
     };
     syncChrome();
+  }
+  function openScheduledSessionRun(parts) {
+    if (!circuitsAllowed(cachedProfile)) return renderLevelNote(cachedProfile);
+    backBtn.hidden = false;
+    var owner = '';
+    var localId = '';
+    try { owner = decodeURIComponent(parts[2] || ''); } catch (e2) { owner = parts[2] || ''; }
+    try { localId = decodeURIComponent(parts[3] || ''); } catch (e3) { localId = parts[3] || ''; }
+    var runToken = routeToken;
+    var runHash = location.hash;
+    app.innerHTML = '<p class="mute">Loading…</p>';
+    var load = window.WBAuth && WBAuth.programEntries ? WBAuth.programEntries(owner) : Promise.resolve([]);
+    Promise.resolve(load).then(function (rows) {
+      if (!sessionRouteLive(runToken, runHash)) return;
+      var found = null;
+      (Array.isArray(rows) ? rows : []).forEach(function (row) {
+        var local = row && (row.local_id || row.localId || row.id);
+        if (!found && String(local) === String(localId)) found = row;
+      });
+      var item = found && found.items && found.items[0];
+      var drills = item && item.source === 'drill_session' ? (item.drills || []).map(snapshotDrillRow).filter(Boolean) : [];
+      if (!drills.length || !window.WBDrillRun) {
+        app.innerHTML = '<p class="mute">That session was not found.</p>';
+        return;
+      }
+      WBDrillRun.mount({
+        app: app,
+        titleEl: titleEl,
+        go: go,
+        backHash: '#/programs',
+        toast: toast,
+        row: drills[0],
+        rows: drills,
+        sessionName: found.workout_name || found.workoutName || 'Session',
+        id: drills[0].id,
+        selfId: cachedProfile && cachedProfile.id,
+        loadDrill: function (drillId) {
+          var match = null;
+          drills.forEach(function (drill) { if (!match && String(drill.id) === String(drillId)) match = drill; });
+          return Promise.resolve(match);
+        },
+        loadRoster: function () { return WBAuth.roster ? WBAuth.roster() : Promise.resolve({ clients: [] }); },
+        saveDrillRun: function (payload) {
+          if (!window.WBAuth || !WBAuth.saveDrillRun) return Promise.reject(new Error('Saving a Speed Skills run is not available yet.'));
+          return WBAuth.saveDrillRun(payload);
+        },
+        onRendered: function () { syncChrome(); }
+      });
+    }, function () {
+      if (!sessionRouteLive(runToken, runHash)) return;
+      app.innerHTML = '<p class="mute">That session was not found.</p>';
+    });
   }
   function openSavedSessionRun(id) {
     backBtn.hidden = false;

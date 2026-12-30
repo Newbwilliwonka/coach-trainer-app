@@ -967,6 +967,27 @@ declare
   snap jsonb;
   session_name text;
 begin
+  -- Guest circuit removal (circuit_guest_remove). Only lets the invited
+  -- Enthusiast drop their own id from invitees. Every other column stays.
+  if tg_op = 'UPDATE'
+     and coalesce(current_setting('cta.guest_circuit_remove', true), '') = 'on'
+     and auth.uid() is not null
+     and auth.uid() = any (coalesce(old.invitees, '{}'::uuid[]))
+     and new.invitees is not distinct from array_remove(old.invitees, auth.uid())
+     and new.id is not distinct from old.id
+     and new.owner_id is not distinct from old.owner_id
+     and new.local_id is not distinct from old.local_id
+     and new.workout_local_id is not distinct from old.workout_local_id
+     and new.workout_name is not distinct from old.workout_name
+     and new.items is not distinct from old.items
+     and new.day is not distinct from old.day
+     and new.presence is not distinct from old.presence
+     and new.starts_at is not distinct from old.starts_at
+     and new.ends_at is not distinct from old.ends_at then
+    new.author_id := old.author_id;
+    new.updated_at := now();
+    return new;
+  end if;
   if tg_op = 'UPDATE'
      and new.author_id is null
      and old.author_id is not null
@@ -1013,6 +1034,38 @@ begin
     return old;
   else
     return null;
+  end if;
+
+  -- Items 1 and 6: on their own calendar, someone who is not a Master Trainer
+  -- (or admin) may only delete a Speed Skills session or a circuit. No
+  -- scheduling, retiming, moving, presence change, or edit. DELETE returned above.
+  -- author_id is not used: every update rewrites it to the caller.
+  if tg_op in ('INSERT', 'UPDATE')
+     and new.owner_id = auth.uid()
+     and not private.can_build_drills()
+     and (
+       exists (
+         select 1 from jsonb_array_elements(case when jsonb_typeof(new.items) = 'array' then new.items else '[]'::jsonb end) item
+         where item->>'source' in ('drill_session', 'circuit')
+       )
+       or (
+         tg_op = 'UPDATE'
+         and exists (
+           select 1 from jsonb_array_elements(case when jsonb_typeof(old.items) = 'array' then old.items else '[]'::jsonb end) item
+           where item->>'source' in ('drill_session', 'circuit')
+         )
+       )
+     ) then
+    raise exception 'Only your Master Trainer can change this.';
+  end if;
+
+  -- Item 5: circuits and Speed Skills sessions are always Trainer present.
+  if jsonb_typeof(new.items) = 'array'
+     and exists (
+       select 1 from jsonb_array_elements(new.items) item
+       where item->>'source' in ('circuit', 'drill_session')
+     ) then
+    new.presence := 'trainer';
   end if;
 
   -- Speed Skills session entries. Runs only for a signed-in caller, after the
@@ -1095,10 +1148,15 @@ begin
       raise exception 'Speed drills are part of Master Trainer.';
     end if;
   end if;
-
   return new;
 end;
 $$;
+
+update public.program_entries e
+set presence = 'trainer'
+where e.presence = 'solo'
+  and jsonb_typeof(e.items) = 'array'
+  and exists (select 1 from jsonb_array_elements(e.items) i where i->>'source' in ('circuit', 'drill_session'));
 
 create or replace function public.nav_badges()
 returns jsonb
@@ -1359,11 +1417,124 @@ end;
 $fn$;
 
 
+create or replace function public.program_entry_invitees_guard()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  wanted uuid[];
+begin
+  if tg_op = 'UPDATE' and new.invitees is not distinct from old.invitees then
+    return new;
+  end if;
+
+  -- Guest circuit removal: the invited Enthusiast drops only their own id.
+  if tg_op = 'UPDATE'
+     and coalesce(current_setting('cta.guest_circuit_remove', true), '') = 'on'
+     and auth.uid() is not null
+     and auth.uid() = any (coalesce(old.invitees, '{}'::uuid[]))
+     and new.invitees is not distinct from array_remove(old.invitees, auth.uid()) then
+    return new;
+  end if;
+
+  select coalesce(array_agg(distinct cid), '{}'::uuid[])
+    into wanted
+  from unnest(coalesce(new.invitees, '{}'::uuid[])) as cid
+  where cid is not null;
+  new.invitees := wanted;
+
+  if cardinality(wanted) = 0 then
+    return new;
+  end if;
+  if auth.uid() is null then
+    return new;
+  end if;
+  if new.owner_id is distinct from auth.uid() or not public.program_is_trainer(auth.uid()) then
+    raise exception 'Only a trainer can invite clients.';
+  end if;
+  if exists (
+    select 1
+    from unnest(wanted) as cid
+    where not exists (
+      select 1
+      from public.trainer_clients link
+      where link.trainer_id = auth.uid()
+        and link.client_id = cid
+        and link.ended_at is null
+    )
+  ) then
+    raise exception 'Invite only linked clients.';
+  end if;
+  return new;
+end;
+$$;
+
+create or replace function public.circuit_guest_remove(p_placement text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  changed int;
+begin
+  if auth.uid() is null then
+    raise exception 'Sign in to remove that circuit.';
+  end if;
+  if not public.share_is_enthusiast(auth.uid()) then
+    raise exception 'That circuit could not be removed.';
+  end if;
+  if p_placement is null or char_length(btrim(p_placement)) not between 1 and 80 then
+    raise exception 'That circuit was not found.';
+  end if;
+
+  perform set_config('cta.guest_circuit_remove', 'on', true);
+  update public.program_entries e
+  set invitees = array_remove(e.invitees, auth.uid())
+  where e.local_id = btrim(p_placement)
+    and e.owner_id <> auth.uid()
+    and auth.uid() = any (e.invitees)
+    and exists (
+      select 1
+      from public.circuit_placement_invites inv
+      where inv.trainer_id = e.owner_id
+        and inv.placement_id = e.local_id
+        and inv.client_id = auth.uid()
+    )
+    and exists (
+      select 1
+      from public.trainer_clients link
+      where link.trainer_id = e.owner_id
+        and link.client_id = auth.uid()
+        and link.ended_at is null
+    )
+    and exists (
+      select 1
+      from jsonb_array_elements(case when jsonb_typeof(e.items) = 'array' then e.items else '[]'::jsonb end) item
+      where item->>'source' = 'circuit'
+    );
+  get diagnostics changed = row_count;
+  perform set_config('cta.guest_circuit_remove', 'off', true);
+
+  if changed = 0 then
+    raise exception 'That circuit was not found.';
+  end if;
+end;
+$$;
+
+revoke all on function public.circuit_guest_remove(text) from public, anon;
+grant execute on function public.circuit_guest_remove(text) to authenticated;
+
 revoke all on function public.drill_save_run(jsonb) from public, anon, authenticated;
 grant execute on function public.drill_save_run(jsonb) to authenticated;
 
 revoke all on function public.program_entries_guard() from public, anon;
 grant execute on function public.program_entries_guard() to authenticated;
+
+revoke all on function public.program_entry_invitees_guard() from public, anon;
+grant execute on function public.program_entry_invitees_guard() to authenticated;
 
 revoke all on function public.nav_badges() from public, anon, authenticated;
 grant execute on function public.nav_badges() to authenticated;

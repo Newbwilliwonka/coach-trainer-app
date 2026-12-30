@@ -120,8 +120,22 @@
     if (viewingAll()) return canEditOwner(state.userId || 'self');
     return canEdit();
   }
+  function entryIsCircuit(row) {
+    if (row && row.guestCircuit) return true;
+    var item = row && row.items && row.items[0];
+    return !!(item && item.source === 'circuit');
+  }
+  function alwaysTrainer(row) {
+    return entryIsDrillSession(row) || entryIsCircuit(row);
+  }
+  function clientLockedEntry(row) {
+    if (!row) return false;
+    if (row.guestCircuit) return true;
+    if (masterTrainerCalendar()) return false;
+    return entryIsDrillSession(row) || entryIsCircuit(row);
+  }
   function canEditRow(row) {
-    if (!row || row.guestCircuit) return false;
+    if (!row || row.guestCircuit || clientLockedEntry(row)) return false;
     return canEditOwner(row.ownerId || ownerId());
   }
   function peopleShown() {
@@ -309,6 +323,11 @@
   }
   function pushRemote(row) {
     if (!row || !options || !options.saveEntry || !P.isUuid(row.ownerId)) return Promise.resolve({ ok: true, skipped: true });
+    if (clientLockedEntry(row)) return Promise.resolve({ ok: true, skipped: true });
+    if (entryIsCircuit(row) && !row.inviteWrite) {
+      row = Object.assign({}, row);
+      delete row.invites;
+    }
     var epoch = pushEpoch[row.id] || 0;
     var saveEntry = options.saveEntry;
     var deleteEntry = options.deleteEntry;
@@ -316,6 +335,7 @@
     var store = options.data;
     return Promise.resolve().then(function () { return saveEntry(row); }).then(function () {
       afterPush(null);
+      if (entryIsCircuit(row) && state) pullRemote();
       return { ok: true };
     }, function (err) {
       afterPush(err);
@@ -522,7 +542,7 @@
   function sessionCard(row) {
     var live = workoutById(row.workoutId);
     var name = live ? live.name : (row.workoutName || 'Workout');
-    var kind = row.presence === 'trainer' ? 'trainer' : 'solo';
+    var kind = presenceKind(row);
     var when = P.formatRange(row.start, row.end);
     var who = rowClientLabel(row);
     var icon = canEditRow(row) ? ico(kind, { id: row.id }) : ico(kind);
@@ -565,6 +585,7 @@
     return 2;
   }
   function presenceKind(row) {
+    if (alwaysTrainer(row)) return 'trainer';
     return row && row.presence === 'trainer' ? 'trainer' : 'solo';
   }
   // All clients week labels. The trainer's own rows say Self. Another person's
@@ -894,7 +915,7 @@
     var workout = workoutById(row.workoutId);
     var name = workout ? (workout.name || 'Workout') : (row.workoutName || 'Workout');
     var when = P.formatRange(row.start, row.end);
-    var kind = row.presence === 'trainer' ? 'trainer' : 'solo';
+    var kind = presenceKind(row);
     var done = P.entryDone(row, tracked);
     var who = rowClientLabel(row);
     var label = name + (when ? ', ' + when : '') + ', ' + presenceLabel(kind) + (who ? ', ' + who : '') + (done ? ', completed' : '');
@@ -939,7 +960,14 @@
   function daySheetHtml() {
     if (state.sheet.loggedId) return loggedSheetHtml();
     var row = entryById(state.sheet.entryId);
-    var actions = row && row.guestCircuit ? ['view'] : (row ? P.entryMenu(contextForOwner(row.ownerId)) : []);
+    var actions = [];
+    if (row && row.guestCircuit) {
+      actions = (canEdit() && ownerIsSelf(row.ownerId) && state.role !== 'free_client') ? ['view', 'remove'] : ['view'];
+    } else if (row && clientLockedEntry(row)) {
+      actions = canEditOwner(row.ownerId || ownerId()) ? ['view', 'remove'] : ['view'];
+    } else if (row) {
+      actions = P.entryMenu(contextForOwner(row.ownerId));
+    }
     var h = '<div class="pv-sheet" id="pv-sheet"><div class="pv-sheet-card" id="pv-day-sheet" role="dialog" aria-label="This workout">' +
       sheetGrabHtml();
     if (!row) h += '<p class="mute">That workout is no longer on this day.</p>';
@@ -967,23 +995,27 @@
     var name = workout ? (workout.name || 'Workout') : (row.workoutName || 'Workout');
     var editing = actions.indexOf('remove') >= 0;
     var when = P.formatRange(row.start, row.end);
-    var kind = row.presence === 'trainer' ? 'trainer' : 'solo';
+    var kind = presenceKind(row);
+    var locked = clientLockedEntry(row);
     var draft = (state.sheet.drafts && state.sheet.drafts[row.id]) || { start: row.start || '', end: row.end || '', error: '' };
     var h = '<div class="pv-slot">';
-    if (row.guestCircuit && !editing) {
-      h += '<div class="pv-circuit-line"><span class="name">' + esc(name) + '</span><span class="pv-when">' + esc(when) + '</span></div>';
-      if (actions.indexOf('view') >= 0) h += '<button type="button" class="pri pv-new-btn" data-view-wo="' + esc(row.workoutId) + '" data-entry="' + esc(row.id) + '">View</button>';
+    if (locked) {
+      h += '<h3 class="name pv-slot-title">' + ico(kind) + '<span>' + esc(name) + '</span></h3>';
+      h += '<p class="mute">' + esc(prettyDate(row.date)) + ' · ' + esc(presenceLabel(kind)) + '</p>';
+      if (when) h += '<p class="pv-when">' + esc(when) + '</p>';
+      if (actions.indexOf('view') >= 0) h += '<button type="button" data-view-wo="' + esc(row.workoutId) + '" data-entry="' + esc(row.id) + '">View</button>';
+      if (actions.indexOf('remove') >= 0) h += '<button type="button" class="danger" data-sheet="remove" data-entry="' + esc(row.id) + '">Remove</button>';
       return h + openErrorHtml() + '</div>';
     }
     h += '<h3 class="name pv-slot-title">' + ico(kind) + '<span>' + esc(name) + '</span></h3><p class="mute">' + esc(prettyDate(row.date)) + ' · ' + esc(presenceLabel(kind)) + '</p>';
-    if (editing) h += presenceChoice('pv-presence-' + row.id, kind, row.id);
+    if (editing && !alwaysTrainer(row)) h += presenceChoice('pv-presence-' + row.id, kind, row.id);
     if (editing) {
       h += '<div class="pv-times"><div><label for="pv-start-' + esc(row.id) + '">Start</label><input id="pv-start-' + esc(row.id) + '" data-time="start" data-entry="' + esc(row.id) + '" type="time" value="' + esc(draft.start || '') + '"></div>' +
         '<div><label for="pv-end-' + esc(row.id) + '">End</label><input id="pv-end-' + esc(row.id) + '" data-time="end" data-entry="' + esc(row.id) + '" type="time" value="' + esc(draft.end || '') + '"></div></div>';
     } else if (when) h += '<p class="pv-when">' + esc(when) + '</p>';
     if (draft.error) h += '<p class="errs" id="pv-sheet-error">' + esc(draft.error) + '</p>';
     if (actions.indexOf('view') >= 0) h += '<button type="button" data-view-wo="' + esc(row.workoutId) + '" data-entry="' + esc(row.id) + '">View</button>';
-    if (actions.indexOf('run') >= 0 && !entryIsDrillSession(row)) h += '<button type="button" class="pri" data-run="' + esc(row.workoutId) + '" data-entry="' + esc(row.id) + '">Run</button>';
+    if (actions.indexOf('run') >= 0 && (!entryIsDrillSession(row) || masterTrainerCalendar())) h += '<button type="button" class="pri" data-run="' + esc(row.workoutId) + '" data-entry="' + esc(row.id) + '">Run</button>';
     if (editing) h += '<button type="button" data-sheet="times" data-entry="' + esc(row.id) + '">Save times</button>';
     if (actions.indexOf('remove') >= 0) h += '<button type="button" class="danger" data-sheet="remove" data-entry="' + esc(row.id) + '">Remove workout</button>';
     return h + openErrorHtml() + '</div>';
@@ -1079,8 +1111,11 @@
       h += '</div>';
     }
     h += inviteHtml(sheet, target);
-    h += presenceChoice('pv-presence', sheet.presence || '', '') +
-      timeField('start', sheet.startH, sheet.startM, sheet.startAp) +
+    var picked = workoutById(sheet.workoutId);
+    if (!(picked && (picked.circuit || picked.drillSession))) {
+      h += presenceChoice('pv-presence', sheet.presence || '', '');
+    }
+    h += timeField('start', sheet.startH, sheet.startM, sheet.startAp) +
       timeField('end', sheet.endH, sheet.endM, sheet.endAp);
     if (sheet.error) h += '<p class="errs" id="pv-sheet-error">' + esc(sheet.error) + '</p>';
     return h + '<button type="button" class="pri" data-sheet="save">Add to this day</button><button type="button" data-sheet="cancel">Cancel</button></div></div>';
@@ -1159,8 +1194,15 @@
         return true;
       }
       var presence = card.querySelector('.pv-presence');
-      if (!presence) return false;
-      presence.insertAdjacentHTML('beforebegin', html);
+      if (presence) {
+        presence.insertAdjacentHTML('beforebegin', html);
+        return true;
+      }
+      var clock = card.querySelector('[data-clock="start"]');
+      var block = clock && clock.closest('.pv-time');
+      var label = block && block.previousElementSibling;
+      if (!label && !block) return false;
+      (label || block).insertAdjacentHTML('beforebegin', html);
       return true;
     });
   }
@@ -1670,7 +1712,7 @@
       date: sheet.date,
       start: times.start,
       end: times.end,
-      presence: sheet.presence,
+      presence: (workout.circuit || workout.drillSession) ? 'trainer' : sheet.presence,
       invites: invites
     });
     if (placed.duplicate) { sheet.error = 'That workout is already on this day.'; render(); return; }
@@ -1684,6 +1726,7 @@
     if (backTo) state.sheet = { type: 'list', date: backTo };
     render();
     var created = placed.created;
+    if (created && workout.circuit) created.inviteWrite = true;
     pushRemote(created).then(function (result) {
       if (!result || result.skipped || result.ok !== false) return;
       if (!state) return;
@@ -1711,7 +1754,30 @@
   }
   function removeScheduled(id) {
     var sheet = state.sheet;
-    if (!sheet || !data() || !id || !canEditRow(entryById(id))) return;
+    var row = entryById(id);
+    if (row && row.guestCircuit) {
+      if (!sheet || !canEdit() || !ownerIsSelf(row.ownerId) || state.role === 'free_client') return;
+      var leave = options && options.leaveGuestCircuit;
+      var placement = row.placementId || '';
+      var date = sheet.date;
+      if (!leave || !placement) return;
+      Promise.resolve().then(function () { return leave(placement); }).then(function () {
+        if (!state) return;
+        state.remote = '';
+        if (date) state.sheet = { type: 'list', date: date };
+        else state.sheet = null;
+        pullGuestCircuits();
+        render();
+      }, function (err) {
+        if (!state) return;
+        state.remote = (err && err.message) || 'Could not remove that circuit.';
+        pullGuestCircuits();
+        render();
+      });
+      return;
+    }
+    if (!sheet || !data() || !id || !row) return;
+    if (!canEditRow(row) && !(clientLockedEntry(row) && canEditOwner(row.ownerId || ownerId()))) return;
     var date = sheet.date;
     var result = P.remove(data().programs, id);
     if (!result.removed) { render(); return; }
@@ -1872,6 +1938,7 @@
       }
       if (state.sheet.type === 'day' && canEditRow(entryById(radio.getAttribute('data-entry')))) {
         var id = radio.getAttribute('data-entry');
+        if (alwaysTrainer(entryById(id))) return;
         var flipped = P.setPresence(data().programs, id, radio.value);
         if (flipped.changed) {
           savePrograms(flipped.programs, 'Saved on this device.');
@@ -2097,7 +2164,7 @@
       if (mode === 'view') openGuestCircuit(guestRow);
       return;
     }
-    if (state.sheet && state.sheet.type === 'day' && canEdit() && entryId) {
+    if (state.sheet && state.sheet.type === 'day' && canEdit() && entryId && !clientLockedEntry(entryById(entryId))) {
       readSheetTimes();
       var draft = state.sheet.drafts && state.sheet.drafts[entryId];
       var row = entryById(entryId);
@@ -2106,12 +2173,13 @@
     }
     var sessionRow = entryId ? entryById(entryId) : null;
     if (sessionRow && entryIsDrillSession(sessionRow)) {
-      if (mode !== 'view') return;
+      if (mode === 'run' && !masterTrainerCalendar()) return;
+      if (mode !== 'view' && mode !== 'run') return;
       if (options && options.go) {
         var owner = sessionRow.ownerId || ownerId();
         if (!owner || owner === 'self') owner = state.userId || owner;
         try { sessionStorage.setItem('wb.sessionViewBack', '#/programs'); } catch (eS) {}
-        options.go('#/drills/scheduled/' + encodeURIComponent(owner) + '/' + encodeURIComponent(sessionRow.id) + '/view');
+        options.go('#/drills/scheduled/' + encodeURIComponent(owner) + '/' + encodeURIComponent(sessionRow.id) + '/' + (mode === 'run' ? 'run' : 'view'));
       }
       return;
     }
@@ -2575,6 +2643,12 @@
       var wasCircuit = !!(prevPick && prevPick.circuit);
       var nowCircuit = !!(nextPick && nextPick.circuit);
       state.sheet.workoutId = nextId;
+      var wasFixed = !!(prevPick && (prevPick.circuit || prevPick.drillSession));
+      var nowFixed = !!(nextPick && (nextPick.circuit || nextPick.drillSession));
+      if (wasFixed !== nowFixed) {
+        render();
+        return;
+      }
       paintPickSelection();
       if (wasCircuit !== nowCircuit && !patchInvites()) {
         refreshAddNotice();
@@ -2648,7 +2722,7 @@
     var presenceBtn = e.target.closest('[data-presence]');
     if (presenceBtn && canEditRow(entryById(presenceBtn.getAttribute('data-presence')))) {
       var current = entryById(presenceBtn.getAttribute('data-presence'));
-      if (!current) return;
+      if (!current || alwaysTrainer(current)) return;
       var flipped = P.setPresence(data().programs, current.id, current.presence === 'trainer' ? 'solo' : 'trainer');
       if (flipped.changed) {
         savePrograms(flipped.programs, 'Saved on this device.');

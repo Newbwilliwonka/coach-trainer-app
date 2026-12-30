@@ -748,5 +748,57 @@ drop function if exists public.saved_drill_session_save(uuid, text, uuid[]);
 drop function if exists private.saved_drill_cleanup_sessions();
 drop function if exists private.drill_session_snapshot(uuid, uuid);
 drop function if exists private.drill_session_copy_visible(uuid, uuid);
+drop function if exists public.circuit_guest_remove(text);
+
+create or replace function public.program_entry_invitees_guard()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  wanted uuid[];
+begin
+  if tg_op = 'UPDATE' and new.invitees is not distinct from old.invitees then
+    return new;
+  end if;
+
+  select coalesce(array_agg(distinct cid), '{}'::uuid[])
+    into wanted
+  from unnest(coalesce(new.invitees, '{}'::uuid[])) as cid
+  where cid is not null;
+  new.invitees := wanted;
+
+  if cardinality(wanted) = 0 then
+    return new;
+  end if;
+  -- Migrations and the service role run with no signed-in user, same as
+  -- program_entries_guard. A signed-in caller still has to own the row,
+  -- be a trainer, and invite only a live linked client.
+  if auth.uid() is null then
+    return new;
+  end if;
+  if new.owner_id is distinct from auth.uid() or not public.program_is_trainer(auth.uid()) then
+    raise exception 'Only a trainer can invite clients.';
+  end if;
+  if exists (
+    select 1
+    from unnest(wanted) as cid
+    where not exists (
+      select 1
+      from public.trainer_clients link
+      where link.trainer_id = auth.uid()
+        and link.client_id = cid
+        and link.ended_at is null
+    )
+  ) then
+    raise exception 'Invite only linked clients.';
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function public.program_entry_invitees_guard() from public, anon;
+grant execute on function public.program_entry_invitees_guard() to authenticated;
 
 notify pgrst, 'reload schema';

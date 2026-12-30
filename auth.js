@@ -2739,6 +2739,16 @@
         return Array.isArray(res.data) ? res.data : [];
       }, function () { return []; });
     },
+    circuitGuestRemove: function (placementId) {
+      var placement = String(placementId || '').replace(/^\s+|\s+$/g, '');
+      if (!placement) return Promise.reject(new Error('That circuit was not found.'));
+      return db().then(function (c) {
+        return c.rpc('circuit_guest_remove', { p_placement: placement });
+      }).then(function (res) {
+        if (res && res.error) throw programError(res.error);
+        return true;
+      });
+    },
     circuitGuestView: function (clientId, placementId) {
       if (!isUuid(clientId)) return Promise.resolve([]);
       var placement = String(placementId || '').replace(/^\s+|\s+$/g, '');

@@ -421,8 +421,8 @@
     }
     var h = '<div class="ss-thumbs" id="ss-thumbs">';
     rows.forEach(function (row, i) {
-      h += '<div class="ss-thumb' + (i === state.drillIndex ? ' is-active' : '') + '">' + thumbSvg(row) +
-        '<span class="ss-thumb-name">' + esc(row.name) + '</span></div>';
+      h += '<button type="button" class="ss-thumb' + (i === state.drillIndex ? ' is-active' : '') + '" data-drill-thumb="' + i + '">' + thumbSvg(row) +
+        '<span class="ss-thumb-name">' + esc(row.name) + '</span></button>';
     });
     return h + '</div>';
   }
@@ -469,6 +469,7 @@
     h += '</div></div>';
     h += '<button type="button" class="pri ss-ready" id="ss-ready"' + (state.line.length ? '' : ' disabled') + '>Ready</button>';
     h += '<button type="button" class="ss-back" id="ss-back">Back</button>';
+    if (multiDrill()) h += '<button type="button" class="ss-complete" id="ss-complete">End session</button>';
     h += '</div>';
     return h;
   }
@@ -492,7 +493,7 @@
     h += blankLaps();
     h += '<div class="ss-pair"><button type="button" id="ss-redo">Redo</button><button type="button" id="ss-next">Next player</button></div>';
     h += lineTable(locked);
-    h += '<button type="button" class="ss-complete" id="ss-complete">' + (lastDrill() ? 'Drill complete' : 'Next drill') + '</button>';
+    h += '<button type="button" class="ss-complete" id="ss-complete">' + (multiDrill() ? 'End session' : 'Drill complete') + '</button>';
     h += '</div>';
     return h;
   }
@@ -1061,13 +1062,23 @@
         advancePlayer();
         return;
       }
-      if (t.id === 'ss-complete') {
+      if (t.dataset.drillThumb != null && t.dataset.drillThumb !== '') {
+        var thumbAt = Number(t.dataset.drillThumb);
+        if (!multiDrill() || thumbAt !== state.drillIndex + 1) return;
         if (state.running) return;
         if (state.finished) recordTry();
-        if (!lastDrill()) {
-          nextDrill();
+        nextDrill();
+        return;
+      }
+      if (t.id === 'ss-complete') {
+        if (state.running) return;
+        if (multiDrill()) {
+          if (!confirm('End session? Logged tries will be saved.')) return;
+          if (state.finished) recordTry();
+          finishSession();
           return;
         }
+        if (state.finished) recordTry();
         finishSession();
         return;
       }
