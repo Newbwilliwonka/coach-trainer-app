@@ -1628,6 +1628,7 @@
 
   // ----- Header rename (the drill name lives in the black top bar) -----
   function headerName() {
+    if (ctx && ctx.titleName) return String(ctx.titleName);
     var name = draft ? trim(draft.name) : '';
     if (name) return name;
     return editingId ? 'Drill' : 'New drill';

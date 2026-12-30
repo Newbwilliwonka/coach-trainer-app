@@ -15,14 +15,18 @@ body.field-page:has(#drill-run[data-screen="summary"]) main#app{padding-bottom:3
   margin:0 -16px 0;padding:14px 16px 14px;
   background:transparent;border-bottom:none;box-shadow:none
 }
-.ss-thumb{
+.ss-thumb,
+button.ss-thumb{
   display:flex;flex-direction:column;align-items:center;gap:6px;flex:none;
-  padding:0;border:0;background:transparent
+  width:auto;height:auto;min-height:0;margin:0;padding:0;
+  border:0;border-radius:0;background:transparent;box-shadow:none;
+  font:inherit;font-size:13px;font-weight:700;color:inherit
 }
 .ss-thumb-svg{
   display:block;width:64px;height:64px;background:#fff;border:1px solid #9ca3af;border-radius:4px
 }
 .ss-thumb.is-active .ss-thumb-svg{border:2px solid #111827;border-radius:4px}
+.ss-run[data-screen="summary"] .ss-thumb{cursor:default}
 .ss-thumb-name{font-size:13px;font-weight:700;color:#111827}
 .ss-grid{margin:0}
 .ss-run[data-screen="summary"]{padding-bottom:0}
@@ -98,9 +102,6 @@ body.field-page:has(#drill-run[data-screen="summary"]) main#app{padding-bottom:3
 }
 .ss-face-name{font-size:12px;font-weight:500;color:#1e293b}
 .ss-ready{width:100%;margin:24px 0 0;border-radius:4px;height:48px;min-height:48px;font-size:16px;font-weight:700}
-.ss-back{
-  display:block;margin:20px auto 0;min-width:88px;background:#e5e7eb;color:#111827;border:1px solid #6b7280;border-radius:4px
-}
 .ss-watch{
   position:relative;background:#fff;border:1px solid #d1d5db;border-radius:4px;height:236px;min-height:236px;
   padding:0;text-align:center;margin:0;
