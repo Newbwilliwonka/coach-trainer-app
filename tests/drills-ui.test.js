@@ -343,6 +343,7 @@ function cardInfo(page) {
   await master.click('[data-a="drill-run"]');
   await master.waitForSelector('#drill-run[data-drill-mode="run"]');
   assert.strictEqual(await master.$eval('#drill-run', function (el) { return el.getAttribute('data-drill-mode'); }), 'run');
+  assert.strictEqual(await master.$('#ss-back'), null);
   await master.click('#back');
   await master.waitForSelector('#saved-drills-label');
   await master.waitForSelector('[data-a="drill-del"]');

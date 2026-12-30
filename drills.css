@@ -101,9 +101,6 @@ button.ss-thumb{
 }
 .ss-face-name{font-size:12px;font-weight:500;color:#1e293b}
 .ss-ready{width:100%;margin:24px 0 0;border-radius:4px;height:48px;min-height:48px;font-size:16px;font-weight:700}
-.ss-back{
-  display:block;margin:20px auto 0;min-width:88px;background:#e5e7eb;color:#111827;border:1px solid #6b7280;border-radius:4px
-}
 .ss-watch{
   position:relative;background:#fff;border:1px solid #d1d5db;border-radius:4px;height:236px;min-height:236px;
   padding:0;text-align:center;margin:0;

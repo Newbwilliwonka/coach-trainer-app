@@ -436,7 +436,7 @@
     h += '<div class="ss-of">1 of ' + state.triesPerPlayer + '</div></div>';
     h += '<div class="ss-stepper-wrap"><div class="ss-stepper-label">Tries / player</div>';
     h += '<div class="ss-stepper" role="group" aria-label="Tries per player">';
-    h += '<button type="button" id="ss-tries-minus" aria-label="Fewer tries"' + (state.triesPerPlayer <= 1 ? ' disabled' : '') + '>−</button>';
+    h += '<button type="button" id="ss-tries-minus" aria-label="Fewer tries"' + (state.triesPerPlayer <= triesFloor(state.drillIndex) ? ' disabled' : '') + '>−</button>';
     h += '<span id="ss-tries-n">' + state.triesPerPlayer + '</span>';
     h += '<button type="button" id="ss-tries-plus" aria-label="More tries"' + (state.triesPerPlayer >= 9 ? ' disabled' : '') + '>+</button>';
     h += '</div></div></div>';
@@ -469,7 +469,6 @@
     h += '</div></div>';
     if (multiDrill() && drillHasTries()) h += lineTable(true);
     h += '<button type="button" class="pri ss-ready" id="ss-ready"' + (state.line.length ? '' : ' disabled') + '>Ready</button>';
-    if (!multiDrill() || state.drillIndex === 0) h += '<button type="button" class="ss-back" id="ss-back">Back</button>';
     if (multiDrill()) h += '<button type="button" class="ss-complete" id="ss-complete">End session</button>';
     h += '</div>';
     return h;
@@ -706,9 +705,40 @@
       state.pool = state.pool.filter(function (row) { return row !== person; });
     }
   }
+  function highestRecordedTry(drillIndex) {
+    var high = 0;
+    function consider(tries) {
+      (tries || []).forEach(function (rec) {
+        var n = rec && Number(rec.tryNumber);
+        if (n > high) high = n;
+      });
+    }
+    (state.sessionPlayers || []).forEach(function (player) {
+      consider(player.drillTries && player.drillTries[drillIndex]);
+    });
+    if (state && drillIndex === state.drillIndex) {
+      state.line.forEach(function (player) { consider(player.tries); });
+    }
+    return high;
+  }
+  function triesFloor(drillIndex) {
+    if (!multiDrill()) return 1;
+    return Math.max(1, highestRecordedTry(drillIndex));
+  }
+  function drillTriesCap(drillIndex) {
+    var cap = (state.drillCaps && state.drillCaps[drillIndex]) || state.triesPerPlayer;
+    return Math.max(Number(cap) || 1, triesFloor(drillIndex));
+  }
   function removeFromLine(index) {
     var player = state.line[index];
     if (!player) return;
+    if (multiDrill() && player.tries && player.tries.length) {
+      var kept = noteParticipation(player);
+      if (kept) {
+        kept.drillTries[state.drillIndex] = player.tries.slice();
+        kept.tries = player.tries.slice();
+      }
+    }
     var removingCurrent = state.screen === 'run' && player.id === state.playerId;
     state.line.splice(index, 1);
     state.pool.push({
@@ -798,18 +828,21 @@
     });
     state.drillCaps[state.drillIndex] = state.triesPerPlayer;
   }
-  function earlierTriesExist() {
+  function runHasLoggedTries() {
     var found = false;
-    if (!multiDrill() || state.drillIndex < 1) return false;
+    function consider(tries) {
+      if (tries && tries.length) found = true;
+    }
+    if (!state) return false;
+    (state.line || []).forEach(function (player) { consider(player.tries); });
     (state.sessionPlayers || []).forEach(function (player) {
-      (player.drillTries || []).forEach(function (tries, index) {
-        if (index < state.drillIndex && tries && tries.length) found = true;
-      });
+      consider(player.tries);
+      (player.drillTries || []).forEach(consider);
     });
     return found;
   }
-  function leaveLaterReady() {
-    if (!state || state.screen !== 'ready' || !earlierTriesExist()) return false;
+  function leaveReadyWithTries() {
+    if (!state || state.screen !== 'ready' || !runHasLoggedTries()) return false;
     storeDrillTries();
     finishSession();
     return true;
@@ -910,7 +943,7 @@
           drillName: drill.name,
           unit: unitOf(drill),
           word: wordOf(drill),
-          triesPerPlayer: (state.drillCaps && state.drillCaps[i]) || state.triesPerPlayer,
+          triesPerPlayer: drillTriesCap(i),
           drillSnapshot: snapshotOf(drill)
         };
       }),
@@ -1007,7 +1040,7 @@
       var t = e.target.closest('button');
       if (!t) return;
       if (t.id === 'ss-tries-minus') {
-        state.triesPerPlayer = Math.max(1, state.triesPerPlayer - 1);
+        state.triesPerPlayer = Math.max(triesFloor(state.drillIndex), state.triesPerPlayer - 1);
         paint();
         return;
       }
@@ -1056,8 +1089,7 @@
         paint();
         return;
       }
-      if (t.id === 'ss-back' || t.id === 'ss-done') {
-        if (t.id === 'ss-back' && leaveLaterReady()) return;
+      if (t.id === 'ss-done') {
         if (ctx.go) ctx.go(ctx.backHash || '#/workouts');
         return;
       }
@@ -1298,7 +1330,7 @@
   }
 
   function back() {
-    return leaveLaterReady();
+    return leaveReadyWithTries();
   }
 
   root.WBDrillRun = { mount: mount, stop: stop, back: back, thumbSvg: thumbSvg };
