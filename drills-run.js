@@ -467,8 +467,9 @@
       h += '<span class="ss-face-name">' + esc(person.short || person.name) + '</span></button>';
     });
     h += '</div></div>';
+    if (multiDrill() && drillHasTries()) h += lineTable(true);
     h += '<button type="button" class="pri ss-ready" id="ss-ready"' + (state.line.length ? '' : ' disabled') + '>Ready</button>';
-    h += '<button type="button" class="ss-back" id="ss-back">Back</button>';
+    if (!multiDrill() || state.drillIndex === 0) h += '<button type="button" class="ss-back" id="ss-back">Back</button>';
     if (multiDrill()) h += '<button type="button" class="ss-complete" id="ss-complete">End session</button>';
     h += '</div>';
     return h;
@@ -692,11 +693,12 @@
     if (person.clientId && state.line.some(function (row) { return row.clientId === person.clientId; })) return;
     var known = multiDrill() ? findSessionPlayer(person) : null;
     if (multiDrill() && !known && sharedPlayers().length >= 20) return;
+    var keptTries = known && known.drillTries && known.drillTries[state.drillIndex];
     state.line.push({
       id: known ? known.id : (person.id || ('p_' + Math.random().toString(36).slice(2, 9))),
       clientId: person.clientId || null,
       name: person.name,
-      tries: []
+      tries: keptTries ? keptTries.slice() : []
     });
     if (person.clientId) {
       state.pool = state.pool.filter(function (row) { return row.clientId !== person.clientId; });
@@ -812,19 +814,32 @@
     finishSession();
     return true;
   }
-  function nextDrill() {
+  function drillHasTries() {
+    return state.line.some(function (player) { return player.tries && player.tries.length; });
+  }
+  function restoreDrillTries() {
+    state.line.forEach(function (player) {
+      var kept = findSessionPlayer(player);
+      var tries = kept && kept.drillTries && kept.drillTries[state.drillIndex];
+      player.tries = tries ? tries.slice() : [];
+    });
+    state.triesPerPlayer = state.drillCaps[state.drillIndex] || 3;
+  }
+  function showDrill(index) {
     storeDrillTries();
-    state.drillIndex += 1;
+    state.drillIndex = index;
     state.row = state.drills[state.drillIndex];
     state.word = wordOf(state.row);
     state.segments = segmentsOf(state.row);
-    state.triesPerPlayer = 3;
-    state.line.forEach(function (player) { player.tries = []; });
+    restoreDrillTries();
     state.screen = 'ready';
     state.playerIndex = 0;
     state.playerId = '';
     resetClock();
     paint();
+  }
+  function nextDrill() {
+    showDrill(state.drillIndex + 1);
   }
   function payload() {
     if (!multiDrill()) {
@@ -1065,10 +1080,10 @@
       }
       if (t.dataset.drillThumb != null && t.dataset.drillThumb !== '') {
         var thumbAt = Number(t.dataset.drillThumb);
-        if (!multiDrill() || thumbAt !== state.drillIndex + 1) return;
+        if (!multiDrill() || thumbAt === state.drillIndex || thumbAt > state.drillIndex + 1) return;
         if (state.running) return;
         if (state.finished) recordTry();
-        nextDrill();
+        showDrill(thumbAt);
         return;
       }
       if (t.id === 'ss-complete') {
