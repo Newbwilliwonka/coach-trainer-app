@@ -737,6 +737,9 @@ $fn$;
 
 
 
+drop table if exists public.drill_session_copies;
+drop table if exists public.saved_drill_session_drills;
+drop table if exists public.saved_drill_sessions;
 drop trigger if exists saved_drill_cleanup_sessions on public.saved_drill_session_drills;
 drop function if exists public.drill_session_copies_mine();
 drop function if exists public.drill_session_send(jsonb, uuid);
@@ -745,8 +748,5 @@ drop function if exists public.saved_drill_session_save(uuid, text, uuid[]);
 drop function if exists private.saved_drill_cleanup_sessions();
 drop function if exists private.drill_session_snapshot(uuid, uuid);
 drop function if exists private.drill_session_copy_visible(uuid, uuid);
-drop table if exists public.drill_session_copies;
-drop table if exists public.saved_drill_session_drills;
-drop table if exists public.saved_drill_sessions;
 
 notify pgrst, 'reload schema';

@@ -203,4 +203,8 @@ psql(db, as(M, "insert into public.saved_drills (name, unit, data) values ('Run 
 const saved = psql(db, as(M, "select public.drill_save_run($json$" + JSON.stringify(run) + "$json$::jsonb);"));
 assert.ok(saved.length > 10, saved);
 
+psql(db, null, path.join(root, 'supabase/migrations/rollback/20261229210000_speed_skills_sessions.sql'));
+assert.strictEqual(psql(db, "select count(*)::text from information_schema.tables where table_schema = 'public' and table_name in ('saved_drill_sessions', 'saved_drill_session_drills', 'drill_session_copies');"), '0');
+assert.strictEqual(psql(db, "select count(*)::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'private' and p.proname = 'drill_session_copy_visible';"), '0');
+
 console.log('SPEED SKILLS SESSIONS SQL OK');

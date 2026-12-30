@@ -186,10 +186,18 @@
   function onWorkoutList() { return hashPage() === 'workouts'; }
   function goWorkouts() { go('#/workouts'); }
   function calendarReturnHash() {
+    var hash = '#/workouts';
     try {
-      if (sessionStorage.getItem('wb.calendarFrom') === 'sessions') return '#/drills';
+      if (sessionStorage.getItem('wb.calendarFrom') === 'sessions') hash = '#/drills';
+      sessionStorage.removeItem('wb.calendarFrom');
     } catch (e) {}
-    return '#/workouts';
+    return hash;
+  }
+  function clearCalendarFrom() {
+    try { sessionStorage.removeItem('wb.calendarFrom'); } catch (e) {}
+  }
+  function sessionRouteLive(token, hash) {
+    return token === routeToken && hashPage() === 'drills' && (!hash || location.hash === hash);
   }
   function drillSessionViewOpen() {
     var parts = hashBody().split('/');
@@ -577,7 +585,10 @@
       if (window.WBCircuits && WBCircuits.back()) return;
       return goWorkouts();
     }
-    if (page === 'drills') return go(drillBackHash());
+    if (page === 'drills') {
+      if (window.WBDrillRun && WBDrillRun.back && WBDrillRun.back()) return;
+      return go(drillBackHash());
+    }
     if (page === 'send') return goWorkouts();
     if (page === 'received') return go(hashBody().split('/')[1] ? '#/received' : '#/workouts');
     if (page === 'client') return go(pendingTrialSuccess ? trialReturnAccountHash() : '#/account');
@@ -1060,6 +1071,9 @@
   var sessionEditName = '';
   var sessionRenaming = false;
   var sessionViewIndex = 0;
+  var sessionSaveBusy = false;
+  var sessionCopyGen = 0;
+  var sessionCopyPull = 0;
   var listInviteNote = null;
   var listInviteHeld = false;
   var cachedProfile = null, applyingCopies = false, copyStamp = {}, copySaveGen = {}, copyFlight = {}, copyPending = {}, removedCopies = [], pullToken = 0, profileLookup = 0;
@@ -1357,6 +1371,9 @@
     sessionEditName = '';
     sessionRenaming = false;
     sessionViewIndex = 0;
+    sessionSaveBusy = false;
+    sessionCopyGen++;
+    sessionCopyPull = 0;
     listInviteNote = null;
     listInviteHeld = false;
   }
@@ -3711,7 +3728,8 @@
     var nameGate = !!(document.getElementById('profile-sheet') && document.getElementById('profile-sheet').getAttribute('data-required') === '1');
     var account = !playing && !bare && ownAccountPage() && !nameGate;
     var drillLive = page === 'drills' && (parts[2] === 'view' || parts[2] === 'run' || parts[3] === 'view' || parts[3] === 'run' || parts[4] === 'view' || setup);
-    var on = !playing && !bare && (page === 'workouts' || page === 'drills' || drillLive || builder || exercise || plan || account);
+    var sendSessions = page === 'drills' && parts[1] === 'send';
+    var on = !playing && !bare && !sendSessions && (page === 'workouts' || page === 'drills' || drillLive || builder || exercise || plan || account);
     document.body.classList.toggle('field-page', on);
     document.body.classList.toggle('wp-builder', builder);
     document.body.classList.toggle('wp-exercise', exercise);
@@ -3760,6 +3778,11 @@
       // Circuits / Speed Skills #level-note must not hide the real Send view.
       if (document.body.classList.contains('wp-plan')) return '';
       if (cachedProfile && !levelCan(cachedProfile, 'send')) return '';
+      return 'send';
+    }
+    if (page === 'drills' && parts[1] === 'send') {
+      if (document.body.classList.contains('wp-plan')) return '';
+      if (cachedProfile && !circuitsAllowed(cachedProfile)) return '';
       return 'send';
     }
     if (page === 'hub' && parts[1] === 'requests') return 'requests';
@@ -9538,10 +9561,12 @@
       gcalReturn: gcalReturn,
       loadCircuits: function () { return WBAuth.circuits ? WBAuth.circuits() : Promise.resolve([]); },
       loadDrillSessions: function () {
+        if (!circuitsAllowed(cachedProfile)) return Promise.resolve([]);
         if (!window.WBAuth || !WBAuth.drillSessions) return Promise.resolve([]);
         return WBAuth.drillSessions().then(function (rows) { return Array.isArray(rows) ? rows : []; }, function () { return []; });
       },
       loadDrills: function () {
+        if (!circuitsAllowed(cachedProfile)) return Promise.resolve([]);
         if (!window.WBAuth || !WBAuth.drills) return Promise.resolve([]);
         return WBAuth.drills().then(function (rows) { return Array.isArray(rows) ? rows : []; }, function () { return []; });
       },
@@ -9673,9 +9698,12 @@
       if (drillBits[1] === 'send') addFiles(files, WORKOUT_FILES);
       else if (drillBits[1] === 'new' || drillBits[2] === 'setup' || drillBits[2] === 'view' || drillBits[3] === 'view' || drillBits[4] === 'view') {
         addFiles(files, ['drill-math.js', 'drills.js']);
+        if (drillBits[3] === 'view' || drillBits[4] === 'view') addFiles(files, ['drills-run.js']);
         addFiles(styles, ['drills.css']);
       } else if (drillBits[2] === 'run' || drillBits[3] === 'run') {
         addFiles(files, ['drill-math.js', 'drills.js', 'drills-run.js']);
+        addFiles(styles, ['drills.css']);
+      } else if (drillBits[1] === 'sessions') {
         addFiles(styles, ['drills.css']);
       }
     }
@@ -9725,6 +9753,7 @@
       drillLoadedFor = 0;
       drillLoadFailedFor = 0;
     }
+    if (hashPage() !== 'programs' && hashPage() !== 'preview') clearCalendarFrom();
     var token = ++routeToken;
     window.WBPlayer && WBPlayer.unmount();
     window.WBMessages && WBMessages.stop();
@@ -9738,7 +9767,7 @@
     document.body.classList.remove('playing', 'wp-plan');
     // Previous page is still mounted. Drop a leftover plan note before chrome
     // sync so #/send and the Circuits list are not mistaken for a plan gate.
-    if ((hashPage() === 'send' || (hashPage() === 'circuits' && !hashBody().split('/')[1])) && app && document.getElementById('level-note')) app.innerHTML = '';
+    if ((hashPage() === 'send' || (hashPage() === 'drills' && hashBody().split('/')[1] === 'send') || (hashPage() === 'circuits' && !hashBody().split('/')[1])) && app && document.getElementById('level-note')) app.innerHTML = '';
     syncFieldPage();
     var need = pageNeeds();
     if (!assetsReady(need)) {
@@ -11635,26 +11664,35 @@
   function receivedSessionRows() {
     return Array.isArray(sessionCopies) ? sessionCopies : [];
   }
+  function receivedSessionsTier() {
+    var tier = levelTier(cachedProfile);
+    var id = tier && tier.id;
+    return id === 'free_client' || id === 'enthusiast';
+  }
   function pullSessionCopies() {
+    if (!receivedSessionsTier()) return;
     if (!window.WBAuth || !WBAuth.drillSessionCopies) return;
-    var token = routeToken;
+    if (sessionCopyPull === routeToken) return;
+    var token = ++sessionCopyGen;
+    var route = routeToken;
+    sessionCopyPull = route;
     Promise.resolve().then(function () { return WBAuth.drillSessionCopies(); }).then(function (rows) {
-      if (token !== routeToken || signingOut) return;
+      if (token !== sessionCopyGen || route !== routeToken || signingOut) return;
       var next = Array.isArray(rows) ? rows : [];
       var before = JSON.stringify(sessionCopies || []);
       sessionCopies = next;
       sessionCopyError = '';
       if (onWorkoutList() && JSON.stringify(next) !== before) renderList();
     }, function () {
-      if (token !== routeToken) return;
+      if (token !== sessionCopyGen || route !== routeToken) return;
       if (sessionCopies == null) sessionCopies = [];
     });
   }
   function receivedSessionsHtml() {
     var rows = receivedSessionRows();
     if (!rows.length) return '';
-    var trainerHome = !!(window.WBPrograms && WBPrograms.isTrainer(WBPrograms.roleOf(cachedProfile)));
-    if (trainerHome) return '';
+    if (!receivedSessionsTier()) return '';
+    var enthusiast = !!(levelTier(cachedProfile) && levelTier(cachedProfile).id === 'enthusiast');
     var h = '<div class="sec" id="received-sessions-label">Speed Skills from your trainer</div>';
     h += '<div id="received-sessions">';
     rows.forEach(function (row) {
@@ -11667,7 +11705,8 @@
       h += '<div class="saved-meta">' + drills.length + ' drill' + (drills.length === 1 ? '' : 's') + '</div>';
       if (names) h += '<div class="ssn-drill-names">' + esc(names) + '</div>';
       h += '</div></div>';
-      h += '<div class="saved-row-actions"><button type="button" class="session-view" data-a="session-received" data-id="' + esc(row.id) + '">View</button></div>';
+      h += '<div class="saved-row-actions"><div class="seg sq saved-seg received-session-view' + (enthusiast ? ' is-enthusiast' : '') + '">';
+      h += '<button type="button" class="session-view" data-a="session-received" data-id="' + esc(row.id) + '">View</button></div></div>';
       h += '</div>';
     });
     return h + '</div>';
@@ -11714,7 +11753,7 @@
     h += '<button type="button" class="pri" id="session-new" data-a="session-new">+ New session</button>';
     h += '<button type="button" class="secbtn" id="drill-new" data-a="drill-new">+ New drill</button>';
     h += '</div>';
-    h += '<div class="home-links" id="home-actions">';
+    h += '<div class="ssn-links" id="session-home-actions">';
     h += '<button type="button" class="home-link" id="session-calendar" data-a="session-calendar">' + calIco + '<span class="home-tile-label">Calendar</span></button>';
     h += '<button type="button" class="home-link" id="session-send" data-a="session-send">' + sendIco + '<span class="home-tile-label">Send sessions</span></button>';
     h += '</div>';
@@ -11722,10 +11761,6 @@
     h += '<div id="saved-sessions">' + sessionCardsHtml() + '</div>';
     h += '<div class="sec" id="saved-drills-label">Saved drills</div>';
     h += drillListHtml();
-    if (drillLock) {
-      h += '<div id="drill-order-wait" class="drill-order-wait">' +
-        (window.WBSpinner ? WBSpinner.html({ label: drillBusyLabel || 'Saving' }) : '') + '</div>';
-    }
     app.innerHTML = h;
     app.onclick = function (e) {
       if (drillLock && e.target.closest && (e.target.closest('#saved-drills') || e.target.closest('#saved-sessions'))) return;
@@ -11869,9 +11904,11 @@
       }
     }
     if (!drillRows || sessionRows == null) {
+      var loadToken = routeToken;
+      var loadHash = location.hash;
       app.innerHTML = '<p class="mute">Loading…</p>';
       Promise.all([readDrills(), readSessions()]).then(function () {
-        if (hashPage() !== 'drills') return;
+        if (!sessionRouteLive(loadToken, loadHash)) return;
         if (editing) {
           var row = sessionById(id);
           if (!row) {
@@ -11883,6 +11920,7 @@
         }
         draw();
       }, function () {
+        if (!sessionRouteLive(loadToken, loadHash)) return;
         app.innerHTML = '<p class="errs">Could not load sessions.</p>';
       });
       return;
@@ -11894,6 +11932,7 @@
     draw();
   }
   function saveSessionEditor() {
+    if (sessionSaveBusy) return;
     var name = String(sessionEditName || '').replace(/^\s+|\s+$/g, '');
     if (!name || name === 'New session') {
       sessionLoadError = 'Name this session.';
@@ -11906,18 +11945,35 @@
       }
       return;
     }
-    if (!sessionPick.length) return;
+    if (!sessionPick.length) {
+      sessionLoadError = 'Pick at least one drill.';
+      renderSessionEditor(sessionEditId);
+      sessionLoadError = '';
+      if (!document.getElementById('session-save-error')) {
+        app.insertAdjacentHTML('afterbegin', '<p class="errs" id="session-save-error">Pick at least one drill.</p>');
+      }
+      return;
+    }
     var payload = { id: sessionEditId || null, name: name, drillIds: sessionPick.slice() };
+    var saveToken = routeToken;
+    var saveHash = location.hash;
+    sessionSaveBusy = true;
+    var saveBtn = document.getElementById('session-save');
+    if (saveBtn) saveBtn.disabled = true;
     Promise.resolve().then(function () {
       if (!window.WBAuth || !WBAuth.saveDrillSession) return Promise.reject(new Error('Saved sessions are not available yet.'));
       return WBAuth.saveDrillSession(payload);
     }).then(function () {
+      sessionSaveBusy = false;
       sessionRows = null;
       sessionEditName = '';
       sessionPick = [];
       sessionEditId = '';
+      if (!sessionRouteLive(saveToken, saveHash)) return;
       go('#/drills');
     }, function (err) {
+      sessionSaveBusy = false;
+      if (!sessionRouteLive(saveToken, saveHash)) return;
       sessionLoadError = (err && err.message) || 'Could not save that session.';
       renderSessionEditor(sessionEditId);
     });
@@ -11967,9 +12023,16 @@
       showSessionView(row.name || 'Session', drills);
     }
     backBtn.hidden = false;
+    sessionViewIndex = 0;
     if (sessionRows && drillRows) return show(sessionById(id));
+    var viewToken = routeToken;
+    var viewHash = location.hash;
     app.innerHTML = '<p class="mute">Loading…</p>';
-    Promise.all([readDrills(), readSessions()]).then(function () { show(sessionById(id)); }, function () {
+    Promise.all([readDrills(), readSessions()]).then(function () {
+      if (!sessionRouteLive(viewToken, viewHash)) return;
+      show(sessionById(id));
+    }, function () {
+      if (!sessionRouteLive(viewToken, viewHash)) return;
       app.innerHTML = '<p class="errs">Could not load sessions.</p>';
     });
   }
@@ -11978,13 +12041,17 @@
   }
   function openSharedSessionView(parts) {
     backBtn.hidden = false;
+    sessionViewIndex = 0;
     var kind = parts[1];
+    var viewToken = routeToken;
+    var viewHash = location.hash;
     app.innerHTML = '<p class="mute">Loading…</p>';
     if (kind === 'received') {
       var copyId = '';
       try { copyId = decodeURIComponent(parts[2] || ''); } catch (e) { copyId = parts[2] || ''; }
       var pending = window.WBAuth && WBAuth.drillSessionCopies ? WBAuth.drillSessionCopies() : Promise.resolve([]);
       Promise.resolve(pending).then(function (rows) {
+        if (!sessionRouteLive(viewToken, viewHash)) return;
         var found = null;
         (Array.isArray(rows) ? rows : []).forEach(function (row) {
           if (!found && row && String(row.id) === String(copyId)) found = row;
@@ -11997,6 +12064,7 @@
         sessionCopies = rows;
         showSessionView(found.name || 'Session', (found.drills || []).map(snapshotDrillRow).filter(Boolean));
       }, function () {
+        if (!sessionRouteLive(viewToken, viewHash)) return;
         app.innerHTML = '<p class="mute">That session was not found.</p>';
       });
       return;
@@ -12007,6 +12075,7 @@
     try { localId = decodeURIComponent(parts[3] || ''); } catch (e3) { localId = parts[3] || ''; }
     var load = window.WBAuth && WBAuth.programEntries ? WBAuth.programEntries(owner) : Promise.resolve([]);
     Promise.resolve(load).then(function (rows) {
+      if (!sessionRouteLive(viewToken, viewHash)) return;
       var found = null;
       (Array.isArray(rows) ? rows : []).forEach(function (row) {
         var local = row && (row.local_id || row.localId || row.id);
@@ -12020,6 +12089,7 @@
       }
       showSessionView(found.workout_name || found.workoutName || 'Session', (item.drills || []).map(snapshotDrillRow).filter(Boolean));
     }, function () {
+      if (!sessionRouteLive(viewToken, viewHash)) return;
       app.innerHTML = '<p class="mute">That session was not found.</p>';
     });
   }
@@ -12056,17 +12126,18 @@
     if (sessionViewIndex >= drills.length) sessionViewIndex = 0;
     titleEl.textContent = name;
     var current = drills[sessionViewIndex];
+    var thumb = window.WBDrillRun && WBDrillRun.thumbSvg ? WBDrillRun.thumbSvg : function () { return ''; };
     var h = '<div id="session-view" class="ss-run" data-session-view="1">';
     h += '<div class="ss-thumbs" id="ss-thumbs">';
     drills.forEach(function (drill, i) {
       h += '<button type="button" class="ss-thumb' + (i === sessionViewIndex ? ' is-active' : '') + '" data-session-drill="' + i + '">';
-      h += '<span class="ss-thumb-svg">' + drillThumb(drill).replace('drill-thumb', 'ss-thumb-map') + '</span>';
+      h += thumb(drill);
       h += '<span class="ss-thumb-name">' + esc(drill.name || 'Drill') + '</span></button>';
     });
     h += '</div><div id="session-view-drill"></div>';
     h += '<div class="ss-ready-name"><div class="ss-drill-name">' + esc(current.name || 'Drill') + '</div>';
     h += '<div class="ss-of">' + (sessionViewIndex + 1) + ' of ' + drills.length + '</div></div>';
-    h += '<div class="seg sq session-step"><button type="button" id="session-prev"' + (sessionViewIndex === 0 ? ' disabled' : '') + '>Previous</button>';
+    h += '<div class="seg sq saved-seg session-step"><button type="button" id="session-prev"' + (sessionViewIndex === 0 ? ' disabled' : '') + '>Previous</button>';
     h += '<button type="button" id="session-next"' + (sessionViewIndex === drills.length - 1 ? ' disabled' : '') + '>Next</button></div></div>';
     app.innerHTML = h;
     var host = document.getElementById('session-view-drill');
@@ -12132,7 +12203,12 @@
       });
     }
     if (sessionRows && drillRows) return start(sessionById(id));
-    Promise.all([readDrills(), readSessions()]).then(function () { start(sessionById(id)); });
+    var runToken = routeToken;
+    var runHash = location.hash;
+    Promise.all([readDrills(), readSessions()]).then(function () {
+      if (!sessionRouteLive(runToken, runHash)) return;
+      start(sessionById(id));
+    });
   }
   function openSendSessions() {
     if (!circuitsAllowed(cachedProfile)) return renderLevelNote(cachedProfile);
@@ -12157,10 +12233,8 @@
 
   function renderList() {
     titleEl.textContent = 'Workouts'; backBtn.hidden = true;
-    var loadOwner = 0;
     var note = listInviteNotice();
     var trainerHome = !!(window.WBPrograms && WBPrograms.isTrainer(WBPrograms.roleOf(cachedProfile)));
-    var drillsOn = drillsOnNow();
     var tileIco = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path fill="currentColor" d="M12 8v5l3 2"/></svg>';
     var runIco = '<svg class="speed-run" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M13.49 5.48c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm-3.6 13.9 1-4.4 2.1 2v6h2v-7.5l-2.1-2 .6-3c1.3 1.5 3.3 2.5 5.5 2.5v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7-1.6 8.1-4.9-1-.4 2 7 1.4z"/></svg>';
     var sendIco = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M3 11.5 21 3l-7.2 18-2.3-7.2z"/></svg>';
@@ -12190,7 +12264,7 @@
     if (statusLine) h += statusLine;
     h += '<div class="sec" id="saved-workouts-label">Saved workouts</div>';
     h += '<div id="saved-workouts">';
-    if (!data.workouts.length && !receivedSessionRows().length) h += '<div class="empty">No workouts yet.<br>Tap “New workout” to build one.</div>';
+    if (!data.workouts.length && !receivedSessionsHtml()) h += '<div class="empty">No workouts yet.<br>Tap “New workout” to build one.</div>';
     var upIco = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M6 14l6-6 6 6"/></svg>';
     var downIco = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M6 10l6 6 6-6"/></svg>';
     data.workouts.forEach(function (w, wi) {

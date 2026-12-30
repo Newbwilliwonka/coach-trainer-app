@@ -675,6 +675,13 @@
   var sessionRoster = null;
   var sessionSent = false;
   var sessionError = '';
+  var sessionAttempts = {};
+  var sessionSucceeded = {};
+  var sessionPartialKey = '';
+  var sessionFlights = [];
+  var sessionInflight = null;
+  var sessionSendToken = 0;
+  var sessionSentKey = '';
   function sessionPage() {
     var raw = (typeof location !== 'undefined' && location.hash) ? location.hash : '';
     return raw.replace(/^#\/?/, '').split('?')[0] === 'drills/send';
@@ -690,6 +697,24 @@
   function sessionSendLabel() {
     function word(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
     return 'Send ' + word(chosenSessions().length, 'session', 'sessions') + ' to ' + word(chosenSessionClients().length, 'client', 'clients');
+  }
+  function sessionKey() {
+    return selectionKey(chosenSessions().map(function (row) { return row.id; }), chosenSessionClients().map(function (c) { return c.id; }));
+  }
+  function sessionKeyInFlight(key) {
+    return sessionFlights.some(function (flight) { return flight.key === key; });
+  }
+  function sessionPartialMessage(sentCount, names) {
+    var n = sentCount || 0;
+    return 'Sent ' + n + ' session' + (n === 1 ? '' : 's') + '. Could not send ' + joinNames(names) + '.';
+  }
+  function resetSessionSend() {
+    sessionAttempts = {};
+    sessionSucceeded = {};
+    sessionPartialKey = '';
+    sessionSent = false;
+    sessionSentKey = '';
+    sessionError = '';
   }
   function drawSendSessions() {
     if (!ctx || !sessionPage()) return;
@@ -720,56 +745,133 @@
     });
     h += '</div>';
     if (sessionError) h += '<p class="errs" id="send-fail">' + esc(sessionError) + '</p>';
+    var key = sessionKey();
+    var flying = sessionKeyInFlight(key);
+    var sent = !!(sessionSentKey && sessionSentKey === key && !flying);
     var ready = chosenSessions().length && chosenSessionClients().length;
-    h += '<button type="button"' + (sessionSent ? '' : ' class="pri"') + ' id="send-go" data-send-sessions style="width:100%;margin-top:8px"' +
-      (!ready || sessionSent ? ' disabled' : '') + '>' + esc(sessionSent ? 'Sent' : sessionSendLabel()) + '</button>';
+    h += '<button type="button"' + (sent ? '' : ' class="pri"') + ' id="send-go" data-send-sessions style="width:100%;margin-top:8px"' +
+      (!ready || sent || flying ? ' disabled' : '') + '>' + esc(sent ? 'Sent' : sessionSendLabel()) + '</button>';
     ctx.app.innerHTML = h;
     ctx.app.onclick = function (e) {
       var t = e.target && e.target.closest ? e.target.closest('[data-pick-session], [data-pick-client], [data-send-sessions]') : null;
       if (!t || t.disabled) return;
       if (t.dataset.pickSession) {
         sessionPick[t.dataset.pickSession] = !sessionPick[t.dataset.pickSession];
-        sessionSent = false;
-        sessionError = '';
+        resetSessionSend();
         return drawSendSessions();
       }
       if (t.dataset.pickClient) {
         sessionClients[t.dataset.pickClient] = !sessionClients[t.dataset.pickClient];
-        sessionSent = false;
-        sessionError = '';
+        resetSessionSend();
         return drawSendSessions();
       }
       if (t.dataset.sendSessions != null) sendSessionsNow();
     };
     if (root.WBProfile) WBProfile.fillAvatars(ctx.app);
   }
+  function finishSessionSend(token, key, err) {
+    var mine = !!(sessionInflight && sessionInflight.token === token);
+    sessionFlights = sessionFlights.filter(function (flight) { return flight.token !== token; });
+    if (mine) sessionInflight = null;
+    if (!err) {
+      sessionAttempts = {};
+      sessionSucceeded = {};
+      if (sessionPartialKey === key) sessionPartialKey = '';
+    } else if (sessionKey() === key) {
+      sessionPartialKey = key;
+    }
+    if (!ctx || !sessionPage()) return;
+    if (!sessionRoster) return;
+    if (sessionKey() !== key) {
+      if (err && ctx.toast) ctx.toast((err && err.message) || 'Could not send');
+      drawSendSessions();
+      return;
+    }
+    if (err) {
+      sessionError = (err && err.message) || 'Could not send';
+      if (ctx.toast) ctx.toast(sessionError);
+    } else {
+      sessionError = '';
+      sessionSent = true;
+      sessionSentKey = key;
+      if (ctx.toast) ctx.toast('Sent');
+    }
+    drawSendSessions();
+  }
   function sendSessionsNow() {
     var sessions = chosenSessions();
     var clients = chosenSessionClients();
     if (!sessions.length || !clients.length) return;
+    var ids = clients.map(function (c) { return String(c.id); });
+    var key = sessionKey();
+    if (sessionSentKey === key) return;
+    if (sessionKeyInFlight(key) || (sessionInflight && sessionInflight.key === key)) return;
     var auth = root.WBAuth;
     if (!auth || !auth.sendDrillSession) {
       sessionError = 'Send sessions is not available yet.';
       return drawSendSessions();
     }
     sessionError = '';
+    var token = ++sessionSendToken;
+    var plan = sessions.map(function (session) {
+      var oneKey = selectionKey(session.id, ids);
+      var delivery = prepareDeliveries(sessionAttempts[oneKey], {
+        id: session.id,
+        name: session.name || 'Session',
+        items: session.drillIds || []
+      }, ids, newId);
+      sessionAttempts[oneKey] = delivery;
+      return {
+        key: oneKey,
+        sessionId: session.id,
+        name: delivery.name,
+        deliveries: ids.map(function (id) { return { id: delivery.ids[id], clientId: id }; })
+      };
+    });
+    var pending = plan.filter(function (item) { return !(sessionPartialKey === key && sessionSucceeded[item.key]); });
+    if (!pending.length) return finishSessionSend(token, key, null);
+    var flight = { token: token, key: key };
+    sessionFlights.push(flight);
+    sessionInflight = flight;
+    drawSendSessions();
     var index = 0;
-    function step() {
-      if (index >= sessions.length) {
-        sessionSent = true;
-        if (ctx && ctx.toast) ctx.toast('Sent');
-        drawSendSessions();
-        return;
+    var failed = [];
+    var sentNames = [];
+    var sentKeys = {};
+    plan.forEach(function (item) {
+      if (sessionPartialKey === key && sessionSucceeded[item.key]) {
+        sentKeys[item.key] = 1;
+        sentNames.push(item.name);
       }
-      var session = sessions[index];
-      var deliveries = clients.map(function (c) { return { id: newId(), clientId: c.id }; });
-      Promise.resolve(auth.sendDrillSession(deliveries, session.id)).then(function () {
+    });
+    function noteSent(item) {
+      sessionSucceeded[item.key] = 1;
+      if (sentKeys[item.key]) return;
+      sentKeys[item.key] = 1;
+      sentNames.push(item.name);
+    }
+    function step() {
+      if (index >= pending.length) {
+        var failedNames = failed.map(function (item) { return item.name; });
+        if (failedNames.length && sentNames.length) {
+          Object.keys(sentKeys).forEach(function (oneKey) { sessionSucceeded[oneKey] = 1; });
+          return finishSessionSend(token, key, new Error(sessionPartialMessage(sentNames.length, failedNames)));
+        }
+        if (failed.length) return finishSessionSend(token, key, failed[0].err || new Error('Could not send'));
+        return finishSessionSend(token, key, null);
+      }
+      var item = pending[index];
+      Promise.resolve().then(function () {
+        return auth.sendDrillSession(item.deliveries, item.sessionId);
+      }).then(function () {
+        noteSent(item);
         index += 1;
         step();
       }, function (err) {
-        sessionError = (err && err.message) || 'Could not send';
-        if (ctx && ctx.toast) ctx.toast(sessionError);
-        drawSendSessions();
+        delete sessionSucceeded[item.key];
+        failed.push({ name: item.name, err: err || new Error('Could not send') });
+        index += 1;
+        step();
       });
     }
     step();
@@ -780,8 +882,9 @@
     sessionPick = {};
     sessionClients = {};
     sessionRoster = null;
-    sessionSent = false;
-    sessionError = '';
+    resetSessionSend();
+    sessionFlights = [];
+    sessionInflight = null;
     if (!ctx) return;
     ctx.backBtn.hidden = false;
     ctx.titleEl.textContent = 'Send sessions';
@@ -800,7 +903,7 @@
       sessionRoster = pair[0] || { clients: [] };
       drawSendSessions();
     }, function (err) {
-      if (!ctx || myGen !== gen) return;
+      if (!ctx || myGen !== gen || !sessionPage()) return;
       ctx.app.innerHTML = '<div class="errs">' + esc((err && err.message) || 'Could not load clients') + '</div>';
     });
   }

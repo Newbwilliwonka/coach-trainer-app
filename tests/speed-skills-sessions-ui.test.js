@@ -33,6 +33,14 @@ const SESSION = {
   createdAt: '2026-12-01T00:00:00Z',
   updatedAt: '2026-12-01T00:00:00Z'
 };
+const SESSION2 = {
+  id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2',
+  name: 'Ladder session',
+  sortOrder: 1,
+  drillIds: [DRILLS[2].id],
+  createdAt: '2026-12-02T00:00:00Z',
+  updatedAt: '2026-12-02T00:00:00Z'
+};
 const COPY = {
   id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1',
   name: 'Speed day',
@@ -68,12 +76,26 @@ async function open(browser, membership, extra) {
       api.hubMarkPostRead = function () { return Promise.resolve(null); };
       api.circuits = function () { return Promise.resolve([]); };
       api.drills = function () { return Promise.resolve(drills); };
-      api.drillSessions = function () { return Promise.resolve(membership === 'master_trainer' ? [session] : []); };
+      api.drillSessions = function () { return Promise.resolve(membership === 'master_trainer' ? [session, extra && extra.session2 ? extra.session2 : session] : []); };
       api.drillSessionCopies = function () { return Promise.resolve(extra && extra.copy ? [copy] : []); };
       api.saveDrillSession = function (row) { window.__savedSession = row; return Promise.resolve(session.id); };
+      api.saveDrillRun = function (payload) {
+        window.__savedRuns = window.__savedRuns || [];
+        window.__savedRuns.push(payload);
+        return Promise.resolve('run-1');
+      };
       api.reorderDrillSessions = function () { return Promise.resolve(true); };
       api.deleteDrillSession = function () { return Promise.resolve(true); };
-      api.sendDrillSession = function () { return Promise.resolve({ name: 'Speed day', count: 1 }); };
+      api.sendDrillSession = function (deliveries, sessionId) {
+        window.__sessionSends = window.__sessionSends || [];
+        window.__sessionSends.push({ deliveries: deliveries, sessionId: sessionId });
+        if (window.__failSession && String(sessionId) === String(window.__failSession)) {
+          return Promise.reject(new Error('Could not send'));
+        }
+        var wait = window.__sendWait;
+        if (wait) return wait.then(function () { return { name: 'Speed day', count: 1 }; });
+        return Promise.resolve({ name: 'Speed day', count: 1 });
+      };
       api.roster = function () {
         return Promise.resolve({ role: 'trainer', clients: [
           { id: 'c1', name: 'Ada Rivera', plan: 'Enthusiast' },
@@ -98,7 +120,7 @@ async function open(browser, membership, extra) {
       get: function () { return current; },
       set: function (v) { current = patch(v); }
     });
-  }, membership, DRILLS, SESSION, COPY, extra || {});
+  }, membership, DRILLS, SESSION, COPY, Object.assign({ session2: SESSION2 }, extra || {}));
   return page;
 }
 
@@ -139,6 +161,183 @@ async function open(browser, membership, extra) {
   await master.waitForSelector('#send-go');
   assert.strictEqual(await master.$eval('#title', function (el) { return el.textContent; }), 'Send sessions');
   assert.strictEqual(await master.$$eval('.pick.on', function (nodes) { return nodes.length; }), 0);
+  assert.strictEqual(await master.evaluate(function () { return document.body.classList.contains('r5-send'); }), true);
+  await master.click('[data-pick-session="' + SESSION.id + '"]');
+  await master.click('[data-pick-session="' + SESSION2.id + '"]');
+  await master.click('[data-pick-client="c1"]');
+  await master.evaluate(function () {
+    window.__sessionSends = [];
+    window.__sendWait = new Promise(function (resolve) { window.__releaseSend = resolve; });
+  });
+  await master.click('#send-go');
+  await master.click('#send-go');
+  await master.waitForFunction(function () { return (window.__sessionSends || []).length >= 1; });
+  assert.strictEqual(await master.evaluate(function () { return window.__sessionSends.length; }), 1);
+  await master.evaluate(function () { window.__releaseSend(); window.__sendWait = null; });
+  await master.waitForFunction(function () { return document.getElementById('send-go') && document.getElementById('send-go').textContent === 'Sent'; });
+  assert.strictEqual(await master.evaluate(function () { return window.__sessionSends.length; }), 2);
+
+  await master.goto(SITE + '#/drills', { waitUntil: 'domcontentloaded' });
+  await master.waitForSelector('#session-send');
+  await master.click('#session-send');
+  await master.waitForSelector('[data-pick-session="' + SESSION2.id + '"]');
+  await master.click('[data-pick-session="' + SESSION.id + '"]');
+  await master.click('[data-pick-session="' + SESSION2.id + '"]');
+  await master.click('[data-pick-client="c1"]');
+  await master.evaluate(function (failId) {
+    window.__sessionSends = [];
+    window.__failSession = failId;
+  }, SESSION2.id);
+  await master.click('#send-go');
+  await master.waitForSelector('#send-fail');
+  assert.strictEqual(await master.$eval('#send-fail', function (el) { return el.textContent; }), 'Sent 1 session. Could not send Ladder session.');
+  const firstPass = await master.evaluate(function () { return window.__sessionSends.slice(); });
+  assert.strictEqual(firstPass.length, 2);
+  await master.evaluate(function () { window.__failSession = ''; });
+  await master.click('#send-go');
+  await master.waitForFunction(function () { return document.getElementById('send-go') && document.getElementById('send-go').textContent === 'Sent'; });
+  const retry = await master.evaluate(function () { return window.__sessionSends.slice(); });
+  assert.strictEqual(retry.length, 3);
+  assert.strictEqual(retry[2].sessionId, SESSION2.id);
+  assert.deepStrictEqual(retry[2].deliveries.map(function (row) { return row.id; }), firstPass[1].deliveries.map(function (row) { return row.id; }));
+  await master.goto(SITE + '#/workouts', { waitUntil: 'domcontentloaded' });
+  await master.waitForSelector('#calendar-open');
+  await master.click('#calendar-open');
+  await master.waitForSelector('#pv-root');
+  await master.click('#back');
+  await master.waitForSelector('#saved-workouts-label');
+  assert.strictEqual(await master.evaluate(function () { return location.hash; }), '#/workouts');
+
+  async function finishTry(page) {
+    await page.click('#ss-go');
+    await page.waitForFunction(function () { return document.getElementById('ss-go').textContent === 'Lap'; });
+    await page.click('#ss-go');
+    await page.click('#ss-go');
+    await page.waitForFunction(function () { return document.getElementById('ss-go').textContent === 'Start'; });
+  }
+  await master.goto(SITE + '#/drills/sessions/' + SESSION.id + '/run', { waitUntil: 'domcontentloaded' });
+  await master.waitForSelector('#drill-run[data-screen="ready"]');
+  await master.click('[data-pool="0"]');
+  await master.click('[data-pool="0"]');
+  await master.click('#ss-tries-minus');
+  await master.click('#ss-tries-minus');
+  await master.waitForFunction(function () { return document.getElementById('ss-tries-n').textContent === '1'; });
+  await master.click('#ss-ready');
+  await master.waitForSelector('#drill-run[data-screen="run"]');
+  await finishTry(master);
+  await master.click('#ss-next');
+  await master.waitForFunction(function () { return document.querySelector('.ss-watch-name') && document.querySelector('.ss-watch-name').textContent === 'Sam Pike'; });
+  await finishTry(master);
+  await master.click('#ss-next');
+  await master.waitForSelector('#drill-run[data-screen="ready"]');
+  assert.strictEqual(await master.$eval('.ss-drill-name', function (el) { return el.textContent; }), 'Pro agility');
+  await master.click('#ss-tries-minus');
+  await master.click('#ss-tries-minus');
+  await master.click('#ss-ready');
+  await master.waitForSelector('#drill-run[data-screen="run"]');
+  await finishTry(master);
+  await master.click('#ss-next');
+  await finishTry(master);
+  await master.click('#ss-next');
+  await master.waitForSelector('#drill-run[data-screen="ready"]');
+  assert.strictEqual(await master.$eval('.ss-drill-name', function (el) { return el.textContent; }), 'L drill');
+  await master.click('#ss-tries-minus');
+  await master.click('#ss-tries-minus');
+  await master.click('#ss-ready');
+  await master.waitForSelector('#drill-run[data-screen="run"]');
+  await finishTry(master);
+  await master.click('#ss-next');
+  await finishTry(master);
+  await master.click('#ss-next');
+  await master.waitForSelector('#drill-run[data-screen="summary"]');
+  await master.waitForFunction(function () { return (window.__savedRuns || []).length === 1; });
+  const saved = await master.evaluate(function () { return window.__savedRuns[0]; });
+  assert.strictEqual(saved.drills.length, 3);
+  assert.strictEqual(saved.players.length, 2);
+  assert.strictEqual(saved.players[0].displayName, 'Ada Rivera');
+  assert.strictEqual(saved.players[0].lineOrder, 1);
+  assert.strictEqual(saved.players[1].displayName, 'Sam Pike');
+  assert.strictEqual(saved.players[1].lineOrder, 2);
+  [1, 2, 3].forEach(function (pos) {
+    const tries = saved.tries.filter(function (row) { return row.drillPosition === pos; });
+    assert.strictEqual(tries.length, 2, 'drill ' + pos);
+    assert.strictEqual(tries[0].lineOrder, 1);
+    assert.strictEqual(tries[1].lineOrder, 2);
+  });
+
+  await master.evaluate(function () { window.__savedRuns = []; });
+  await master.goto(SITE + '#/drills', { waitUntil: 'domcontentloaded' });
+  await master.waitForSelector('#saved-sessions');
+  await master.goto(SITE + '#/drills/sessions/' + SESSION.id + '/run', { waitUntil: 'domcontentloaded' });
+  await master.waitForSelector('#drill-run[data-screen="ready"]');
+  await master.click('[data-pool="0"]');
+  await master.click('[data-pool="0"]');
+  await master.click('#ss-manual');
+  await master.waitForSelector('#ss-manual-name');
+  await master.type('#ss-manual-name', 'Temp Kid');
+  await master.click('#ss-manual-add');
+  await master.waitForFunction(function () { return document.body.innerText.indexOf('Temp Kid') !== -1; });
+  await master.click('[data-drop="2"]');
+  await master.click('#ss-tries-minus');
+  await master.click('#ss-tries-minus');
+  await master.click('#ss-ready');
+  await master.waitForSelector('#drill-run[data-screen="run"]');
+  await finishTry(master);
+  await master.click('#ss-next');
+  await finishTry(master);
+  await master.click('#ss-next');
+  await master.waitForSelector('#drill-run[data-screen="ready"]');
+  const grip = await master.$eval('#ss-line-edit [data-line="1"] .ss-grip', function (el) {
+    var box = el.getBoundingClientRect();
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  });
+  const dest = await master.$eval('#ss-line-edit [data-line="0"]', function (el) {
+    var box = el.getBoundingClientRect();
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  });
+  await master.mouse.move(grip.x, grip.y);
+  await master.mouse.down();
+  await new Promise(function (resolve) { setTimeout(resolve, 450); });
+  await master.mouse.move(dest.x, dest.y, { steps: 8 });
+  await master.mouse.up();
+  await master.waitForFunction(function () {
+    var names = Array.prototype.map.call(document.querySelectorAll('#ss-line-edit .ss-line-name'), function (el) { return el.textContent; });
+    return names[0] === 'Sam Pike' && names[1] === 'Ada Rivera';
+  });
+  await master.click('[data-drop="1"]');
+  await master.waitForFunction(function () {
+    return document.querySelectorAll('#ss-line-edit .ss-line-name').length === 1;
+  });
+  await master.click('#ss-tries-minus');
+  await master.click('#ss-tries-minus');
+  await master.click('#ss-ready');
+  await master.waitForSelector('#drill-run[data-screen="run"]');
+  await finishTry(master);
+  await master.click('#ss-next');
+  await master.waitForSelector('#drill-run[data-screen="ready"]');
+  await master.click('#ss-tries-minus');
+  await master.click('#ss-tries-minus');
+  await master.click('#ss-ready');
+  await master.waitForSelector('#drill-run[data-screen="run"]');
+  await finishTry(master);
+  await master.click('#ss-next');
+  await master.waitForSelector('#drill-run[data-screen="summary"]');
+  await master.waitForFunction(function () { return (window.__savedRuns || []).length === 1; });
+  const swapped = await master.evaluate(function () { return window.__savedRuns[0]; });
+  assert.strictEqual(swapped.players.length, 2);
+  assert.deepStrictEqual(swapped.players.map(function (row) { return row.lineOrder; }), [1, 2]);
+  assert.strictEqual(swapped.players[0].displayName, 'Ada Rivera');
+  assert.strictEqual(swapped.players[1].displayName, 'Sam Pike');
+  assert.ok(swapped.players.every(function (row) { return row.displayName !== 'Temp Kid'; }));
+  swapped.tries.forEach(function (row) {
+    assert.ok(row.lineOrder === 1 || row.lineOrder === 2);
+  });
+  const adaTries = swapped.tries.filter(function (row) { return row.lineOrder === 1; });
+  const samTries = swapped.tries.filter(function (row) { return row.lineOrder === 2; });
+  assert.strictEqual(adaTries.length, 1);
+  assert.strictEqual(adaTries[0].drillPosition, 1);
+  assert.strictEqual(samTries.length, 3);
+  assert.deepStrictEqual(samTries.map(function (row) { return row.drillPosition; }).sort(), [1, 2, 3]);
   assert.strictEqual(master.__errors.length, 0, master.__errors.join('\n'));
   await master.close();
 

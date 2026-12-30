@@ -1666,7 +1666,7 @@
       ownerId: owner,
       workoutId: workout.id,
       workoutName: workout.name,
-      items: workout.circuit ? [circuitMarker(workout.id)] : (workout.drillSession ? workout.items : workout.items),
+      items: workout.circuit ? [circuitMarker(workout.id)] : workout.items,
       date: sheet.date,
       start: times.start,
       end: times.end,
@@ -2795,8 +2795,19 @@
     var item = row && row.items && row.items[0];
     return !!(item && item.source === 'drill_session');
   }
+  function masterTrainerCalendar() {
+    var ent = window.WBMembership && state && state.profile ? WBMembership.entitlements(state.profile) : null;
+    return !!(ent && ent.active && ent.tier && ent.tier.id === 'master_trainer');
+  }
   function pullDrillSessions(token) {
     if (!options || !options.loadDrillSessions) return;
+    if (!masterTrainerCalendar()) {
+      if (state) {
+        state.drillSessions = [];
+        state.drillRows = [];
+      }
+      return;
+    }
     Promise.resolve().then(options.loadDrillSessions).then(function (rows) {
       if (!state || token !== loadToken) return;
       state.drillSessions = Array.isArray(rows) ? rows : [];
@@ -2825,7 +2836,6 @@
   function refresh() {
     var token = ++loadToken;
     pullCircuits(token);
-    pullDrillSessions(token);
     var profileP = options.loadProfile ? Promise.resolve().then(options.loadProfile) : Promise.resolve(null);
     var sessionP = options.loadSession ? Promise.resolve().then(options.loadSession) : Promise.resolve(null);
     Promise.all([profileP, sessionP]).then(function (pair) {
@@ -2834,6 +2844,7 @@
       var session = pair[1];
       state.userId = (session && session.user && session.user.id) || (state.profile && state.profile.id) || '';
       state.role = P.roleOf(state.profile);
+      pullDrillSessions(token);
       if (P.isTrainer(state.role)) {
         var rosterP = options.loadRoster ? Promise.resolve().then(options.loadRoster) : Promise.resolve(null);
         return rosterP.then(function (roster) {
