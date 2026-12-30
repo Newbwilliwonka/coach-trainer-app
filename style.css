@@ -3367,6 +3367,17 @@ body.r5-circuitlive .circuit-tag{
 body.r5-circuitlive.circuit-on.circuit-run .wb-grid .wb-tile{
   padding-top:6px
 }
+body.circuit-on.circuit-run .circuit-live[data-track="0"] .wb-tile,
+body.circuit-on.circuit-run .circuit-live[data-track="0"] .circuit-run-row{
+  cursor:pointer
+}
+#circuit-ex-sheet .pl-screen{
+  cursor:default;
+  width:100%
+}
+#circuit-ex-sheet button[data-circuit-sheet="close"]{
+  border-radius:4px
+}
 
 /* Public profile cards — Messages, Trainer Hub, Conversation v2 */
 .pp-hit{

@@ -1,4 +1,4 @@
-/* Coach Trainer App workout player. Exposes window.WBPlayer { mount, unmount, requestEnd }.
+/* Coach Trainer App workout player. Exposes window.WBPlayer { mount, unmount, requestEnd, mediaHtml }.
    Timing: elapsed = acc + (now - t0) from performance.now(), rendered with requestAnimationFrame (no drift). */
 (function () {
   'use strict';
@@ -1342,7 +1342,8 @@
         return;
       }
       if (confirm('End workout? Logged sets will be saved.')) finish();
-    }
+    },
+    mediaHtml: playerMedia
   };
   window.WBPlayer = api;
 })();

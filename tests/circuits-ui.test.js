@@ -683,10 +683,13 @@ async function shot(page, name) {
   }), true);
   await page.click('[data-act=view]');
   await page.waitForFunction(function () { return /\/view\?from=list$/.test(location.hash); });
-  await page.waitForSelector('#circuit-clients h2');
-  assert.strictEqual(await page.$eval('#circuit-clients h2', function (el) { return el.textContent; }), 'Clients');
-  assert.ok(await page.$('#circuit-clients [aria-label="Ada Client"]'));
+  await page.waitForSelector('#circuit-live[data-track="0"]');
+  assert.strictEqual(await page.$eval('#title', function (el) { return el.textContent; }), 'Saturday class');
+  assert.strictEqual(await page.$('#circuit-clients'), null);
+  assert.strictEqual(await page.$('[data-act=start]'), null);
+  assert.strictEqual(await page.$('#pv-not-tracked'), null);
   assert.strictEqual(await page.$eval('[data-act=pause]', function (el) { return el.disabled; }), true);
+  assert.strictEqual(await page.$eval('[data-act=skip]', function (el) { return el.disabled; }), true);
   assert.strictEqual(await page.$('[data-bench]'), null);
   const beforeTrial = await page.evaluate(function () {
     return {
@@ -695,31 +698,13 @@ async function shot(page, name) {
       saves: (window.__circuitRuns || []).length
     };
   });
-  await page.click('[data-act=start]');
-  await page.waitForFunction(function () { return /#\/circuits\/[^/?]+\/view(?:\?|$)/.test(location.hash); });
-  await page.waitForSelector('#circuit-live[data-track="0"] #c-time');
-  await page.waitForFunction(function () {
-    var round = document.getElementById('c-round');
-    var bench = document.querySelector('.circuit-bench');
-    var time = document.getElementById('c-time');
-    return round && round.textContent === 'Round 1/6' && time && time.textContent === '1:00'
-      && bench && bench.innerText.indexOf('Ada') !== -1
-      && document.querySelector('[data-act=pause]') && !document.querySelector('[data-act=pause]').disabled
-      && document.querySelector('[data-act=skip]');
-  });
-  assert.ok(await page.$('#pv-not-tracked'));
-  await page.click('[data-act=pause]');
-  await page.waitForSelector('#c-bar');
   await page.evaluate(function () {
-    var guard = 0;
-    while (guard++ < 40 && !document.getElementById('circuit-summary')) {
-      var skip = document.querySelector('[data-act=skip]');
-      if (!skip) return;
-      skip.click();
-    }
+    var pause = document.querySelector('[data-act=pause]');
+    var skip = document.querySelector('[data-act=skip]');
+    if (pause) pause.click();
+    if (skip) skip.click();
   });
-  await page.waitForSelector('#circuit-summary');
-  assert.ok((await page.$eval('#circuit-summary', function (el) { return el.innerText; })).indexOf('Ada Client') !== -1);
+  assert.strictEqual(await page.$eval('#c-time', function (el) { return el.textContent; }), '1:00');
   const afterTrial = await page.evaluate(function () {
     return {
       live: localStorage.getItem('wb.circuit.live'),
@@ -728,8 +713,7 @@ async function shot(page, name) {
     };
   });
   assert.deepStrictEqual(afterTrial, beforeTrial);
-  await page.click('[data-act=done]');
-  await page.waitForFunction(function () { return location.hash === '#/circuits'; });
+  await page.click('#back');
   await page.waitForSelector('#circuit-new');
   assert.strictEqual(await page.$('#circuit-name'), null);
   await page.click('[data-circuit] .name');
@@ -945,8 +929,9 @@ async function shot(page, name) {
   await page.waitForFunction(function () {
     return /#\/circuits\/[^/?]+\/view\?/.test(location.hash) && location.hash.indexOf('from=calendar') !== -1;
   });
-  await page.waitForSelector('#circuit-clients h2');
-  assert.strictEqual(await page.$eval('#circuit-clients h2', function (el) { return el.textContent; }), 'Clients');
+  await page.waitForSelector('#circuit-live[data-track="0"]');
+  assert.strictEqual(await page.$eval('#title', function (el) { return el.textContent; }), 'Saturday class');
+  assert.strictEqual(await page.$('#circuit-clients'), null);
   assert.ok((await page.evaluate(function () { return localStorage.getItem('wb.circuit.live') || ''; })).indexOf('Live class') !== -1);
   await page.click('#back');
   await page.waitForSelector('#pv-client');
@@ -1016,10 +1001,9 @@ async function shot(page, name) {
   await page.waitForFunction(function () {
     return location.hash.indexOf('#/circuits/guest/view') === 0 && location.hash.indexOf('from=calendar') !== -1;
   });
-  await page.waitForSelector('#circuit-clients h2');
-  assert.strictEqual(await page.$eval('#circuit-clients h2', function (el) { return el.textContent; }), 'You');
-  assert.strictEqual(await page.$eval('#circuit-clients .c-name', function (el) { return el.textContent; }), 'Ada');
-  assert.strictEqual(await page.$eval('#circuit-clients .c-person', function (el) { return el.getAttribute('aria-label'); }), 'Ada Client');
+  await page.waitForSelector('#circuit-live[data-track="0"]');
+  assert.strictEqual(await page.$eval('#title', function (el) { return el.textContent; }), 'Guest only class');
+  assert.strictEqual(await page.$('#circuit-clients'), null);
   assert.strictEqual(await page.evaluate(function () { return window.__guestView && window.__guestView.id; }), ADA);
   assert.strictEqual(await page.evaluate(function () { return sessionStorage.getItem('wb.circuit.backClient'); }), ADA);
   await page.click('#back');
