@@ -405,11 +405,26 @@
       (d ? '<path d="' + d + '" fill="none" stroke="#2563eb" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>' : '') +
       marks + '</svg>';
   }
+  function multiDrill() {
+    return !!(state && state.drills && state.drills.length > 1);
+  }
+  function lastDrill() {
+    return !multiDrill() || state.drillIndex >= state.drills.length - 1;
+  }
   function carouselHtml() {
-    var row = state.row;
-    return '<div class="ss-thumbs" id="ss-thumbs">' +
-      '<div class="ss-thumb is-active">' + thumbSvg(row) +
-      '<span class="ss-thumb-name">' + esc(row.name) + '</span></div></div>';
+    var rows = (state.drills && state.drills.length) ? state.drills : [state.row];
+    if (rows.length < 2) {
+      var row = state.row;
+      return '<div class="ss-thumbs" id="ss-thumbs">' +
+        '<div class="ss-thumb is-active">' + thumbSvg(row) +
+        '<span class="ss-thumb-name">' + esc(row.name) + '</span></div></div>';
+    }
+    var h = '<div class="ss-thumbs" id="ss-thumbs">';
+    rows.forEach(function (row, i) {
+      h += '<div class="ss-thumb' + (i === state.drillIndex ? ' is-active' : '') + '">' + thumbSvg(row) +
+        '<span class="ss-thumb-name">' + esc(row.name) + '</span></div>';
+    });
+    return h + '</div>';
   }
   function readyHtml() {
     var row = state.row;
@@ -477,15 +492,17 @@
     h += blankLaps();
     h += '<div class="ss-pair"><button type="button" id="ss-redo">Redo</button><button type="button" id="ss-next">Next player</button></div>';
     h += lineTable(locked);
-    h += '<button type="button" class="ss-complete" id="ss-complete">Drill complete</button>';
+    h += '<button type="button" class="ss-complete" id="ss-complete">' + (lastDrill() ? 'Drill complete' : 'Next drill') + '</button>';
     h += '</div>';
     return h;
   }
-  function bestTimes() {
+  function drillBests(drillIndex) {
     var best = {};
     var fastest = null;
-    state.line.forEach(function (player) {
-      player.tries.forEach(function (rec) {
+    var people = state.sessionPlayers || state.line;
+    people.forEach(function (player) {
+      var tries = drillIndex == null ? player.tries : ((player.drillTries && player.drillTries[drillIndex]) || []);
+      tries.forEach(function (rec) {
         if (!trySaved(rec)) return;
         if (best[player.id] == null || rec.totalMs < best[player.id]) best[player.id] = rec.totalMs;
         if (fastest == null || rec.totalMs < fastest) fastest = rec.totalMs;
@@ -493,31 +510,45 @@
     });
     return { best: best, fastest: fastest };
   }
+  function bestTimes() {
+    return drillBests(null);
+  }
   function tryCount() {
     var n = 0;
-    state.line.forEach(function (player) {
-      player.tries.forEach(function (rec) { if (trySaved(rec)) n += 1; });
+    (state.sessionPlayers || state.line).forEach(function (player) {
+      var groups = player.drillTries ? player.drillTries : [player.tries];
+      groups.forEach(function (tries) {
+        (tries || []).forEach(function (rec) { if (trySaved(rec)) n += 1; });
+      });
     });
     return n;
   }
   function summaryHtml() {
-    var stats = bestTimes();
     var tries = tryCount();
+    var drills = state.drills && state.drills.length ? state.drills : [state.row];
+    var people = state.sessionPlayers && state.sessionPlayers.length ? state.sessionPlayers : state.line;
     var h = '<div id="drill-run" class="ss-run" data-drill-mode="run" data-screen="summary" data-drill-id="' + esc(state.row.id) + '">';
     h += carouselHtml();
     h += '<div class="ss-summary-box">';
     h += '<div class="ss-summary-kicker">Session complete</div>';
-    h += '<div class="ss-summary-title">1 drill, ' + state.line.length + ' player' + (state.line.length === 1 ? '' : 's') + '</div>';
+    h += '<div class="ss-summary-title">' + drills.length + ' drill' + (drills.length === 1 ? '' : 's') + ', ' + people.length + ' player' + (people.length === 1 ? '' : 's') + '</div>';
     if (state.saving) h += '<div class="ss-summary-sub">Saving to history...</div>';
     else if (state.saved) h += '<div class="ss-summary-sub">' + tries + ' tr' + (tries === 1 ? 'y' : 'ies') + ' saved to history</div>';
     h += '</div>';
     h += '<div class="ss-best"><h2>Best times</h2>';
     h += '<p class="ss-best-note">Fastest try for each player. Bold is the fastest on each drill.</p>';
-    h += '<table class="ss-best-table"><thead><tr><th>Player</th><th>' + esc(state.row.name) + '</th></tr></thead><tbody>';
-    state.line.forEach(function (player) {
-      var ms = stats.best[player.id];
-      var bold = ms != null && stats.fastest != null && ms === stats.fastest;
-      h += '<tr><td>' + esc(player.name) + '</td><td' + (bold ? ' class="is-best"' : '') + '>' + (ms == null ? '–' : formatTry(ms)) + '</td></tr>';
+    h += '<table class="ss-best-table"><thead><tr><th>Player</th>';
+    drills.forEach(function (drill) { h += '<th>' + esc(drill.name) + '</th>'; });
+    h += '</tr></thead><tbody>';
+    people.forEach(function (player) {
+      h += '<tr><td>' + esc(player.name) + '</td>';
+      drills.forEach(function (drill, di) {
+        var stats = drillBests(state.drills && state.drills.length > 1 ? di : null);
+        var ms = stats.best[player.id];
+        var bold = ms != null && stats.fastest != null && ms === stats.fastest;
+        h += '<td' + (bold ? ' class="is-best"' : '') + '>' + (ms == null ? '–' : formatTry(ms)) + '</td>';
+      });
+      h += '</tr>';
     });
     h += '</tbody></table>';
     if (state.saved) h += '<p class="ss-saved-note">Every try and every lap is saved to each player\'s history.</p>';
@@ -561,15 +592,42 @@
       onRendered: function () {}
     });
   }
+  function rememberPlayer(player) {
+    if (!state.sessionPlayers) state.sessionPlayers = [];
+    var found = null;
+    state.sessionPlayers.forEach(function (row) {
+      if (!found && row && row.id === player.id) found = row;
+    });
+    if (found) return found;
+    if (state.sessionPlayers.length >= 20) return null;
+    var kept = {
+      id: player.id,
+      clientId: player.clientId || null,
+      name: player.name,
+      lineOrder: state.sessionPlayers.length + 1,
+      tries: [],
+      drillTries: []
+    };
+    state.sessionPlayers.push(kept);
+    return kept;
+  }
   function addToLine(person) {
     if (!person || state.line.length >= 20) return;
     if (person.clientId && state.line.some(function (row) { return row.clientId === person.clientId; })) return;
+    var known = null;
+    (state.sessionPlayers || []).forEach(function (row) {
+      if (!known && person.clientId && row.clientId === person.clientId) known = row;
+      if (!known && !person.clientId && row.id === person.id) known = row;
+    });
+    if (!known && (state.sessionPlayers || []).length >= 20) return;
+    var id = known ? known.id : (person.id || ('p_' + Math.random().toString(36).slice(2, 9)));
     state.line.push({
-      id: person.id || ('p_' + Math.random().toString(36).slice(2, 9)),
+      id: id,
       clientId: person.clientId || null,
       name: person.name,
       tries: []
     });
+    rememberPlayer(state.line[state.line.length - 1]);
     if (person.clientId) {
       state.pool = state.pool.filter(function (row) { return row.clientId !== person.clientId; });
     } else {
@@ -651,18 +709,82 @@
     pickNextPlayer(from < 0 ? 0 : from);
     if (state.screen === 'run') paint();
   }
+  function storeDrillTries() {
+    state.line.forEach(function (player) {
+      var kept = rememberPlayer(player);
+      if (!kept) return;
+      kept.drillTries[state.drillIndex] = player.tries.slice();
+      kept.tries = player.tries.slice();
+    });
+    state.drillCaps[state.drillIndex] = state.triesPerPlayer;
+  }
+  function nextDrill() {
+    storeDrillTries();
+    state.drillIndex += 1;
+    state.row = state.drills[state.drillIndex];
+    state.word = wordOf(state.row);
+    state.segments = segmentsOf(state.row);
+    state.triesPerPlayer = 3;
+    state.line.forEach(function (player) { player.tries = []; });
+    state.screen = 'ready';
+    state.playerIndex = 0;
+    state.playerId = '';
+    resetClock();
+    paint();
+  }
   function payload() {
+    if (!multiDrill()) {
+      var oneTries = [];
+      state.line.forEach(function (player, lineIndex) {
+        player.tries.forEach(function (rec) {
+          if (!trySaved(rec)) return;
+          oneTries.push({
+            drillPosition: 1,
+            lineOrder: lineIndex + 1,
+            tryNumber: rec.tryNumber,
+            totalMs: rec.totalMs,
+            lapSplitsMs: rec.lapSplitsMs,
+            eventResults: rec.eventResults || {}
+          });
+        });
+      });
+      return {
+        runId: state.runId,
+        startedAt: state.startedIso,
+        endedAt: cappedEndedAt(state.startedIso, state.endedIso || nowIso()),
+        timezone: zone(),
+        localDate: localDate(),
+        drills: [{
+          position: 1,
+          drillId: state.row.id,
+          drillName: state.row.name,
+          unit: unitOf(state.row),
+          word: state.word,
+          triesPerPlayer: state.triesPerPlayer,
+          drillSnapshot: snapshotOf(state.row)
+        }],
+        players: state.line.map(function (player, i) {
+          return { lineOrder: i + 1, clientId: player.clientId, displayName: player.name };
+        }),
+        tries: oneTries
+      };
+    }
     var tries = [];
-    state.line.forEach(function (player, lineIndex) {
-      player.tries.forEach(function (rec) {
-        if (!trySaved(rec)) return;
-        tries.push({
-          drillPosition: 1,
-          lineOrder: lineIndex + 1,
-          tryNumber: rec.tryNumber,
-          totalMs: rec.totalMs,
-          lapSplitsMs: rec.lapSplitsMs,
-          eventResults: rec.eventResults || {}
+    var drills = state.drills && state.drills.length ? state.drills : [state.row];
+    var people = state.sessionPlayers && state.sessionPlayers.length ? state.sessionPlayers : state.line;
+    people.forEach(function (player) {
+      drills.forEach(function (drill, di) {
+        var recs = (player.drillTries && player.drillTries[di]) || (di === 0 && drills.length === 1 ? player.tries : []);
+        (recs || []).forEach(function (rec) {
+          if (!trySaved(rec)) return;
+          tries.push({
+            drillPosition: di + 1,
+            lineOrder: player.lineOrder || 1,
+            tryNumber: rec.tryNumber,
+            totalMs: rec.totalMs,
+            lapSplitsMs: rec.lapSplitsMs,
+            eventResults: rec.eventResults || {}
+          });
         });
       });
     });
@@ -672,18 +794,20 @@
       endedAt: cappedEndedAt(state.startedIso, state.endedIso || nowIso()),
       timezone: zone(),
       localDate: localDate(),
-      drills: [{
-        position: 1,
-        drillId: state.row.id,
-        drillName: state.row.name,
-        unit: unitOf(state.row),
-        word: state.word,
-        triesPerPlayer: state.triesPerPlayer,
-        drillSnapshot: snapshotOf(state.row)
-      }],
-      players: state.line.map(function (player, i) {
+      drills: drills.map(function (drill, i) {
         return {
-          lineOrder: i + 1,
+          position: i + 1,
+          drillId: drill.id,
+          drillName: drill.name,
+          unit: unitOf(drill),
+          word: wordOf(drill),
+          triesPerPlayer: (state.drillCaps && state.drillCaps[i]) || state.triesPerPlayer,
+          drillSnapshot: snapshotOf(drill)
+        };
+      }),
+      players: people.map(function (player, i) {
+        return {
+          lineOrder: player.lineOrder || (i + 1),
           clientId: player.clientId,
           displayName: player.name
         };
@@ -702,6 +826,7 @@
   function finishSession() {
     stopTick();
     if (root.WBDrills && WBDrills.stop) WBDrills.stop();
+    storeDrillTries();
     state.endedIso = cappedEndedAt(state.startedIso, nowIso());
     state.screen = 'summary';
     state.saveError = false;
@@ -823,7 +948,7 @@
         return;
       }
       if (t.id === 'ss-back' || t.id === 'ss-done') {
-        if (ctx.go) ctx.go('#/workouts');
+        if (ctx.go) ctx.go(ctx.backHash || '#/workouts');
         return;
       }
       if (t.id === 'ss-go') return onGo();
@@ -846,6 +971,10 @@
       if (t.id === 'ss-complete') {
         if (state.running) return;
         if (state.finished) recordTry();
+        if (!lastDrill()) {
+          nextDrill();
+          return;
+        }
         finishSession();
         return;
       }
@@ -967,7 +1096,7 @@
     stop();
     life = token;
     ctx = opts || {};
-    if (ctx.titleEl) ctx.titleEl.textContent = (ctx.row && ctx.row.name) || 'Drill';
+    if (ctx.titleEl) ctx.titleEl.textContent = ctx.sessionName || (ctx.row && ctx.row.name) || 'Drill';
     document.body.classList.add('field-page');
     var row = ctx.row;
     function begin(found) {
@@ -976,9 +1105,14 @@
         ctx.app.innerHTML = '<p class="mute" id="drill-run" data-drill-mode="run">That drill was not found.</p>';
         return;
       }
-      if (ctx.titleEl) ctx.titleEl.textContent = found.name || 'Drill';
+      if (ctx.titleEl) ctx.titleEl.textContent = ctx.sessionName || found.name || 'Drill';
+      var drillList = Array.isArray(ctx.rows) && ctx.rows.length ? ctx.rows : [found];
       state = {
-        row: found,
+        row: drillList[0] || found,
+        drills: drillList,
+        drillIndex: 0,
+        drillCaps: [],
+        sessionPlayers: [],
         word: wordOf(found),
         segments: segmentsOf(found),
         triesPerPlayer: 3,
@@ -1016,7 +1150,7 @@
         paint();
       });
     }
-    if (row) return begin(row);
+    if (row || (ctx.rows && ctx.rows[0])) return begin(row || ctx.rows[0]);
     ctx.app.innerHTML = '<div id="drill-run" data-drill-mode="run"><div class="drill-wait">' + spin('Loading') + '</div></div>';
     var pending;
     try { pending = ctx.loadDrill ? ctx.loadDrill(ctx.id) : Promise.resolve(null); }

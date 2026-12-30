@@ -12,13 +12,13 @@ const master = mem.tier('master_trainer');
 
 assert.strictEqual(app.indexOf('speedSkillsOwnerOnly'), -1);
 assert.ok(/function circuitsAllowed\(profile\) \{[\s\S]*ent\.tier\.id === 'master_trainer'/.test(app));
-assert.ok(app.indexOf("if (page === 'drills') {\n          if (!circuitsAllowed(profile)) return renderLevelNote(profile);") !== -1);
+assert.ok(app.indexOf("if (page === 'drills') {\n          if (!circuitsAllowed(profile) && !drillSessionViewOpen()) return renderLevelNote(profile);") !== -1);
 assert.ok(app.indexOf('if (!circuitsAllowed(profile) && !guestCircuitHash()) return renderLevelNote(profile);') !== -1);
 assert.strictEqual(app.indexOf("page === 'drills') {\n          if (!circuitsAllowed(profile) && !guestCircuitHash()"), -1);
 assert.ok(app.indexOf("return trainerHome && circuitsAllowed(cachedProfile);") !== -1);
 assert.ok(app.indexOf('<span class="speed-soon">Beta</span>') !== -1);
 assert.strictEqual(app.indexOf('Speed Skills is coming soon'), -1);
-assert.ok(app.indexOf("if (a === 'speed-skills') {\n        if (!circuitsAllowed(cachedProfile)) {\n          levelNoteOn = true;\n          return renderList();\n        }\n        return go('#/drills/new');") !== -1);
+assert.ok(app.indexOf("if (a === 'speed-skills') {\n        if (!circuitsAllowed(cachedProfile)) {\n          levelNoteOn = true;\n          return renderList();\n        }\n        return go('#/drills');") !== -1);
 
 assert.deepStrictEqual(master.comingSoon, []);
 assert.ok(master.available.indexOf('Create group speed and agility drills') !== -1);

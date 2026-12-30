@@ -670,6 +670,140 @@
     if (pageName() === 'received') loadReceived();
     else loadSend();
   }
+  var sessionPick = {};
+  var sessionClients = {};
+  var sessionRoster = null;
+  var sessionSent = false;
+  var sessionError = '';
+  function sessionPage() {
+    var raw = (typeof location !== 'undefined' && location.hash) ? location.hash : '';
+    return raw.replace(/^#\/?/, '').split('?')[0] === 'drills/send';
+  }
+  function chosenSessions() {
+    var list = ctx && ctx.sessions ? ctx.sessions() : [];
+    return (list || []).filter(function (row) { return row && sessionPick[String(row.id)]; });
+  }
+  function chosenSessionClients() {
+    var clients = (sessionRoster && sessionRoster.clients) || [];
+    return clients.filter(function (c) { return c && sessionClients[c.id]; });
+  }
+  function sessionSendLabel() {
+    function word(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+    return 'Send ' + word(chosenSessions().length, 'session', 'sessions') + ' to ' + word(chosenSessionClients().length, 'client', 'clients');
+  }
+  function drawSendSessions() {
+    if (!ctx || !sessionPage()) return;
+    var sessions = ctx.sessions ? ctx.sessions() : [];
+    var clients = (sessionRoster && sessionRoster.clients) || [];
+    ctx.titleEl.textContent = 'Send sessions';
+    ctx.backBtn.hidden = false;
+    var h = '<p class="mute">Pick one or more saved sessions and the clients who should see them. A linked Enthusiast counts as a client.</p>';
+    h += '<div class="sec">Sessions</div><div class="list pick-list">';
+    if (!sessions.length) h += '<div class="empty">No sessions yet. Build one, then send it.</div>';
+    sessions.forEach(function (row) {
+      var on = !!sessionPick[String(row.id)];
+      var n = (row.drillIds || []).length;
+      h += '<button type="button" class="pick' + (on ? ' on' : '') + '" data-pick-session="' + esc(row.id) + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+        '<span class="grow"><span class="name">' + esc(row.name || 'Session') + '</span><span class="preview">' + n + ' drill' + (n === 1 ? '' : 's') + '</span></span>' +
+        '<span class="mark" aria-hidden="true">' + (on ? '✓' : '') + '</span></button>';
+    });
+    h += '</div><div class="sec">Clients</div>';
+    h += '<p class="mute">Each person can view the session. Your saved session stays as it is.</p>';
+    if (!clients.length) h += '<p class="mute">No linked clients yet.</p>';
+    h += '<div class="list pick-list">';
+    clients.forEach(function (c) {
+      var on = !!sessionClients[c.id];
+      h += '<button type="button" class="pick' + (on ? ' on' : '') + '" data-pick-client="' + esc(c.id) + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+        clientFace(c) +
+        '<span class="grow"><span class="name">' + esc(personName(c)) + '</span>' + profileTierHtml(c.plan || 'Client') + '</span>' +
+        '<span class="mark" aria-hidden="true">' + (on ? '✓' : '') + '</span></button>';
+    });
+    h += '</div>';
+    if (sessionError) h += '<p class="errs" id="send-fail">' + esc(sessionError) + '</p>';
+    var ready = chosenSessions().length && chosenSessionClients().length;
+    h += '<button type="button"' + (sessionSent ? '' : ' class="pri"') + ' id="send-go" data-send-sessions style="width:100%;margin-top:8px"' +
+      (!ready || sessionSent ? ' disabled' : '') + '>' + esc(sessionSent ? 'Sent' : sessionSendLabel()) + '</button>';
+    ctx.app.innerHTML = h;
+    ctx.app.onclick = function (e) {
+      var t = e.target && e.target.closest ? e.target.closest('[data-pick-session], [data-pick-client], [data-send-sessions]') : null;
+      if (!t || t.disabled) return;
+      if (t.dataset.pickSession) {
+        sessionPick[t.dataset.pickSession] = !sessionPick[t.dataset.pickSession];
+        sessionSent = false;
+        sessionError = '';
+        return drawSendSessions();
+      }
+      if (t.dataset.pickClient) {
+        sessionClients[t.dataset.pickClient] = !sessionClients[t.dataset.pickClient];
+        sessionSent = false;
+        sessionError = '';
+        return drawSendSessions();
+      }
+      if (t.dataset.sendSessions != null) sendSessionsNow();
+    };
+    if (root.WBProfile) WBProfile.fillAvatars(ctx.app);
+  }
+  function sendSessionsNow() {
+    var sessions = chosenSessions();
+    var clients = chosenSessionClients();
+    if (!sessions.length || !clients.length) return;
+    var auth = root.WBAuth;
+    if (!auth || !auth.sendDrillSession) {
+      sessionError = 'Send sessions is not available yet.';
+      return drawSendSessions();
+    }
+    sessionError = '';
+    var index = 0;
+    function step() {
+      if (index >= sessions.length) {
+        sessionSent = true;
+        if (ctx && ctx.toast) ctx.toast('Sent');
+        drawSendSessions();
+        return;
+      }
+      var session = sessions[index];
+      var deliveries = clients.map(function (c) { return { id: newId(), clientId: c.id }; });
+      Promise.resolve(auth.sendDrillSession(deliveries, session.id)).then(function () {
+        index += 1;
+        step();
+      }, function (err) {
+        sessionError = (err && err.message) || 'Could not send';
+        if (ctx && ctx.toast) ctx.toast(sessionError);
+        drawSendSessions();
+      });
+    }
+    step();
+  }
+  function mountSessions(next) {
+    gen += 1;
+    ctx = next || null;
+    sessionPick = {};
+    sessionClients = {};
+    sessionRoster = null;
+    sessionSent = false;
+    sessionError = '';
+    if (!ctx) return;
+    ctx.backBtn.hidden = false;
+    ctx.titleEl.textContent = 'Send sessions';
+    ctx.app.innerHTML = '<p class="mute">Loading…</p>';
+    var myGen = gen;
+    var auth = root.WBAuth;
+    if (!auth || !auth.roster || !auth.sendDrillSession) {
+      ctx.app.innerHTML = '<p class="mute">Send sessions is not available yet.</p>';
+      return;
+    }
+    Promise.all([
+      Promise.resolve().then(function () { return auth.roster(); }),
+      Promise.resolve().then(function () { return ctx.loadSessions ? ctx.loadSessions() : []; })
+    ]).then(function (pair) {
+      if (!ctx || myGen !== gen || !sessionPage()) return;
+      sessionRoster = pair[0] || { clients: [] };
+      drawSendSessions();
+    }, function (err) {
+      if (!ctx || myGen !== gen) return;
+      ctx.app.innerHTML = '<div class="errs">' + esc((err && err.message) || 'Could not load clients') + '</div>';
+    });
+  }
 
   var api = {
     canEditCopy: canEditCopy,
@@ -686,6 +820,7 @@
     isUnavailable: isUnavailable,
     lockedHtml: lockedHtml,
     mount: mount,
+    mountSessions: mountSessions,
     stop: stop
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

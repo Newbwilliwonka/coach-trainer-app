@@ -162,9 +162,12 @@ async function tapYard(page, x, y) {
   await otherMaster.waitForSelector('#speed-skills-open');
   assert.strictEqual(await otherMaster.$eval('#speed-skills-open .speed-soon', function (el) { return el.textContent; }), 'Beta');
   await otherMaster.tap('#speed-skills-open');
+  await otherMaster.waitForSelector('#session-new');
+  assert.strictEqual(await otherMaster.evaluate(function () { return location.hash; }), '#/drills');
+  await otherMaster.click('#drill-new');
   await otherMaster.waitForSelector('#drill-canvas');
   assert.strictEqual(await otherMaster.evaluate(function () { return location.hash; }), '#/drills/new');
-  await otherMaster.evaluate(function () { location.hash = '#/workouts'; });
+  await otherMaster.evaluate(function () { location.hash = '#/drills'; });
   await otherMaster.waitForSelector('#saved-drills');
   await otherMaster.close();
 
@@ -172,6 +175,8 @@ async function tapYard(page, x, y) {
   await admin.waitForSelector('#speed-skills-open');
   assert.strictEqual(await admin.$eval('#speed-skills-open .speed-soon', function (el) { return el.textContent; }), 'Beta');
   await admin.tap('#speed-skills-open');
+  await admin.waitForSelector('#drill-new');
+  await admin.click('#drill-new');
   await admin.waitForSelector('#drill-canvas');
   assert.strictEqual(await admin.evaluate(function () { return location.hash; }), '#/drills/new');
   assert.strictEqual(await admin.$('#level-note'), null);
@@ -181,6 +186,8 @@ async function tapYard(page, x, y) {
   await page.waitForSelector('#speed-skills-open');
   assert.strictEqual(await page.$eval('#speed-skills-open .speed-soon', function (el) { return el.textContent; }), 'Beta');
   await page.tap('#speed-skills-open');
+  await page.waitForSelector('#drill-new');
+  await page.click('#drill-new');
   await page.waitForSelector('#drill-canvas');
   await page.waitForFunction(function () {
     return window.WBDrills && WBDrills.snapshot && WBDrills.snapshot().zoom > 0;
@@ -479,8 +486,8 @@ async function tapYard(page, x, y) {
   await page.screenshot({ path: path.join(OUT, 'setup-both-drills-390.png') });
 
   async function freshDrill() {
-    await page.evaluate(function () { location.hash = '#/workouts'; });
-    await page.waitForSelector('#speed-skills-open');
+    await page.evaluate(function () { location.hash = '#/drills'; });
+    await page.waitForSelector('#drill-new');
     await page.evaluate(function () { location.hash = '#/drills/new'; });
     await page.waitForFunction(function () {
       var snap = window.WBDrills && WBDrills.snapshot && WBDrills.snapshot();
@@ -800,7 +807,7 @@ async function tapYard(page, x, y) {
   assert.strictEqual(sheet.event, 'Event (optional)');
   await page.evaluate(function () { document.getElementById('drill-turn-done').click(); });
 
-  await page.evaluate(function () { location.hash = '#/workouts'; });
+  await page.evaluate(function () { location.hash = '#/drills'; });
   await page.waitForSelector('#feedback-open:not([hidden])');
   await page.evaluate(function () {
     var names = document.querySelectorAll('#saved-drills .name');
@@ -851,7 +858,7 @@ async function tapYard(page, x, y) {
   assert.ok(storedLap, 'saved lap keeps the turn');
   assert.strictEqual(storedLap.move, 'shuffle');
   assert.strictEqual(storedLap.turn, 'back');
-  await page.evaluate(function () { location.hash = '#/workouts'; });
+  await page.evaluate(function () { location.hash = '#/drills'; });
   await page.waitForSelector('#saved-drills .name');
   await page.evaluate(function () {
     var names = document.querySelectorAll('#saved-drills .name');
@@ -980,7 +987,7 @@ async function tapYard(page, x, y) {
     assert.ok(turned.html.indexOf('M12 20') !== -1, 'the turn arrow is redrawn');
     assert.ok(turned.text.length > 0, 'the degree text is still there');
   }
-  await page.evaluate(function () { location.hash = '#/workouts'; });
+  await page.evaluate(function () { location.hash = '#/drills'; });
   await page.waitForSelector('#feedback-open:not([hidden])');
   await page.evaluate(function () {
     var full = document.getElementById('fullscreen-btn');

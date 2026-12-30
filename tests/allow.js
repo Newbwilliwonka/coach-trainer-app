@@ -30,6 +30,12 @@ async function stubAuth(page, opts) {
       api.hubMarkPostRead = function () { return Promise.resolve(null); };
       api.circuits = function () { return Promise.resolve([]); };
       api.drills = function () { return Promise.resolve([]); };
+      api.drillSessions = function () { return Promise.resolve([]); };
+      api.drillSessionCopies = function () { return Promise.resolve([]); };
+      api.saveDrillSession = function () { return Promise.resolve('session'); };
+      api.reorderDrillSessions = function () { return Promise.resolve(true); };
+      api.deleteDrillSession = function () { return Promise.resolve(true); };
+      api.sendDrillSession = function () { return Promise.resolve({ name: 'Session', count: 1 }); };
       api.loadDrillHistory = function () { return Promise.resolve({ sessions: [], drills: [], players: [], tries: [] }); };
       api.saveDrillRun = function () { return Promise.resolve('saved-run'); };
       api.reorderDrills = function () { return Promise.resolve(true); };

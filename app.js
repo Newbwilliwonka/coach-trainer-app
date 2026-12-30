@@ -1,4 +1,4 @@
-/* Coach Trainer App. Hash routes: #/ (signed-out landing; signed-in default is Account)  |  #/signin  |  #/join  |  #/forgot  |  #/reset  |  #/subscriptions  |  #/workouts  |  #/w/<id>  |  #/w/<id>/edit  |  #/w/<id>/ex/<exId or new>  |  #/play/<id>  |  #/view/<id>  |  #/programs  |  #/tracking  |  #/tracking/client/<id>  |  #/tracking/dashboard  |  #/tracking/dashboard/client/<id>  |  #/tracking/dashboard/share/<id>  |  #/history  |  #/history/<key>  |  #/history/session/<id>  |  #/history/client/<id>/<key>  |  #/history/client/<id>/session/<id>  |  #/messages  |  #/messages/<id>  |  #/hub  |  #/hub/new  |  #/hub/<id>  |  #/hub/find  |  #/hub/requests  |  #/circuits  |  #/circuits/new  |  #/circuits/<id>  |  #/circuits/<id>/run  |  #/drills/new  |  #/drills/<id>/setup  |  #/drills/<id>/view  |  #/drills/<id>/run  |  #/send  |  #/received  |  #/received/<id>  |  #/account  |  #/account/settings  |  #/account/client/<id>  |  #/admin
+/* Coach Trainer App. Hash routes: #/ (signed-out landing; signed-in default is Account)  |  #/signin  |  #/join  |  #/forgot  |  #/reset  |  #/subscriptions  |  #/workouts  |  #/w/<id>  |  #/w/<id>/edit  |  #/w/<id>/ex/<exId or new>  |  #/play/<id>  |  #/view/<id>  |  #/programs  |  #/tracking  |  #/tracking/client/<id>  |  #/tracking/dashboard  |  #/tracking/dashboard/client/<id>  |  #/tracking/dashboard/share/<id>  |  #/history  |  #/history/<key>  |  #/history/session/<id>  |  #/history/client/<id>/<key>  |  #/history/client/<id>/session/<id>  |  #/messages  |  #/messages/<id>  |  #/hub  |  #/hub/new  |  #/hub/<id>  |  #/hub/find  |  #/hub/requests  |  #/circuits  |  #/circuits/new  |  #/circuits/<id>  |  #/circuits/<id>/run  |  #/drills  |  #/drills/new  |  #/drills/<id>/setup  |  #/drills/<id>/view  |  #/drills/<id>/run  |  #/drills/sessions/new  |  #/drills/sessions/<id>  |  #/drills/sessions/<id>/view  |  #/drills/sessions/<id>/run  |  #/drills/send  |  #/drills/received/<id>/view  |  #/drills/scheduled/<owner>/<id>/view  |  #/send  |  #/received  |  #/received/<id>  |  #/account  |  #/account/settings  |  #/account/client/<id>  |  #/admin
    A signed-out visit with no hash shows the public landing page. A signed-in visit with no hash, #, or #/ opens Account. */
 (function () {
   'use strict';
@@ -185,6 +185,37 @@
   }
   function onWorkoutList() { return hashPage() === 'workouts'; }
   function goWorkouts() { go('#/workouts'); }
+  function calendarReturnHash() {
+    try {
+      if (sessionStorage.getItem('wb.calendarFrom') === 'sessions') return '#/drills';
+    } catch (e) {}
+    return '#/workouts';
+  }
+  function drillSessionViewOpen() {
+    var parts = hashBody().split('/');
+    return parts[0] === 'drills' && (parts[1] === 'received' || parts[1] === 'scheduled') && (parts[3] === 'view' || parts[4] === 'view');
+  }
+  function drillBackHash() {
+    var parts = hashBody().split('/');
+    if (parts[1] === 'received' || parts[1] === 'scheduled') {
+      try {
+        var back = sessionStorage.getItem('wb.sessionViewBack') || '';
+        if (back) return back;
+      } catch (e) {}
+      return '#/workouts';
+    }
+    if (parts[1] === 'sessions' && parts[3] === 'view') {
+      try {
+        var viewBack = sessionStorage.getItem('wb.sessionViewBack') || '';
+        if (viewBack) return viewBack;
+      } catch (e2) {}
+    }
+    if (!parts[1] || parts[1] === 'drills') return '#/workouts';
+    return '#/drills';
+  }
+  function rememberSessionViewBack(hash) {
+    try { sessionStorage.setItem('wb.sessionViewBack', hash || '#/workouts'); } catch (e) {}
+  }
   function hashParam(name) {
     var hash = '';
     try { hash = location.hash || ''; } catch (e) { return ''; }
@@ -518,7 +549,7 @@
     if ((page === 'programs' || page === 'preview') && window.WBPreview && WBPreview.back()) return;
     if (backBtn.hidden) return;
     if (page === 'signin' || page === 'join' || page === 'forgot' || page === 'reset') return;
-    if (page === 'programs' || page === 'preview') return goWorkouts();
+    if (page === 'programs' || page === 'preview') return go(calendarReturnHash());
     if (page === 'tracking') {
       var backTail = hashBody().split('/');
       if (backTail[1] === 'dashboard' && backTail[2]) return go('#/tracking/dashboard');
@@ -546,7 +577,7 @@
       if (window.WBCircuits && WBCircuits.back()) return;
       return goWorkouts();
     }
-    if (page === 'drills') return goWorkouts();
+    if (page === 'drills') return go(drillBackHash());
     if (page === 'send') return goWorkouts();
     if (page === 'received') return go(hashBody().split('/')[1] ? '#/received' : '#/workouts');
     if (page === 'client') return go(pendingTrialSuccess ? trialReturnAccountHash() : '#/account');
@@ -1020,6 +1051,15 @@
   var drillOwner = 0;
   var drillBusyLabel = '';
   var drillLoadError = '';
+  var sessionRows = null;
+  var sessionLoadError = '';
+  var sessionCopies = null;
+  var sessionCopyError = '';
+  var sessionPick = [];
+  var sessionEditId = '';
+  var sessionEditName = '';
+  var sessionRenaming = false;
+  var sessionViewIndex = 0;
   var listInviteNote = null;
   var listInviteHeld = false;
   var cachedProfile = null, applyingCopies = false, copyStamp = {}, copySaveGen = {}, copyFlight = {}, copyPending = {}, removedCopies = [], pullToken = 0, profileLookup = 0;
@@ -1308,6 +1348,15 @@
     drillLock = false;
     drillBusyLabel = '';
     drillLoadError = '';
+    sessionRows = null;
+    sessionLoadError = '';
+    sessionCopies = null;
+    sessionCopyError = '';
+    sessionPick = [];
+    sessionEditId = '';
+    sessionEditName = '';
+    sessionRenaming = false;
+    sessionViewIndex = 0;
     listInviteNote = null;
     listInviteHeld = false;
   }
@@ -2915,7 +2964,7 @@
           return openCircuits(token);
         }
         if (page === 'drills') {
-          if (!circuitsAllowed(profile)) return renderLevelNote(profile);
+          if (!circuitsAllowed(profile) && !drillSessionViewOpen()) return renderLevelNote(profile);
           return openDrillScreen();
         }
         if (page === 'send') {
@@ -3596,7 +3645,7 @@
     document.documentElement.classList.toggle('wb-bare', bare);
     var parts = hashBody().split('/');
     var live = (page === 'circuits' && (parts[2] === 'run' || parts[2] === 'view' || parts[2] === 'prepare'))
-      || (page === 'drills' && parts[2] === 'run');
+      || (page === 'drills' && (parts[2] === 'run' || parts[3] === 'run'));
     var player = page === 'play' || page === 'view' || document.body.classList.contains('playing');
     var gate = page === 'subscriptions' && (
       !!document.getElementById('level-lock') ||
@@ -3661,8 +3710,8 @@
     var plan = !playing && !bare && document.body.classList.contains('wp-plan');
     var nameGate = !!(document.getElementById('profile-sheet') && document.getElementById('profile-sheet').getAttribute('data-required') === '1');
     var account = !playing && !bare && ownAccountPage() && !nameGate;
-    var drillLive = page === 'drills' && (parts[2] === 'view' || parts[2] === 'run' || setup);
-    var on = !playing && !bare && (page === 'workouts' || drillLive || builder || exercise || plan || account);
+    var drillLive = page === 'drills' && (parts[2] === 'view' || parts[2] === 'run' || parts[3] === 'view' || parts[3] === 'run' || parts[4] === 'view' || setup);
+    var on = !playing && !bare && (page === 'workouts' || page === 'drills' || drillLive || builder || exercise || plan || account);
     document.body.classList.toggle('field-page', on);
     document.body.classList.toggle('wp-builder', builder);
     document.body.classList.toggle('wp-exercise', exercise);
@@ -3768,7 +3817,7 @@
     if (page === 'received' && parts[1]) return 'details';
     if (page === 'w' && parts[1] && parts[2] === 'edit') return 'builder';
     if (page === 'w' && parts[1] && parts[2] !== 'ex' && parts[2] !== 'edit') return 'details';
-    if (page === 'drills' && (parts[2] === 'view' || parts[2] === 'run')) return 'drills';
+    if (page === 'drills' && (parts[2] === 'view' || parts[2] === 'run' || parts[3] === 'view' || parts[3] === 'run' || parts[4] === 'view')) return 'drills';
     return '';
   }
   function r5Batch9Kind() {
@@ -9488,6 +9537,14 @@
       },
       gcalReturn: gcalReturn,
       loadCircuits: function () { return WBAuth.circuits ? WBAuth.circuits() : Promise.resolve([]); },
+      loadDrillSessions: function () {
+        if (!window.WBAuth || !WBAuth.drillSessions) return Promise.resolve([]);
+        return WBAuth.drillSessions().then(function (rows) { return Array.isArray(rows) ? rows : []; }, function () { return []; });
+      },
+      loadDrills: function () {
+        if (!window.WBAuth || !WBAuth.drills) return Promise.resolve([]);
+        return WBAuth.drills().then(function (rows) { return Array.isArray(rows) ? rows : []; }, function () { return []; });
+      },
       loadGuestCircuits: function (clientId) {
         return WBAuth.circuitGuestPlacements ? WBAuth.circuitGuestPlacements(clientId) : Promise.resolve([]);
       },
@@ -9613,10 +9670,11 @@
     else if (page === 'circuits') addFiles(files, CIRCUIT_FILES);
     else if (page === 'drills') {
       var drillBits = hashBody().split('/');
-      if (drillBits[1] === 'new' || drillBits[2] === 'setup' || drillBits[2] === 'view') {
+      if (drillBits[1] === 'send') addFiles(files, WORKOUT_FILES);
+      else if (drillBits[1] === 'new' || drillBits[2] === 'setup' || drillBits[2] === 'view' || drillBits[3] === 'view' || drillBits[4] === 'view') {
         addFiles(files, ['drill-math.js', 'drills.js']);
         addFiles(styles, ['drills.css']);
-      } else if (drillBits[2] === 'run') {
+      } else if (drillBits[2] === 'run' || drillBits[3] === 'run') {
         addFiles(files, ['drill-math.js', 'drills.js', 'drills-run.js']);
         addFiles(styles, ['drills.css']);
       }
@@ -9662,7 +9720,7 @@
     accessWaitOn = false;
     if (hashPage() !== 'subscriptions') fcReset();
     capturePlayedSession();
-    if (hashPage() !== 'workouts') {
+    if (hashPage() !== 'workouts' && hashPage() !== 'drills') {
       drillReq++;
       drillLoadedFor = 0;
       drillLoadFailedFor = 0;
@@ -11251,6 +11309,7 @@
     drillOwner = 0;
     drillBusyLabel = '';
     if (onWorkoutList()) renderList();
+    if (onSessionsPage()) renderSessionsPage();
     if (listInviteHeld) scheduleInviteClear();
   }
   function startDrillOp(owner, label, work, reloadAfter) {
@@ -11266,7 +11325,9 @@
     }).then(function () {
       if (!ownsDrill(owner) || !reloadAfter) return;
       reloaded = true;
-      return readDrills();
+      return readDrills().then(function () {
+        if (onSessionsPage() || hashPage() === 'drills') return readSessions();
+      });
     }).catch(function (err) {
       if (!ownsDrill(owner)) return;
       if (err && err.drillLoad) {
@@ -11288,6 +11349,7 @@
     var owner = takeDrillLock(label);
     if (!owner) return;
     if (onWorkoutList()) renderList();
+    if (onSessionsPage()) renderSessionsPage();
     startDrillOp(owner, label, work, reloadAfter);
   }
   function drillLoadPending() {
@@ -11370,6 +11432,10 @@
     var parts = hashBody().split('/');
     var id = '';
     try { id = decodeURIComponent(parts[1] || ''); } catch (e) { id = parts[1] || ''; }
+    if (!id) return renderSessionsPage();
+    if (id === 'sessions') return openSessionRoute(parts);
+    if (id === 'send') return openSendSessions();
+    if (id === 'received' || id === 'scheduled') return openSharedSessionView(parts);
     var creating = id === 'new';
     var mode = creating ? 'setup' : (parts[2] || '');
     if (!creating && (!id || (mode !== 'setup' && mode !== 'view' && mode !== 'run'))) return goWorkouts();
@@ -11467,6 +11533,7 @@
       app: app,
       titleEl: titleEl,
       go: go,
+      backHash: '#/drills',
       toast: toast,
       row: drillById(id),
       id: id,
@@ -11525,9 +11592,572 @@
       return WBAuth.deleteDrill(row.id);
     }, true);
   }
+  function onSessionsPage() {
+    var parts = hashBody().split('/');
+    return hashPage() === 'drills' && !parts[1];
+  }
+  function sessionById(id) {
+    var found = null;
+    (sessionRows || []).forEach(function (row) {
+      if (!found && row && String(row.id) === String(id)) found = row;
+    });
+    return found;
+  }
+  function sessionDrillNames(row) {
+    return (row && row.drillIds || []).map(function (id) {
+      var drill = drillById(id);
+      return drill && drill.name ? drill.name : 'Drill';
+    });
+  }
+  function sessionMeta(row) {
+    var n = (row && row.drillIds || []).length;
+    return n + ' drill' + (n === 1 ? '' : 's');
+  }
+  function readSessions() {
+    var pending;
+    try { pending = window.WBAuth && WBAuth.drillSessions ? WBAuth.drillSessions() : Promise.resolve([]); }
+    catch (e) { pending = Promise.reject(e); }
+    return Promise.resolve(pending).then(function (rows) {
+      sessionRows = Array.isArray(rows) ? rows : [];
+      sessionLoadError = '';
+      return true;
+    }, function (err) {
+      if (err && /not available yet/i.test(String(err.message || ''))) {
+        sessionRows = [];
+        sessionLoadError = '';
+        return true;
+      }
+      sessionRows = [];
+      sessionLoadError = 'Could not load sessions.';
+      return false;
+    });
+  }
+  function receivedSessionRows() {
+    return Array.isArray(sessionCopies) ? sessionCopies : [];
+  }
+  function pullSessionCopies() {
+    if (!window.WBAuth || !WBAuth.drillSessionCopies) return;
+    var token = routeToken;
+    Promise.resolve().then(function () { return WBAuth.drillSessionCopies(); }).then(function (rows) {
+      if (token !== routeToken || signingOut) return;
+      var next = Array.isArray(rows) ? rows : [];
+      var before = JSON.stringify(sessionCopies || []);
+      sessionCopies = next;
+      sessionCopyError = '';
+      if (onWorkoutList() && JSON.stringify(next) !== before) renderList();
+    }, function () {
+      if (token !== routeToken) return;
+      if (sessionCopies == null) sessionCopies = [];
+    });
+  }
+  function receivedSessionsHtml() {
+    var rows = receivedSessionRows();
+    if (!rows.length) return '';
+    var trainerHome = !!(window.WBPrograms && WBPrograms.isTrainer(WBPrograms.roleOf(cachedProfile)));
+    if (trainerHome) return '';
+    var h = '<div class="sec" id="received-sessions-label">Speed Skills from your trainer</div>';
+    h += '<div id="received-sessions">';
+    rows.forEach(function (row) {
+      if (!row) return;
+      var drills = Array.isArray(row.drills) ? row.drills : [];
+      var names = drills.map(function (drill) { return drill && drill.name ? drill.name : 'Drill'; }).join(' · ');
+      h += '<div class="saved-row session-row">';
+      h += '<div class="saved-row-main"><div class="saved-row-copy">';
+      h += '<div class="name" data-a="session-received" data-id="' + esc(row.id) + '">' + esc(row.name || 'Session') + '</div>';
+      h += '<div class="saved-meta">' + drills.length + ' drill' + (drills.length === 1 ? '' : 's') + '</div>';
+      if (names) h += '<div class="ssn-drill-names">' + esc(names) + '</div>';
+      h += '</div></div>';
+      h += '<div class="saved-row-actions"><button type="button" class="session-view" data-a="session-received" data-id="' + esc(row.id) + '">View</button></div>';
+      h += '</div>';
+    });
+    return h + '</div>';
+  }
+  function sessionCardsHtml() {
+    if (sessionLoadError) return '<p class="mute" id="saved-sessions-error">' + esc(sessionLoadError) + '</p>';
+    if (!sessionRows || !sessionRows.length) return '<p class="mute" id="saved-sessions-empty">No sessions yet.</p>';
+    var h = '';
+    var nW = sessionRows.length;
+    var busy = drillLock ? ' disabled' : '';
+    var upIco = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M6 14l6-6 6 6"/></svg>';
+    var downIco = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M6 10l6 6 6-6"/></svg>';
+    sessionRows.forEach(function (row, wi) {
+      if (!row) return;
+      var id = esc(row.id);
+      var names = sessionDrillNames(row).join(' · ');
+      h += '<div class="saved-row session-row">';
+      h += '<div class="saved-row-main">';
+      h += '<div class="saved-row-copy"><div class="name" data-a="session-view" data-id="' + id + '">' + esc(row.name || 'Session') + '</div>';
+      h += '<div class="saved-meta">' + esc(sessionMeta(row)) + '</div>';
+      if (names) h += '<div class="ssn-drill-names">' + esc(names) + '</div>';
+      h += '</div>';
+      h += '<div class="saved-move">';
+      h += '<button type="button" data-a="session-up" data-id="' + id + '" aria-label="Move up"' + (busy || wi === 0 ? ' disabled' : '') + '>' + upIco + '</button>';
+      h += '<button type="button" data-a="session-down" data-id="' + id + '" aria-label="Move down"' + (busy || wi === nW - 1 ? ' disabled' : '') + '>' + downIco + '</button>';
+      h += '</div></div>';
+      h += '<div class="saved-row-actions drill-row-actions">';
+      h += '<div class="seg sq saved-seg drill-seg" role="group" aria-label="' + esc(row.name || 'Session') + '">';
+      h += '<button type="button" class="on" data-a="session-edit" data-id="' + id + '"' + busy + '>Edit</button>';
+      h += '<button type="button" data-a="session-view" data-id="' + id + '"' + busy + '>View</button>';
+      h += '<button type="button" data-a="session-run" data-id="' + id + '"' + busy + '>Run</button></div>';
+      h += '<button type="button" class="saved-del drill-del" data-a="session-del" data-id="' + id + '"' + busy + '>Delete</button>';
+      h += '</div></div>';
+    });
+    return h;
+  }
+  function renderSessionsPage() {
+    if (!circuitsAllowed(cachedProfile)) return renderLevelNote(cachedProfile);
+    titleEl.textContent = 'Speed Skills';
+    backBtn.hidden = false;
+    var sendIco = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M3 11.5 21 3l-7.2 18-2.3-7.2z"/></svg>';
+    var calIco = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" d="M8 3.5v4M16 3.5v4M4 10h16"/></svg>';
+    var h = '<div class="ssn-actions">';
+    h += '<button type="button" class="pri" id="session-new" data-a="session-new">+ New session</button>';
+    h += '<button type="button" class="secbtn" id="drill-new" data-a="drill-new">+ New drill</button>';
+    h += '</div>';
+    h += '<div class="home-links" id="home-actions">';
+    h += '<button type="button" class="home-link" id="session-calendar" data-a="session-calendar">' + calIco + '<span class="home-tile-label">Calendar</span></button>';
+    h += '<button type="button" class="home-link" id="session-send" data-a="session-send">' + sendIco + '<span class="home-tile-label">Send sessions</span></button>';
+    h += '</div>';
+    h += '<div class="sec" id="saved-sessions-label">Saved sessions</div>';
+    h += '<div id="saved-sessions">' + sessionCardsHtml() + '</div>';
+    h += '<div class="sec" id="saved-drills-label">Saved drills</div>';
+    h += drillListHtml();
+    if (drillLock) {
+      h += '<div id="drill-order-wait" class="drill-order-wait">' +
+        (window.WBSpinner ? WBSpinner.html({ label: drillBusyLabel || 'Saving' }) : '') + '</div>';
+    }
+    app.innerHTML = h;
+    app.onclick = function (e) {
+      if (drillLock && e.target.closest && (e.target.closest('#saved-drills') || e.target.closest('#saved-sessions'))) return;
+      var b = e.target.closest('[data-a]');
+      if (!b || b.disabled) return;
+      var a = b.dataset.a;
+      if (a === 'session-new') return go('#/drills/sessions/new');
+      if (a === 'drill-new') return go('#/drills/new');
+      if (a === 'session-calendar') {
+        try { sessionStorage.setItem('wb.calendarFrom', 'sessions'); } catch (err) {}
+        return go('#/programs');
+      }
+      if (a === 'session-send') return go('#/drills/send');
+      if (a === 'session-edit') return go('#/drills/sessions/' + encodeURIComponent(b.dataset.id));
+      if (a === 'session-view') {
+        rememberSessionViewBack('#/drills');
+        return go('#/drills/sessions/' + encodeURIComponent(b.dataset.id) + '/view');
+      }
+      if (a === 'session-run') return go('#/drills/sessions/' + encodeURIComponent(b.dataset.id) + '/run');
+      if (a === 'session-up') return moveSession(b.dataset.id, -1);
+      if (a === 'session-down') return moveSession(b.dataset.id, 1);
+      if (a === 'session-del') return deleteSession(b.dataset.id);
+      if (a === 'drill-open') return openDrill(b.dataset.id, 'setup');
+      if (a === 'drill-view') return openDrill(b.dataset.id, 'view');
+      if (a === 'drill-run') return openDrill(b.dataset.id, 'run');
+      if (a === 'drill-up') return moveDrill(b.dataset.id, -1);
+      if (a === 'drill-down') return moveDrill(b.dataset.id, 1);
+      if (a === 'drill-del') return deleteDrill(b.dataset.id);
+    };
+    syncChrome();
+    if ((!drillRows || drillLoadedFor !== routeToken || sessionRows == null) && !drillLock && drillLoadFailedFor !== routeToken) {
+      var owner = takeDrillLock('Loading');
+      if (owner) {
+        renderSessionsPage();
+        startDrillOp(owner, 'Loading', function () {
+          return readDrills().then(function () { return readSessions(); });
+        }, false);
+      }
+    }
+  }
+  function moveSession(id, dir) {
+    if (drillLock || !sessionRows) return;
+    var i = -1;
+    sessionRows.forEach(function (row, idx) {
+      if (i < 0 && row && String(row.id) === String(id)) i = idx;
+    });
+    var j = i + dir;
+    if (i < 0 || j < 0 || j >= sessionRows.length) return;
+    var next = sessionRows.slice();
+    var moved = next[i];
+    next[i] = next[j];
+    next[j] = moved;
+    sessionRows = next;
+    runDrillOp('Saving order', function () {
+      if (!window.WBAuth || !WBAuth.reorderDrillSessions) return Promise.reject(new Error('Saved sessions are not available yet.'));
+      return WBAuth.reorderDrillSessions(next.map(function (row) { return row.id; }));
+    }, true);
+  }
+  function deleteSession(id) {
+    if (drillLock || !sessionRows) return;
+    var row = sessionById(id);
+    if (!row) return;
+    if (!confirm('Delete “' + row.name + '”? This cannot be undone.')) return;
+    sessionRows = sessionRows.filter(function (item) { return item !== row; });
+    runDrillOp('Deleting', function () {
+      if (!window.WBAuth || !WBAuth.deleteDrillSession) return Promise.reject(new Error('Saved sessions are not available yet.'));
+      return WBAuth.deleteDrillSession(row.id);
+    }, true);
+  }
+  function paintSessionTitle() {
+    var name = sessionEditName || 'New session';
+    titleEl.innerHTML = '<button type="button" id="session-name-btn" class="bar-name drill-bar-name" aria-label="Rename session">' +
+      '<span class="drill-bar-name-text">' + esc(name) + '</span>' +
+      '<span class="name-pen" aria-hidden="true">✎</span></button>';
+    var btn = document.getElementById('session-name-btn');
+    if (btn) btn.onclick = function () { startSessionRename(); };
+  }
+  function startSessionRename() {
+    if (sessionRenaming) return;
+    sessionRenaming = true;
+    var base = sessionEditName || '';
+    titleEl.innerHTML = '<input id="session-name-input" class="bar-name-input" aria-label="Session name" maxlength="80" autocomplete="off" value="' + esc(base) + '">';
+    var input = document.getElementById('session-name-input');
+    if (!input) { sessionRenaming = false; return; }
+    input.focus();
+    input.select();
+    var done = false;
+    function finish(saveIt) {
+      if (done) return;
+      done = true;
+      sessionRenaming = false;
+      if (saveIt) sessionEditName = String(input.value == null ? '' : input.value).slice(0, 80);
+      if (hashPage() === 'drills') paintSessionTitle();
+    }
+    input.onkeydown = function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+      if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    };
+    input.onblur = function () { finish(true); };
+  }
+  function renderSessionEditor(id) {
+    if (!circuitsAllowed(cachedProfile)) return renderLevelNote(cachedProfile);
+    backBtn.hidden = false;
+    var editing = !!id;
+    function draw() {
+      sessionEditId = editing ? id : '';
+      paintSessionTitle();
+      var h = '<p class="ssn-note">Tap drills in the order you want them. Tap a selected drill to remove it.</p>';
+      h += '<div class="sec">Saved drills</div>';
+      if (drillLoadError) h += '<p class="mute">' + esc(drillLoadError) + '</p>';
+      (drillRows || []).forEach(function (row) {
+        if (!row) return;
+        var at = sessionPick.indexOf(String(row.id));
+        h += '<button type="button" class="ssn-pick' + (at >= 0 ? ' on' : '') + '" data-pick-drill="' + esc(row.id) + '">';
+        h += drillThumb(row);
+        h += '<span class="copy"><span class="name">' + esc(row.name || 'Drill') + '</span><span class="meta">' + esc(drillMeta(row)) + '</span></span>';
+        h += '<span class="ssn-mark" aria-hidden="true">' + (at >= 0 ? String(at + 1) : '') + '</span></button>';
+      });
+      h += '<button type="button" class="pri ssn-save" id="session-save">Save session</button>';
+      if (sessionLoadError) h = '<p class="errs" id="session-save-error">' + esc(sessionLoadError) + '</p>' + h;
+      app.innerHTML = h;
+      app.onclick = function (e) {
+        var pick = e.target.closest('[data-pick-drill]');
+        if (pick) {
+          var drillId = String(pick.getAttribute('data-pick-drill') || '');
+          var at = sessionPick.indexOf(drillId);
+          if (at >= 0) sessionPick.splice(at, 1);
+          else sessionPick.push(drillId);
+          draw();
+          return;
+        }
+        if (e.target.closest('#session-save')) saveSessionEditor();
+      };
+      syncChrome();
+    }
+    if (editing && sessionEditName === '' && !sessionPick.length) {
+      var known = sessionById(id);
+      if (known) {
+        sessionEditName = known.name || '';
+        sessionPick = (known.drillIds || []).map(String);
+      }
+    }
+    if (!drillRows || sessionRows == null) {
+      app.innerHTML = '<p class="mute">Loading…</p>';
+      Promise.all([readDrills(), readSessions()]).then(function () {
+        if (hashPage() !== 'drills') return;
+        if (editing) {
+          var row = sessionById(id);
+          if (!row) {
+            app.innerHTML = '<p class="mute">That session was not found.</p>';
+            return;
+          }
+          sessionEditName = row.name || '';
+          sessionPick = (row.drillIds || []).map(String);
+        }
+        draw();
+      }, function () {
+        app.innerHTML = '<p class="errs">Could not load sessions.</p>';
+      });
+      return;
+    }
+    if (editing && !sessionById(id) && sessionEditName === '') {
+      app.innerHTML = '<p class="mute">That session was not found.</p>';
+      return;
+    }
+    draw();
+  }
+  function saveSessionEditor() {
+    var name = String(sessionEditName || '').replace(/^\s+|\s+$/g, '');
+    if (!name || name === 'New session') {
+      sessionLoadError = 'Name this session.';
+      renderSessionEditor(sessionEditId);
+      startSessionRename();
+      sessionLoadError = '';
+      var err = document.getElementById('session-save-error');
+      if (!err) {
+        app.insertAdjacentHTML('afterbegin', '<p class="errs" id="session-save-error">Name this session.</p>');
+      }
+      return;
+    }
+    if (!sessionPick.length) return;
+    var payload = { id: sessionEditId || null, name: name, drillIds: sessionPick.slice() };
+    Promise.resolve().then(function () {
+      if (!window.WBAuth || !WBAuth.saveDrillSession) return Promise.reject(new Error('Saved sessions are not available yet.'));
+      return WBAuth.saveDrillSession(payload);
+    }).then(function () {
+      sessionRows = null;
+      sessionEditName = '';
+      sessionPick = [];
+      sessionEditId = '';
+      go('#/drills');
+    }, function (err) {
+      sessionLoadError = (err && err.message) || 'Could not save that session.';
+      renderSessionEditor(sessionEditId);
+    });
+  }
+  function openSessionRoute(parts) {
+    var id = '';
+    try { id = decodeURIComponent(parts[2] || ''); } catch (e) { id = parts[2] || ''; }
+    var mode = parts[3] || '';
+    if (id === 'new') {
+      if (sessionEditId !== 'new') {
+        sessionEditId = 'new';
+        sessionEditName = '';
+        sessionPick = [];
+        sessionLoadError = '';
+      }
+      return renderSessionEditor('');
+    }
+    if (!id) return go('#/drills');
+    if (mode === 'view') return openSavedSessionView(id);
+    if (mode === 'run') return openSavedSessionRun(id);
+    if (sessionEditId !== id) {
+      sessionEditId = id;
+      sessionEditName = '';
+      sessionPick = [];
+      sessionLoadError = '';
+    }
+    return renderSessionEditor(id);
+  }
+  function snapshotDrillRow(drill) {
+    if (!drill) return null;
+    return {
+      id: drill.id,
+      name: drill.name,
+      unit: drill.unit,
+      data: drill.data
+    };
+  }
+  function openSavedSessionView(id) {
+    rememberSessionViewBack(sessionStorageSafe('wb.sessionViewBack') || '#/drills');
+    function show(row) {
+      if (!row) {
+        titleEl.textContent = 'Session';
+        app.innerHTML = '<p class="mute">That session was not found.</p>';
+        return;
+      }
+      var drills = (row.drillIds || []).map(function (drillId) { return drillById(drillId); }).filter(Boolean);
+      showSessionView(row.name || 'Session', drills);
+    }
+    backBtn.hidden = false;
+    if (sessionRows && drillRows) return show(sessionById(id));
+    app.innerHTML = '<p class="mute">Loading…</p>';
+    Promise.all([readDrills(), readSessions()]).then(function () { show(sessionById(id)); }, function () {
+      app.innerHTML = '<p class="errs">Could not load sessions.</p>';
+    });
+  }
+  function sessionStorageSafe(key) {
+    try { return sessionStorage.getItem(key) || ''; } catch (e) { return ''; }
+  }
+  function openSharedSessionView(parts) {
+    backBtn.hidden = false;
+    var kind = parts[1];
+    app.innerHTML = '<p class="mute">Loading…</p>';
+    if (kind === 'received') {
+      var copyId = '';
+      try { copyId = decodeURIComponent(parts[2] || ''); } catch (e) { copyId = parts[2] || ''; }
+      var pending = window.WBAuth && WBAuth.drillSessionCopies ? WBAuth.drillSessionCopies() : Promise.resolve([]);
+      Promise.resolve(pending).then(function (rows) {
+        var found = null;
+        (Array.isArray(rows) ? rows : []).forEach(function (row) {
+          if (!found && row && String(row.id) === String(copyId)) found = row;
+        });
+        if (!found) {
+          titleEl.textContent = 'Session';
+          app.innerHTML = '<p class="mute">That session was not found.</p>';
+          return;
+        }
+        sessionCopies = rows;
+        showSessionView(found.name || 'Session', (found.drills || []).map(snapshotDrillRow).filter(Boolean));
+      }, function () {
+        app.innerHTML = '<p class="mute">That session was not found.</p>';
+      });
+      return;
+    }
+    var owner = '';
+    var localId = '';
+    try { owner = decodeURIComponent(parts[2] || ''); } catch (e2) { owner = parts[2] || ''; }
+    try { localId = decodeURIComponent(parts[3] || ''); } catch (e3) { localId = parts[3] || ''; }
+    var load = window.WBAuth && WBAuth.programEntries ? WBAuth.programEntries(owner) : Promise.resolve([]);
+    Promise.resolve(load).then(function (rows) {
+      var found = null;
+      (Array.isArray(rows) ? rows : []).forEach(function (row) {
+        var local = row && (row.local_id || row.localId || row.id);
+        if (!found && String(local) === String(localId)) found = row;
+      });
+      var item = found && found.items && found.items[0];
+      if (!item || item.source !== 'drill_session') {
+        titleEl.textContent = 'Session';
+        app.innerHTML = '<p class="mute">That session was not found.</p>';
+        return;
+      }
+      showSessionView(found.workout_name || found.workoutName || 'Session', (item.drills || []).map(snapshotDrillRow).filter(Boolean));
+    }, function () {
+      app.innerHTML = '<p class="mute">That session was not found.</p>';
+    });
+  }
+  function showSessionView(name, drills) {
+    backBtn.hidden = false;
+    if (!drills.length) {
+      titleEl.textContent = name;
+      app.innerHTML = '<p class="mute">That session was not found.</p>';
+      syncChrome();
+      return;
+    }
+    if (drills.length === 1) {
+      if (!window.WBDrills) {
+        titleEl.textContent = name;
+        app.innerHTML = '<p class="mute">Drill view is not available yet.</p>';
+        return;
+      }
+      WBDrills.mount({
+        app: app,
+        titleEl: titleEl,
+        go: go,
+        toast: toast,
+        mode: 'view',
+        row: drills[0],
+        id: drills[0].id,
+        titleName: name,
+        loadDrill: function () { return Promise.resolve(drills[0]); },
+        onRendered: function () { syncChrome(); }
+      });
+      titleEl.textContent = name;
+      syncChrome();
+      return;
+    }
+    if (sessionViewIndex >= drills.length) sessionViewIndex = 0;
+    titleEl.textContent = name;
+    var current = drills[sessionViewIndex];
+    var h = '<div id="session-view" class="ss-run" data-session-view="1">';
+    h += '<div class="ss-thumbs" id="ss-thumbs">';
+    drills.forEach(function (drill, i) {
+      h += '<button type="button" class="ss-thumb' + (i === sessionViewIndex ? ' is-active' : '') + '" data-session-drill="' + i + '">';
+      h += '<span class="ss-thumb-svg">' + drillThumb(drill).replace('drill-thumb', 'ss-thumb-map') + '</span>';
+      h += '<span class="ss-thumb-name">' + esc(drill.name || 'Drill') + '</span></button>';
+    });
+    h += '</div><div id="session-view-drill"></div>';
+    h += '<div class="ss-ready-name"><div class="ss-drill-name">' + esc(current.name || 'Drill') + '</div>';
+    h += '<div class="ss-of">' + (sessionViewIndex + 1) + ' of ' + drills.length + '</div></div>';
+    h += '<div class="seg sq session-step"><button type="button" id="session-prev"' + (sessionViewIndex === 0 ? ' disabled' : '') + '>Previous</button>';
+    h += '<button type="button" id="session-next"' + (sessionViewIndex === drills.length - 1 ? ' disabled' : '') + '>Next</button></div></div>';
+    app.innerHTML = h;
+    var host = document.getElementById('session-view-drill');
+    if (window.WBDrills && host) {
+      WBDrills.mount({
+        app: host,
+        titleEl: { textContent: '' },
+        mode: 'view',
+        row: current,
+        id: current.id,
+        loadDrill: function () { return Promise.resolve(current); },
+        onRendered: function () { syncChrome(); }
+      });
+    }
+    app.onclick = function (e) {
+      var thumb = e.target.closest('[data-session-drill]');
+      if (thumb) {
+        sessionViewIndex = Number(thumb.getAttribute('data-session-drill')) || 0;
+        showSessionView(name, drills);
+        return;
+      }
+      if (e.target.closest('#session-prev') && sessionViewIndex > 0) {
+        sessionViewIndex -= 1;
+        showSessionView(name, drills);
+      }
+      if (e.target.closest('#session-next') && sessionViewIndex < drills.length - 1) {
+        sessionViewIndex += 1;
+        showSessionView(name, drills);
+      }
+    };
+    syncChrome();
+  }
+  function openSavedSessionRun(id) {
+    backBtn.hidden = false;
+    function start(row) {
+      if (!row) {
+        app.innerHTML = '<p class="mute">That session was not found.</p>';
+        return;
+      }
+      var drills = (row.drillIds || []).map(function (drillId) { return drillById(drillId); }).filter(Boolean);
+      if (!drills.length || !window.WBDrillRun) {
+        app.innerHTML = '<p class="mute">That session was not found.</p>';
+        return;
+      }
+      WBDrillRun.mount({
+        app: app,
+        titleEl: titleEl,
+        go: go,
+        backHash: '#/drills',
+        toast: toast,
+        row: drills[0],
+        rows: drills,
+        sessionName: row.name || '',
+        id: drills[0].id,
+        selfId: cachedProfile && cachedProfile.id,
+        loadDrill: function (drillId) { return Promise.resolve(drillById(drillId)); },
+        loadRoster: function () { return WBAuth.roster ? WBAuth.roster() : Promise.resolve({ clients: [] }); },
+        saveDrillRun: function (payload) {
+          if (!window.WBAuth || !WBAuth.saveDrillRun) return Promise.reject(new Error('Saving a Speed Skills run is not available yet.'));
+          return WBAuth.saveDrillRun(payload);
+        },
+        onRendered: function () { syncChrome(); }
+      });
+    }
+    if (sessionRows && drillRows) return start(sessionById(id));
+    Promise.all([readDrills(), readSessions()]).then(function () { start(sessionById(id)); });
+  }
+  function openSendSessions() {
+    if (!circuitsAllowed(cachedProfile)) return renderLevelNote(cachedProfile);
+    backBtn.hidden = false;
+    if (!window.WBSends || !WBSends.mountSessions) {
+      titleEl.textContent = 'Send sessions';
+      app.innerHTML = '<p class="mute">Send sessions is not available yet.</p>';
+      return;
+    }
+    WBSends.mountSessions({
+      app: app,
+      titleEl: titleEl,
+      backBtn: backBtn,
+      go: go,
+      toast: toast,
+      sessions: function () { return sessionRows || []; },
+      loadSessions: function () {
+        return readSessions().then(function () { return sessionRows || []; });
+      }
+    });
+  }
+
   function renderList() {
     titleEl.textContent = 'Workouts'; backBtn.hidden = true;
-    var loadOwner = drillLoadPending() ? takeDrillLock('Loading') : 0;
+    var loadOwner = 0;
     var note = listInviteNotice();
     var trainerHome = !!(window.WBPrograms && WBPrograms.isTrainer(WBPrograms.roleOf(cachedProfile)));
     var drillsOn = drillsOnNow();
@@ -11560,7 +12190,7 @@
     if (statusLine) h += statusLine;
     h += '<div class="sec" id="saved-workouts-label">Saved workouts</div>';
     h += '<div id="saved-workouts">';
-    if (!data.workouts.length) h += '<div class="empty">No workouts yet.<br>Tap “New workout” to build one.</div>';
+    if (!data.workouts.length && !receivedSessionRows().length) h += '<div class="empty">No workouts yet.<br>Tap “New workout” to build one.</div>';
     var upIco = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M6 14l6-6 6 6"/></svg>';
     var downIco = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M6 10l6 6 6-6"/></svg>';
     data.workouts.forEach(function (w, wi) {
@@ -11586,10 +12216,7 @@
       h += '</div></div>';
     });
     h += '</div>';
-    if (drillsOn) {
-      h += '<div class="sec" id="saved-drills-label">Saved drills</div>';
-      h += drillListHtml();
-    }
+    h += receivedSessionsHtml();
     app.innerHTML = h;
     syncChrome();
     if (data.workouts.some(function (w) { return w && w.sourceTrainerId; }) && !cachedProfile) {
@@ -11600,7 +12227,7 @@
       });
     }
     pullCopies();
-    if (loadOwner) startDrillOp(loadOwner, 'Loading', function () { return readDrills(); }, false);
+    pullSessionCopies();
     app.onclick = function (e) {
       if (drillLock && e.target.closest && e.target.closest('#saved-drills')) return;
       if (e.target.closest('#level-upgrade')) { levelNoteOn = false; return go('#/subscriptions'); }
@@ -11613,7 +12240,10 @@
       if (a === 'drill-up') return moveDrill(b.dataset.id, -1);
       if (a === 'drill-down') return moveDrill(b.dataset.id, 1);
       if (a === 'drill-del') return deleteDrill(b.dataset.id);
-      if (a === 'programs' || a === 'preview') return go('#/programs');
+      if (a === 'programs' || a === 'preview') {
+        try { sessionStorage.setItem('wb.calendarFrom', 'workouts'); } catch (eCal) {}
+        return go('#/programs');
+      }
       if (a === 'tracking') return go('#/tracking');
       if (a === 'account') return openAccount();
       if (a === 'messages') return go('#/messages');
@@ -11630,11 +12260,15 @@
           levelNoteOn = true;
           return renderList();
         }
-        return go('#/drills/new');
+        return go('#/drills');
       }
       if (a === 'send') {
         if (!levelCan(cachedProfile, 'send')) { levelNoteOn = true; return renderList(); }
         return go('#/send');
+      }
+      if (a === 'session-received') {
+        rememberSessionViewBack('#/workouts');
+        return go('#/drills/received/' + encodeURIComponent(b.dataset.id) + '/view');
       }
       if (a === 'received') return go('#/received');
       if (a === 'new') {

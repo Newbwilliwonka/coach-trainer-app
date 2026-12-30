@@ -43,6 +43,8 @@
       playerLive: false,
       circuits: [],
       circuitGuests: [],
+      drillSessions: [],
+      drillRows: [],
       sheet: null
     };
   }
@@ -184,10 +186,37 @@
     var self = selfId();
     return !owner || owner === 'self' || owner === self;
   }
+  function drillSessionMarker(row) {
+    return {
+      source: 'drill_session',
+      sessionId: String(row.id),
+      drills: (row.drillIds || []).map(function (id) {
+        var drill = null;
+        (state && state.drillRows || []).forEach(function (item) {
+          if (!drill && item && String(item.id) === String(id)) drill = item;
+        });
+        return drill ? { id: drill.id, name: drill.name, unit: drill.unit, data: drill.data } : { id: id, name: 'Drill', unit: 'imperial', data: {} };
+      })
+    };
+  }
+  function sessionChoices() {
+    var out = [];
+    (state && state.drillSessions || []).forEach(function (row) {
+      if (!row || !row.id) return;
+      out.push({
+        id: String(row.id),
+        name: row.name || 'Session',
+        drillSession: true,
+        drillCount: (row.drillIds || []).length,
+        items: [drillSessionMarker(row)]
+      });
+    });
+    return out;
+  }
   function choicesFor(owner) {
     var list = workouts();
-    if (ownerIsSelf(owner)) return list.concat(circuitChoices());
-    return list;
+    if (ownerIsSelf(owner)) list = list.concat(circuitChoices());
+    return list.concat(sessionChoices());
   }
   function railChoices() {
     if (!state) return workouts();
@@ -198,6 +227,10 @@
     if (w && w.circuit) {
       var stations = Number(w.stations) || 0;
       return stations + ' station' + (stations === 1 ? '' : 's');
+    }
+    if (w && w.drillSession) {
+      var drills = Number(w.drillCount) || 0;
+      return drills + ' drill' + (drills === 1 ? '' : 's');
     }
     var n = (w && w.items || []).length;
     return n + ' exercise' + (n === 1 ? '' : 's');
@@ -241,6 +274,9 @@
     if (found) return found;
     var circuit = circuitById(id);
     if (circuit) return circuit;
+    var session = null;
+    sessionChoices().forEach(function (row) { if (row.id === String(id)) session = row; });
+    if (session) return session;
     var snap = null;
     entries().forEach(function (row) { if (row && row.workoutId === id) snap = row; });
     if (!snap) return null;
@@ -947,7 +983,7 @@
     } else if (when) h += '<p class="pv-when">' + esc(when) + '</p>';
     if (draft.error) h += '<p class="errs" id="pv-sheet-error">' + esc(draft.error) + '</p>';
     if (actions.indexOf('view') >= 0) h += '<button type="button" data-view-wo="' + esc(row.workoutId) + '" data-entry="' + esc(row.id) + '">View</button>';
-    if (actions.indexOf('run') >= 0) h += '<button type="button" class="pri" data-run="' + esc(row.workoutId) + '" data-entry="' + esc(row.id) + '">Run</button>';
+    if (actions.indexOf('run') >= 0 && !entryIsDrillSession(row)) h += '<button type="button" class="pri" data-run="' + esc(row.workoutId) + '" data-entry="' + esc(row.id) + '">Run</button>';
     if (editing) h += '<button type="button" data-sheet="times" data-entry="' + esc(row.id) + '">Save times</button>';
     if (actions.indexOf('remove') >= 0) h += '<button type="button" class="danger" data-sheet="remove" data-entry="' + esc(row.id) + '">Remove workout</button>';
     return h + openErrorHtml() + '</div>';
@@ -1630,7 +1666,7 @@
       ownerId: owner,
       workoutId: workout.id,
       workoutName: workout.name,
-      items: workout.circuit ? [circuitMarker(workout.id)] : workout.items,
+      items: workout.circuit ? [circuitMarker(workout.id)] : (workout.drillSession ? workout.items : workout.items),
       date: sheet.date,
       start: times.start,
       end: times.end,
@@ -2067,6 +2103,17 @@
       var row = entryById(entryId);
       var edited = draft && row && ((draft.start || '') !== (row.start || '') || (draft.end || '') !== (row.end || ''));
       if (edited && !saveEntryTimes(entryId)) return;
+    }
+    var sessionRow = entryId ? entryById(entryId) : null;
+    if (sessionRow && entryIsDrillSession(sessionRow)) {
+      if (mode !== 'view') return;
+      if (options && options.go) {
+        var owner = sessionRow.ownerId || ownerId();
+        if (!owner || owner === 'self') owner = state.userId || owner;
+        try { sessionStorage.setItem('wb.sessionViewBack', '#/programs'); } catch (eS) {}
+        options.go('#/drills/scheduled/' + encodeURIComponent(owner) + '/' + encodeURIComponent(sessionRow.id) + '/view');
+      }
+      return;
     }
     var circuit = circuitById(workoutId);
     if (circuit) {
@@ -2744,6 +2791,26 @@
       if (canSee()) { pullRemote(); pullSessions(); pullGuestCircuits(); }
     });
   }
+  function entryIsDrillSession(row) {
+    var item = row && row.items && row.items[0];
+    return !!(item && item.source === 'drill_session');
+  }
+  function pullDrillSessions(token) {
+    if (!options || !options.loadDrillSessions) return;
+    Promise.resolve().then(options.loadDrillSessions).then(function (rows) {
+      if (!state || token !== loadToken) return;
+      state.drillSessions = Array.isArray(rows) ? rows : [];
+      var drillsP = options.loadDrills ? Promise.resolve().then(options.loadDrills) : Promise.resolve([]);
+      return drillsP.then(function (drills) {
+        if (!state || token !== loadToken) return;
+        state.drillRows = Array.isArray(drills) ? drills : [];
+        if (state.ready && state.screen === 'home' && !state.playerLive) render();
+      });
+    }, function () {
+      if (!state || token !== loadToken) return;
+      state.drillSessions = [];
+    });
+  }
   function pullCircuits(token) {
     if (!options || !options.loadCircuits) return;
     Promise.resolve().then(options.loadCircuits).then(function (rows) {
@@ -2758,6 +2825,7 @@
   function refresh() {
     var token = ++loadToken;
     pullCircuits(token);
+    pullDrillSessions(token);
     var profileP = options.loadProfile ? Promise.resolve().then(options.loadProfile) : Promise.resolve(null);
     var sessionP = options.loadSession ? Promise.resolve().then(options.loadSession) : Promise.resolve(null);
     Promise.all([profileP, sessionP]).then(function (pair) {

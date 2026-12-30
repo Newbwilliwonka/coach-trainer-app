@@ -2525,6 +2525,7 @@
           channel.on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, ping);
           channel.on('postgres_changes', { event: '*', schema: 'public', table: 'shared_dashboards' }, ping);
           channel.on('postgres_changes', { event: '*', schema: 'public', table: 'workout_copies' }, ping);
+          channel.on('postgres_changes', { event: '*', schema: 'public', table: 'drill_session_copies' }, ping);
           channel.subscribe();
           return function () { try { c.removeChannel(channel); } catch (e2) {} };
         });
@@ -3015,6 +3016,82 @@
         if (res.error) throw drillError(res.error);
         return res.data;
       });
+    },
+    drillSessions: function () {
+      return db().then(function (c) {
+        return c.from('saved_drill_sessions')
+          .select('id,name,sort_order,created_at,updated_at,saved_drill_session_drills(drill_id,position)')
+          .order('sort_order', { ascending: true })
+          .order('created_at', { ascending: true });
+      }).then(function (res) {
+        if (res.error) throw drillSessionError(res.error);
+        return (Array.isArray(res.data) ? res.data : []).map(function (row) {
+          var links = Array.isArray(row.saved_drill_session_drills) ? row.saved_drill_session_drills.slice() : [];
+          links.sort(function (a, b) { return (Number(a.position) || 0) - (Number(b.position) || 0); });
+          return {
+            id: row.id,
+            name: row.name,
+            sortOrder: row.sort_order,
+            drillIds: links.map(function (link) { return link.drill_id; }),
+            createdAt: row.created_at,
+            updatedAt: row.updated_at
+          };
+        });
+      });
+    },
+    saveDrillSession: function (row) {
+      row = row || {};
+      return db().then(function (c) {
+        return c.rpc('saved_drill_session_save', {
+          p_id: row.id || null,
+          p_name: row.name || '',
+          p_drill_ids: Array.isArray(row.drillIds) ? row.drillIds : []
+        });
+      }).then(function (res) {
+        if (res.error) throw drillSessionError(res.error);
+        return res.data;
+      });
+    },
+    reorderDrillSessions: function (ids) {
+      if (!Array.isArray(ids)) return Promise.reject(new Error('That order could not be saved.'));
+      for (var i = 0; i < ids.length; i++) {
+        if (!isUuid(ids[i])) return Promise.reject(new Error('That session was not found.'));
+      }
+      return db().then(function (c) {
+        return c.rpc('saved_drill_sessions_reorder', { ids: ids });
+      }).then(function (res) {
+        if (res.error) throw drillSessionError(res.error);
+        return true;
+      });
+    },
+    deleteDrillSession: function (id) {
+      if (!isUuid(id)) return Promise.reject(new Error('That session was not found.'));
+      return db().then(function (c) {
+        return c.from('saved_drill_sessions').delete().eq('id', id).select('id');
+      }).then(function (res) {
+        if (res.error) throw drillSessionError(res.error);
+        if (!res.data || !res.data.length) throw new Error('That session was not found.');
+        return true;
+      });
+    },
+    sendDrillSession: function (deliveries, sessionId) {
+      return db().then(function (c) {
+        return c.rpc('drill_session_send', {
+          p_deliveries: deliveries || [],
+          p_session_id: sessionId
+        });
+      }).then(function (res) {
+        if (res.error) throw drillSessionError(res.error);
+        return res.data;
+      });
+    },
+    drillSessionCopies: function () {
+      return db().then(function (c) {
+        return c.rpc('drill_session_copies_mine');
+      }).then(function (res) {
+        if (res.error) throw drillSessionError(res.error);
+        return Array.isArray(res.data) ? res.data : [];
+      });
     }
   };
   function kickGoogleCalendar() {
@@ -3201,6 +3278,35 @@
     }
     if (code) out.code = code;
     return out;
+  }
+  function drillSessionMissing(err) {
+    var msg = String((err && (err.message || err.details || err.hint || err.code)) || '');
+    return /schema cache|could not find|PGRST205|PGRST202|42P01|42883/i.test(msg);
+  }
+  function drillSessionError(err) {
+    if (drillSessionMissing(err)) return new Error('Saved sessions are not available yet.');
+    var msg = String((err && (err.message || err.details || err.hint || err.code)) || '');
+    var known = [
+      'Name this session.',
+      'That name is too long.',
+      'Speed drills are part of Master Trainer.',
+      'Choose a plan to continue.',
+      'Choose a linked client.',
+      'You can only change your own session.',
+      'That order could not be saved.',
+      'That session could not be saved.',
+      'That session could not be sent.',
+      'That session could not be scheduled.',
+      'Could not send that session.',
+      'Pick at least one drill.',
+      'Sign in first.'
+    ];
+    for (var i = 0; i < known.length; i++) {
+      if (msg.indexOf(known[i]) !== -1) return new Error(known[i]);
+    }
+    var line = msg.split('\n')[0];
+    if (line && line.length < 180) return new Error(line);
+    return new Error('Could not use saved sessions.');
   }
   function drillError(err) {
     var msg = String((err && (err.message || err.details || err.hint || err.code)) || '');
