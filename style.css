@@ -1139,10 +1139,11 @@ html.wb-landing body::after{content:"";position:absolute;z-index:-1;top:min(calc
 .landing-trial{display:flex;flex-direction:row;flex-wrap:nowrap;justify-content:space-between;align-items:center;gap:12px;margin:16px 0 32px}
 .landing-trial h1{margin:0;padding:0;flex:1 1 0;min-width:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:12.5px;line-height:1.25;font-weight:800;letter-spacing:-.02em;color:#111827;text-align:left;overflow-wrap:break-word}
 .landing-trial-slot{display:flex;flex:none;align-items:center;justify-content:center;width:100px;height:30px}
-.landing-trial a,.landing-trial a:visited{display:inline-flex;flex:none;align-items:center;justify-content:center;position:relative;box-sizing:border-box;width:80px;height:24px;padding:0 4.8px;border:0;border-radius:4px;background:#2563eb;color:#fff;font-size:9.6px;line-height:12.8px;font-weight:700;text-decoration:none;white-space:nowrap;box-shadow:0 1px 0 rgba(255,255,255,.25) inset,0 1px 2px rgba(17,24,39,.16)}
+.landing-trial a,.landing-trial a:visited{display:inline-flex;flex:none;align-items:center;justify-content:center;position:relative;box-sizing:border-box;width:100px;height:30px;padding:0 6px;border:0;border-radius:4px;background:#2563eb;color:#fff;font-size:12px;line-height:16px;font-weight:700;text-decoration:none;white-space:nowrap;box-shadow:0 1px 0 rgba(255,255,255,.25) inset,0 1px 2px rgba(17,24,39,.16)}
+.landing-trial .trial-label{display:inline-block;transform:translateY(.5px)}
 .landing-trial a:active{background:#1d4ed8}
 .landing-trial a:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
-.landing-trial a::after{content:"";position:absolute;left:-10px;right:-10px;top:50%;height:44px;transform:translateY(-50%)}
+.landing-trial a::after{content:"";position:absolute;left:0;right:0;top:50%;height:44px;transform:translateY(-50%)}
 .landing-features{display:flex;flex-direction:column;gap:64px}
 .landing-feature{margin:0;padding:0;background:transparent;border-radius:0;box-shadow:none}
 .landing-copy{min-width:0;text-align:left}
@@ -1484,9 +1485,10 @@ body.circuit-on .circuit-plus-pop .circuit-plus-row:last-child{margin-bottom:0}
   .landing-bar a{font-size:16px}
   .landing-wrap{padding-top:32px;padding-bottom:72px}
   #landing .landing-trial{display:flex;flex-direction:row;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:24px;margin:16px 0 48px;padding:0;background:transparent;border:0;box-shadow:none;width:100%}
-  #landing .landing-trial h1{flex:0 1 auto;width:100%;max-width:736px;min-width:0;margin:0;padding:0;font-size:36px;line-height:calc(48px * 36 / 44);font-weight:800;letter-spacing:-.025em;color:#111827;text-align:left;text-wrap:wrap}
-  #landing .landing-trial-slot{display:flex;flex:none;align-items:center;justify-content:flex-end;width:129px;height:38px;margin-left:auto}
-  #landing .landing-trial a,#landing .landing-trial a:visited{display:inline-flex;position:relative;box-sizing:border-box;width:129px;height:38px;padding:0 19.2px;align-items:center;justify-content:center;border:0;border-radius:4px;background:#2563eb;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:12.8px;line-height:16px;font-weight:700;letter-spacing:0;text-decoration:none;white-space:nowrap;box-shadow:0 1px 0 rgba(255,255,255,.25) inset,0 1px 2px rgba(17,24,39,.16)}
+  #landing .landing-trial h1{flex:0 1 auto;width:100%;max-width:20em;min-width:0;margin:0;padding:0;font-size:clamp(35px,calc(35px + (100vw - 900px) * 5 / 96),40px);line-height:calc(48 / 44);font-weight:800;letter-spacing:-.025em;color:#111827;text-align:left;text-wrap:wrap}
+  #landing .landing-trial-slot{display:flex;flex:none;align-items:center;justify-content:flex-end;width:161.125px;height:48px;margin-left:auto}
+  #landing .landing-trial a,#landing .landing-trial a:visited{display:inline-flex;position:relative;box-sizing:border-box;width:161.125px;height:48px;padding:0 24px;align-items:center;justify-content:center;border:0;border-radius:4px;background:#2563eb;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:16px;line-height:20px;font-weight:700;letter-spacing:0;text-decoration:none;white-space:nowrap;box-shadow:0 1px 0 rgba(255,255,255,.25) inset,0 1px 2px rgba(17,24,39,.16)}
+  #landing .landing-trial .trial-label{transform:none}
   #landing .landing-trial a:active{background:#1d4ed8}
   #landing .landing-trial a::after{content:"";position:absolute;left:0;right:0;top:50%;height:44px;transform:translateY(-50%)}
   .landing-features{gap:64px}
