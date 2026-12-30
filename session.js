@@ -145,9 +145,6 @@
     });
   }
   function isList() { return !!(doc && doc.format === 'list'); }
-  function previewTag() {
-    return '<span class="tag" id="pv-not-tracked">Preview, not tracked</span>';
-  }
   var failedFacePaths = {};
   function facePath(person) {
     if (!person || person.manual || person.source === 'manual') return '';
@@ -393,8 +390,7 @@
     var byPos = {};
     shown.forEach(function (s) { if (s) byPos[s.col + ',' + s.row] = s; });
     var colCss = cols > 3 ? 'repeat(' + cols + ',minmax(0,1fr))' : 'repeat(' + cols + ',84px)';
-    var h = '<div class="circuit-board' + (tracking ? '' : ' has-preview') + '" id="circuit-board">' +
-      (tracking ? '' : previewTag()) +
+    var h = '<div class="circuit-board" id="circuit-board">' +
       '<svg class="circuit-arrows" aria-hidden="true"></svg>' +
       '<div class="wb-grid' + (cols > 3 ? ' wb-grid-fit' : '') + '" role="grid" aria-label="Circuit stations" style="grid-template-columns:' + colCss + '">';
     for (var r = 0; r < rows; r++) {
@@ -407,7 +403,7 @@
           h += '<div class="wb-tile" data-station="' + esc(station.id) + '">' +
             '<span class="circuit-num">' + (n || '·') + '</span>' + manual +
             '<div class="circuit-ex"><span class="circuit-name">' + esc(stationName(station)) + '</span></div>' +
-            facesHtml(station.id) + '</div>';
+            (tracking ? facesHtml(station.id) : '') + '</div>';
         }
         h += '</div>';
       }
@@ -415,17 +411,18 @@
     return h + '</div></div>';
   }
   function listHtml() {
-    var h = (tracking ? '' : '<div class="circuit-preview-slot">' + previewTag() + '</div>') +
-      '<div class="circuit-run-list" id="circuit-run-list">';
+    var h = '<div class="circuit-run-list" id="circuit-run-list">';
     (doc.order || []).forEach(function (id) {
       var station = (doc.stations || []).filter(function (s) { return s && s.id === id; })[0];
       if (!station) return;
       var n = model().stationNumber(doc.order, station.id);
       var people = peopleAtStation(station.id);
       var manual = station.exercise && station.exercise.source === 'manual' ? '<span class="circuit-tag">Manual</span>' : '';
-      h += '<div class="circuit-run-row" data-station="' + esc(station.id) + '">' +
-        '<div class="circuit-facebox' + (people.length ? '' : ' is-empty') + '" data-station="' + esc(station.id) + '">' + faceBoxInner(station.id) + '</div>' +
-        '<span class="circuit-num">' + n + '</span>' +
+      h += '<div class="circuit-run-row" data-station="' + esc(station.id) + '">';
+      if (tracking) {
+        h += '<div class="circuit-facebox' + (people.length ? '' : ' is-empty') + '" data-station="' + esc(station.id) + '">' + faceBoxInner(station.id) + '</div>';
+      }
+      h += '<span class="circuit-num">' + n + '</span>' +
         '<div class="circuit-list-name"><span class="circuit-name">' + esc(stationName(station)) + '</span>' + manual + '</div></div>';
     });
     return h + '</div>';
@@ -531,7 +528,7 @@
     markPage();
     try { document.body.classList.remove('is-face-drag'); } catch (e) {}
     ctx.backBtn.hidden = false;
-    ctx.titleEl.textContent = 'Group Circuit Training';
+    ctx.titleEl.textContent = viewTitle();
     if (mode === 'summary') {
       ctx.app.innerHTML = summaryHtml();
       ctx.app.onclick = onClick;
@@ -545,25 +542,29 @@
     var h = '<div class="circuit-live" id="circuit-live"' + (tracking ? '' : ' data-track="0"') + '>';
     h += topHtml();
     h += isList() ? listHtml() : gridHtml();
-    if (mode === 'place' && !guest) h += '<p class="circuit-hint" id="circuit-hint">Drag your clients to their station.</p>';
-    if (mode === 'place') h += clientsHtml();
-    else h += benchHtml();
-    if (mode === 'place') {
-      if (!runnerId) h += '<p class="mute" id="circuit-signin">Sign in to run a class.</p>';
-      h += '<div class="circuit-go-wrap"><button type="button" class="pri circuit-go" data-act="start"' + (canStart() ? '' : ' disabled') + '>Start</button></div>';
-    } else {
-      h += '<div class="circuit-go-wrap"><button type="button" class="circuit-end" data-act="end">End session</button></div>';
+    if (tracking) {
+      if (mode === 'place' && !guest) h += '<p class="circuit-hint" id="circuit-hint">Drag your clients to their station.</p>';
+      if (mode === 'place') h += clientsHtml();
+      else h += benchHtml();
+      if (mode === 'place') {
+        if (!runnerId) h += '<p class="mute" id="circuit-signin">Sign in to run a class.</p>';
+        h += '<div class="circuit-go-wrap"><button type="button" class="pri circuit-go" data-act="start"' + (canStart() ? '' : ' disabled') + '>Start</button></div>';
+      } else {
+        h += '<div class="circuit-go-wrap"><button type="button" class="circuit-end" data-act="end">End session</button></div>';
+      }
+      h += plusHtml();
     }
-    h += plusHtml();
     h += '</div>';
     ctx.app.innerHTML = h;
     ctx.app.onclick = onClick;
-    ctx.app.onpointerdown = onPointerDown;
+    ctx.app.onpointerdown = tracking ? onPointerDown : null;
     if (isList()) stopArrows();
     else watchArrows();
     if (plusKey) requestAnimationFrame(placePlus);
-    paintFaces(ctx.app);
-    warmFaces().then(function () { if (ctx && ctx.app) paintFaces(ctx.app); });
+    if (tracking) {
+      paintFaces(ctx.app);
+      warmFaces().then(function () { if (ctx && ctx.app) paintFaces(ctx.app); });
+    }
     if (typeof ctx.onRendered === 'function') ctx.onRendered();
   }
   function boardPoint(el, board) {
@@ -789,7 +790,7 @@
     );
   }
   function onStart() {
-    if (!canStart()) return;
+    if (!tracking || !canStart()) return;
     var C = model();
     var nextAssigned = {};
     (doc.clients || []).slice().sort(function (a, b) {
@@ -1132,6 +1133,11 @@
   }
   function onClick(e) {
     if (suppressClick) return;
+    if (!tracking) {
+      var viewStation = e.target.closest ? e.target.closest('[data-station]') : null;
+      if (viewStation) openStationSheet(viewStation.getAttribute('data-station'));
+      return;
+    }
     var button = e.target.closest ? e.target.closest('[data-act]') : null;
     if (button && !button.disabled) {
       var act = button.getAttribute('data-act');
@@ -1306,7 +1312,7 @@
     formError = '';
     placeSeq = 1;
     paint();
-    warmFaces().then(function () { refreshFaces('place'); });
+    if (tracking) warmFaces().then(function () { refreshFaces('place'); });
   }
   function guestData(row) {
     var data = row && (row.circuit_data || row.circuitData);
@@ -1365,7 +1371,7 @@
     var token = ++loadToken;
     if (!ctx) return;
     if (id === 'guest' && queryValue('placement')) return loadGuest(token, queryValue('placement'));
-    ctx.titleEl.textContent = 'Group Circuit Training';
+    ctx.titleEl.textContent = viewTitle();
     ctx.app.innerHTML = '<p class="mute">Loading…</p>';
     if (tracking) {
       var snap = readStore();
@@ -1419,6 +1425,66 @@
     if (guest) tracking = false;
     load(parts[1]);
   }
+  function viewTitle() {
+    if (!tracking && doc && doc.name) return doc.name;
+    return 'Group Circuit Training';
+  }
+  function sheetGrabHtml() {
+    if (root.WBSheetDrag && WBSheetDrag.grabHtml) return WBSheetDrag.grabHtml();
+    return '<div class="pv-grab" data-sheet-grab="1" role="button" aria-label="Close"></div>';
+  }
+  function stationFor(id) {
+    var found = null;
+    ((doc && doc.stations) || []).forEach(function (station) {
+      if (station && String(station.id) === String(id)) found = station;
+    });
+    return found;
+  }
+  function stationPlayerExercise(station) {
+    var exercise = station && station.exercise;
+    if (exercise && exercise.source === 'library' && exercise.libraryId) {
+      return { name: stationName(station), media: { kind: 'library', libraryId: exercise.libraryId, view: '180' } };
+    }
+    return { name: stationName(station), media: null };
+  }
+  function stationMediaHtml(station) {
+    var playerEx = stationPlayerExercise(station);
+    var html = '';
+    if (root.WBPlayer && typeof WBPlayer.mediaHtml === 'function') html = WBPlayer.mediaHtml(playerEx);
+    if (!playerEx.media) {
+      html = String(html || '').replace(/Exercise media coming soon/g, 'No Image Provided');
+      if (html.indexOf('No Image Provided') === -1) html = '<span>No Image Provided</span>';
+    }
+    return html;
+  }
+  function closeStationSheet() {
+    var sheet = document.getElementById('pv-sheet');
+    if (sheet && sheet.getAttribute('data-circuit-sheet') === '1' && sheet.parentNode) sheet.parentNode.removeChild(sheet);
+  }
+  function onStationSheetClick(e) {
+    if (!e || !e.target) return;
+    if (e.target.id === 'pv-sheet' || (e.target.closest && e.target.closest('[data-circuit-sheet="close"]'))) {
+      closeStationSheet();
+    }
+  }
+  function openStationSheet(stationId) {
+    var station = stationFor(stationId);
+    if (!station) return;
+    closeStationSheet();
+    var name = stationName(station);
+    var wrap = document.createElement('div');
+    wrap.innerHTML = '<div class="pv-sheet" id="pv-sheet" data-circuit-sheet="1"><div class="pv-sheet-card" id="circuit-ex-sheet" role="dialog" aria-modal="true" aria-label="' + esc(name) + '">' +
+      sheetGrabHtml() +
+      '<h3 class="name">' + esc(name) + '</h3>' +
+      '<div class="pl-screen is-static"><div class="pl-media">' + stationMediaHtml(station) + '</div></div>' +
+      '<button type="button" data-circuit-sheet="close">Close</button>' +
+      '</div></div>';
+    var sheet = wrap.firstChild;
+    document.body.appendChild(sheet);
+    sheet.onclick = onStationSheetClick;
+    if (root.WBSheetDrag && WBSheetDrag.bind) WBSheetDrag.bind(sheet, closeStationSheet);
+    if (root.WBMedia && WBMedia.bind) WBMedia.bind(sheet);
+  }
   function hashPage() {
     return hashParts()[0] || '';
   }
@@ -1443,6 +1509,7 @@
     raf = 0;
     stopTones();
     stopArrows();
+    closeStationSheet();
     document.removeEventListener('visibilitychange', onVis);
     if (clockApi()) clockApi().unlockScreen();
     if (ctx && ctx.app) {

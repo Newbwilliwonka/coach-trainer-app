@@ -559,37 +559,36 @@ async function dragTo(page, fromSel, toSel) {
   await guest.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
   await stubGuest(guest, true);
   await guest.goto(URL + '#/circuits/guest/view?placement=pg-sat&from=calendar', { waitUntil: 'domcontentloaded' });
-  await guest.waitForSelector('#circuit-clients .c-person');
-  await waitPhoto(guest, '#circuit-clients .c-person');
+  await guest.waitForSelector('#circuit-live[data-track="0"]');
   const you = await guest.evaluate(function () {
     return {
-      heading: document.querySelector('#circuit-clients h2').textContent,
-      label: document.querySelector('#circuit-clients .c-name').textContent,
-      aria: document.querySelector('#circuit-clients .c-person').getAttribute('aria-label'),
-      manual: !!document.querySelector('[data-act=manual-open]'),
-      people: document.querySelectorAll('#circuit-clients [data-person]').length,
-      text: document.getElementById('app').innerText,
-      photo: !!(document.querySelector('#circuit-clients .c-ava img') || {}).naturalWidth
+      title: document.getElementById('title').textContent,
+      clients: !!document.getElementById('circuit-clients'),
+      people: document.querySelectorAll('[data-person]').length,
+      text: document.getElementById('app').innerText
     };
   });
-  assert.strictEqual(you.heading, 'You');
-  assert.strictEqual(you.label, 'Maya');
-  assert.strictEqual(you.aria, 'Maya Shah');
-  assert.strictEqual(you.manual, false);
-  assert.strictEqual(you.people, 1);
-  assert.strictEqual(you.photo, true, 'You bubble shows the viewing client photo');
-  assert.ok(you.text.indexOf('Ada') === -1 && you.text.indexOf('Ben') === -1 && you.text.indexOf('@') === -1);
+  assert.ok(you.title);
+  assert.strictEqual(you.clients, false);
+  assert.strictEqual(you.people, 0);
+  assert.ok(you.text.indexOf('Ada') === -1 && you.text.indexOf('Ben') === -1 && you.text.indexOf('Maya') === -1 && you.text.indexOf('@') === -1);
 
   const plain = await browser.newPage();
   plain.on('pageerror', function (err) { errors.push('plain ' + err); });
   await plain.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
   await stubGuest(plain, false);
   await plain.goto(URL + '#/circuits/guest/view?placement=pg-sat&from=calendar', { waitUntil: 'domcontentloaded' });
-  await plain.waitForSelector('#circuit-clients .c-ava');
-  const plainYou = await faceState(plain, '#circuit-clients .c-person');
-  assert.strictEqual(plainYou.photo, false);
-  assert.strictEqual(plainYou.text, 'MS');
-  assert.strictEqual(plainYou.html.indexOf('<img'), -1);
+  await plain.waitForSelector('#circuit-live[data-track="0"]');
+  const plainYou = await plain.evaluate(function () {
+    return {
+      clients: !!document.getElementById('circuit-clients'),
+      faces: document.querySelectorAll('.c-ava, [data-person]').length,
+      text: document.getElementById('app').innerText
+    };
+  });
+  assert.strictEqual(plainYou.clients, false);
+  assert.strictEqual(plainYou.faces, 0);
+  assert.ok(plainYou.text.indexOf('Maya') === -1 && plainYou.text.indexOf('@') === -1);
 
   assert.deepStrictEqual(errors, []);
   await browser.close();

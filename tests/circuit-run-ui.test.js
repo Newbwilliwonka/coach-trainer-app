@@ -97,34 +97,33 @@ function stations() {
   await page.evaluate(function () { location.hash = '#/circuits/guest/view?placement=pg-sat&from=calendar'; });
   await page.waitForSelector('#circuit-run-list');
   const guest = await page.evaluate(function () {
-    var boxes = document.querySelectorAll('.circuit-facebox');
-    var dashed = 0;
-    Array.prototype.forEach.call(boxes, function (box) {
-      if (box.classList.contains('is-empty')) dashed++;
-    });
     var top = getComputedStyle(document.querySelector('.circuit-top'));
     return {
-      you: document.querySelector('#circuit-clients h2').textContent,
-      name: document.querySelector('#circuit-clients .c-name').textContent,
-      manual: !!document.querySelector('[data-act=manual-open]'),
+      title: document.getElementById('title').textContent,
+      you: !!document.getElementById('circuit-clients'),
+      start: !!document.querySelector('[data-act=start]'),
+      hint: !!document.getElementById('circuit-hint'),
       rows: document.querySelectorAll('.circuit-run-row .circuit-name').length,
-      dashed: dashed,
+      faces: document.querySelectorAll('.circuit-facebox').length,
       sticky: top.position,
       top: top.top,
       pause: document.querySelector('[data-act=pause]').disabled,
+      skip: document.querySelector('[data-act=skip]').disabled,
       tag: !!document.getElementById('pv-not-tracked'),
       called: window.__guestView
     };
   });
-  assert.strictEqual(guest.you, 'You');
-  assert.strictEqual(guest.name, 'Maya');
-  assert.strictEqual(guest.manual, false);
+  assert.strictEqual(guest.title, 'Saturday class');
+  assert.strictEqual(guest.you, false);
+  assert.strictEqual(guest.start, false);
+  assert.strictEqual(guest.hint, false);
   assert.strictEqual(guest.rows, 3);
-  assert.strictEqual(guest.dashed, 3);
+  assert.strictEqual(guest.faces, 0);
   assert.strictEqual(guest.sticky, 'sticky');
   assert.strictEqual(guest.top, '52px');
   assert.strictEqual(guest.pause, true);
-  assert.strictEqual(guest.tag, true);
+  assert.strictEqual(guest.skip, true);
+  assert.strictEqual(guest.tag, false);
   assert.strictEqual(guest.called.placement, 'pg-sat');
   assert.strictEqual(guest.called.id, CLIENT);
 

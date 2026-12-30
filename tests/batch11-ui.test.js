@@ -435,17 +435,24 @@ async function r5State(page) {
   assert.strictEqual(r5.live, true, 'Trainer View gets r5');
   const view = await master.evaluate(function () {
     var num = document.querySelector('.wb-tile .circuit-num');
+    var tile = document.querySelector('.wb-tile');
     return {
       preview: !!document.getElementById('pv-not-tracked'),
       numDisplay: num ? getComputedStyle(num).display : 'missing',
-      clients: (document.querySelector('#circuit-clients h2') || {}).textContent || '',
-      manualBtn: !!document.querySelector('[data-act=manual-open]')
+      clients: !!document.getElementById('circuit-clients'),
+      manualBtn: !!document.querySelector('[data-act=manual-open]'),
+      start: !!document.querySelector('[data-act=start]'),
+      tileBg: tile ? getComputedStyle(tile).backgroundColor : '',
+      tileRadius: tile ? getComputedStyle(tile).borderRadius : ''
     };
   });
-  assert.strictEqual(view.preview, true);
+  assert.strictEqual(view.preview, false);
   assert.strictEqual(view.numDisplay, 'none');
-  assert.strictEqual(view.clients, 'Clients');
-  assert.strictEqual(view.manualBtn, true);
+  assert.strictEqual(view.clients, false);
+  assert.strictEqual(view.manualBtn, false);
+  assert.strictEqual(view.start, false);
+  assert.strictEqual(view.tileBg, 'rgb(255, 255, 255)');
+  assert.strictEqual(view.tileRadius, '4px');
   const viewLook = await master.evaluate(function () {
     var tag = document.querySelector('.wb-tile .circuit-tag, .circuit-run-list .circuit-tag');
     return {
@@ -455,33 +462,6 @@ async function r5State(page) {
   });
   assert.strictEqual(viewLook.bodyBg, 'rgba(0, 0, 0, 0)', 'Trainer View body is transparent so the r5 photo shows');
   assert.strictEqual(viewLook.tagDisplay, 'none', 'Trainer View hides the Manual label');
-  await master.waitForSelector('[data-act=start]');
-  await master.click('[data-act=start]');
-  await master.waitForSelector('.circuit-bench, [data-act=end]');
-  r5 = await r5State(master);
-  assert.strictEqual(r5.live, true, 'Preview keeps r5 after Start when Clients becomes Bench');
-  assert.strictEqual(r5.covers, true);
-  const bench = await master.evaluate(function () {
-    var box = document.querySelector('.circuit-bench');
-    var num = document.querySelector('.wb-tile .circuit-num');
-    return {
-      bg: box ? getComputedStyle(box).backgroundColor : '',
-      radius: box ? getComputedStyle(box).borderRadius : '',
-      numDisplay: num ? getComputedStyle(num).display : 'missing'
-    };
-  });
-  assert.strictEqual(bench.bg, 'rgb(255, 255, 255)');
-  assert.strictEqual(bench.radius, '4px');
-  assert.strictEqual(bench.numDisplay, 'none');
-  const benchLook = await master.evaluate(function () {
-    var tag = document.querySelector('.wb-tile .circuit-tag, .circuit-run-list .circuit-tag');
-    return {
-      bodyBg: getComputedStyle(document.body).backgroundColor,
-      tagDisplay: tag ? getComputedStyle(tag).display : 'missing'
-    };
-  });
-  assert.strictEqual(benchLook.bodyBg, 'rgba(0, 0, 0, 0)', 'After Start the body stays transparent');
-  assert.strictEqual(benchLook.tagDisplay, 'none', 'After Start the Manual label stays hidden');
 
   const guest = await browser.newPage();
   await openSigned(guest, {
@@ -500,20 +480,22 @@ async function r5State(page) {
   assert.strictEqual(r5.live, true);
   const you = await guest.evaluate(function () {
     var num = document.querySelector('.wb-tile .circuit-num, .circuit-run-list .circuit-num');
-    var box = document.getElementById('circuit-clients');
+    var tile = document.querySelector('.wb-tile');
     return {
-      you: (document.querySelector('#circuit-clients h2') || {}).textContent || '',
+      clients: !!document.getElementById('circuit-clients'),
       preview: !!document.getElementById('pv-not-tracked'),
       manualBtn: !!document.querySelector('[data-act=manual-open]'),
+      start: !!document.querySelector('[data-act=start]'),
       numDisplay: num ? getComputedStyle(num).display : 'missing',
-      boxBg: box ? getComputedStyle(box).backgroundColor : '',
-      boxRadius: box ? getComputedStyle(box).borderRadius : '',
-      names: Array.prototype.map.call(document.querySelectorAll('#circuit-clients .c-name'), function (el) { return el.textContent; })
+      tileBg: tile ? getComputedStyle(tile).backgroundColor : '',
+      tileRadius: tile ? getComputedStyle(tile).borderRadius : '',
+      text: document.getElementById('app').innerText
     };
   });
-  assert.strictEqual(you.you, 'You');
-  assert.strictEqual(you.preview, true);
+  assert.strictEqual(you.clients, false);
+  assert.strictEqual(you.preview, false);
   assert.strictEqual(you.manualBtn, false);
+  assert.strictEqual(you.start, false);
   assert.strictEqual(you.numDisplay, 'none');
   const youLook = await guest.evaluate(function () {
     var tag = document.querySelector('.wb-tile .circuit-tag, .circuit-run-list .circuit-tag');
@@ -524,11 +506,9 @@ async function r5State(page) {
   });
   assert.strictEqual(youLook.bodyBg, 'rgba(0, 0, 0, 0)', 'Client View body is transparent so the r5 photo shows');
   assert.strictEqual(youLook.tagDisplay, 'none', 'Client View hides the Manual label');
-  assert.strictEqual(you.boxBg, 'rgb(255, 255, 255)');
-  assert.strictEqual(you.boxRadius, '4px');
-  you.names.forEach(function (name) {
-    assert.ok(name === 'Maya' || name === 'Maya Shah' || name === 'You' || !name, 'Client View does not show other names: ' + name);
-  });
+  assert.strictEqual(you.tileBg, 'rgb(255, 255, 255)');
+  assert.strictEqual(you.tileRadius, '4px');
+  assert.ok(you.text.indexOf('Maya') === -1 && you.text.indexOf('@') === -1, 'Client View does not show names');
 
   await guest.goto(URL + '#/programs');
   await guest.waitForSelector('#pv-cal');
