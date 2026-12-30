@@ -729,6 +729,11 @@
       if (!pairInFlight(pk)) delete sessionDelivered[pk];
     });
   }
+  function keepDeliveredSessionPairs() {
+    Object.keys(sessionPairIds).forEach(function (pk) {
+      if (!pairInFlight(pk) && !sessionDelivered[pk]) delete sessionPairIds[pk];
+    });
+  }
   function dropFlightPairs(flight) {
     (flight && flight.pairs || []).forEach(function (pk) {
       if (pairInFlight(pk)) return;
@@ -801,7 +806,7 @@
     var reopened = !!(flight && flight.mountGen !== sessionMountGen);
     sessionFlights = sessionFlights.filter(function (row) { return row.token !== token; });
     if (mine) sessionInflight = null;
-    if (!err) dropIdleSessionPairs();
+    if (!err) keepDeliveredSessionPairs();
     else if (reopened) dropFlightPairs(flight);
     if (!ctx || !sessionPage()) return;
     if (!sessionRoster) return;

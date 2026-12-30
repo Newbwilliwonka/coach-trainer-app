@@ -196,6 +196,10 @@
   function clearCalendarFrom() {
     try { sessionStorage.removeItem('wb.calendarFrom'); } catch (e) {}
   }
+  function scheduledSessionRoute() {
+    var parts = hashBody().split('/');
+    return hashPage() === 'drills' && parts[1] === 'scheduled' && (parts[4] === 'view' || parts[4] === 'run');
+  }
   function sessionRouteLive(token, hash) {
     return token === routeToken && hashPage() === 'drills' && (!hash || location.hash === hash);
   }
@@ -1069,6 +1073,7 @@
   var sessionPick = [];
   var sessionEditId = '';
   var sessionEditName = '';
+  var sessionEditReady = '';
   var sessionRenaming = false;
   var sessionViewIndex = 0;
   var sessionSaveBusy = false;
@@ -1369,6 +1374,7 @@
     sessionPick = [];
     sessionEditId = '';
     sessionEditName = '';
+    sessionEditReady = '';
     sessionRenaming = false;
     sessionViewIndex = 0;
     sessionSaveBusy = false;
@@ -3685,7 +3691,7 @@
     document.documentElement.classList.toggle('wb-bare', bare);
     var parts = hashBody().split('/');
     var live = (page === 'circuits' && (parts[2] === 'run' || parts[2] === 'view' || parts[2] === 'prepare'))
-      || (page === 'drills' && (parts[2] === 'run' || parts[3] === 'run'));
+      || (page === 'drills' && (parts[2] === 'run' || parts[3] === 'run' || parts[4] === 'run'));
     var player = page === 'play' || page === 'view' || document.body.classList.contains('playing');
     var gate = page === 'subscriptions' && (
       !!document.getElementById('level-lock') ||
@@ -9779,7 +9785,7 @@
       drillLoadedFor = 0;
       drillLoadFailedFor = 0;
     }
-    if (hashPage() !== 'programs' && hashPage() !== 'preview') clearCalendarFrom();
+    if (hashPage() !== 'programs' && hashPage() !== 'preview' && !scheduledSessionRoute()) clearCalendarFrom();
     var token = ++routeToken;
     window.WBPlayer && WBPlayer.unmount();
     window.WBMessages && WBMessages.stop();
@@ -11367,7 +11373,7 @@
     if (onSessionsPage()) renderSessionsPage();
     if (listInviteHeld) scheduleInviteClear();
   }
-  function startDrillOp(owner, label, work, reloadAfter) {
+  function startDrillOp(owner, label, work, reloadAfter, failText) {
     var reloaded = false;
     function noteLoadFailure() {
       if (!ownsDrill(owner)) return;
@@ -11391,7 +11397,7 @@
         return;
       }
       if (!reloaded && label !== 'Loading') {
-        toast(label === 'Deleting' ? 'Could not delete that drill.' : 'Could not save that order.');
+        toast(failText || (label === 'Deleting' ? 'Could not delete that drill.' : 'Could not save that order.'));
         reloaded = true;
         return readDrills().catch(function () { noteLoadFailure(); });
       }
@@ -11400,12 +11406,12 @@
       releaseDrillLock(owner);
     });
   }
-  function runDrillOp(label, work, reloadAfter) {
+  function runDrillOp(label, work, reloadAfter, failText) {
     var owner = takeDrillLock(label);
     if (!owner) return;
     if (onWorkoutList()) renderList();
     if (onSessionsPage()) renderSessionsPage();
-    startDrillOp(owner, label, work, reloadAfter);
+    startDrillOp(owner, label, work, reloadAfter, failText);
   }
   function drillLoadPending() {
     if (drillLock || !drillsOnNow()) return false;
@@ -11713,6 +11719,7 @@
     }, function () {
       if (token !== sessionCopyGen || route !== routeToken) return;
       if (sessionCopies == null) sessionCopies = [];
+      if (sessionCopyPull === route) sessionCopyPull = 0;
     });
   }
   function receivedSessionsHtml() {
@@ -11844,7 +11851,7 @@
     runDrillOp('Saving order', function () {
       if (!window.WBAuth || !WBAuth.reorderDrillSessions) return Promise.reject(new Error('Saved sessions are not available yet.'));
       return WBAuth.reorderDrillSessions(next.map(function (row) { return row.id; }));
-    }, true);
+    }, true, 'Could not reorder sessions.');
   }
   function deleteSession(id) {
     if (drillLock || !sessionRows) return;
@@ -11855,7 +11862,7 @@
     runDrillOp('Deleting', function () {
       if (!window.WBAuth || !WBAuth.deleteDrillSession) return Promise.reject(new Error('Saved sessions are not available yet.'));
       return WBAuth.deleteDrillSession(row.id);
-    }, true);
+    }, true, 'Could not delete that session.');
   }
   function paintSessionTitle() {
     var name = sessionEditName || 'New session';
@@ -11923,11 +11930,12 @@
       };
       syncChrome();
     }
-    if (editing && sessionEditName === '' && !sessionPick.length) {
+    if (editing && sessionEditReady !== id) {
       var known = sessionById(id);
       if (known) {
         sessionEditName = known.name || '';
         sessionPick = (known.drillIds || []).map(String);
+        sessionEditReady = id;
       }
     }
     if (!drillRows || sessionRows == null) {
@@ -11944,6 +11952,7 @@
           }
           sessionEditName = row.name || '';
           sessionPick = (row.drillIds || []).map(String);
+          sessionEditReady = id;
         }
         draw();
       }, function () {
@@ -11981,6 +11990,15 @@
       }
       return;
     }
+    if (sessionPick.length > 20) {
+      sessionLoadError = 'A session can have up to 20 drills.';
+      renderSessionEditor(sessionEditId);
+      sessionLoadError = '';
+      if (!document.getElementById('session-save-error')) {
+        app.insertAdjacentHTML('afterbegin', '<p class="errs" id="session-save-error">A session can have up to 20 drills.</p>');
+      }
+      return;
+    }
     var payload = { id: sessionEditId || null, name: name, drillIds: sessionPick.slice() };
     var saveToken = routeToken;
     var saveHash = location.hash;
@@ -12001,7 +12019,7 @@
     }, function (err) {
       sessionSaveBusy = false;
       if (!sessionRouteLive(saveToken, saveHash)) return;
-      sessionLoadError = (err && err.message) || 'Could not save that session.';
+      sessionLoadError = payload.drillIds.length > 20 ? 'A session can have up to 20 drills.' : ((err && err.message) || 'Could not save that session.');
       renderSessionEditor(sessionEditId);
     });
   }
@@ -12015,6 +12033,7 @@
         sessionEditName = '';
         sessionPick = [];
         sessionLoadError = '';
+        sessionEditReady = 'new';
       }
       return renderSessionEditor('');
     }
@@ -12026,8 +12045,28 @@
       sessionEditName = '';
       sessionPick = [];
       sessionLoadError = '';
+      sessionEditReady = '';
     }
     return renderSessionEditor(id);
+  }
+  function localScheduledEntry(owner, localId) {
+    var me = loadedShareAccountId();
+    if (!me || String(owner) !== String(me)) return null;
+    var found = null;
+    function consider(row) {
+      if (found || !row) return;
+      var local = row.local_id || row.localId || row.id;
+      if (String(local) === String(localId)) found = row;
+    }
+    (data.programs || []).forEach(consider);
+    if (!found) {
+      try {
+        var raw = localStorage.getItem('wb.data.v1');
+        var stored = raw ? JSON.parse(raw) : null;
+        (stored && Array.isArray(stored.programs) ? stored.programs : []).forEach(consider);
+      } catch (eLocal) {}
+    }
+    return found;
   }
   function snapshotDrillRow(drill) {
     if (!drill) return null;
@@ -12108,6 +12147,7 @@
         var local = row && (row.local_id || row.localId || row.id);
         if (!found && String(local) === String(localId)) found = row;
       });
+      if (!found) found = localScheduledEntry(owner, localId);
       var item = found && found.items && found.items[0];
       if (!item || item.source !== 'drill_session') {
         titleEl.textContent = 'Session';
@@ -12117,6 +12157,12 @@
       showSessionView(found.workout_name || found.workoutName || 'Session', (item.drills || []).map(snapshotDrillRow).filter(Boolean));
     }, function () {
       if (!sessionRouteLive(viewToken, viewHash)) return;
+      var localFound = localScheduledEntry(owner, localId);
+      var localItem = localFound && localFound.items && localFound.items[0];
+      if (localItem && localItem.source === 'drill_session') {
+        showSessionView(localFound.workout_name || localFound.workoutName || 'Session', (localItem.drills || []).map(snapshotDrillRow).filter(Boolean));
+        return;
+      }
       app.innerHTML = '<p class="mute">That session was not found.</p>';
     });
   }
@@ -12215,6 +12261,7 @@
         var local = row && (row.local_id || row.localId || row.id);
         if (!found && String(local) === String(localId)) found = row;
       });
+      if (!found) found = localScheduledEntry(owner, localId);
       var item = found && found.items && found.items[0];
       var drills = item && item.source === 'drill_session' ? (item.drills || []).map(snapshotDrillRow).filter(Boolean) : [];
       if (!drills.length || !window.WBDrillRun) {
@@ -12246,7 +12293,36 @@
       });
     }, function () {
       if (!sessionRouteLive(runToken, runHash)) return;
-      app.innerHTML = '<p class="mute">That session was not found.</p>';
+      var localFound = localScheduledEntry(owner, localId);
+      var localItem = localFound && localFound.items && localFound.items[0];
+      var localDrills = localItem && localItem.source === 'drill_session' ? (localItem.drills || []).map(snapshotDrillRow).filter(Boolean) : [];
+      if (!localDrills.length || !window.WBDrillRun) {
+        app.innerHTML = '<p class="mute">That session was not found.</p>';
+        return;
+      }
+      WBDrillRun.mount({
+        app: app,
+        titleEl: titleEl,
+        go: go,
+        backHash: '#/programs',
+        toast: toast,
+        row: localDrills[0],
+        rows: localDrills,
+        sessionName: localFound.workout_name || localFound.workoutName || 'Session',
+        id: localDrills[0].id,
+        selfId: cachedProfile && cachedProfile.id,
+        loadDrill: function (drillId) {
+          var match = null;
+          localDrills.forEach(function (drill) { if (!match && String(drill.id) === String(drillId)) match = drill; });
+          return Promise.resolve(match);
+        },
+        loadRoster: function () { return WBAuth.roster ? WBAuth.roster() : Promise.resolve({ clients: [] }); },
+        saveDrillRun: function (payload) {
+          if (!window.WBAuth || !WBAuth.saveDrillRun) return Promise.reject(new Error('Saving a Speed Skills run is not available yet.'));
+          return WBAuth.saveDrillRun(payload);
+        },
+        onRendered: function () { syncChrome(); }
+      });
     });
   }
   function openSavedSessionRun(id) {

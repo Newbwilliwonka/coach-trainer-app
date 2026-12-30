@@ -420,7 +420,13 @@
         '<span class="ss-thumb-name">' + esc(row.name) + '</span></div></div>';
     }
     var h = '<div class="ss-thumbs" id="ss-thumbs">';
+    var locked = state && state.screen === 'summary';
     rows.forEach(function (row, i) {
+      if (locked) {
+        h += '<div class="ss-thumb' + (i === state.drillIndex ? ' is-active' : '') + '">' + thumbSvg(row) +
+          '<span class="ss-thumb-name">' + esc(row.name) + '</span></div>';
+        return;
+      }
       h += '<button type="button" class="ss-thumb' + (i === state.drillIndex ? ' is-active' : '') + '" data-drill-thumb="' + i + '">' + thumbSvg(row) +
         '<span class="ss-thumb-name">' + esc(row.name) + '</span></button>';
     });
@@ -468,7 +474,8 @@
     });
     h += '</div></div>';
     if (multiDrill() && drillHasTries()) h += lineTable(true);
-    h += '<button type="button" class="pri ss-ready" id="ss-ready"' + (state.line.length ? '' : ' disabled') + '>Ready</button>';
+    if (multiDrill() && lineAllDone()) h += '<p class="ss-drag-note" id="ss-all-done">All tries done</p>';
+    h += '<button type="button" class="pri ss-ready" id="ss-ready"' + (state.line.length && !lineAllDone() ? '' : ' disabled') + '>Ready</button>';
     if (multiDrill()) h += '<button type="button" class="ss-complete" id="ss-complete">End session</button>';
     h += '</div>';
     return h;
@@ -784,6 +791,7 @@
   function recordTry() {
     var player = currentPlayer();
     if (!player || !state.finished) return;
+    if (player.tries && player.tries.length >= state.triesPerPlayer) return;
     if (state.tryUnsaved || state.elapsed >= TRY_CAP_MS) {
       player.tries.push({
         tryNumber: player.tries.length + 1,
@@ -858,7 +866,20 @@
     });
     state.triesPerPlayer = state.drillCaps[state.drillIndex] || 3;
   }
+  function lineAllDone() {
+    return !!(state && state.line.length && state.line.every(function (player) {
+      return player.tries && player.tries.length >= state.triesPerPlayer;
+    }));
+  }
+  function firstOpenPlayerIndex() {
+    var i;
+    for (i = 0; i < state.line.length; i++) {
+      if (!state.line[i].tries || state.line[i].tries.length < state.triesPerPlayer) return i;
+    }
+    return -1;
+  }
   function showDrill(index) {
+    if (!state || state.screen === 'summary') return;
     storeDrillTries();
     state.drillIndex = index;
     state.row = state.drills[state.drillIndex];
@@ -917,8 +938,10 @@
     people.forEach(function (player) {
       drills.forEach(function (drill, di) {
         var recs = (player.drillTries && player.drillTries[di]) || (di === 0 && drills.length === 1 ? player.tries : []);
+        var cap = drillTriesCap(di);
         (recs || []).forEach(function (rec) {
           if (!trySaved(rec)) return;
+          if (rec.tryNumber > cap) return;
           tries.push({
             drillPosition: di + 1,
             lineOrder: player.lineOrder || 1,
@@ -1079,12 +1102,16 @@
         return;
       }
       if (t.id === 'ss-ready') {
-        if (!state.line.length) return;
+        if (!state.line.length || lineAllDone()) return;
         if (root.WBDrills && WBDrills.stop) WBDrills.stop();
         state.screen = 'run';
-        state.playerIndex = 0;
-        state.playerId = state.line[0] ? state.line[0].id : '';
-        state.startedIso = nowIso();
+        var openAt = firstOpenPlayerIndex();
+        state.playerIndex = openAt < 0 ? 0 : openAt;
+        state.playerId = state.line[state.playerIndex] ? state.line[state.playerIndex].id : '';
+        if (!state.sessionStarted) {
+          state.startedIso = nowIso();
+          state.sessionStarted = true;
+        }
         resetClock();
         paint();
         return;
@@ -1112,6 +1139,7 @@
       }
       if (t.dataset.drillThumb != null && t.dataset.drillThumb !== '') {
         var thumbAt = Number(t.dataset.drillThumb);
+        if (state.screen === 'summary') return;
         if (!multiDrill() || thumbAt === state.drillIndex || thumbAt > state.drillIndex + 1) return;
         if (state.running) return;
         if (state.finished) recordTry();
@@ -1282,7 +1310,8 @@
         finished: false,
         tryUnsaved: false,
         runId: uid(),
-        startedIso: nowIso(),
+        startedIso: '',
+        sessionStarted: false,
         endedIso: '',
         saving: false,
         saveError: false,

@@ -75,17 +75,34 @@ async function open(browser, membership, extra) {
       api.hubWelcomeUnread = function () { return Promise.resolve(null); };
       api.hubMarkPostRead = function () { return Promise.resolve(null); };
       api.circuits = function () { return Promise.resolve([]); };
-      api.drills = function () { return Promise.resolve(drills); };
+      api.drills = function () { return Promise.resolve(extra && extra.drills ? extra.drills : drills); };
       api.drillSessions = function () { return Promise.resolve(membership === 'master_trainer' ? [session, extra && extra.session2 ? extra.session2 : session] : []); };
-      api.drillSessionCopies = function () { return Promise.resolve(extra && extra.copy ? [copy] : []); };
-      api.saveDrillSession = function (row) { window.__savedSession = row; return Promise.resolve(session.id); };
+      api.drillSessionCopies = function () {
+        window.__copyPulls = (window.__copyPulls || 0) + 1;
+        var fail = window.__copyFail;
+        try { if (sessionStorage.getItem('wb.testCopyFail') === '1') fail = true; } catch (e) {}
+        if (fail) return Promise.reject(new Error('Could not load sessions'));
+        return Promise.resolve(extra && extra.copy ? [copy] : []);
+      };
+      api.saveDrillSession = function (row) {
+        window.__savedSession = row;
+        window.__sessionSaves = (window.__sessionSaves || 0) + 1;
+        if (window.__rejectSession) return Promise.reject(new Error('Pick at least one drill.'));
+        return Promise.resolve(session.id);
+      };
       api.saveDrillRun = function (payload) {
         window.__savedRuns = window.__savedRuns || [];
         window.__savedRuns.push(payload);
         return Promise.resolve('run-1');
       };
-      api.reorderDrillSessions = function () { return Promise.resolve(true); };
-      api.deleteDrillSession = function () { return Promise.resolve(true); };
+      api.reorderDrillSessions = function () {
+        if (window.__failReorder) return Promise.reject(new Error('no'));
+        return Promise.resolve(true);
+      };
+      api.deleteDrillSession = function () {
+        if (window.__failDelete) return Promise.reject(new Error('no'));
+        return Promise.resolve(true);
+      };
       api.sendDrillSession = function (deliveries, sessionId) {
         window.__sessionSends = window.__sessionSends || [];
         window.__sessionSends.push({ deliveries: deliveries, sessionId: sessionId });
@@ -103,6 +120,11 @@ async function open(browser, membership, extra) {
         ] });
       };
       api.programEntries = function () {
+        try {
+          var stored = sessionStorage.getItem('wb.testProgramRows');
+          if (stored) return Promise.resolve(JSON.parse(stored));
+        } catch (e) {}
+        if (window.__programRows) return Promise.resolve(window.__programRows);
         return Promise.resolve(extra && extra.scheduled ? [{
           local_id: 'sess1', owner_id: 'allow-test', workout_name: 'Speed day',
           items: [{ source: 'drill_session', sessionId: session.id, drills: copy.drills }]
@@ -311,6 +333,7 @@ async function open(browser, membership, extra) {
   }, SESSION2.id);
   await master.click('#send-go');
   await master.waitForSelector('#send-fail');
+  const deliveredSession = await master.evaluate(function () { return window.__sessionSends[0].deliveries[0].id; });
   await master.click('[data-pick-session="' + SESSION.id + '"]');
   await master.evaluate(function () { window.__failSession = ''; window.__sessionSends = []; });
   await master.click('#send-go');
@@ -321,8 +344,9 @@ async function open(browser, membership, extra) {
   await master.click('[data-pick-session="' + SESSION.id + '"]');
   await master.evaluate(function () { window.__sessionSends = []; });
   await master.click('#send-go');
-  await master.waitForFunction(function () { return (window.__sessionSends || []).length === 1; });
-  assert.strictEqual(await master.evaluate(function () { return window.__sessionSends[0].sessionId; }), SESSION.id);
+  await master.waitForFunction(function () { return document.getElementById('send-go') && document.getElementById('send-go').textContent === 'Sent'; });
+  const resentSession = await master.evaluate(function () { return window.__sessionSends.slice(); });
+  assert.ok(resentSession.every(function (row) { return row.deliveries.every(function (item) { return item.id === deliveredSession; }); }));
 
   await master.goto(SITE + '#/drills', { waitUntil: 'domcontentloaded' });
   await master.waitForSelector('#session-send');
@@ -337,6 +361,7 @@ async function open(browser, membership, extra) {
   });
   await master.click('#send-go');
   await master.waitForFunction(function () { return (window.__sessionSends || []).length === 1; });
+  const inflightCopy = await master.evaluate(function () { return window.__sessionSends[0].deliveries[0].id; });
   await master.goto(SITE + '#/drills', { waitUntil: 'domcontentloaded' });
   await master.waitForSelector('#session-send');
   await master.click('#session-send');
@@ -347,8 +372,9 @@ async function open(browser, membership, extra) {
   await master.click('[data-pick-client="c1"]');
   await master.evaluate(function () { window.__sessionSends = []; });
   await master.click('#send-go');
-  await master.waitForFunction(function () { return (window.__sessionSends || []).length === 1; });
-  assert.strictEqual(await master.evaluate(function () { return window.__sessionSends[0].sessionId; }), SESSION.id);
+  await master.waitForFunction(function () { return document.getElementById('send-go') && (document.getElementById('send-go').textContent === 'Sent' || (window.__sessionSends || []).length === 1); });
+  const afterReturn = await master.evaluate(function () { return window.__sessionSends.slice(); });
+  assert.ok(afterReturn.every(function (row) { return row.deliveries.every(function (item) { return item.id === inflightCopy; }); }));
   await master.goto(SITE + '#/workouts', { waitUntil: 'domcontentloaded' });
   await master.waitForSelector('#calendar-open');
   await master.click('#calendar-open');
@@ -621,6 +647,219 @@ async function open(browser, membership, extra) {
   await fan.goto(SITE + '#/drills/sessions/new');
   await fan.waitForSelector('#level-note');
   await fan.close();
+
+  const summaryTap = await open(browser, 'master_trainer');
+  await summaryTap.goto(SITE + '#/drills/sessions/' + SESSION.id + '/run', { waitUntil: 'domcontentloaded' });
+  await summaryTap.waitForSelector('#drill-run[data-screen="ready"]');
+  await summaryTap.click('[data-pool="0"]');
+  await summaryTap.click('#ss-tries-minus');
+  await summaryTap.click('#ss-tries-minus');
+  await summaryTap.click('#ss-ready');
+  await summaryTap.waitForSelector('#drill-run[data-screen="run"]');
+  await finishTry(summaryTap);
+  await summaryTap.click('#ss-next');
+  await summaryTap.waitForSelector('#drill-run[data-screen="ready"]');
+  await summaryTap.click('#ss-tries-minus');
+  await summaryTap.click('#ss-tries-minus');
+  await summaryTap.click('#ss-ready');
+  await summaryTap.waitForSelector('#drill-run[data-screen="run"]');
+  await finishTry(summaryTap);
+  await summaryTap.click('#ss-next');
+  await summaryTap.waitForSelector('#drill-run[data-screen="ready"]');
+  await summaryTap.click('#ss-tries-minus');
+  await summaryTap.click('#ss-tries-minus');
+  await summaryTap.click('#ss-ready');
+  await summaryTap.waitForSelector('#drill-run[data-screen="run"]');
+  await finishTry(summaryTap);
+  await summaryTap.click('#ss-next');
+  await summaryTap.waitForSelector('#drill-run[data-screen="summary"]');
+  await summaryTap.waitForFunction(function () { return (window.__savedRuns || []).length === 1; });
+  assert.strictEqual(await summaryTap.$('#ss-thumbs button'), null);
+  assert.strictEqual(await summaryTap.$('#ss-thumbs [data-drill-thumb]'), null);
+  await summaryTap.click('#ss-thumbs .ss-thumb');
+  assert.strictEqual(await summaryTap.$eval('#drill-run', function (el) { return el.getAttribute('data-screen'); }), 'summary');
+  assert.strictEqual(await summaryTap.evaluate(function () { return window.__savedRuns.length; }), 1);
+  await summaryTap.close();
+
+  const reopenNext = await open(browser, 'master_trainer');
+  await reopenNext.goto(SITE + '#/drills/sessions/' + SESSION.id + '/run', { waitUntil: 'domcontentloaded' });
+  await reopenNext.waitForSelector('#drill-run[data-screen="ready"]');
+  await reopenNext.click('[data-pool="0"]');
+  await reopenNext.click('[data-pool="0"]');
+  await reopenNext.click('#ss-tries-minus');
+  await reopenNext.click('#ss-tries-minus');
+  await reopenNext.waitForFunction(function () { return document.getElementById('ss-tries-n').textContent === '1'; });
+  await reopenNext.click('#ss-ready');
+  await reopenNext.waitForSelector('#drill-run[data-screen="run"]');
+  await finishTry(reopenNext);
+  await reopenNext.click('[data-drill-thumb="1"]');
+  await reopenNext.waitForSelector('#drill-run[data-screen="ready"]');
+  await reopenNext.click('[data-drill-thumb="0"]');
+  await reopenNext.waitForSelector('#drill-run[data-screen="ready"]');
+  await reopenNext.click('#ss-ready');
+  await reopenNext.waitForSelector('#drill-run[data-screen="run"]');
+  assert.strictEqual(await reopenNext.$eval('.ss-watch-name', function (el) { return el.textContent; }), 'Sam Pike');
+  await reopenNext.close();
+
+  const startOnce = await open(browser, 'master_trainer');
+  await startOnce.goto(SITE + '#/drills/sessions/' + SESSION.id + '/run', { waitUntil: 'domcontentloaded' });
+  await startOnce.waitForSelector('#drill-run[data-screen="ready"]');
+  await startOnce.click('[data-pool="0"]');
+  await startOnce.click('#ss-tries-minus');
+  await startOnce.click('#ss-tries-minus');
+  const firstReadyAt = Date.now();
+  await startOnce.click('#ss-ready');
+  await startOnce.waitForSelector('#drill-run[data-screen="run"]');
+  const firstReadyDone = Date.now();
+  await finishTry(startOnce);
+  await startOnce.click('#ss-next');
+  await startOnce.waitForSelector('#drill-run[data-screen="ready"]');
+  await new Promise(function (resolve) { setTimeout(resolve, 30); });
+  await startOnce.click('#ss-tries-minus');
+  await startOnce.click('#ss-tries-minus');
+  await startOnce.click('#ss-ready');
+  await startOnce.waitForSelector('#drill-run[data-screen="run"]');
+  await finishTry(startOnce);
+  await startOnce.click('#ss-next');
+  await startOnce.waitForSelector('#drill-run[data-screen="ready"]');
+  await startOnce.click('#ss-tries-minus');
+  await startOnce.click('#ss-tries-minus');
+  await startOnce.click('#ss-ready');
+  await startOnce.waitForSelector('#drill-run[data-screen="run"]');
+  await finishTry(startOnce);
+  await startOnce.click('#ss-next');
+  await startOnce.waitForSelector('#drill-run[data-screen="summary"]');
+  await startOnce.waitForFunction(function () { return (window.__savedRuns || []).length === 1; });
+  const startedAt = Date.parse(await startOnce.evaluate(function () { return window.__savedRuns[0].startedAt; }));
+  assert.ok(startedAt >= firstReadyAt - 1000 && startedAt <= firstReadyDone + 1000, 'startedAt ' + startedAt);
+  await startOnce.close();
+
+  const scheduledRun = await open(browser, 'master_trainer', { scheduled: true });
+  await scheduledRun.goto(SITE + '#/drills/scheduled/allow-test/sess1/run', { waitUntil: 'domcontentloaded' });
+  await scheduledRun.waitForSelector('#drill-run[data-screen="ready"]');
+  assert.strictEqual(await scheduledRun.$eval('#account-me', function (el) { return el.hidden; }), true);
+  assert.strictEqual(await scheduledRun.$eval('#nav-links', function (el) { return el.hidden; }), true);
+  await scheduledRun.close();
+
+  const calendarBack = await open(browser, 'master_trainer', { scheduled: true });
+  await calendarBack.goto(SITE + '#/drills', { waitUntil: 'domcontentloaded' });
+  await calendarBack.waitForSelector('#session-calendar');
+  await calendarBack.click('#session-calendar');
+  await calendarBack.waitForSelector('#pv-root');
+  await calendarBack.evaluate(function () { sessionStorage.setItem('wb.sessionViewBack', '#/programs'); });
+  await calendarBack.goto(SITE + '#/drills/scheduled/allow-test/sess1/view', { waitUntil: 'domcontentloaded' });
+  await calendarBack.waitForSelector('#session-view');
+  await calendarBack.click('#back');
+  await calendarBack.waitForSelector('#pv-root');
+  await calendarBack.click('#back');
+  await calendarBack.waitForSelector('#saved-sessions');
+  assert.strictEqual(await calendarBack.evaluate(function () { return location.hash; }), '#/drills');
+  await calendarBack.close();
+
+  const localView = await open(browser, 'master_trainer');
+  await localView.goto(SITE + '#/workouts', { waitUntil: 'domcontentloaded' });
+  await localView.evaluate(function (session, drills) {
+    sessionStorage.setItem('wb.testProgramRows', '[]');
+    var data = JSON.parse(localStorage.getItem('wb.data.v1') || '{}');
+    data.programs = [{
+      id: 'sess1', ownerId: 'allow-test', workoutId: session.id, workoutName: 'Speed day',
+      items: [{ source: 'drill_session', sessionId: session.id, drills: drills }],
+      date: '2026-12-30', start: '09:00', end: '10:00', presence: 'trainer', pending: true
+    }];
+    localStorage.setItem('wb.data.v1', JSON.stringify(data));
+  }, SESSION, DRILLS);
+  await localView.reload({ waitUntil: 'domcontentloaded' });
+  await localView.goto(SITE + '#/drills/scheduled/allow-test/sess1/view', { waitUntil: 'domcontentloaded' });
+  await localView.waitForSelector('#session-view');
+  assert.strictEqual(await localView.$eval('#title', function (el) { return el.textContent; }), 'Speed day');
+  await localView.close();
+
+  const sendAgain = await open(browser, 'master_trainer');
+  await sendAgain.goto(SITE + '#/drills/send', { waitUntil: 'domcontentloaded' });
+  await sendAgain.waitForSelector('#send-go');
+  await sendAgain.click('[data-pick-session="' + SESSION.id + '"]');
+  await sendAgain.click('[data-pick-client="c1"]');
+  await sendAgain.evaluate(function () {
+    window.__sessionSends = [];
+    window.__sendWait = new Promise(function (resolve) { window.__releaseSend = resolve; });
+  });
+  await sendAgain.click('#send-go');
+  await sendAgain.waitForFunction(function () { return (window.__sessionSends || []).length === 1; });
+  const firstCopy = await sendAgain.evaluate(function () { return window.__sessionSends[0].deliveries[0].id; });
+  await sendAgain.click('[data-pick-client="c1"]');
+  await sendAgain.evaluate(function () { window.__releaseSend(); window.__sendWait = null; });
+  await sendAgain.waitForFunction(function () { return !document.getElementById('send-go').disabled || document.getElementById('send-go').textContent !== 'Sent'; });
+  await sendAgain.click('[data-pick-client="c1"]');
+  await sendAgain.click('#send-go');
+  await new Promise(function (resolve) { setTimeout(resolve, 300); });
+  await new Promise(function (resolve) { setTimeout(resolve, 300); });
+  const resent = await sendAgain.evaluate(function () { return window.__sessionSends.slice(); });
+  assert.strictEqual(resent.length, 1);
+  assert.strictEqual(resent[0].deliveries[0].id, firstCopy);
+  await sendAgain.close();
+
+  const delFail = await open(browser, 'master_trainer');
+  delFail.on('dialog', async function (dialog) { await dialog.accept(); });
+  await delFail.goto(SITE + '#/drills', { waitUntil: 'domcontentloaded' });
+  await delFail.waitForSelector('[data-a="session-del"]');
+  await delFail.evaluate(function () { window.__failDelete = true; });
+  await delFail.click('[data-a="session-del"]');
+  await delFail.waitForFunction(function () { return document.getElementById('toast') && document.getElementById('toast').textContent === 'Could not delete that session.'; });
+  await delFail.close();
+
+  const reorderFail = await open(browser, 'master_trainer');
+  await reorderFail.goto(SITE + '#/drills', { waitUntil: 'domcontentloaded' });
+  await reorderFail.waitForSelector('[data-a="session-down"]');
+  await reorderFail.evaluate(function () { window.__failReorder = true; });
+  await reorderFail.click('[data-a="session-down"]');
+  await reorderFail.waitForFunction(function () { return document.getElementById('toast') && document.getElementById('toast').textContent === 'Could not reorder sessions.'; });
+  await reorderFail.close();
+
+  const emptyEdit = await open(browser, 'master_trainer');
+  await emptyEdit.goto(SITE + '#/drills/sessions/' + SESSION.id, { waitUntil: 'domcontentloaded' });
+  await emptyEdit.waitForSelector('#session-save');
+  await emptyEdit.click('#session-name-btn');
+  await emptyEdit.waitForSelector('#session-name-input');
+  await emptyEdit.$eval('#session-name-input', function (el) { el.value = ''; });
+  await emptyEdit.keyboard.press('Enter');
+  while (await emptyEdit.$('.ssn-pick.on')) await emptyEdit.click('.ssn-pick.on');
+  await emptyEdit.click('#session-save');
+  await emptyEdit.waitForSelector('#session-save-error');
+  assert.strictEqual(await emptyEdit.$eval('#session-save-error', function (el) { return el.textContent; }), 'Name this session.');
+  assert.strictEqual(await emptyEdit.$$eval('.ssn-pick.on', function (nodes) { return nodes.length; }), 0);
+  assert.ok((await emptyEdit.$eval('#title', function (el) { return el.textContent; })).indexOf('Speed day') === -1);
+  await emptyEdit.close();
+
+  const many = [];
+  for (let i = 0; i < 21; i++) many.push(drill('dddddddd-dddd-4ddd-8ddd-ddddddddd' + String(100 + i), 'Drill ' + (i + 1)));
+  const over = await open(browser, 'master_trainer', { drills: many });
+  await over.goto(SITE + '#/drills/sessions/new', { waitUntil: 'domcontentloaded' });
+  await over.waitForSelector('#session-save');
+  await over.click('#session-name-btn');
+  await over.waitForSelector('#session-name-input');
+  await over.$eval('#session-name-input', function (el) { el.value = 'Long day'; });
+  await over.keyboard.press('Enter');
+  await over.waitForFunction(function () { return document.getElementById('title') && document.getElementById('title').textContent.indexOf('Long day') !== -1; });
+  for (let i = 0; i < 21; i++) await over.click('.ssn-pick:not(.on)');
+  await over.evaluate(function () { window.__sessionSaves = 0; });
+  await over.click('#session-save');
+  await over.waitForSelector('#session-save-error');
+  assert.strictEqual(await over.$eval('#session-save-error', function (el) { return el.textContent; }), 'A session can have up to 20 drills.');
+  assert.strictEqual(await over.evaluate(function () { return window.__sessionSaves || 0; }), 0);
+  await over.close();
+
+  const retryCopies = await open(browser, 'free_client', { copy: true });
+  await retryCopies.goto(SITE + '#/workouts', { waitUntil: 'domcontentloaded' });
+  await retryCopies.evaluate(function () { sessionStorage.setItem('wb.testCopyFail', '1'); });
+  await retryCopies.reload({ waitUntil: 'domcontentloaded' });
+  await retryCopies.waitForSelector('#calendar-open');
+  await new Promise(function (resolve) { setTimeout(resolve, 200); });
+  assert.strictEqual(await retryCopies.$('#received-sessions'), null);
+  await retryCopies.evaluate(function () { sessionStorage.removeItem('wb.testCopyFail'); });
+  await retryCopies.reload({ waitUntil: 'domcontentloaded' });
+  await retryCopies.waitForSelector('#received-sessions');
+  assert.ok((await retryCopies.$eval('#received-sessions-label', function (el) { return el.textContent; })).indexOf('Speed Skills from your trainer') !== -1);
+  await retryCopies.close();
 
   await browser.close();
   console.log('SPEED SKILLS SESSIONS UI OK');

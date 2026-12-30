@@ -26,6 +26,7 @@ button.ss-thumb{
   display:block;width:64px;height:64px;background:#fff;border:1px solid #9ca3af;border-radius:4px
 }
 .ss-thumb.is-active .ss-thumb-svg{border:2px solid #111827;border-radius:4px}
+.ss-run[data-screen="summary"] .ss-thumb{cursor:default}
 .ss-thumb-name{font-size:13px;font-weight:700;color:#111827}
 .ss-grid{margin:0}
 .ss-run[data-screen="summary"]{padding-bottom:0}
