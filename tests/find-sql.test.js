@@ -80,18 +80,18 @@ psql('postgres', 'drop database if exists wb_find_test;\ncreate database wb_find
 psql('wb_find_test', `
 do $$ begin create role authenticated nologin; exception when duplicate_object then null; end $$;
 do $$ begin create role anon nologin; exception when duplicate_object then null; end $$;
+do $$ begin create role service_role nologin; exception when duplicate_object then null; end $$;
 create schema if not exists auth;
 create table auth.users (id uuid primary key, email text);
 create or replace function auth.uid() returns uuid language sql stable as $$
   select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid;
 $$;
-grant usage on schema auth to authenticated, anon;
-grant execute on function auth.uid() to authenticated, anon;
+grant usage on schema auth to authenticated, anon, service_role;
+grant execute on function auth.uid() to authenticated, anon, service_role;
 `);
 files.forEach(function (name) {
   psql('wb_find_test', null, path.join(root, 'supabase/migrations', name));
 });
-psql('wb_find_test', null, path.join(root, migration));
 
 const people = [
   [AMY, 'amy@example.com', 'Amy Coach', 'master_trainer', true, 'both', true],
@@ -129,6 +129,9 @@ insert into public.trainer_clients (trainer_id, client_id) values
   ('${AMY}', '${C2}'),
   ('${AMY}', '${F1}'),
   ('${AMY}', '${F2}');
+insert into private.trainer_locations (trainer_id, slot, latitude, longitude, city, region, country) values
+  ('${AMY}', 1, 30.26715, -97.74310, 'Austin', 'Texas', 'United States'),
+  ('${CARA}', 1, 30.50830, -97.67890, 'Round Rock', 'Texas', 'United States');
 insert into public.hub_posts (id, author_id, title, body, created_at) values
   ('${POST}', '${AMY}', 'Recent', 'A recent post', now() - interval '1 day'),
   ('${BEA}', '${BEA}', 'One', 'First', now() - interval '2 days'),
@@ -210,9 +213,16 @@ begin
   if result->'trainers'->0->>'role' <> 'Master Trainer' or result->'trainers'->1->>'role' <> 'Trainer' then
     raise exception 'roles %', result->'trainers';
   end if;
+  -- 20261221203650_v1_profile_avatars_app_wide.sql: Near me is live.
   near := public.trainer_search('near', 30.2, -97.7);
-  if near->>'comingSoon' <> 'true' or jsonb_array_length(near->'trainers') <> 0 then
-    raise exception 'near me should be empty %', near;
+  if near->>'comingSoon' <> 'false' or near->>'mode' <> 'near' then
+    raise exception 'near shape %', near;
+  end if;
+  if jsonb_array_length(near->'trainers') < 1 then
+    raise exception 'near me should return trainers %', near;
+  end if;
+  if near::text not like '%Amy Coach%' or near::text not like '%Cara Coach%' then
+    raise exception 'near me missed a nearby trainer %', near->'trainers';
   end if;
   if position('@' in near::text) > 0 then raise exception 'near leaked an email'; end if;
 end $$;
@@ -222,8 +232,12 @@ do $$
 declare result jsonb;
 begin
   result := public.trainer_search('online', null, null);
-  if result::text like '%Amy Coach%' then raise exception 'linked trainer was listed'; end if;
-  if jsonb_array_length(result->'trainers') <> 10 then
+  -- 20261123030000_trainer_search_linked_first.sql: linked trainer is first.
+  if result->'trainers'->0->>'name' <> 'Amy Coach'
+     or (result->'trainers'->0->>'isLinked')::boolean is not true then
+    raise exception 'linked trainer was not first %', result->'trainers'->0;
+  end if;
+  if jsonb_array_length(result->'trainers') <> 11 then
     raise exception 'linked search count %', result->'trainers';
   end if;
 end $$;
@@ -271,7 +285,8 @@ begin
     update public.profiles set listed = true, service_type = null where id = '${VAL}';
     raise exception 'listed without a service';
   exception when others then
-    if sqlerrm not like '%Choose in person, online, or both%' then raise exception 'service said %', sqlerrm; end if;
+    -- 20261118233000_profile_service_location.sql: listed trainers must pick a service.
+    if sqlerrm not like '%Choose Online, In person, or In Person and Online%' then raise exception 'service said %', sqlerrm; end if;
   end;
   update public.profiles set listed = false, service_type = 'in_person' where id = '${VAL}';
   if (select listed from public.profiles where id = '${VAL}') then

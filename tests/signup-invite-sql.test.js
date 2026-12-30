@@ -61,7 +61,6 @@ grant execute on function auth.uid() to authenticated, anon, service_role;
 files.forEach(function (name) {
   psql('wb_signup_invite_test', null, path.join(root, 'supabase/migrations', name));
 });
-psql('wb_signup_invite_test', null, path.join(root, migration));
 
 const out = psql('wb_signup_invite_test', `
 insert into auth.users (id, email) values ('${TRAINER}', 'coach@example.com');
@@ -205,6 +204,10 @@ begin
   select pg_get_functiondef('public.invite_attach(uuid, text, boolean)'::regprocedure) into def;
   if def not like '%invite_expired%' or def not like '%invite_connected%' or def not like '%invite_trainer%' or def not like '%invite_used%' then
     raise exception 'redeem outcomes are not marked';
+  end if;
+  -- 20261213150000_approval_switch.sql: invite cap uses invite_role_now.
+  if def not like '%private.invite_role_now%' then
+    raise exception 'invite_attach does not use invite_role_now';
   end if;
 end $$;
 `);
