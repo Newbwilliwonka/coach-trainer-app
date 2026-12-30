@@ -11399,7 +11399,9 @@
       if (!reloaded && label !== 'Loading') {
         toast(failText || (label === 'Deleting' ? 'Could not delete that drill.' : 'Could not save that order.'));
         reloaded = true;
-        return readDrills().catch(function () { noteLoadFailure(); });
+        return readDrills().then(function () {
+          if (onSessionsPage() || hashPage() === 'drills') return readSessions();
+        }).catch(function () { noteLoadFailure(); });
       }
       noteLoadFailure();
     }).finally(function () {

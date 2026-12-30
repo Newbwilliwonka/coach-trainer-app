@@ -736,7 +736,7 @@
   }
   function dropFlightPairs(flight) {
     (flight && flight.pairs || []).forEach(function (pk) {
-      if (pairInFlight(pk)) return;
+      if (pairInFlight(pk) || sessionDelivered[pk]) return;
       delete sessionPairIds[pk];
       delete sessionDelivered[pk];
     });

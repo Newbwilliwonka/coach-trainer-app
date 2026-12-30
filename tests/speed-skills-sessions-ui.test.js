@@ -106,11 +106,18 @@ async function open(browser, membership, extra) {
       api.sendDrillSession = function (deliveries, sessionId) {
         window.__sessionSends = window.__sessionSends || [];
         window.__sessionSends.push({ deliveries: deliveries, sessionId: sessionId });
-        if (window.__failSession && String(sessionId) === String(window.__failSession)) {
-          return Promise.reject(new Error('Could not send'));
-        }
         var wait = window.__sendWait;
-        if (wait) return wait.then(function () { return { name: 'Speed day', count: 1 }; });
+        if (window.__holdSession && String(sessionId) !== String(window.__holdSession)) wait = null;
+        var fail = window.__failSession && String(sessionId) === String(window.__failSession);
+        if (wait) {
+          return wait.then(function () {
+            if (window.__failSession && String(sessionId) === String(window.__failSession)) {
+              return Promise.reject(new Error('Could not send'));
+            }
+            return { name: 'Speed day', count: 1 };
+          });
+        }
+        if (fail) return Promise.reject(new Error('Could not send'));
         return Promise.resolve({ name: 'Speed day', count: 1 });
       };
       api.roster = function () {
@@ -696,6 +703,7 @@ async function open(browser, membership, extra) {
   await reopenNext.waitForSelector('#drill-run[data-screen="ready"]');
   await reopenNext.click('[data-drill-thumb="0"]');
   await reopenNext.waitForSelector('#drill-run[data-screen="ready"]');
+  assert.strictEqual(await reopenNext.$eval('#ss-line-edit .ss-tries-n', function (el) { return el.textContent; }), '1 try');
   await reopenNext.click('#ss-ready');
   await reopenNext.waitForSelector('#drill-run[data-screen="run"]');
   assert.strictEqual(await reopenNext.$eval('.ss-watch-name', function (el) { return el.textContent; }), 'Sam Pike');
@@ -805,6 +813,7 @@ async function open(browser, membership, extra) {
   await delFail.evaluate(function () { window.__failDelete = true; });
   await delFail.click('[data-a="session-del"]');
   await delFail.waitForFunction(function () { return document.getElementById('toast') && document.getElementById('toast').textContent === 'Could not delete that session.'; });
+  await delFail.waitForFunction(function () { return document.body.innerText.indexOf('Speed day') !== -1 && !document.getElementById('saved-sessions-empty'); });
   await delFail.close();
 
   const reorderFail = await open(browser, 'master_trainer');
@@ -860,6 +869,48 @@ async function open(browser, membership, extra) {
   await retryCopies.waitForSelector('#received-sessions');
   assert.ok((await retryCopies.$eval('#received-sessions-label', function (el) { return el.textContent; })).indexOf('Speed Skills from your trainer') !== -1);
   await retryCopies.close();
+
+  const partialReopen = await open(browser, 'master_trainer');
+  await partialReopen.goto(SITE + '#/drills/send', { waitUntil: 'domcontentloaded' });
+  await partialReopen.waitForSelector('[data-pick-client="c1"]');
+  await partialReopen.click('[data-pick-session="' + SESSION.id + '"]');
+  await partialReopen.click('[data-pick-session="' + SESSION2.id + '"]');
+  await partialReopen.click('[data-pick-client="c1"]');
+  await partialReopen.evaluate(function (failId) {
+    window.__sessionSends = [];
+    window.__failSession = failId;
+    window.__holdSession = failId;
+    window.__sendWait = new Promise(function (resolve) { window.__releaseSend = resolve; });
+  }, SESSION2.id);
+  await partialReopen.click('#send-go');
+  await partialReopen.waitForFunction(function () { return (window.__sessionSends || []).length === 2; });
+  const keptCopy = await partialReopen.evaluate(function (sessionId) {
+    var row = (window.__sessionSends || []).filter(function (item) { return String(item.sessionId) === String(sessionId); })[0];
+    return row && row.deliveries[0].id;
+  }, SESSION.id);
+  await partialReopen.goto(SITE + '#/drills', { waitUntil: 'domcontentloaded' });
+  await partialReopen.waitForSelector('#session-send');
+  await partialReopen.click('#session-send');
+  await partialReopen.waitForSelector('[data-pick-session="' + SESSION.id + '"]');
+  await partialReopen.evaluate(function () { window.__releaseSend(); window.__sendWait = null; });
+  await partialReopen.waitForFunction(function () { return (window.__sessionSends || []).length === 2; });
+  await new Promise(function (resolve) { setTimeout(resolve, 200); });
+  await partialReopen.click('[data-pick-session="' + SESSION.id + '"]');
+  await partialReopen.click('[data-pick-session="' + SESSION2.id + '"]');
+  await partialReopen.click('[data-pick-client="c1"]');
+  await partialReopen.evaluate(function () {
+    window.__failSession = '';
+    window.__holdSession = '';
+    window.__sessionSends = [];
+  });
+  await partialReopen.click('#send-go');
+  await partialReopen.waitForFunction(function () { return (window.__sessionSends || []).length >= 1; });
+  const partialResend = await partialReopen.evaluate(function () { return window.__sessionSends.slice(); });
+  assert.ok(partialResend.every(function (row) {
+    return String(row.sessionId) !== String(SESSION.id) || row.deliveries.every(function (item) { return item.id === keptCopy; });
+  }));
+  assert.ok(keptCopy);
+  await partialReopen.close();
 
   await browser.close();
   console.log('SPEED SKILLS SESSIONS UI OK');

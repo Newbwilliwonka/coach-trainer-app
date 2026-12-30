@@ -453,7 +453,7 @@
       h += '<span class="ss-ord">' + (i + 1) + '</span>';
       h += gripHtml();
       h += '<span class="ss-line-name">' + esc(player.name) + '</span>';
-      h += '<span class="ss-tries-n">' + state.triesPerPlayer + ' tries</span>';
+      h += '<span class="ss-tries-n">' + state.triesPerPlayer + (state.triesPerPlayer === 1 ? ' try' : ' tries') + '</span>';
       h += '<button type="button" class="ss-x" data-drop="' + i + '" aria-label="Remove ' + esc(player.name) + '">×</button>';
       h += '</div>';
     });
