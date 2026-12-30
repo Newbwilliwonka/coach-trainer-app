@@ -60,18 +60,18 @@ psql('postgres', 'drop database if exists wb_near_test;\ncreate database wb_near
 psql('wb_near_test', `
 do $$ begin create role authenticated nologin; exception when duplicate_object then null; end $$;
 do $$ begin create role anon nologin; exception when duplicate_object then null; end $$;
+do $$ begin create role service_role nologin; exception when duplicate_object then null; end $$;
 create schema if not exists auth;
 create table auth.users (id uuid primary key, email text);
 create or replace function auth.uid() returns uuid language sql stable as $$
   select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid;
 $$;
-grant usage on schema auth to authenticated, anon;
-grant execute on function auth.uid() to authenticated, anon;
+grant usage on schema auth to authenticated, anon, service_role;
+grant execute on function auth.uid() to authenticated, anon, service_role;
 `);
 files.forEach(function (name) {
   psql('wb_near_test', null, path.join(root, 'supabase/migrations', name));
 });
-psql('wb_near_test', null, path.join(root, migration));
 
 const people = [
   [AMY, 'amy@example.com', 'Amy Coach', 'master_trainer', true, 'both', true],
@@ -269,7 +269,11 @@ do $$
 declare near jsonb;
 begin
   near := public.trainer_search('near', 29.424199, -98.493629);
-  if near::text like '%Amy Coach%' then raise exception 'linked trainer was nearby'; end if;
+  -- 20261123030000_trainer_search_linked_first.sql: linked trainer is first.
+  if near->'trainers'->0->>'name' <> 'Amy Coach'
+     or (near->'trainers'->0->>'isLinked')::boolean is not true then
+    raise exception 'linked trainer was not first %', near->'trainers';
+  end if;
   if near::text like '%29.424199%' or near::text like '%-98.493629%' then
     raise exception 'client point came back %', near;
   end if;

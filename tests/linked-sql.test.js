@@ -61,18 +61,18 @@ psql('postgres', 'drop database if exists wb_linked_test;\ncreate database wb_li
 psql('wb_linked_test', `
 do $$ begin create role authenticated nologin; exception when duplicate_object then null; end $$;
 do $$ begin create role anon nologin; exception when duplicate_object then null; end $$;
+do $$ begin create role service_role nologin; exception when duplicate_object then null; end $$;
 create schema if not exists auth;
 create table auth.users (id uuid primary key, email text);
 create or replace function auth.uid() returns uuid language sql stable as $$
   select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid;
 $$;
-grant usage on schema auth to authenticated, anon;
-grant execute on function auth.uid() to authenticated, anon;
+grant usage on schema auth to authenticated, anon, service_role;
+grant execute on function auth.uid() to authenticated, anon, service_role;
 `);
 files.forEach(function (name) {
   psql('wb_linked_test', null, path.join(root, 'supabase/migrations', name));
 });
-psql('wb_linked_test', null, path.join(root, migration));
 
 const people = [
   [ZARA, 'zara@example.com', 'Zara Coach', 'trainer', false, 'online'],
@@ -161,6 +161,7 @@ declare
   prev int;
   miles int;
 begin
+  -- 20261221203650_v1_profile_avatars_app_wide.sql keeps linked-first search.
   result := public.trainer_search('online', null, null);
   if result->>'mode' <> 'online' or result->>'comingSoon' <> 'false' then
     raise exception 'online shape %', result;
