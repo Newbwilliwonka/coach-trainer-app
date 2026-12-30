@@ -1407,10 +1407,12 @@ body.circuit-on.circuit-run .circuit-phase-bar{height:4px;width:calc(100% - 12px
 body.circuit-on.circuit-run .circuit-phase-bar i{display:block;height:100%;background:#111827;border-radius:999px}
 body.circuit-on.circuit-run .circuit-phase.move .circuit-phase-bar i{background:#047857}
 body.circuit-on.circuit-run .circuit-board{width:100%;margin:0;padding:0;background:none;background-image:none;border:0;border-radius:0;box-shadow:none}
-body.circuit-on.circuit-run .circuit-board.has-preview{padding-top:24px}
+body.circuit-on.circuit-run .circuit-board.has-preview,
+body.circuit-on.circuit-run .circuit-live[data-track="0"] .circuit-board{padding-top:24px}
 body.circuit-on.circuit-run #pv-not-tracked{position:absolute;left:0;top:0;bottom:auto;z-index:3}
 body.circuit-on.circuit-run .circuit-preview-slot{position:relative;height:24px;margin:0 0 4px}
 body.circuit-on.circuit-run .circuit-preview-slot #pv-not-tracked{top:0}
+body.circuit-on.circuit-run .circuit-live[data-track="0"] .circuit-run-list{margin-top:28px}
 body.circuit-on.circuit-run .wb-grid{width:max-content;max-width:100%;margin:0 auto;column-gap:28px;row-gap:32px}
 body.circuit-on.circuit-run .wb-grid.wb-grid-fit{width:100%}
 body.circuit-on.circuit-run .wb-cell{min-height:0}

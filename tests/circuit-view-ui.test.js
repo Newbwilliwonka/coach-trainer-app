@@ -99,7 +99,13 @@ async function viewState(page) {
       pauseDisabled: !!(pause && pause.disabled),
       skipDisabled: !!(skip && skip.disabled),
       pauseVisible: !!(pause && getComputedStyle(pause).visibility !== 'hidden' && getComputedStyle(pause).display !== 'none'),
-      skipVisible: !!(skip && getComputedStyle(skip).visibility !== 'hidden' && getComputedStyle(skip).display !== 'none')
+      skipVisible: !!(skip && getComputedStyle(skip).visibility !== 'hidden' && getComputedStyle(skip).display !== 'none'),
+      gap: (function () {
+        var top = document.getElementById('circuit-top');
+        var tile = document.querySelector('#circuit-board .wb-tile');
+        if (!top || !tile) return 0;
+        return Math.round(tile.getBoundingClientRect().top - top.getBoundingClientRect().bottom);
+      })()
     };
   });
 }
@@ -121,6 +127,7 @@ function assertSimplified(state, title) {
   assert.strictEqual(state.skipDisabled, true);
   assert.strictEqual(state.pauseVisible, true);
   assert.strictEqual(state.skipVisible, true);
+  assert.ok(state.gap >= 30 && state.gap <= 36, 'View stations stay about 34px under the timer bar, got ' + state.gap);
 }
 
 (async function () {
@@ -217,6 +224,11 @@ function assertSimplified(state, title) {
   assert.strictEqual(run.start, true);
   assert.strictEqual(run.preview, false);
   assert.strictEqual(run.track, null);
+  assert.strictEqual(await master.evaluate(function () {
+    var top = document.getElementById('circuit-top');
+    var tile = document.querySelector('#circuit-board .wb-tile');
+    return Math.round(tile.getBoundingClientRect().top - top.getBoundingClientRect().bottom);
+  }), 8);
   await master.click('[data-act=start]');
   await master.waitForSelector('.circuit-bench, [data-act=end]');
   assert.ok(await master.$('[data-act=pause]'));
