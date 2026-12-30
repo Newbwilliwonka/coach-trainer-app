@@ -682,6 +682,8 @@
   var sessionInflight = null;
   var sessionSendToken = 0;
   var sessionSentKey = '';
+  var sessionPairIds = {};
+  var sessionDelivered = {};
   function sessionPage() {
     var raw = (typeof location !== 'undefined' && location.hash) ? location.hash : '';
     return raw.replace(/^#\/?/, '').split('?')[0] === 'drills/send';
@@ -708,13 +710,37 @@
     var n = sentCount || 0;
     return 'Sent ' + n + ' session' + (n === 1 ? '' : 's') + '. Could not send ' + joinNames(names) + '.';
   }
-  function resetSessionSend() {
-    sessionAttempts = {};
-    sessionSucceeded = {};
-    sessionPartialKey = '';
+  function pairKey(sessionId, clientId) {
+    return String(sessionId || '') + '\n' + String(clientId || '');
+  }
+  function clearSessionSent() {
     sessionSent = false;
     sessionSentKey = '';
     sessionError = '';
+    sessionPartialKey = '';
+    sessionSucceeded = {};
+  }
+  function forgetSessionAttempts(key) {
+    var parts = String(key || '').split('\n');
+    var sessions = (parts[0] || '').split(',').filter(Boolean);
+    var clients = (parts[1] || '').split(',').filter(Boolean);
+    sessions.forEach(function (id) {
+      var oneKey = id + '\n' + (parts[1] || '');
+      var busy = sessionFlights.some(function (flight) { return flight.keys && flight.keys.indexOf(oneKey) !== -1; });
+      if (!busy) delete sessionAttempts[oneKey];
+      clients.forEach(function (clientId) {
+        var pk = pairKey(id, clientId);
+        if (!busy) {
+          delete sessionPairIds[pk];
+          delete sessionDelivered[pk];
+        }
+      });
+    });
+  }
+  function sessionDelivery(sessionId, clientId) {
+    var pk = pairKey(sessionId, clientId);
+    if (!sessionPairIds[pk]) sessionPairIds[pk] = newId();
+    return { id: sessionPairIds[pk], clientId: String(clientId) };
   }
   function drawSendSessions() {
     if (!ctx || !sessionPage()) return;
@@ -757,12 +783,12 @@
       if (!t || t.disabled) return;
       if (t.dataset.pickSession) {
         sessionPick[t.dataset.pickSession] = !sessionPick[t.dataset.pickSession];
-        resetSessionSend();
+        clearSessionSent();
         return drawSendSessions();
       }
       if (t.dataset.pickClient) {
         sessionClients[t.dataset.pickClient] = !sessionClients[t.dataset.pickClient];
-        resetSessionSend();
+        clearSessionSent();
         return drawSendSessions();
       }
       if (t.dataset.sendSessions != null) sendSessionsNow();
@@ -774,7 +800,7 @@
     sessionFlights = sessionFlights.filter(function (flight) { return flight.token !== token; });
     if (mine) sessionInflight = null;
     if (!err) {
-      sessionAttempts = {};
+      forgetSessionAttempts(key);
       sessionSucceeded = {};
       if (sessionPartialKey === key) sessionPartialKey = '';
     } else if (sessionKey() === key) {
@@ -815,22 +841,19 @@
     var token = ++sessionSendToken;
     var plan = sessions.map(function (session) {
       var oneKey = selectionKey(session.id, ids);
-      var delivery = prepareDeliveries(sessionAttempts[oneKey], {
-        id: session.id,
-        name: session.name || 'Session',
-        items: session.drillIds || []
-      }, ids, newId);
-      sessionAttempts[oneKey] = delivery;
+      var pendingIds = ids.filter(function (id) { return !sessionDelivered[pairKey(session.id, id)]; });
+      var deliveries = pendingIds.map(function (id) { return sessionDelivery(session.id, id); });
+      sessionAttempts[oneKey] = { key: oneKey, ids: deliveries };
       return {
         key: oneKey,
         sessionId: session.id,
-        name: delivery.name,
-        deliveries: ids.map(function (id) { return { id: delivery.ids[id], clientId: id }; })
+        name: session.name || 'Session',
+        deliveries: deliveries
       };
     });
-    var pending = plan.filter(function (item) { return !(sessionPartialKey === key && sessionSucceeded[item.key]); });
+    var pending = plan.filter(function (item) { return item.deliveries.length > 0; });
     if (!pending.length) return finishSessionSend(token, key, null);
-    var flight = { token: token, key: key };
+    var flight = { token: token, key: key, keys: pending.map(function (item) { return item.key; }) };
     sessionFlights.push(flight);
     sessionInflight = flight;
     drawSendSessions();
@@ -839,12 +862,15 @@
     var sentNames = [];
     var sentKeys = {};
     plan.forEach(function (item) {
-      if (sessionPartialKey === key && sessionSucceeded[item.key]) {
+      if (!item.deliveries.length) {
         sentKeys[item.key] = 1;
         sentNames.push(item.name);
       }
     });
     function noteSent(item) {
+      item.deliveries.forEach(function (row) {
+        sessionDelivered[pairKey(item.sessionId, row.clientId)] = 1;
+      });
       sessionSucceeded[item.key] = 1;
       if (sentKeys[item.key]) return;
       sentKeys[item.key] = 1;
@@ -882,9 +908,6 @@
     sessionPick = {};
     sessionClients = {};
     sessionRoster = null;
-    resetSessionSend();
-    sessionFlights = [];
-    sessionInflight = null;
     if (!ctx) return;
     ctx.backBtn.hidden = false;
     ctx.titleEl.textContent = 'Send sessions';

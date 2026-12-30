@@ -571,7 +571,7 @@ function cardInfo(page) {
   assert.strictEqual(shotMeta.plant, -1);
   const shotFit = await shotPage.evaluate(function () {
     var row = document.querySelector('#saved-drills .drill-row');
-    var actions = document.getElementById('home-actions');
+    var actions = document.getElementById('session-home-actions');
     return {
       row: row.scrollWidth - row.clientWidth,
       actions: actions.scrollWidth - actions.clientWidth
