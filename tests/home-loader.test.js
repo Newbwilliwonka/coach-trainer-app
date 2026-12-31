@@ -13,6 +13,8 @@ const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
 assert.ok(html.indexOf('window.__wbLoadAppNow') !== -1);
 assert.ok(html.indexOf("['auth-config.js', 'membership.js', 'landing.js']") !== -1);
 assert.ok(html.indexOf('vendor/supabase.js') !== -1);
+assert.ok(landing.indexOf('function paint() { host.innerHTML = landingPlansHtml(); }') !== -1);
+assert.strictEqual(landing.indexOf('if (!host.childElementCount) paint();'), -1);
 assert.ok(landing.indexOf('function loadApp(') !== -1);
 assert.ok(landing.indexOf('if (loadPromise) return loadPromise') !== -1);
 assert.ok(landing.indexOf('loadPromise = null') !== -1);
@@ -68,7 +70,8 @@ function scriptName(url) {
   try { return new URL(url).pathname.replace(/^\//, ''); } catch (e) { return url; }
 }
 
-async function withPage(browser, setup) {
+async function withPage(browser, setup, opts) {
+  opts = opts || {};
   const page = await browser.newPage();
   const scripts = [];
   const searches = [];
@@ -89,7 +92,7 @@ async function withPage(browser, setup) {
         return req.respond({ status: 204, headers: cors, body: '' });
       }
       if (/beta_mode_enabled/.test(url)) {
-        return req.respond({ status: 200, contentType: 'application/json', headers: cors, body: 'true' });
+        return req.respond({ status: 200, contentType: 'application/json', headers: cors, body: opts.beta === false ? 'false' : 'true' });
       }
       return req.respond({ status: 200, contentType: 'application/json', headers: cors, body: '{}' });
     }
@@ -265,6 +268,100 @@ async function pageScripts(page) {
     assert.strictEqual(appLoads, 1, 'double tap loaded app.js ' + appLoads + ' times');
     assert.strictEqual(supabaseLoads, 1, 'double tap loaded supabase ' + supabaseLoads + ' times');
     await twice.close();
+
+    async function staleBetaPaint(betaOn) {
+      const page = await withPage(browser, function (p) {
+        return stubAuth(p, { session: null });
+      }, { beta: betaOn });
+      await page.goto(SITE, { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(function (on) {
+        return window.WBLanding && WBLanding.betaOn() === on && document.querySelector('#landing-plans .plan');
+      }, {}, betaOn);
+      await page.evaluate(function () {
+        document.getElementById('landing-plans').innerHTML = '<article class="card plan"><span class="pill amber">Beta</span><div class="price"><span class="was">$19.99</span><span class="now">$9.99</span></div></article>';
+        WBLanding.fillPlans();
+      });
+      const view = await page.evaluate(function () {
+        var host = document.getElementById('landing-plans');
+        return {
+          text: host.innerText,
+          pills: host.querySelectorAll('.pill.amber').length,
+          was: host.querySelectorAll('.price .was').length,
+          beta: WBLanding.betaOn()
+        };
+      });
+      await page.close();
+      return view;
+    }
+    const betaOff = await staleBetaPaint(false);
+    assert.strictEqual(betaOff.beta, false);
+    assert.ok(betaOff.text.indexOf('$19.99') !== -1);
+    assert.ok(betaOff.text.indexOf('$39.99') !== -1);
+    assert.ok(betaOff.text.indexOf('$59.99') !== -1);
+    assert.ok(betaOff.text.indexOf('Standard monthly pricing.') !== -1);
+    assert.strictEqual(betaOff.pills, 0);
+    assert.strictEqual(betaOff.was, 0);
+    const betaOn = await staleBetaPaint(true);
+    assert.strictEqual(betaOn.beta, true);
+    assert.ok(betaOn.text.indexOf('$9.99') !== -1);
+    assert.ok(betaOn.text.indexOf('Lifetime beta pricing for the first 100 subscribers') !== -1);
+    assert.ok(betaOn.pills > 0);
+    assert.ok(betaOn.was > 0);
+
+    const tap = await withPage(browser, function (page) { return stubAuth(page, { session: null }); });
+    await tap.goto(SITE, { waitUntil: 'domcontentloaded' });
+    await tap.waitForSelector('[data-landing-plan="trainer"]');
+    await tap.evaluate(function () {
+      window.__joinHash = 0;
+      window.addEventListener('hashchange', function () {
+        if (location.hash === '#/join') window.__joinHash += 1;
+      });
+      WBLanding.fillPlans();
+      WBLanding.fillPlans();
+    });
+    await tap.click('[data-landing-plan="trainer"]');
+    await tap.waitForFunction(function () { return location.hash === '#/join' && window.__joinHash === 1; });
+    assert.strictEqual(await tap.evaluate(function () { return window.__joinHash; }), 1);
+    await tap.close();
+
+    async function routeOnce(page, open) {
+      await page.evaluateOnNewDocument(function () {
+        window.__appPaints = 0;
+        function watch() {
+          var app = document.getElementById('app');
+          if (!app) return setTimeout(watch, 0);
+          if (app.__watched) return;
+          app.__watched = true;
+          new MutationObserver(function () { window.__appPaints += 1; }).observe(app, { childList: true });
+        }
+        watch();
+      });
+      await open(page);
+      await page.waitForFunction(function () {
+        var h = document.querySelector('h2');
+        return h && h.textContent === 'Sign in';
+      });
+      await new Promise(function (resolve) { setTimeout(resolve, 300); });
+      return page.evaluate(function () { return window.__appPaints; });
+    }
+    const lazy = await withPage(browser, function (page) { return stubAuth(page, { session: null }); });
+    const lazyPaints = await routeOnce(lazy, async function (page) {
+      await page.goto(SITE, { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(function () { return document.body.innerText.indexOf('Simple Plans for Every Coach') !== -1; });
+      await page.evaluate(function () {
+        window.__appPaints = 0;
+        location.hash = '#/signin';
+      });
+    });
+    assert.strictEqual(lazyPaints, 1, 'lazy #/signin painted the app ' + lazyPaints + ' times');
+    await lazy.close();
+
+    const direct = await withPage(browser, function (page) { return stubAuth(page, { session: null }); });
+    const directPaints = await routeOnce(direct, function (page) {
+      return page.goto(SITE + '#/signin', { waitUntil: 'domcontentloaded' });
+    });
+    assert.strictEqual(directPaints, 1, 'full load #/signin painted the app ' + directPaints + ' times');
+    await direct.close();
 
     const hashed = await withPage(browser, function (page) { return stubAuth(page, { session: null }); });
     await hashed.goto(SITE, { waitUntil: 'domcontentloaded' });

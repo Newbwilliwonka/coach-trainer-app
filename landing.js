@@ -138,7 +138,7 @@
     var host = landingEl.querySelector('#landing-plans');
     if (!host) return;
     function paint() { host.innerHTML = landingPlansHtml(); }
-    if (!host.childElementCount) paint();
+    paint();
     bindPlanClicks();
     refreshBetaPricing(function () {
       if (!host.isConnected) return;
@@ -358,9 +358,8 @@
   function bindEntry() {
     window.addEventListener('hashchange', function () {
       if (root.WBBoot || !appHash(location.hash)) return;
-      loadApp().then(function () {
-        if (typeof root.WBBoot === 'function') root.WBBoot();
-      }, function () {
+      // app.js routes itself when it loads after the page is no longer parsing.
+      loadApp().catch(function () {
         try { location.reload(); } catch (e) {}
       });
     });
