@@ -5051,7 +5051,7 @@
     var host = landingEl.querySelector('#landing-plans');
     if (!host) return;
     function paint() { host.innerHTML = landingPlansHtml(); }
-    if (!host.childElementCount) paint();
+    paint();
     bindLandingPlanClicks();
     refreshBetaPricing(function () {
       if (!host.isConnected) return;

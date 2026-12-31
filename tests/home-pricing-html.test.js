@@ -98,7 +98,8 @@ const render = appSrc.slice(renderStart, renderEnd);
   assert.ok(appSrc.indexOf(piece) !== -1, 'app.js still defines ' + piece);
 });
 assert.ok(render.indexOf('t.value') !== -1);
-assert.ok(appSrc.indexOf('if (!host.childElementCount) paint();') !== -1);
+assert.ok(appSrc.indexOf('function fillLandingPlans() {\n    if (!landingEl || !window.WBMembership) return;\n    var host = landingEl.querySelector(\'#landing-plans\');\n    if (!host) return;\n    function paint() { host.innerHTML = landingPlansHtml(); }\n    paint();') !== -1);
+assert.strictEqual(appSrc.slice(appSrc.indexOf('function fillLandingPlans('), appSrc.indexOf('function bindLandingPlanClicks(')).indexOf('childElementCount'), -1);
 assert.ok(appSrc.indexOf('function bindLandingPlanClicks(') !== -1);
 assert.ok(appSrc.indexOf("landingEl.getAttribute('data-plan-clicks')") !== -1);
 
