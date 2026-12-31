@@ -1,12 +1,14 @@
 // Push one person's Coach Trainer calendar, or drain the retry queue.
 // verify_jwt is off so a cron secret can call this. A user JWT is checked
 // with supabase.auth.getUser(jwt). A service-role or GCAL_SYNC_SECRET bearer
-// may sync a named user or the due queue. Do not deploy until William says so.
+// may sync a named user or the due queue. The 15-minute job may also send
+// x-gcal-sync-secret, checked with gcal_sync_secret_ok. Do not deploy until
+// William says so.
 import { withSupabase } from 'npm:@supabase/server@1'
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0'
 import { bridgeServiceRole } from '../_shared/stripe-env.ts'
 import { applyCors, preflightResponse } from '../_shared/billing-cors.mjs'
-import { handleSync, supabaseDb } from '../_shared/gcal-handlers.mjs'
+import { handleSync, hasSyncSecret, supabaseDb } from '../_shared/gcal-handlers.mjs'
 
 bridgeServiceRole()
 
@@ -48,10 +50,12 @@ async function userIdFromJwt(jwt: string): Promise<string> {
 
 const open = withSupabase({ auth: 'none' }, async (req, ctx) => {
   const token = bearer(req)
-  const service = isService(token)
+  const db = supabaseDb(ctx.supabaseAdmin)
+  let service = isService(token)
+  if (!service) service = await hasSyncSecret(db, req.headers.get('x-gcal-sync-secret') || '')
   const userId = service ? '' : await userIdFromJwt(token)
   return handleSync(req, {
-    db: supabaseDb(ctx.supabaseAdmin),
+    db: db,
     env: envOf(),
     fetchImpl: fetch,
     userId: userId,

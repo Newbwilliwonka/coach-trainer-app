@@ -72,7 +72,8 @@ grant execute on function auth.uid() to authenticated, anon, service_role;
   'supabase/migrations/20261124220000_circuit_without_saved_clients.sql',
   'supabase/migrations/20261124200000_circuit_guest_calendar.sql',
   'supabase/migrations/20261124233000_placement_invitees.sql',
-  'supabase/migrations/20261201193000_gcal_sync.sql'
+  'supabase/migrations/20261201193000_gcal_sync.sql',
+  'supabase/migrations/20261229030000_gcal_sync_retry_vault.sql'
 ].forEach(function (file) { psql('wb_gcal_test', null, path.join(root, file)); });
 
 const good = JSON.stringify({
@@ -288,6 +289,224 @@ begin
   exception when insufficient_privilege then
     null;
   end;
+end $$;
+`);
+
+psql('wb_gcal_test', null, path.join(root, 'supabase/migrations/20261229030000_gcal_sync_retry_vault.sql'));
+psql('wb_gcal_test', null, path.join(root, 'supabase/migrations/20261229030000_gcal_sync_retry_vault.sql'));
+
+const dummy = 'ab'.repeat(32);
+const wrong = 'cd'.repeat(32);
+psql('wb_gcal_test', `
+create schema if not exists extensions;
+create extension if not exists pgcrypto;
+do $$
+begin
+  if to_regprocedure('extensions.digest(text,text)') is null then
+    execute $f$
+      create function extensions.digest(data text, kind text)
+      returns bytea
+      language sql
+      immutable
+      as $body$ select public.digest(data, kind) $body$;
+    $f$;
+  end if;
+end $$;
+grant usage on schema extensions to service_role, authenticated, anon;
+
+do $$
+begin
+  if public.gcal_sync_secret_ok('${dummy}') is distinct from false then
+    raise exception 'rpc matched with no vault secret';
+  end if;
+  if public.gcal_sync_secret_ok('not-hex') is distinct from false then
+    raise exception 'rpc accepted malformed input';
+  end if;
+  if public.gcal_sync_secret_ok(null) is distinct from false then
+    raise exception 'rpc accepted null';
+  end if;
+end $$;
+
+create schema vault;
+create table vault.secrets (name text primary key, decrypted_secret text);
+create view vault.decrypted_secrets as
+  select name, decrypted_secret from vault.secrets;
+
+create schema net;
+create table net.http_calls (
+  id bigserial primary key,
+  url text,
+  headers jsonb,
+  body jsonb,
+  timeout_milliseconds integer
+);
+create function net.http_post(
+  url text,
+  body jsonb default '{}'::jsonb,
+  params jsonb default '{}'::jsonb,
+  headers jsonb default '{"Content-Type": "application/json"}'::jsonb,
+  timeout_milliseconds integer default 5000
+) returns bigint
+language plpgsql
+as $fn$
+declare
+  nid bigint;
+begin
+  insert into net.http_calls (url, headers, body, timeout_milliseconds)
+  values (url, headers, body, timeout_milliseconds)
+  returning id into nid;
+  return nid;
+end;
+$fn$;
+
+grant usage on schema vault to service_role;
+grant usage on schema net to service_role;
+grant select on vault.decrypted_secrets to service_role;
+`);
+
+psql('wb_gcal_test', `
+do $$
+begin
+  perform private.gcal_notify_sync('${C}');
+  if (select count(*) from net.http_calls) <> 0 then
+    raise exception 'posted with no vault secret';
+  end if;
+end $$;
+
+insert into vault.secrets (name, decrypted_secret) values ('gcal_sync_secret', '${dummy}');
+
+do $$
+begin
+  if public.gcal_sync_secret_ok('${dummy}') is distinct from true then
+    raise exception 'rpc missed a matching dummy secret';
+  end if;
+  if public.gcal_sync_secret_ok('${wrong}') is distinct from false then
+    raise exception 'rpc accepted a wrong secret';
+  end if;
+  if public.gcal_sync_secret_ok('zz') is distinct from false then
+    raise exception 'rpc accepted malformed input with vault present';
+  end if;
+  if public.gcal_sync_secret_ok('${dummy.toUpperCase()}') is distinct from false then
+    raise exception 'rpc accepted uppercase hex';
+  end if;
+
+  delete from net.http_calls;
+  perform private.gcal_notify_sync('${C}');
+  if (select count(*) from net.http_calls) <> 1 then
+    raise exception 'notify did not post';
+  end if;
+  if (select headers->>'x-gcal-sync-secret' from net.http_calls order by id desc limit 1) is distinct from '${dummy}' then
+    raise exception 'notify missed the vault header';
+  end if;
+  if (select headers->>'Content-Type' from net.http_calls order by id desc limit 1) is distinct from 'application/json' then
+    raise exception 'notify missed content type';
+  end if;
+  if (select timeout_milliseconds from net.http_calls order by id desc limit 1) is distinct from 60000 then
+    raise exception 'notify missed the timeout';
+  end if;
+  if (select body->>'user_id' from net.http_calls order by id desc limit 1) is distinct from '${C}' then
+    raise exception 'notify body lost the user';
+  end if;
+  if (select headers ? 'Authorization' from net.http_calls order by id desc limit 1) then
+    raise exception 'notify still sent a bearer secret';
+  end if;
+end $$;
+
+do $$
+begin
+  delete from net.http_calls;
+  perform private.gcal_notify_sync('${C}');
+  perform private.gcal_notify_sync('${C}');
+  if (select count(*) from net.http_calls) <> 1 then
+    raise exception 'two notifies in one transaction posted %', (select count(*) from net.http_calls);
+  end if;
+end $$;
+
+do $$
+begin
+  perform private.gcal_notify_sync('${C}');
+  if (select count(*) from net.http_calls) <> 2 then
+    raise exception 'later transaction did not post again';
+  end if;
+end $$;
+
+do $$
+declare
+  claimed jsonb;
+  dirty timestamptz;
+begin
+  update public.gcal_connections
+    set sync_locked_until = null, sync_lock_token = null
+    where user_id = '${C}';
+  delete from public.gcal_sync_queue where user_id = '${C}';
+  insert into public.gcal_sync_queue (user_id, dirty_at, attempts, next_retry_at)
+  values ('${C}', '2026-12-29 03:00:00+00', 0, '2026-12-29 03:05:00+00');
+  claimed := public.gcal_claim_sync('${C}');
+  if claimed->>'claimed' is distinct from 'true' then
+    raise exception 'first-sync claim failed';
+  end if;
+  dirty := (claimed->>'dirty_at')::timestamptz;
+  if (public.gcal_finish_sync('${C}', dirty, true)->>'kept') is distinct from 'false' then
+    raise exception 'gcal_finish_sync kept a first-sync queue row';
+  end if;
+  if (select count(*) from public.gcal_sync_queue where user_id = '${C}') <> 0 then
+    raise exception 'gcal_finish_sync did not clear a first-sync queue row';
+  end if;
+  perform public.gcal_release_sync('${C}', (claimed->>'lock_token')::uuid);
+
+  if has_function_privilege('anon', 'public.gcal_sync_secret_ok(text)', 'execute')
+     or has_function_privilege('authenticated', 'public.gcal_sync_secret_ok(text)', 'execute') then
+    raise exception 'anon or authenticated can execute gcal_sync_secret_ok';
+  end if;
+  if not has_function_privilege('service_role', 'public.gcal_sync_secret_ok(text)', 'execute') then
+    raise exception 'service_role cannot execute gcal_sync_secret_ok';
+  end if;
+end $$;
+
+do $$
+begin
+  perform set_config('request.jwt.claim.sub', '${C}', true);
+  execute 'set local role authenticated';
+  begin
+    perform public.gcal_sync_secret_ok('${dummy}');
+    raise exception 'authenticated executed gcal_sync_secret_ok';
+  exception when insufficient_privilege then
+    null;
+  end;
+end $$;
+
+do $$
+begin
+  execute 'set local role anon';
+  begin
+    perform public.gcal_sync_secret_ok('${dummy}');
+    raise exception 'anon executed gcal_sync_secret_ok';
+  exception when insufficient_privilege then
+    null;
+  end;
+end $$;
+`);
+
+psql('wb_gcal_test', null, path.join(root, 'supabase/migrations/rollback/20261229030000_gcal_sync_retry_vault.sql'));
+psql('wb_gcal_test', `
+do $$
+declare
+  def text;
+begin
+  if to_regprocedure('public.gcal_sync_secret_ok(text)') is not null then
+    raise exception 'rollback left gcal_sync_secret_ok';
+  end if;
+  def := pg_get_functiondef('private.gcal_notify_sync(uuid)'::regprocedure);
+  if def not like '%Authorization%' or def not like '%sync_secret%' then
+    raise exception 'rollback did not restore notify';
+  end if;
+  def := pg_get_functiondef('private.gcal_kick_due()'::regprocedure);
+  if def not like '%limit 50%' then
+    raise exception 'rollback did not restore kick_due';
+  end if;
+  if to_regclass('vault.secrets') is null or to_regprocedure('net.http_post(text,jsonb,jsonb,jsonb,integer)') is null then
+    raise exception 'rollback dropped vault or pg_net stubs';
+  end if;
 end $$;
 `);
 
