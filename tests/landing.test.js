@@ -49,6 +49,9 @@ assert.ok(html.indexOf('<meta name="twitter:card" content="summary_large_image">
 const landingStart = html.indexOf('<div id="landing">');
 const landingEnd = html.indexOf('<div id="toast"');
 assert.ok(landingStart > 0 && landingEnd > landingStart);
+assert.strictEqual(html.split('<main').length - 1, 1);
+assert.ok(html.indexOf('<main>') !== -1 && html.indexOf('<main>') < landingStart);
+assert.ok(html.indexOf('</main>') > landingStart && html.indexOf('</main>') < landingEnd);
 const landing = html.slice(landingStart, landingEnd);
 const headings = [];
 landing.replace(/<h2>([^<]*)<\/h2>/g, function (_, text) { headings.push(text); return _; });
@@ -302,6 +305,8 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
       var doc = document.documentElement;
       return {
         hash: location.hash,
+        mains: document.querySelectorAll('main').length,
+        landingInMain: !!(document.querySelector('main') && document.querySelector('main').contains(landing)),
         heads: heads,
         values: values,
         textCards: textCards,
@@ -332,6 +337,8 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
       };
     });
     assert.strictEqual(seen.hash, '');
+    assert.strictEqual(seen.mains, 1);
+    assert.strictEqual(seen.landingInMain, true);
     assert.deepStrictEqual(seen.heads, HEADINGS);
     assert.deepStrictEqual(seen.values, VALUES);
     assert.strictEqual(seen.textCards, 0);
@@ -584,7 +591,9 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
       return {
         account: document.body.classList.contains('wp-account'),
         field: document.body.classList.contains('field-page'),
-        pad: getComputedStyle(document.querySelector('main#app')).padding,
+        pad: getComputedStyle(document.querySelector('#app')).padding,
+        mains: document.querySelectorAll('main').length,
+        appInMain: !!(document.querySelector('main') && document.getElementById('app') && document.querySelector('main').contains(document.getElementById('app'))),
         r5: document.body.classList.contains('r5-page') && document.body.classList.contains('r5-account') && !!document.getElementById('r5-bg'),
         before: before.backgroundImage.indexOf('app-bg-phone') !== -1,
         after: after.content,
@@ -594,6 +603,8 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
       account: true,
       field: true,
       pad: '12px 12px 120px',
+      mains: 1,
+      appInMain: true,
       r5: true,
       before: false,
       after: 'none',
