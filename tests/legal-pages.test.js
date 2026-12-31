@@ -21,7 +21,7 @@ function landingSlice(html) {
 const landing = landingSlice(indexHtml);
 const legalAt = landing.indexOf('class="landing-legal"');
 assert.ok(legalAt > landing.indexOf('class="landing-end"'));
-assert.ok(landing.indexOf('<footer class="landing-legal">') !== -1);
+assert.ok(landing.indexOf('<footer class="landing-legal" role="contentinfo">') !== -1);
 assert.ok(landing.indexOf('<a href="privacy.html">Privacy Policy</a>') !== -1);
 assert.ok(landing.indexOf('<a href="terms.html">Terms of Service</a>') !== -1);
 assert.ok(landing.indexOf('<a href="guidelines.html">Community Rules</a>') !== -1);
