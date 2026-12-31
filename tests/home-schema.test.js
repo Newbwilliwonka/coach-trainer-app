@@ -80,8 +80,18 @@ PAID.forEach(function (id, i) {
     assert.strictEqual(String(spec.price), membershipPrice, tier.name + ' unit price matches membership.js');
     assert.strictEqual(String(spec.price), termsPrice, tier.name + ' unit price matches terms.html');
   }
+  assert.strictEqual(offer.billingDuration, undefined, tier.name + ' offer has no billingDuration');
+  assert.strictEqual(spec.billingDuration, undefined, tier.name + ' priceSpecification has no billingDuration');
+  assert.notStrictEqual(spec.billingDuration, 'MON', tier.name + ' priceSpecification is not billingDuration MON');
+  assert.deepStrictEqual(spec.referenceQuantity, {
+    '@type': 'QuantitativeValue',
+    value: 1,
+    unitCode: 'MON'
+  }, tier.name + ' monthly referenceQuantity');
   assert.notStrictEqual(String(offer.price), dollars(tier.standardPriceLabel), tier.name + ' does not list the standard price');
 });
+assert.strictEqual(schemaText.indexOf('"billingDuration":"MON"'), -1, 'no offer contains billingDuration MON');
+assert.strictEqual(html.indexOf('"billingDuration": "MON"'), -1, 'Home JSON-LD has no billingDuration MON');
 
 const membershipTrial = trialPhrasesIn(membershipSrc);
 const termsTrial = trialPhrasesIn(terms);
