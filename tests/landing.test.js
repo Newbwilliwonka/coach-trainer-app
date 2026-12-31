@@ -58,17 +58,26 @@ landing.replace(/<img src="([^"]+)"/g, function (_, src) { srcs.push(src); retur
 assert.deepStrictEqual(srcs, SHOTS);
 assert.ok(landing.indexOf('<img src="assets/landing/team-drills.jpg" alt="Sprinter starting on a track while a coach times him on a phone"') !== -1);
 assert.ok(landing.indexOf('<img src="assets/landing/team-gym.jpg" alt="Coach with a tablet watching a group train"') !== -1);
-assert.ok(landing.indexOf('<source media="(max-width: 480px)" srcset="assets/landing/team-drills-phone.jpg"') !== -1);
+assert.ok(landing.indexOf('<source media="(max-width: 480px)" srcset="assets/landing/team-drills-400.jpg 400w, assets/landing/team-drills-720.jpg 720w, assets/landing/team-drills-1088.jpg 1088w" sizes="calc(100vw - 32px)"') !== -1);
 assert.ok(landing.indexOf('loading="eager"') !== -1);
 assert.ok(landing.indexOf('fetchpriority="high"') !== -1);
 assert.strictEqual(landing.split('loading="eager"').length - 1, 1);
 assert.strictEqual(landing.split('loading="lazy"').length - 1, 1);
 assert.ok(landing.indexOf('assets/landing/team-gym.jpg" alt="Coach with a tablet watching a group train" width="1280" height="720" loading="lazy"') !== -1);
 assert.strictEqual(landing.indexOf('team-gym-phone'), -1);
-const phoneShot = path.join(root, 'assets/landing/team-drills-phone.jpg');
+assert.strictEqual(landing.indexOf('team-drills-phone.jpg'), -1);
 const fullShot = path.join(root, 'assets/landing/team-drills.jpg');
-assert.ok(fs.existsSync(phoneShot), 'phone-size top photo');
-assert.ok(fs.statSync(phoneShot).size < fs.statSync(fullShot).size, 'phone photo is smaller than the original');
+const fullSize = fs.statSync(fullShot).size;
+[
+  'assets/landing/team-drills-400.jpg',
+  'assets/landing/team-drills-720.jpg'
+].forEach(function (rel) {
+  var file = path.join(root, rel);
+  assert.ok(fs.existsSync(file), rel);
+  assert.ok(fs.statSync(file).size * 2 <= fullSize, rel + ' should be about half the original or smaller');
+});
+assert.ok(fs.existsSync(path.join(root, 'assets/landing/team-drills-1088.jpg')));
+assert.ok(fs.statSync(path.join(root, 'assets/landing/team-drills-1088.jpg')).size < fullSize);
 assert.strictEqual(landing.split('class="landing-frame"').length - 1, SHOTS.length);
 assert.strictEqual(landing.indexOf('is-text'), -1);
 const sections = [];
@@ -472,7 +481,7 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
       assert.strictEqual(frame.lazy, i === 0 ? 'eager' : 'lazy');
       if (i === 0) {
         assert.strictEqual(frame.fetchpriority, 'high');
-        assert.ok(frame.currentSrc.indexOf('assets/landing/team-drills-phone.jpg') !== -1, frame.currentSrc);
+        assert.ok(frame.currentSrc.indexOf('assets/landing/team-drills-400.jpg') !== -1, frame.currentSrc);
       } else {
         assert.ok(frame.currentSrc.indexOf('assets/landing/team-gym.jpg') !== -1, frame.currentSrc);
       }
