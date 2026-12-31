@@ -57,7 +57,7 @@ assert.ok(html.indexOf('<footer class="landing-legal" role="contentinfo">') !== 
 const landing = html.slice(landingStart, landingEnd);
 const headings = [];
 landing.replace(/<h2>([^<]*)<\/h2>/g, function (_, text) { headings.push(text); return _; });
-assert.deepStrictEqual(headings, HEADINGS);
+assert.deepStrictEqual(headings, HEADINGS.concat([PLANS_HEADING]));
 const srcs = [];
 landing.replace(/<img src="([^"]+)"/g, function (_, src) { srcs.push(src); return _; });
 assert.ok(srcs.indexOf(SHOTS[0]) !== -1);
@@ -149,8 +149,10 @@ assert.ok(appSrc.indexOf('Standard monthly pricing.') !== -1);
 assert.ok(appSrc.indexOf('<h2>Choose how you want to train</h2>') !== -1);
 assert.ok(appSrc.indexOf('Every plan is defined by what you can do, now and as the next features arrive.') !== -1);
 Mem.TIERS.forEach(function (tier) {
+  assert.ok(landing.indexOf(tier.name) !== -1, tier.name);
+  assert.ok(landing.indexOf(tier.value) !== -1, tier.value);
   tier.available.concat(tier.comingSoon || []).forEach(function (line) {
-    assert.strictEqual(landing.indexOf(line), -1, 'plan copy stays in the shared tier list: ' + line);
+    assert.ok(landing.indexOf(line) !== -1, 'plan copy is on the Home page: ' + line);
   });
 });
 

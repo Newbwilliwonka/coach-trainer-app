@@ -13,8 +13,8 @@ const ROW = '<div class="landing-trial"><h1>' + TITLE + '</h1><div class="landin
 assert.strictEqual(html.split(ROW).length - 1, 1);
 assert.ok(html.indexOf('<div class="landing-shell landing-wrap">\n' + ROW + '\n<div class="landing-features">') !== -1);
 assert.strictEqual(html.split('href="/?trial=1"').length - 1, 1);
-assert.strictEqual(html.indexOf('data-landing-join'), -1);
-assert.strictEqual(html.indexOf('data-landing-plan'), -1);
+assert.strictEqual(ROW.indexOf('data-landing-join'), -1);
+assert.strictEqual(ROW.indexOf('data-landing-plan'), -1);
 assert.ok(css.indexOf('.landing-trial a,.landing-trial a:visited{display:inline-flex;flex:none;align-items:center;justify-content:center;position:relative;box-sizing:border-box;width:100px;height:30px;padding:0 6px;border:0;border-radius:4px;background:#2563eb;color:#fff;font-size:12px;line-height:16px;font-weight:700') !== -1);
 assert.ok(css.indexOf('.landing-trial .trial-label{display:inline-block;transform:translateY(.5px)}') !== -1);
 assert.ok(css.indexOf('.landing-trial a::after{content:"";position:absolute;left:0;right:0;top:50%;height:44px;transform:translateY(-50%)}') !== -1);
