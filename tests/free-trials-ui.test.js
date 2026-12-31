@@ -530,7 +530,7 @@ function baseProfile(extra) {
     return {
       back: document.getElementById('trial-repeat-back').textContent,
       barShown: getComputedStyle(document.querySelector('header.bar')).display !== 'none',
-      pad: getComputedStyle(document.querySelector('main')).paddingTop,
+      pad: getComputedStyle(document.querySelector('#app')).paddingTop,
       scrollHeight: document.documentElement.scrollHeight,
       viewport: window.innerHeight
     };
@@ -561,7 +561,7 @@ function baseProfile(extra) {
     return {
       back: document.getElementById('trial-repeat-back').textContent,
       barShown: getComputedStyle(document.querySelector('header.bar')).display !== 'none',
-      pad: getComputedStyle(document.querySelector('main')).paddingTop,
+      pad: getComputedStyle(document.querySelector('#app')).paddingTop,
       bgHeight: document.getElementById('trial-bg').style.height,
       scrollHeight: document.documentElement.scrollHeight,
       viewport: window.innerHeight,

@@ -618,7 +618,7 @@ async function shot(page, name) {
   assert.strictEqual(cardActions[3].disabled, false);
   assert.strictEqual(cardActions[4].disabled, false);
   const listLook = await page.evaluate(function () {
-    var card = document.querySelector('main > .card[data-circuit]');
+    var card = document.querySelector('#app > .card[data-circuit]');
     var buttons = Array.prototype.slice.call(card.querySelectorAll('.actions button'));
     var gaps = [];
     for (var i = 1; i < buttons.length; i++) {
@@ -630,7 +630,7 @@ async function shot(page, name) {
     };
     return {
       r5: document.body.classList.contains('r5-page') && document.body.classList.contains('r5-circuits') && !!document.getElementById('r5-bg'),
-      mainBg: getComputedStyle(document.querySelector('main')).backgroundColor,
+      mainBg: getComputedStyle(document.querySelector('#app')).backgroundColor,
       beforeBg: getComputedStyle(document.body, '::before').backgroundColor,
       cardRadius: getComputedStyle(card).borderRadius,
       cardBg: getComputedStyle(card).backgroundColor,

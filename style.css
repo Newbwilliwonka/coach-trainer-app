@@ -62,7 +62,7 @@ html.wb-app body::before{background:#f3f4f6;background-image:none}
 .bar h1:has(.bar-name),.bar h1:has(.bar-name-input),.bar h1:has(.person-name){display:flex;align-items:center}
 .bar-name{flex:1;min-width:0;min-height:40px;margin:0;padding:4px 8px;background:transparent;color:#fff;font:inherit;font-size:19px;font-weight:700;text-align:left;border-radius:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bar-name-input{flex:1;min-width:0;min-height:40px;margin:0;padding:4px 8px;background:#1f2937;color:#fff;border:2px solid #93c5fd;border-radius:8px;font:inherit;font-size:18px;font-weight:700}
-main{max-width:640px;margin:0 auto;padding:12px 12px 120px}
+#app{max-width:640px;margin:0 auto;padding:12px 12px 120px}
 button{font:inherit;font-weight:700;font-size:14px;border:0;border-radius:12px;min-height:40px;height:40px;padding:0 14px;cursor:pointer;background:var(--line);color:var(--ink)}
 button.pri{background:var(--pri);color:#fff;font-weight:700}
 #app>button.pri{width:100%;height:48px;min-height:48px;font-size:16px;margin-bottom:10px}
@@ -726,7 +726,7 @@ article.card#hub-post>.actions>button.sm,article.card.hub-reply>.actions>button.
 .hub-reporter{display:flex;align-items:center;gap:6px;margin:8px 0 0}
 .hub-reporter .av{width:24px;height:24px;min-width:24px;font-size:10px}
 .hub-replies-h{font-size:12px;margin:14px 2px 8px;color:var(--mute);font-weight:800;letter-spacing:.08em;text-transform:uppercase}
-body:has(#hub-reply) main{padding-bottom:150px}
+body:has(#hub-reply) #app{padding-bottom:150px}
 .dock .inner.composer textarea{flex:1;min-width:0;width:auto;min-height:48px;max-height:120px;resize:vertical}
 .admin-page h3{font-size:13px;margin:14px 0 8px;color:var(--mute);font-weight:700;letter-spacing:.04em;text-transform:uppercase}
 .admin-count,.dashboard-count,.request-count{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:var(--danger);color:#fff;font-size:12px;font-weight:700;line-height:1;flex:none;box-sizing:border-box}
@@ -822,7 +822,7 @@ ul.sets{margin:8px 0 0;padding-left:18px}
 ul.sets li{margin:4px 0}
 
 /* Programs preview. Sample screen only; the live list keeps the styles above. */
-body.pv-on main{max-width:1240px;padding-bottom:32px}
+body.pv-on #app{max-width:1240px;padding-bottom:32px}
 .pv-h{font-size:16px;margin:14px 0 4px}
 .pv-layout{display:flex;flex-direction:column;gap:16px}
 .pv-workouts{order:2}
@@ -1121,10 +1121,10 @@ button.hx-row .name{font-size:16px}
 /* Marketing copy stays in the HTML. A bare signed-out visit shows it immediately.
    html.wb-app hides it before paint for a stored session, an invite, or a recovery link. */
 body:has(#landing) > header.bar,
-body:has(#landing) > #app{display:none !important}
+body:has(#landing) > main > #app{display:none !important}
 html.wb-app #landing{display:none !important}
 html.wb-app body:has(#landing) > header.bar{display:flex !important}
-html.wb-app body:has(#landing) > #app{display:block !important}
+html.wb-app body:has(#landing) > main > #app{display:block !important}
 html.wb-landing{background:#c5d4e6}
 html.wb-landing body{position:relative;background:transparent}
 html.wb-landing body::before{position:absolute;z-index:-1;top:0;right:0;bottom:auto;left:0;height:1120px;background-color:#c5d4e6;background-image:linear-gradient(180deg,rgba(197,212,230,.25) 0%,rgba(197,212,230,.12) 48%,#c5d4e6 100%),image-set(url("assets/bg/app-bg-phone.webp") type("image/webp"),url("assets/bg/app-bg-phone.jpg") type("image/jpeg"));background-repeat:no-repeat;background-position:center top;background-size:100% 100%,135% auto}
@@ -1150,6 +1150,7 @@ html.wb-landing body::after{content:"";position:absolute;z-index:-1;top:min(calc
 .landing-feature h2{font-size:22px;line-height:1.25;margin:16px 0 0;letter-spacing:-.02em;font-weight:800;text-align:left;overflow-wrap:break-word}
 .landing-value{margin:8px 0 0;font-size:15px;line-height:1.45;font-weight:400;color:#4b5563;text-align:left;overflow-wrap:break-word}
 .landing-frame{aspect-ratio:16/9;border-radius:14px;overflow:hidden;background:radial-gradient(120% 90% at 0% 0%,#1e293b 0%,#111827 55%,#0b1220 100%);box-shadow:0 10px 28px rgba(17,24,39,.14),0 2px 8px rgba(17,24,39,.08)}
+.landing-frame picture{display:block;width:100%;height:100%}
 .landing-frame img{width:100%;height:100%;object-fit:cover;display:block;background:transparent}
 .landing-frame img.is-missing{display:none}
 .landing-pricing{margin-top:16px}
@@ -1171,7 +1172,7 @@ html.wb-landing body::after{content:"";position:absolute;z-index:-1;top:min(calc
 .wb-tile.wb-dragging{opacity:.45}
 .wb-ghost{position:fixed;z-index:40;pointer-events:none;background:#fff;color:var(--ink);border:2px solid var(--pri);border-radius:12px;padding:8px 10px;box-shadow:0 10px 24px rgba(17,24,39,.2);font-weight:600;max-width:180px}
 body.circuit-on::before{background:#f3f4f6;background-image:none}
-body.circuit-on main{background:#f3f4f6;padding:10px 12px 28px}
+body.circuit-on #app{background:#f3f4f6;padding:10px 12px 28px}
 body.circuit-on .circuit-setup,body.circuit-on .circuit-live{display:flex;flex-direction:column;gap:8px}
 body.circuit-on .circuit-name-input{min-height:44px;margin:0;border:1px solid #e2e8f0;border-radius:14px;box-shadow:0 1px 2px rgba(0,0,0,.06);font-weight:700}
 body.circuit-on .circuit-hint{background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;border-radius:12px;padding:8px 10px;font-size:13px;font-weight:600;line-height:1.3;text-align:center}
@@ -1269,8 +1270,8 @@ html.wb-app body.circuit-on.circuit-run::after{
   -webkit-mask-image:linear-gradient(to bottom,#000 0,#000 616px,transparent 776px);
   mask-image:linear-gradient(to bottom,#000 0,#000 616px,transparent 776px)
 }
-html.wb-app body.circuit-on.circuit-edit main,
-html.wb-app body.circuit-on.circuit-run main{background:transparent;padding:0 12px 28px}
+html.wb-app body.circuit-on.circuit-edit #app,
+html.wb-app body.circuit-on.circuit-run #app{background:transparent;padding:0 12px 28px}
 body.circuit-on.circuit-edit .circuit-setup{gap:10px}
 body.circuit-on.circuit-edit .circuit-clock{height:auto;min-height:0;margin:0 -12px;padding:0;background:transparent;border:0;border-radius:0;box-shadow:none;border-bottom:1px solid rgba(17,24,39,.4)}
 body.circuit-on.circuit-edit .circuit-kicker-side{flex:1;display:flex;align-items:center;justify-content:center;min-width:18px}
@@ -1664,7 +1665,7 @@ html.wb-app body.field-page::after{
     mask-image:linear-gradient(to bottom,#000 0%,#000 55%,transparent 100%)
   }
 }
-body.field-page main{padding-left:24px;padding-right:24px;padding-bottom:108px}
+body.field-page #app{padding-left:24px;padding-right:24px;padding-bottom:108px}
 body.field-page:not(.wp-account) label,
 body.field-page:not(.wp-account) .sec,
 body.field-page:not(.wp-account) .drill-lap-head{color:#1f2937}
@@ -1830,8 +1831,8 @@ body.field-page:has(#level-note) #home-tiles:not(:empty){margin-bottom:24px}
   --w18-pri:0 1px 0 rgba(255,255,255,.35) inset,0 -3px 0 rgba(0,0,0,.28) inset,0 2px 4px rgba(17,24,39,.35);
   --w18-gray:0 0 0 1px #6b7280 inset,0 1px 0 rgba(255,255,255,.65) inset,0 1px 2px rgba(17,24,39,.16),0 3px 6px rgba(17,24,39,.10)
 }
-body.field-page.wp-builder main#app{padding:12px 12px 120px}
-body.field-page.wp-exercise main#app{padding:12px 12px 32px}
+body.field-page.wp-builder #app{padding:12px 12px 120px}
+body.field-page.wp-exercise #app{padding:12px 12px 32px}
 body.wp-builder{--ss:#dc2626}
 body.wp-builder .mute,body.wp-exercise .mute{color:#374151}
 
@@ -1933,7 +1934,7 @@ body.wp-exercise .wp18b-pair [data-a=clearphoto]{
 }
 
 /* Own Account page (wp19). Photo background comes from field-page. Side padding stays 12px. */
-body.field-page.wp-account main#app{padding:12px 12px 120px}
+body.field-page.wp-account #app{padding:12px 12px 120px}
 body.wp-account .account-page .card{
   background:transparent;border-radius:0;box-shadow:0 -1px 0 rgba(17,24,39,.28)
 }
@@ -2115,8 +2116,8 @@ html.wb-app body.trial-page.field-page::after{
   }
 }
 body.trial-page{position:relative;min-height:100vh;min-height:100dvh}
-body.trial-page main{padding-top:12px}
-body.trial-signed-out main{padding-top:32px}
+body.trial-page #app{padding-top:12px}
+body.trial-signed-out #app{padding-top:32px}
 body.trial-page .card,
 body.trial-page .plan,
 body.trial-page .plan .hub,
@@ -2821,27 +2822,27 @@ body.r5-subs .sales button.fc1-cancel{
 }
 
 body.r5-circuits.circuit-on::before{background:transparent;background-image:none}
-body.r5-circuits.circuit-on main{background:transparent}
-body.r5-circuits main > .card[data-circuit]{
+body.r5-circuits.circuit-on #app{background:transparent}
+body.r5-circuits #app > .card[data-circuit]{
   background:rgba(243,244,246,0.30);
   border:1px solid rgba(15,23,42,0.12);
   border-radius:4px;
   box-shadow:0 1px 0 rgba(255,255,255,.45) inset
 }
-body.r5-circuits main > .card[data-circuit] .mute{color:#374151}
+body.r5-circuits #app > .card[data-circuit] .mute{color:#374151}
 body.r5-circuits #circuit-new{
   border-radius:4px;
   box-shadow:0 1px 0 rgba(255,255,255,.35) inset,0 -3px 0 rgba(0,0,0,.28) inset,0 2px 4px rgba(17,24,39,.35)
 }
-body.r5-circuits main > .card[data-circuit] > .actions > button.sm:not(.pri){
+body.r5-circuits #app > .card[data-circuit] > .actions > button.sm:not(.pri){
   background:#e5e7eb;color:#111827;border:0;border-radius:4px;
   box-shadow:0 0 0 1px #6b7280 inset,0 1px 0 rgba(255,255,255,.65) inset,0 1px 2px rgba(17,24,39,.16),0 3px 6px rgba(17,24,39,.10)
 }
-body.r5-circuits main > .card[data-circuit] > .actions > button.sm.pri{
+body.r5-circuits #app > .card[data-circuit] > .actions > button.sm.pri{
   background:#2563eb;color:#fff;border:0;border-radius:4px;
   box-shadow:0 1px 0 rgba(255,255,255,.35) inset,0 -3px 0 rgba(0,0,0,.28) inset,0 2px 4px rgba(17,24,39,.35)
 }
-body.r5-circuits main > .card[data-circuit] > .actions > button.sm:disabled{color:#9ca3af}
+body.r5-circuits #app > .card[data-circuit] > .actions > button.sm:disabled{color:#9ca3af}
 /* Sign in, Create account, and Forgot password. Form stays on the seamless
    background. Reset, the banned or unverified gate, and the name sheet stay live. */
 body.r5-auth .gate input{
@@ -2917,7 +2918,7 @@ html.wb-app body.r5-page.field-page::after{
   content:none;background:none;background-image:none;mask-image:none;-webkit-mask-image:none;height:0
 }
 
-body.r5-client main#app{padding:12px 12px 120px}
+body.r5-client #app{padding:12px 12px 120px}
 body.r5-client .account-page .card,
 body.r5-client #account-card,
 body.r5-client #client-metrics,
@@ -3044,7 +3045,7 @@ body.r5-client #client-info .mute,
 body.r5-client #client-info label,
 body.r5-client #client-info .client-k{color:#374151}
 
-body.r5-admin main#app{padding:12px 12px 120px}
+body.r5-admin #app{padding:12px 12px 120px}
 body.r5-admin .admin-page .card,
 body.r5-admin #beta-pricing-card,
 body.r5-admin #access-waiting .card,
@@ -3078,7 +3079,7 @@ body.r5-admin #moderation-search{
   background:#fff;border:1px solid #6b7280;border-radius:4px
 }
 
-body.r5-details main#app{padding:20px 12px 120px}
+body.r5-details #app{padding:20px 12px 120px}
 body.r5-details .wo-details .card{
   background:rgba(243,244,246,0.30);
   border:1px solid rgba(15,23,42,0.12);
@@ -3126,7 +3127,7 @@ body.r5-builder .dock button[data-a=view]{
   box-shadow:0 0 0 1px #6b7280 inset,0 1px 0 rgba(255,255,255,.65) inset,0 1px 2px rgba(17,24,39,.16),0 3px 6px rgba(17,24,39,.10)!important
 }
 
-body.r5-drills main#app{padding:12px 12px 120px}
+body.r5-drills #app{padding:12px 12px 120px}
 body.r5-drills #drill-setup{color:#374151}
 
 /* Background Sweep Batch 9: own Account, Workouts list, and workout edit.
@@ -3230,7 +3231,7 @@ body.r5-drillsetup #drill-setup textarea{
 body.r5-drillsetup #drill-setup{
   padding-bottom:96px
 }
-body.r5-drillsetup main:has(#drill-setup.ex-form){
+body.r5-drillsetup #app:has(#drill-setup.ex-form){
   padding-bottom:160px
 }
 
@@ -3269,9 +3270,9 @@ html.wb-app body.r5-page.circuit-on.circuit-run::after{
   content:none;background:none;background-image:none;
   -webkit-mask-image:none;mask-image:none;height:0;transform:none
 }
-body.r5-calendar main,
-body.r5-circuitsetup.circuit-on main,
-body.r5-circuitlive.circuit-on main{
+body.r5-calendar #app,
+body.r5-circuitsetup.circuit-on #app,
+body.r5-circuitlive.circuit-on #app{
   background:transparent
 }
 
