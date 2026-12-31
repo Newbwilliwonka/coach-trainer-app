@@ -10,6 +10,7 @@ const spinner = fs.readFileSync(path.join(root, 'spinner.js'), 'utf8');
 
 const landing = fs.readFileSync(path.join(root, 'landing.js'), 'utf8');
 const eager = [
+  'auth-config.js',
   'vendor/supabase.js',
   'model.js',
   'membership.js',
@@ -31,7 +32,7 @@ const eager = [
 eager.forEach(function (src) {
   assert.ok(html.indexOf("'" + src + "'") !== -1, src);
 });
-assert.ok(html.indexOf("['membership.js', 'landing.js']") !== -1);
+assert.ok(html.indexOf("['auth-config.js', 'membership.js', 'landing.js']") !== -1);
 assert.ok(landing.indexOf("'vendor/supabase.js'") !== -1);
 assert.ok(landing.indexOf("'app.js'") !== -1);
 const scripts = eager;

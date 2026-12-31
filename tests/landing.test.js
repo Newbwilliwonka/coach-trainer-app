@@ -87,13 +87,13 @@ assert.strictEqual(landing.split('href="#/signin"').length - 1, 2);
 assert.ok(landing.indexOf('Coach Trainer <b>App</b>') !== -1);
 assert.ok(landing.indexOf('data-plan') === -1);
 
-const shotStart = appSrc.indexOf('var LANDING_SHOTS = [');
-const shotEnd = appSrc.indexOf('];', shotStart);
+const shotStart = landingSrc.indexOf('var LANDING_SHOTS = [');
+const shotEnd = landingSrc.indexOf('];', shotStart);
 assert.ok(shotStart > 0 && shotEnd > shotStart);
 SHOTS.forEach(function (shot) {
-  assert.ok(appSrc.slice(shotStart, shotEnd).indexOf("'" + shot + "'") !== -1, shot);
+  assert.ok(landingSrc.slice(shotStart, shotEnd).indexOf("'" + shot + "'") !== -1, shot);
 });
-assert.strictEqual(appSrc.slice(shotStart, shotEnd).split('assets/landing/').length - 1, SHOTS.length);
+assert.strictEqual(landingSrc.slice(shotStart, shotEnd).split('assets/landing/').length - 1, SHOTS.length);
 const plansStart = landingSrc.indexOf('function planPriceHtml(');
 const plansEnd = landingSrc.indexOf('function readBetaRpc(');
 assert.ok(landingSrc.indexOf('function planPriceHtml(') !== -1);
@@ -120,7 +120,9 @@ assert.strictEqual(plans.indexOf('Every plan is defined'), -1);
 assert.ok(plans.indexOf('betaNoteText()') !== -1);
 assert.ok(landingSrc.indexOf('Lifetime beta pricing for the first 100 subscribers') !== -1);
 assert.ok(landingSrc.indexOf('Standard monthly pricing.') !== -1);
-assert.ok(appSrc.indexOf('WBLanding.landingPlansHtml') !== -1);
+assert.ok(appSrc.indexOf('WBLanding.fillPlans') !== -1);
+assert.strictEqual(appSrc.indexOf('function landingPlansHtml('), -1);
+assert.strictEqual(appSrc.indexOf('function gaBareHash('), -1);
 assert.ok(appSrc.indexOf('<h2>Choose how you want to train</h2>') !== -1);
 assert.ok(appSrc.indexOf('Every plan is defined by what you can do, now and as the next features arrive.') !== -1);
 Mem.TIERS.forEach(function (tier) {

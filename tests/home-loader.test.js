@@ -11,16 +11,21 @@ const landing = fs.readFileSync(path.join(root, 'landing.js'), 'utf8');
 const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
 
 assert.ok(html.indexOf('window.__wbLoadAppNow') !== -1);
-assert.ok(html.indexOf("['membership.js', 'landing.js']") !== -1);
+assert.ok(html.indexOf("['auth-config.js', 'membership.js', 'landing.js']") !== -1);
 assert.ok(html.indexOf('vendor/supabase.js') !== -1);
 assert.ok(landing.indexOf('function loadApp(') !== -1);
 assert.ok(landing.indexOf('if (loadPromise) return loadPromise') !== -1);
 assert.ok(landing.indexOf('loadPromise = null') !== -1);
 assert.ok(sw.indexOf("'/landing.js'") !== -1);
-[
+assert.ok(sw.indexOf("'/auth-config.js'") !== -1);
+assert.strictEqual(landing.indexOf('thyrgloermygnezfareg.supabase.co'), -1);
+assert.strictEqual(landing.indexOf('sb_publishable_'), -1);
+const full = [
+  'auth-config.js',
   'vendor/supabase.js',
   'model.js',
   'membership.js',
+  'landing.js',
   'spinner.js',
   'profile.js',
   'invites.js',
@@ -34,9 +39,19 @@ assert.ok(sw.indexOf("'/landing.js'") !== -1);
   'sheet-drag.js',
   'auth.js',
   'app.js'
-].forEach(function (src, i, all) {
-  if (!i) return;
-  assert.ok(landing.indexOf("'" + all[i - 1] + "'") < landing.indexOf("'" + src + "'"), src);
+];
+const htmlFull = html.match(/\? \[([^\]]+)\]/);
+assert.ok(htmlFull, 'index.html full script list');
+const htmlScripts = [];
+htmlFull[1].replace(/'([^']+)'/g, function (_, src) { htmlScripts.push(src); return _; });
+assert.deepStrictEqual(htmlScripts, full);
+const landFull = landing.match(/var APP_SCRIPTS = \[([\s\S]*?)\];/);
+assert.ok(landFull, 'landing.js APP_SCRIPTS');
+const landScripts = [];
+landFull[1].replace(/'([^']+)'/g, function (_, src) { landScripts.push(src); return _; });
+assert.deepStrictEqual(landScripts, full);
+full.forEach(function (src) {
+  assert.ok(sw.indexOf("'/" + src + "'") !== -1, 'sw precache ' + src);
 });
 
 const SITE = process.argv[2];
@@ -116,6 +131,7 @@ async function pageScripts(page) {
     assert.deepStrictEqual(home.__scripts.filter(function (src) {
       return /^(vendor\/supabase|model|spinner|profile|invites|sharing|library|media|delete-account|feedback|billing|download-data|sheet-drag|auth|app)\.js$/.test(src);
     }), []);
+    assert.ok(home.__scripts.indexOf('auth-config.js') !== -1);
     assert.ok(home.__scripts.indexOf('membership.js') !== -1);
     assert.ok(home.__scripts.indexOf('landing.js') !== -1);
     const homeText = await home.evaluate(function () { return document.getElementById('landing').innerText; });

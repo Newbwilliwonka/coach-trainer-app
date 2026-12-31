@@ -5,9 +5,11 @@
   'use strict';
 
   var APP_SCRIPTS = [
+    'auth-config.js',
     'vendor/supabase.js',
     'model.js',
     'membership.js',
+    'landing.js',
     'spinner.js',
     'profile.js',
     'invites.js',
@@ -26,8 +28,6 @@
     'assets/landing/team-drills.jpg',
     'assets/landing/team-gym.jpg'
   ];
-  var AUTH_URL = 'https://thyrgloermygnezfareg.supabase.co';
-  var AUTH_KEY = 'sb_publishable_YT4vJriMUtcFRveDBA0GaA_eDiu5_Py';
   var GA_ID = 'G-YEWFXLKCVK';
   var GA_TITLE = 'Coach Trainer App | Build, Run, and Track Client Training';
   var PLAN_PICK_KEY = 'wb.plan.pick';
@@ -99,12 +99,14 @@
     return h;
   }
   function readBetaRpc() {
-    if (typeof fetch !== 'function') return Promise.resolve(null);
-    return fetch(AUTH_URL + '/rest/v1/rpc/beta_mode_enabled', {
+    var cfg = root.WBAuthConfig || {};
+    if (typeof fetch !== 'function' || !cfg.url || !cfg.key) return Promise.resolve(null);
+    // Read-only Beta flag. The publishable key is not a user session.
+    return fetch(cfg.url + '/rest/v1/rpc/beta_mode_enabled', {
       method: 'POST',
       headers: {
-        apikey: AUTH_KEY,
-        Authorization: 'Bearer ' + AUTH_KEY,
+        apikey: cfg.key,
+        Authorization: 'Bearer ' + cfg.key,
         'Content-Type': 'application/json',
         Accept: 'application/json'
       },
@@ -281,9 +283,9 @@
       if (session) stopPublicAnalytics();
     });
   }
-  function startPublicAnalytics() {
+  function startPublicAnalytics(blocked) {
     try {
-      if (gaStarted || window['ga-disable-' + GA_ID]) return;
+      if (blocked || gaStarted || window['ga-disable-' + GA_ID]) return;
       if (!window.__wbGaLanding) return;
       if (!gaAddressOk() || !gaStorageClear()) return;
       gaStarted = true;
@@ -375,7 +377,10 @@
     show: show,
     startAnalytics: startPublicAnalytics,
     stopAnalytics: stopPublicAnalytics,
+    bareHash: gaBareHash,
     refreshBetaPricing: refreshBetaPricing,
+    clearTrialPick: clearTrialPick,
+    rememberPlanPick: rememberPlanPick,
     loadApp: loadApp,
     scripts: APP_SCRIPTS.slice()
   };

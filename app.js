@@ -267,10 +267,6 @@
     try { sessionStorage.setItem(key, value); } catch (e) {}
     try { localStorage.setItem(key, value); } catch (e2) {}
   }
-  function trialStoreRemove(key) {
-    try { sessionStorage.removeItem(key); } catch (e) {}
-    try { localStorage.removeItem(key); } catch (e2) {}
-  }
   function rememberTrialFlow() {
     trialStoreSet(TRIAL_FLOW_KEY, '1');
   }
@@ -280,8 +276,7 @@
     rememberTrialFlow();
   }
   function clearTrialPick() {
-    trialStoreRemove(TRIAL_PICK_KEY);
-    trialStoreRemove(TRIAL_FLOW_KEY);
+    if (window.WBLanding) WBLanding.clearTrialPick();
   }
   function userMeta(session) {
     var user = session && session.user;
@@ -370,8 +365,7 @@
     return trialIntentPending(session);
   }
   function rememberPlanPick(id) {
-    if (!window.WBMembership || !WBMembership.canSelectIntended(id)) return;
-    try { sessionStorage.setItem(PLAN_PICK_KEY, id); } catch (e) {}
+    if (window.WBLanding) WBLanding.rememberPlanPick(id);
   }
   function clearPlanPick() {
     try { sessionStorage.removeItem(PLAN_PICK_KEY); } catch (e) {}
@@ -4981,16 +4975,7 @@
     var wait = Math.max(0, 1000 - (Date.now() - (started || Date.now())));
     return new Promise(function (resolve) { setTimeout(resolve, wait); });
   }
-  // One path per feature photo, in page order. A missing file keeps the
-  // neutral 16:9 frame.
-  var LANDING_SHOTS = [
-    'assets/landing/team-drills.jpg',
-    'assets/landing/team-gym.jpg'
-  ];
   var landingEl = document.getElementById('landing');
-  function landingPlansHtml() {
-    return window.WBLanding ? WBLanding.landingPlansHtml() : '';
-  }
   function planPriceHtml(t) {
     return window.WBLanding ? WBLanding.planPriceHtml(t) : '';
   }
@@ -5015,120 +5000,12 @@
     } catch (e) {}
     return false;
   }
-  var GA_ID = 'G-YEWFXLKCVK';
-  var GA_TITLE = 'Coach Trainer App | Build, Run, and Track Client Training';
-  var gaStarted = false, gaStopsBound = false;
-  function gaBareHash() {
-    var hash = '';
-    try { hash = location.hash || ''; } catch (e) { return false; }
-    return hash === '' || hash === '#';
-  }
-  function gaQueryOk(search) {
-    var q = String(search || '');
-    if (q.charAt(0) === '?') q = q.slice(1);
-    if (!q) return true;
-    var allow = Object.create(null);
-    allow.utm_source = 1; allow.utm_medium = 1; allow.utm_campaign = 1; allow.utm_content = 1; allow.utm_term = 1;
-    var parts = q.split('&');
-    for (var i = 0; i < parts.length; i++) {
-      if (!parts[i]) continue;
-      var eq = parts[i].indexOf('=');
-      var nm = eq < 0 ? parts[i] : parts[i].slice(0, eq);
-      var val = eq < 0 ? '' : parts[i].slice(eq + 1);
-      try { nm = decodeURIComponent(nm.replace(/\+/g, ' ')); val = decodeURIComponent(val.replace(/\+/g, ' ')); } catch (e) { return false; }
-      if (!allow[nm] || !/^[A-Za-z0-9._-]{1,64}$/.test(val)) return false;
-    }
-    return true;
-  }
-  function gaAddressOk() {
-    try {
-      if (location.hostname !== 'coachtrainerapp.com') return false;
-      if (location.pathname !== '/' && location.pathname !== '/index.html') return false;
-      if (!gaBareHash()) return false;
-      return gaQueryOk(location.search || '');
-    } catch (e) { return false; }
-  }
-  function gaStorageClear() {
-    try {
-      for (var i = 0; i < localStorage.length; i++) {
-        var key = localStorage.key(i) || '';
-        if (key.indexOf('-auth-token') === -1 || key.indexOf('code-verifier') !== -1) continue;
-        if ((localStorage.getItem(key) || '').indexOf('access_token') !== -1) return false;
-      }
-      return true;
-    } catch (e) { return false; }
-  }
-  function gaReferrerOrigin() {
-    try {
-      if (!document.referrer) return '';
-      var origin = new URL(document.referrer).origin || '';
-      return origin === 'null' ? '' : origin;
-    } catch (e) { return ''; }
-  }
   function stopPublicAnalytics() {
-    window['ga-disable-' + GA_ID] = true;
-    try { window.dataLayer = []; } catch (e) {}
-    try { window.gtag = function () {}; } catch (e2) {}
-  }
-  function bindPublicAnalyticsStops() {
-    if (gaStopsBound) return;
-    gaStopsBound = true;
-    window.addEventListener('hashchange', stopPublicAnalytics);
-    window.addEventListener('popstate', stopPublicAnalytics);
-    window.addEventListener('storage', function (e) {
-      if (e && String(e.key || '').indexOf('-auth-token') !== -1) stopPublicAnalytics();
-    });
-    if (landingEl) landingEl.addEventListener('click', function (e) {
-      var t = e && e.target;
-      if (!t || t.nodeType !== 1 || typeof t.closest !== 'function') return;
-      if (t.closest('a[href^="#/"], [data-landing-join], [data-landing-plan], a[href="/?trial=1"]')) stopPublicAnalytics();
-    }, true);
-    if (window.WBAuth && WBAuth.onAuth) {
-      WBAuth.onAuth(function (event, session) {
-        if (session) stopPublicAnalytics();
-      });
-    }
+    if (window.WBLanding) WBLanding.stopAnalytics();
   }
   function startPublicAnalytics() {
-    try {
-      if (gaStarted || window['ga-disable-' + GA_ID]) return;
-      if (window.WBLanding && document.querySelector('script[src*="googletagmanager.com/gtag/js"]')) {
-        gaStarted = true;
-        bindPublicAnalyticsStops();
-        return;
-      }
-      if (!window.__wbGaLanding) return;
-      if (!gaAddressOk() || !gaStorageClear() || signedInNow || recoveryLocked() || pendingCode() || inviteVisit) return;
-      gaStarted = true;
-      bindPublicAnalyticsStops();
-      if (window['ga-disable-' + GA_ID]) return;
-      window.dataLayer = window.dataLayer || [];
-      window.gtag = function () { window.dataLayer.push(arguments); };
-      window.gtag('consent', 'default', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' });
-      window.gtag('consent', 'default', { analytics_storage: 'denied', region: ['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE','IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE','IS','LI','NO','GB','CH','AX','GF','GP','MQ','RE','YT','MF'] });
-      window.gtag('set', {
-        page_location: 'https://coachtrainerapp.com/',
-        page_referrer: gaReferrerOrigin(),
-        page_title: GA_TITLE,
-        allow_google_signals: false,
-        allow_ad_personalization_signals: false
-      });
-      window.gtag('js', new Date());
-      window.gtag('config', GA_ID, {
-        send_page_view: true,
-        page_location: 'https://coachtrainerapp.com/',
-        page_referrer: gaReferrerOrigin(),
-        page_title: GA_TITLE,
-        allow_google_signals: false,
-        allow_ad_personalization_signals: false
-      });
-      if (window['ga-disable-' + GA_ID]) { stopPublicAnalytics(); return; }
-      var s = document.createElement('script');
-      s.async = true;
-      s.src = 'https://www.googletagmanager.com/gtag/js?id=' + GA_ID;
-      s.onload = function () { if (window['ga-disable-' + GA_ID]) stopPublicAnalytics(); };
-      document.head.appendChild(s);
-    } catch (e) { stopPublicAnalytics(); }
+    if (!window.WBLanding) return;
+    WBLanding.startAnalytics(signedInNow || recoveryLocked() || pendingCode() || inviteVisit);
   }
   function hideLanding() {
     stopPublicAnalytics();
@@ -5136,25 +5013,13 @@
     document.documentElement.classList.remove('wb-landing');
     syncChrome();
   }
-  function paintDeletedNotice() {
-    if (!landingEl) return;
-    var existing = document.getElementById('landing-deleted');
-    if (existing) return;
-    var msg = '';
-    try { msg = sessionStorage.getItem('wb.account.deleted') || ''; } catch (e) { msg = ''; }
-    if (!msg) return;
-    try { sessionStorage.removeItem('wb.account.deleted'); } catch (e2) {}
-    var wrap = landingEl.querySelector('.landing-wrap');
-    if (!wrap) return;
-    wrap.insertAdjacentHTML('afterbegin', '<p class="landing-deleted" id="landing-deleted">' + esc(msg) + '</p>');
-  }
   function showLanding() {
     if (!landingEl) return;
     document.documentElement.classList.remove('wb-app');
     document.documentElement.classList.add('wb-landing');
     fillLandingPlans();
     bindLandingShots();
-    paintDeletedNotice();
+    if (window.WBLanding) WBLanding.paintDeletedNotice();
     backBtn.hidden = true;
     syncChrome();
   }
@@ -9682,7 +9547,7 @@
   window.WBEnsureScripts = function (files) { return loadFiles(files); };
   window.WBPageScripts = pageNeeds;
   function route() {
-    if (!gaBareHash()) stopPublicAnalytics();
+    if (!(window.WBLanding && WBLanding.bareHash())) stopPublicAnalytics();
     trialPickerLive = false;
     clearStaleTrialFlags();
     profileOpenGen++;

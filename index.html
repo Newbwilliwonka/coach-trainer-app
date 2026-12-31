@@ -102,8 +102,8 @@
 <script>
 (function () {
   var files = window.__wbLoadAppNow
-    ? ['vendor/supabase.js', 'model.js', 'membership.js', 'landing.js', 'spinner.js', 'profile.js', 'invites.js', 'sharing.js', 'library.js', 'media.js', 'delete-account.js', 'feedback.js', 'billing.js', 'download-data.js', 'sheet-drag.js', 'auth.js', 'app.js']
-    : ['membership.js', 'landing.js'];
+    ? ['auth-config.js', 'vendor/supabase.js', 'model.js', 'membership.js', 'landing.js', 'spinner.js', 'profile.js', 'invites.js', 'sharing.js', 'library.js', 'media.js', 'delete-account.js', 'feedback.js', 'billing.js', 'download-data.js', 'sheet-drag.js', 'auth.js', 'app.js']
+    : ['auth-config.js', 'membership.js', 'landing.js'];
   for (var i = 0; i < files.length; i++) document.write('<script src="' + files[i] + '"><\/script>');
 })();
 </script>
