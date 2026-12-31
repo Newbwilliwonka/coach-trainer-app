@@ -8,6 +8,8 @@ const root = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const terms = fs.readFileSync(path.join(root, 'terms.html'), 'utf8');
 const membershipSrc = fs.readFileSync(path.join(root, 'membership.js'), 'utf8');
+const trialUtilsSrc = fs.readFileSync(path.join(root, 'supabase/functions/_shared/trial-utils.mjs'), 'utf8');
+const appSrc = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
 const Mem = require('../membership.js');
 
 const PAID = ['enthusiast', 'trainer', 'master_trainer'];
@@ -40,6 +42,27 @@ function termsBetaPrice(name) {
 
 function trialPhrasesIn(src) {
   return TRIAL_PHRASES.filter(function (phrase) { return src.indexOf(phrase) !== -1; });
+}
+
+function parseTrialPlans(src) {
+  const match = src.match(/export const TRIAL_PLANS = \[([^\]]*)\]/);
+  assert.ok(match, 'TRIAL_PLANS in trial-utils.mjs');
+  return match[1].split(',').map(function (part) {
+    return part.replace(/['"\s]/g, '');
+  }).filter(Boolean);
+}
+
+function parseTrialDays(src) {
+  const match = src.match(/export const TRIAL_DAYS = (\d+)/);
+  assert.ok(match, 'TRIAL_DAYS in trial-utils.mjs');
+  return Number(match[1]);
+}
+
+function trialSentence(description) {
+  const parts = String(description || '').split(/(?<=\.)\s+/);
+  const found = parts.filter(function (part) { return /free trial/i.test(part); });
+  assert.strictEqual(found.length, 1, 'one trial sentence in the description');
+  return found[0];
 }
 
 const blocks = jsonLdBlocks(html);
@@ -107,6 +130,45 @@ TRIAL_PHRASES.forEach(function (phrase) {
   );
 });
 assert.ok(String(app.description || '').indexOf('2-week free trial') !== -1, 'trial is in the description');
+const trialPlans = parseTrialPlans(trialUtilsSrc);
+const trialDays = parseTrialDays(trialUtilsSrc);
+assert.strictEqual(trialDays, 14, 'TRIAL_DAYS = 14');
+assert.ok(trialPlans.length > 0, 'TRIAL_PLANS');
+const trialNames = trialPlans.map(function (id) {
+  const tier = Mem.tier(id);
+  assert.ok(tier && tier.name, 'membership.js name for trial plan ' + id);
+  return tier.name;
+});
+const sentence = trialSentence(app.description);
+assert.strictEqual(sentence.indexOf('Paid plans'), -1, 'trial sentence does not say Paid plans');
+assert.ok(!/every paid plan|all paid plans|paid plans include/i.test(sentence), 'trial sentence does not imply every paid plan gets a trial');
+function sentenceNamesPlan(text, name) {
+  if (name === 'Trainer') return /\bTrainer\b/.test(String(text).replace(/Master Trainer/g, ''));
+  return String(text).indexOf(name) !== -1;
+}
+Mem.TIERS.forEach(function (tier) {
+  if (!tier.paysInApp) return;
+  const named = sentenceNamesPlan(sentence, tier.name);
+  if (trialPlans.indexOf(tier.id) === -1) {
+    assert.strictEqual(named, false, 'trial sentence names a plan that is not in TRIAL_PLANS: ' + tier.name);
+  } else {
+    assert.strictEqual(named, true, 'trial sentence leaves out TRIAL_PLANS name: ' + tier.name);
+  }
+});
+trialNames.forEach(function (name) {
+  assert.ok(sentenceNamesPlan(sentence, name), 'trial sentence includes ' + name);
+});
+if (sentence.indexOf('2-week') !== -1) {
+  assert.strictEqual(trialDays, 14, '2-week wording matches TRIAL_DAYS = 14');
+}
+const pickerStart = appSrc.indexOf('function renderTrialPicker(');
+const pickerEnd = appSrc.indexOf('\n  function ', pickerStart + 1);
+assert.ok(pickerStart > 0 && pickerEnd > pickerStart, 'trial picker in app.js');
+const picker = appSrc.slice(pickerStart, pickerEnd);
+trialPlans.forEach(function (id) {
+  assert.ok(picker.indexOf("t.id !== '" + id + "'") !== -1, 'trial picker includes ' + id);
+});
+assert.ok(picker.indexOf("t.id !== 'trainer' && t.id !== 'master_trainer'") !== -1, 'trial picker shows only Trainer and Master Trainer');
 offers.forEach(function (offer) {
   assert.notStrictEqual(String(offer.price), '0', 'trial is not a $0 offer');
   assert.notStrictEqual(String(offer.price), '0.00', 'trial is not a $0 offer');
