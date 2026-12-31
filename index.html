@@ -79,9 +79,10 @@
 </head>
 <body>
 <header class="bar" id="app-bar"><div class="nav-top"><button id="back" class="icon" aria-label="Back" hidden>‹</button><h1 id="title"></h1><a id="account-signout" href="#/signin" hidden>Sign out</a><a id="header-signin" href="#/signin" hidden>Sign in</a><div class="header-tools" id="header-tools"><button type="button" id="fullscreen-btn" hidden aria-label="Full screen"><svg class="fs-enter" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" d="M3.5 7.5V3.5H7.5M12.5 3.5h4v4M16.5 12.5v4h-4M7.5 16.5h-4v-4"/></svg><svg class="fs-exit" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" d="M7.5 3.5v4h-4M12.5 3.5v4h4M16.5 12.5h-4v4M3.5 12.5h4v4"/></svg></button><button type="button" id="feedback-open" hidden aria-label="Feedback"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" d="M5 6.2h14v8.2H12l-3.2 2.6V14.4H5z"/><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" d="M8 9.2h8"/></svg></button><div class="me-slot" id="me-slot"><button type="button" id="account-me" class="me" data-a="account" hidden aria-label="Account menu" aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu"></button><div id="account-menu" class="account-menu" role="menu" hidden><button type="button" role="menuitem" data-menu="account"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="3.1" fill="none" stroke="currentColor" stroke-width="1.6"/><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M5.2 19.2c1.3-2.7 3.5-4 6.8-4s5.5 1.3 6.8 4"/></svg><span>Account</span></button><button type="button" role="menuitem" data-menu="settings"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="m12 3.2 1.1 2.3 2.5-.4 1.1 2.2 2.3.9-.3 2.5 1.7 1.7-1.7 1.7.3 2.5-2.3.9-1.1 2.2-2.5-.4L12 20.8l-1.1-2.3-2.5.4-1.1-2.2-2.3-.9.3-2.5L3.6 12l1.7-1.7-.3-2.5 2.3-.9 1.1-2.2 2.5.4z"/></svg><span>Account settings</span></button><button type="button" role="menuitem" data-menu="upgrade"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.6"/><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M12 16.2V8.4M8.8 11.2 12 8.2l3.2 3"/></svg><span>Change subscription</span></button><div class="menu-rule" role="separator"></div><button type="button" role="menuitem" id="menu-signout" data-menu="signout"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M10 7V5.6A1.6 1.6 0 0 1 11.6 4h7A1.6 1.6 0 0 1 20.2 5.6v12.8a1.6 1.6 0 0 1-1.6 1.6h-7a1.6 1.6 0 0 1-1.6-1.6V17"/><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M4 12h10.2M11.2 8.8 14.4 12l-3.2 3.2"/></svg><span>Sign out</span></button></div></div></div></div><nav class="nav-links" id="nav-links" hidden><a href="#/workouts" id="workouts-nav">Workouts</a><a href="#/tracking" id="tracking-open">Tracking</a><a href="#/messages" id="messages-nav">Messages</a><a href="#/hub" id="hub-nav">Hub</a></nav></header>
-<main id="app"></main>
+<main>
+<div id="app"></div>
 <div id="landing">
-<header class="landing-bar"><div class="landing-shell"><div class="landing-brand">Coach Trainer <b>App</b></div><a href="#/signin">Sign up / Sign in</a></div></header>
+<header class="landing-bar" role="banner"><div class="landing-shell"><div class="landing-brand">Coach Trainer <b>App</b></div><a href="#/signin">Sign up / Sign in</a></div></header>
 <div class="landing-shell landing-wrap">
 <div class="landing-trial"><h1>Professional training tools for managing clients and coaching programs.</h1><div class="landing-trial-slot"><a href="/?trial=1"><span class="trial-label">Start free trial</span></a></div></div>
 <div class="landing-features">
@@ -90,12 +91,13 @@
 </div>
 <div id="landing-plans" class="landing-pricing"></div>
 <p class="landing-end"><a href="#/signin">Sign up / Sign in</a></p>
-<footer class="landing-legal">
+<footer class="landing-legal" role="contentinfo">
 <nav aria-label="Legal"><a href="privacy.html">Privacy Policy</a><span aria-hidden="true">·</span><a href="terms.html">Terms of Service</a><span aria-hidden="true">·</span><a href="guidelines.html">Community Rules</a></nav>
 <p>© 2026 Kinisi Athletics LLC</p>
 </footer>
 </div>
 </div>
+</main>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="vendor/supabase.js"></script>
 <script src="model.js"></script>

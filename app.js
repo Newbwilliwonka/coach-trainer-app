@@ -3751,8 +3751,8 @@
     var playing = document.body.classList.contains('playing');
     var bare = document.documentElement.classList.contains('wb-bare') || accessWaitOn;
     var setup = !!document.querySelector('#drill-setup.ex-form');
-    var builder = !playing && !bare && parts[0] === 'w' && parts[2] !== 'ex' && !!document.querySelector('main#app .dock');
-    var exercise = !playing && !bare && parts[0] === 'w' && parts[2] === 'ex' && !!document.querySelector('main#app .ex-form');
+    var builder = !playing && !bare && parts[0] === 'w' && parts[2] !== 'ex' && !!document.querySelector('#app .dock');
+    var exercise = !playing && !bare && parts[0] === 'w' && parts[2] === 'ex' && !!document.querySelector('#app .ex-form');
     var plan = !playing && !bare && document.body.classList.contains('wp-plan');
     var nameGate = !!(document.getElementById('profile-sheet') && document.getElementById('profile-sheet').getAttribute('data-required') === '1');
     var account = !playing && !bare && ownAccountPage() && !nameGate;
@@ -3891,10 +3891,10 @@
     if (bare) return '';
     // Only the mounted player or preview. A missing, empty, or unplayable
     // #/play route falls through to the workouts list without changing the hash.
-    if ((page === 'play' || page === 'view') && document.body.classList.contains('playing') && document.querySelector('main#app .pl, main#app .pl-done, main#app #play-empty')) return 'play';
+    if ((page === 'play' || page === 'view') && document.body.classList.contains('playing') && document.querySelector('#app .pl, #app .pl-done, #app #play-empty')) return 'play';
     var playing = document.body.classList.contains('playing');
     if (playing) return '';
-    if (page === 'w' && parts[1] && parts[2] === 'ex' && !!document.querySelector('main#app .ex-form')) return 'exercise';
+    if (page === 'w' && parts[1] && parts[2] === 'ex' && !!document.querySelector('#app .ex-form')) return 'exercise';
     if (page === 'drills' && (parts[1] === 'new' || parts[2] === 'setup') && !!document.querySelector('#drill-setup.ex-form')) return 'drill';
     return '';
   }
@@ -3915,7 +3915,7 @@
       if (!cachedProfile || !circuitsAllowed(cachedProfile)) return '';
     }
     if (parts[1] === 'new' || (parts[1] && parts[1] !== 'guest' && !parts[2])) {
-      if (document.body.classList.contains('circuit-edit') || document.querySelector('main#app .circuit-setup')) return 'setup';
+      if (document.body.classList.contains('circuit-edit') || document.querySelector('#app .circuit-setup')) return 'setup';
       return '';
     }
     if (parts[1] && (parts[2] === 'run' || parts[2] === 'view')) {
