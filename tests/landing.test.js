@@ -7,6 +7,7 @@ const path = require('path');
 const root = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const appSrc = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+const landingSrc = fs.readFileSync(path.join(root, 'landing.js'), 'utf8');
 const Mem = require('../membership.js');
 
 const TITLE = 'Coach Trainer App | Build, Run, and Track Client Training';
@@ -93,10 +94,11 @@ SHOTS.forEach(function (shot) {
   assert.ok(appSrc.slice(shotStart, shotEnd).indexOf("'" + shot + "'") !== -1, shot);
 });
 assert.strictEqual(appSrc.slice(shotStart, shotEnd).split('assets/landing/').length - 1, SHOTS.length);
-const plansStart = appSrc.indexOf('function landingPlansHtml(');
-const plansEnd = appSrc.indexOf('function fillLandingPlans(');
+const plansStart = landingSrc.indexOf('function planPriceHtml(');
+const plansEnd = landingSrc.indexOf('function readBetaRpc(');
+assert.ok(landingSrc.indexOf('function planPriceHtml(') !== -1);
 assert.ok(plansStart > 0 && plansEnd > plansStart);
-const plans = appSrc.slice(plansStart, plansEnd);
+const plans = landingSrc.slice(plansStart, plansEnd);
 assert.ok(plans.indexOf('WBMembership.TIERS.forEach') !== -1);
 assert.strictEqual(plans.indexOf("t.id === 'free_client'"), -1);
 assert.strictEqual(plans.indexOf('inviteOnly) return'), -1);
@@ -116,8 +118,9 @@ assert.ok(plans.indexOf('landing-plans-chevron') < plans.indexOf('<h2>' + PLANS_
 assert.strictEqual(plans.indexOf('Choose how you want to train'), -1);
 assert.strictEqual(plans.indexOf('Every plan is defined'), -1);
 assert.ok(plans.indexOf('betaNoteText()') !== -1);
-assert.ok(appSrc.indexOf('Lifetime beta pricing for the first 100 subscribers') !== -1);
-assert.ok(appSrc.indexOf('Standard monthly pricing.') !== -1);
+assert.ok(landingSrc.indexOf('Lifetime beta pricing for the first 100 subscribers') !== -1);
+assert.ok(landingSrc.indexOf('Standard monthly pricing.') !== -1);
+assert.ok(appSrc.indexOf('WBLanding.landingPlansHtml') !== -1);
 assert.ok(appSrc.indexOf('<h2>Choose how you want to train</h2>') !== -1);
 assert.ok(appSrc.indexOf('Every plan is defined by what you can do, now and as the next features arrive.') !== -1);
 Mem.TIERS.forEach(function (tier) {
@@ -571,6 +574,9 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
     const signedIn = await browser.newPage();
     signedIn.on('pageerror', function (err) { errors.push(String(err)); });
     await stubAuth(signedIn);
+    await signedIn.evaluateOnNewDocument(function () {
+      localStorage.setItem('sb-thyrgloermygnezfareg-auth-token', '{"access_token":"abc"}');
+    });
     await signedIn.goto(URL, { waitUntil: 'domcontentloaded' });
     await signedIn.waitForSelector('#account-card');
     assert.strictEqual(await signedIn.evaluate(function () {

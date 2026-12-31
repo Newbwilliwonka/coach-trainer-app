@@ -22,8 +22,10 @@
     }
   } catch (e) {}
   var trialPick = /(?:^|[?&])trial=1(?:&|$)/.test(search);
+  var previewPrograms = /(?:^|[?&])preview=programs(?:&|$)/.test(search) || /(?:^|[?&#])preview=programs(?:&|$)/.test(hash);
   if (!marketing || authLink || stored || trialPick) document.documentElement.classList.add('wb-app');
   if (trialPick && !stored && (!hash || hash === '#' || hash === '#/')) document.documentElement.classList.add('wb-bare');
+  window.__wbLoadAppNow = !marketing || authLink || stored || trialPick || previewPrograms;
   var gaOk = false;
   try {
     var gaHost = location.hostname === 'coachtrainerapp.com';
@@ -97,21 +99,13 @@
 </div>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
-<script src="vendor/supabase.js"></script>
-<script src="model.js"></script>
-<script src="membership.js"></script>
-<script src="spinner.js"></script>
-<script src="profile.js"></script>
-<script src="invites.js"></script>
-<script src="sharing.js"></script>
-<script src="library.js"></script>
-<script src="media.js"></script>
-<script src="delete-account.js"></script>
-<script src="feedback.js"></script>
-<script src="billing.js"></script>
-<script src="download-data.js"></script>
-<script src="sheet-drag.js"></script>
-<script src="auth.js"></script>
-<script src="app.js"></script>
+<script>
+(function () {
+  var files = window.__wbLoadAppNow
+    ? ['vendor/supabase.js', 'model.js', 'membership.js', 'landing.js', 'spinner.js', 'profile.js', 'invites.js', 'sharing.js', 'library.js', 'media.js', 'delete-account.js', 'feedback.js', 'billing.js', 'download-data.js', 'sheet-drag.js', 'auth.js', 'app.js']
+    : ['membership.js', 'landing.js'];
+  for (var i = 0; i < files.length; i++) document.write('<script src="' + files[i] + '"><\/script>');
+})();
+</script>
 </body>
 </html>

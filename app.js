@@ -393,33 +393,23 @@
     var id = planPick();
     return id && window.WBMembership ? WBMembership.tier(id) : null;
   }
-  var betaPricingOn = true;
+  function betaOn() {
+    return window.WBLanding ? WBLanding.betaOn() : true;
+  }
   function planPickLine(tier) {
     if (!tier) return '';
-    return tier.name + ' · ' + WBMembership.priceLine(tier, betaPricingOn);
+    return tier.name + ' · ' + WBMembership.priceLine(tier, betaOn());
   }
   function chargedBeta(profile) {
     if (window.WBMembership && WBMembership.betaLockValid && WBMembership.betaLockValid(profile)) return true;
-    return betaPricingOn === true;
+    return betaOn();
   }
   function betaNoteText() {
-    return betaPricingOn
-      ? 'Lifetime beta pricing for the first 100 subscribers'
-      : 'Standard monthly pricing.';
-  }
-  function loadBetaPricing() {
-    var read = window.WBAuth && WBAuth.betaPricing ? WBAuth.betaPricing() : Promise.resolve(null);
-    return Promise.resolve(read).then(function (on) {
-      if (on !== true && on !== false) return false;
-      if (on === betaPricingOn) return false;
-      betaPricingOn = on;
-      return true;
-    }, function () { return false; });
+    if (window.WBLanding) return WBLanding.betaNoteText();
+    return 'Lifetime beta pricing for the first 100 subscribers';
   }
   function refreshBetaPricing(redraw) {
-    loadBetaPricing().then(function (changed) {
-      if (changed && typeof redraw === 'function') redraw();
-    });
+    if (window.WBLanding) return WBLanding.refreshBetaPricing(redraw);
   }
   function clearHashParam(name) {
     var hash = '';
@@ -4999,95 +4989,16 @@
   ];
   var landingEl = document.getElementById('landing');
   function landingPlansHtml() {
-    var h = '<div class="sales">';
-    h += '<svg class="landing-plans-chevron" viewBox="0 0 12 8" width="12" height="8" aria-hidden="true" focusable="false"><path d="M1 1.2 6 6.2 11 1.2" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-    h += '<h2>Simple Plans for Every Coach</h2>';
-    h += '<p class="beta-note">' + esc(betaNoteText()) + '</p>';
-    h += '<div class="plan-grid">';
-    WBMembership.TIERS.forEach(function (t) {
-      h += '<article class="card plan' + (t.recommended ? ' recommended' : '') + '">';
-      h += '<div class="row"><h3 class="grow">' + esc(t.name) + '</h3>';
-      if (t.recommended) h += '<span class="pill solid">Recommended</span>';
-      if (t.beta && betaPricingOn) h += '<span class="pill amber">Beta</span>';
-      h += '</div>';
-      h += planPriceHtml(t);
-      h += '<p class="value">' + esc(t.value) + '</p>';
-      if (t.includes) h += '<p class="includes">' + esc(t.includes) + '</p>';
-      h += '<ul>';
-      t.available.forEach(function (line) { h += '<li>' + esc(line) + '</li>'; });
-      h += '</ul>';
-      if (t.highlight) h += '<div class="hub"><span class="hub-badge">Trainer Hub</span><p>' + esc(t.highlight) + '</p></div>';
-      if (t.comingSoon.length) {
-        h += '<p class="soon">Coming soon</p><ul>';
-        t.comingSoon.forEach(function (line) { h += '<li>' + esc(line) + '</li>'; });
-        h += '</ul>';
-      }
-      if (t.paysInApp) h += '<button type="button" class="pri" data-landing-plan="' + esc(t.id) + '" style="width:100%;margin-top:16px">Subscribe</button>';
-      else if (t.inviteOnly) h += '<button type="button" class="pri lp1-join" data-landing-join="1">Join with invite code</button>';
-      h += '</article>';
-    });
-    h += '</div></div>';
-    return h;
+    return window.WBLanding ? WBLanding.landingPlansHtml() : '';
   }
   function planPriceHtml(t) {
-    var label = t.priceLabel;
-    var cents = t.priceCents;
-    var was = '';
-    if (t.paysInApp && !betaPricingOn) {
-      label = t.standardPriceLabel || t.priceLabel;
-      cents = t.standardPriceCents != null ? t.standardPriceCents : t.priceCents;
-    } else if (t.paysInApp && betaPricingOn && (t.standardPriceLabel || t.oldPriceLabel)) {
-      was = t.standardPriceLabel || t.oldPriceLabel;
-    }
-    var h = '<div class="price">';
-    if (was) h += '<span class="was">' + esc(was) + '</span>';
-    h += '<span class="now">' + esc(label) + '</span>';
-    if (cents) h += '<span class="per">/ month</span>';
-    h += '</div>';
-    return h;
+    return window.WBLanding ? WBLanding.planPriceHtml(t) : '';
   }
   function fillLandingPlans() {
-    if (!landingEl || !window.WBMembership) return;
-    var host = landingEl.querySelector('#landing-plans');
-    if (!host) return;
-    function paint() { host.innerHTML = landingPlansHtml(); }
-    if (!host.childElementCount) paint();
-    bindLandingPlanClicks();
-    refreshBetaPricing(function () {
-      if (!host.isConnected) return;
-      paint();
-    });
-  }
-  function bindLandingPlanClicks() {
-    if (!landingEl || landingEl.getAttribute('data-plan-clicks')) return;
-    landingEl.setAttribute('data-plan-clicks', '1');
-    landingEl.addEventListener('click', function (e) {
-      var joinBtn = e.target.closest && e.target.closest('[data-landing-join]');
-      if (joinBtn) {
-        clearTrialPick();
-        return go('#/join');
-      }
-      var b = e.target.closest && e.target.closest('[data-landing-plan]');
-      if (!b || !window.WBMembership) return;
-      var id = b.getAttribute('data-landing-plan') || '';
-      if (!WBMembership.canSelectIntended(id)) return;
-      clearTrialPick();
-      rememberPlanPick(id);
-      go('#/join');
-    });
+    if (window.WBLanding) return WBLanding.fillPlans();
   }
   function bindLandingShots() {
-    if (!landingEl) return;
-    var imgs = landingEl.querySelectorAll('.landing-feature img');
-    Array.prototype.forEach.call(imgs, function (img, i) {
-      var path = LANDING_SHOTS[i];
-      if (path && img.getAttribute('src') !== path) img.setAttribute('src', path);
-      if (img.getAttribute('data-bound')) return;
-      img.setAttribute('data-bound', '1');
-      function miss() { img.classList.add('is-missing'); }
-      img.addEventListener('error', miss);
-      if (img.complete && img.naturalWidth === 0 && img.currentSrc) miss();
-    });
+    if (window.WBLanding) return WBLanding.bindShots();
   }
   // Remember a confirmed sign-in so the next route does not paint the marketing
   // page while getSession() is still reading the new token.
@@ -5181,6 +5092,11 @@
   function startPublicAnalytics() {
     try {
       if (gaStarted || window['ga-disable-' + GA_ID]) return;
+      if (window.WBLanding && document.querySelector('script[src*="googletagmanager.com/gtag/js"]')) {
+        gaStarted = true;
+        bindPublicAnalyticsStops();
+        return;
+      }
       if (!window.__wbGaLanding) return;
       if (!gaAddressOk() || !gaStorageClear() || signedInNow || recoveryLocked() || pendingCode() || inviteVisit) return;
       gaStarted = true;
@@ -5324,7 +5240,7 @@
         h += '<div class="row"><h3 class="grow">' + esc(t.name) + '</h3>';
         var pills = '';
         if (t.recommended) pills += '<span class="pill solid">Recommended</span>';
-        if (t.beta && betaPricingOn) pills += '<span class="pill amber">Beta</span>';
+        if (t.beta && betaOn()) pills += '<span class="pill amber">Beta</span>';
         if (pills) h += '<span class="plan-pills">' + pills + '</span>';
         h += '</div>';
         h += planPriceHtml(t);
@@ -5750,7 +5666,7 @@
       var pills = '';
       if (t.recommended) pills += '<span class="pill solid">Recommended</span>';
       if (currentId && t.id === currentId) pills += '<span class="pill blue" id="current-plan">Current plan</span>';
-      if (t.beta && betaPricingOn) pills += '<span class="pill amber">Beta</span>';
+      if (t.beta && betaOn()) pills += '<span class="pill amber">Beta</span>';
       if (pills) h += '<span class="plan-pills">' + pills + '</span>';
       h += '</div>';
       h += planPriceHtml(t);

@@ -31,7 +31,8 @@ assert.ok(run.indexOf('id="ss-retry"') !== -1);
 assert.ok(/state\.saveError = true;\n      state\.saveErrorText = \(err && err\.message === 'Speed drills are part of Master Trainer\.'\) \? err\.message : '';\n      paint\(\);/.test(run));
 assert.strictEqual(/state\.saveError = true;[\s\S]{0,180}state\.pendingPayload = null/.test(run), false);
 
-const landing = app.slice(app.indexOf('function landingPlansHtml('), app.indexOf('function planPriceHtml('));
+const landingSrc = fs.readFileSync(path.join(__dirname, '..', 'landing.js'), 'utf8');
+const landing = landingSrc.slice(landingSrc.indexOf('function landingPlansHtml('), landingSrc.indexOf('function readBetaRpc('));
 const trial = app.slice(app.indexOf('function renderTrialPicker('), app.indexOf('function drawSubscriptions('));
 const subs = app.slice(app.indexOf('function drawSubscriptions('), app.indexOf('function renderSimpleAccount('));
 [landing, trial, subs].forEach(function (block, i) {

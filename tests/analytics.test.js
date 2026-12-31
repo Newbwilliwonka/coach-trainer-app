@@ -276,6 +276,9 @@ function siteUrl(base, extra) {
         });
       });
     });
+    await signed.page.evaluateOnNewDocument(function () {
+      localStorage.setItem('sb-thyrgloermygnezfareg-auth-token', '{"access_token":"abc"}');
+    });
     await signed.page.goto(siteUrl(SITE, '/'), { waitUntil: 'domcontentloaded' });
     await signed.page.waitForSelector('#account-card', { timeout: 10000 });
     assert.strictEqual(signed.scripts.length, 0);
@@ -356,6 +359,8 @@ function siteUrl(base, extra) {
     });
     await authStop.page.goto(siteUrl(SITE, '/'), { waitUntil: 'networkidle0' });
     await authStop.page.waitForFunction(function () { return (window.__gaHits || []).some(function (row) { return row.cmd === 'config'; }); });
+    await authStop.page.evaluate(function () { return window.WBLanding.loadApp(); });
+    await authStop.page.waitForFunction(function () { return (window.__gaAuthFns || []).length > 0; });
     await authStop.page.evaluate(function () {
       (window.__gaAuthFns || []).forEach(function (fn) {
         fn('SIGNED_IN', { user: { id: 'u2', email: 'b@example.com' } });
