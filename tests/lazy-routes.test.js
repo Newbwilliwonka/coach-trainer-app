@@ -8,12 +8,13 @@ const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
 const spinner = fs.readFileSync(path.join(root, 'spinner.js'), 'utf8');
 
-const scripts = [];
-html.replace(/<script src="([^"]+)"><\/script>/g, function (_, src) { scripts.push(src); return _; });
+const landing = fs.readFileSync(path.join(root, 'landing.js'), 'utf8');
 const eager = [
+  'auth-config.js',
   'vendor/supabase.js',
   'model.js',
   'membership.js',
+  'landing.js',
   'spinner.js',
   'profile.js',
   'invites.js',
@@ -28,7 +29,13 @@ const eager = [
   'auth.js',
   'app.js'
 ];
-assert.deepStrictEqual(scripts, eager);
+eager.forEach(function (src) {
+  assert.ok(html.indexOf("'" + src + "'") !== -1, src);
+});
+assert.ok(html.indexOf("['auth-config.js', 'membership.js', 'landing.js']") !== -1);
+assert.ok(landing.indexOf("'vendor/supabase.js'") !== -1);
+assert.ok(landing.indexOf("'app.js'") !== -1);
+const scripts = eager;
 assert.ok(html.indexOf('leaflet.js') === -1);
 assert.ok(html.indexOf('leaflet.css') === -1);
 assert.ok(app.indexOf('function showModuleSpinner') !== -1);

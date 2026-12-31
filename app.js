@@ -267,10 +267,6 @@
     try { sessionStorage.setItem(key, value); } catch (e) {}
     try { localStorage.setItem(key, value); } catch (e2) {}
   }
-  function trialStoreRemove(key) {
-    try { sessionStorage.removeItem(key); } catch (e) {}
-    try { localStorage.removeItem(key); } catch (e2) {}
-  }
   function rememberTrialFlow() {
     trialStoreSet(TRIAL_FLOW_KEY, '1');
   }
@@ -280,8 +276,7 @@
     rememberTrialFlow();
   }
   function clearTrialPick() {
-    trialStoreRemove(TRIAL_PICK_KEY);
-    trialStoreRemove(TRIAL_FLOW_KEY);
+    if (window.WBLanding) WBLanding.clearTrialPick();
   }
   function userMeta(session) {
     var user = session && session.user;
@@ -370,8 +365,7 @@
     return trialIntentPending(session);
   }
   function rememberPlanPick(id) {
-    if (!window.WBMembership || !WBMembership.canSelectIntended(id)) return;
-    try { sessionStorage.setItem(PLAN_PICK_KEY, id); } catch (e) {}
+    if (window.WBLanding) WBLanding.rememberPlanPick(id);
   }
   function clearPlanPick() {
     try { sessionStorage.removeItem(PLAN_PICK_KEY); } catch (e) {}
@@ -393,33 +387,23 @@
     var id = planPick();
     return id && window.WBMembership ? WBMembership.tier(id) : null;
   }
-  var betaPricingOn = true;
+  function betaOn() {
+    return window.WBLanding ? WBLanding.betaOn() : true;
+  }
   function planPickLine(tier) {
     if (!tier) return '';
-    return tier.name + ' · ' + WBMembership.priceLine(tier, betaPricingOn);
+    return tier.name + ' · ' + WBMembership.priceLine(tier, betaOn());
   }
   function chargedBeta(profile) {
     if (window.WBMembership && WBMembership.betaLockValid && WBMembership.betaLockValid(profile)) return true;
-    return betaPricingOn === true;
+    return betaOn();
   }
   function betaNoteText() {
-    return betaPricingOn
-      ? 'Lifetime beta pricing for the first 100 subscribers'
-      : 'Standard monthly pricing.';
-  }
-  function loadBetaPricing() {
-    var read = window.WBAuth && WBAuth.betaPricing ? WBAuth.betaPricing() : Promise.resolve(null);
-    return Promise.resolve(read).then(function (on) {
-      if (on !== true && on !== false) return false;
-      if (on === betaPricingOn) return false;
-      betaPricingOn = on;
-      return true;
-    }, function () { return false; });
+    if (window.WBLanding) return WBLanding.betaNoteText();
+    return 'Lifetime beta pricing for the first 100 subscribers';
   }
   function refreshBetaPricing(redraw) {
-    loadBetaPricing().then(function (changed) {
-      if (changed && typeof redraw === 'function') redraw();
-    });
+    if (window.WBLanding) return WBLanding.refreshBetaPricing(redraw);
   }
   function clearHashParam(name) {
     var hash = '';
@@ -4991,113 +4975,15 @@
     var wait = Math.max(0, 1000 - (Date.now() - (started || Date.now())));
     return new Promise(function (resolve) { setTimeout(resolve, wait); });
   }
-  // One path per feature photo, in page order. A missing file keeps the
-  // neutral 16:9 frame.
-  var LANDING_SHOTS = [
-    'assets/landing/team-drills.jpg',
-    'assets/landing/team-gym.jpg'
-  ];
   var landingEl = document.getElementById('landing');
-  function landingPlansHtml() {
-    var h = '<div class="sales">';
-    h += '<svg class="landing-plans-chevron" viewBox="0 0 12 8" width="12" height="8" aria-hidden="true" focusable="false"><path d="M1 1.2 6 6.2 11 1.2" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-    h += '<h2>Simple Plans for Every Coach</h2>';
-    h += '<p class="beta-note">' + esc(betaNoteText()) + '</p>';
-    h += '<div class="plan-grid">';
-    WBMembership.TIERS.forEach(function (t) {
-      h += '<article class="card plan' + (t.recommended ? ' recommended' : '') + '">';
-      h += '<div class="row"><h3 class="grow">' + esc(t.name) + '</h3>';
-      if (t.recommended) h += '<span class="pill solid">Recommended</span>';
-      if (t.beta && betaPricingOn) h += '<span class="pill amber">Beta</span>';
-      h += '</div>';
-      h += planPriceHtml(t);
-      h += '<p class="value">' + esc(t.value) + '</p>';
-      if (t.includes) h += '<p class="includes">' + esc(t.includes) + '</p>';
-      h += '<ul>';
-      t.available.forEach(function (line) { h += '<li>' + esc(line) + '</li>'; });
-      h += '</ul>';
-      if (t.highlight) h += '<div class="hub"><span class="hub-badge">Trainer Hub</span><p>' + esc(t.highlight) + '</p></div>';
-      if (t.comingSoon.length) {
-        h += '<p class="soon">Coming soon</p><ul>';
-        t.comingSoon.forEach(function (line) { h += '<li>' + esc(line) + '</li>'; });
-        h += '</ul>';
-      }
-      if (t.paysInApp) h += '<button type="button" class="pri" data-landing-plan="' + esc(t.id) + '" style="width:100%;margin-top:16px">Subscribe</button>';
-      else if (t.inviteOnly) h += '<button type="button" class="pri lp1-join" data-landing-join="1">Join with invite code</button>';
-      h += '</article>';
-    });
-    h += '</div></div>';
-    return h;
-  }
   function planPriceHtml(t) {
-    var label = t.priceLabel;
-    var cents = t.priceCents;
-    var was = '';
-    if (t.paysInApp && !betaPricingOn) {
-      label = t.standardPriceLabel || t.priceLabel;
-      cents = t.standardPriceCents != null ? t.standardPriceCents : t.priceCents;
-    } else if (t.paysInApp && betaPricingOn && (t.standardPriceLabel || t.oldPriceLabel)) {
-      was = t.standardPriceLabel || t.oldPriceLabel;
-    }
-    var h = '<div class="price">';
-    if (was) h += '<span class="was">' + esc(was) + '</span>';
-    h += '<span class="now">' + esc(label) + '</span>';
-    if (cents) h += '<span class="per">/ month</span>';
-    h += '</div>';
-    return h;
+    return window.WBLanding ? WBLanding.planPriceHtml(t) : '';
   }
   function fillLandingPlans() {
-    if (!landingEl || !window.WBMembership) return;
-    var host = landingEl.querySelector('#landing-plans');
-    if (!host) return;
-    function paint() { host.innerHTML = landingPlansHtml(); }
-    paint();
-    bindLandingPlanClicks();
-    refreshBetaPricing(function () {
-      if (!host.isConnected) return;
-      paint();
-    });
-  }
-  function bindLandingPlanClicks() {
-    if (!landingEl || landingEl.getAttribute('data-plan-clicks')) return;
-    landingEl.setAttribute('data-plan-clicks', '1');
-    landingEl.addEventListener('click', function (e) {
-      var joinBtn = e.target.closest && e.target.closest('[data-landing-join]');
-      if (joinBtn) {
-        clearTrialPick();
-        return go('#/join');
-      }
-      var b = e.target.closest && e.target.closest('[data-landing-plan]');
-      if (!b || !window.WBMembership) return;
-      var id = b.getAttribute('data-landing-plan') || '';
-      if (!WBMembership.canSelectIntended(id)) return;
-      clearTrialPick();
-      rememberPlanPick(id);
-      go('#/join');
-    });
+    if (window.WBLanding) return WBLanding.fillPlans();
   }
   function bindLandingShots() {
-    if (!landingEl) return;
-    // Hidden Home visits skip the hero markup so the unused photo is not fetched.
-    // Put it back when the public Home page is shown again, including after sign-out.
-    if (!document.documentElement.classList.contains('wb-app')) {
-      var heroFrame = landingEl.querySelector('.landing-feature .landing-frame');
-      if (heroFrame && !heroFrame.querySelector('img')) {
-        heroFrame.insertAdjacentHTML('beforeend', '<picture><source media="(max-width: 480px)" srcset="assets/landing/team-drills-400.jpg 400w, assets/landing/team-drills-720.jpg 720w, assets/landing/team-drills-1088.jpg 1088w" sizes="calc(100vw - 32px)" type="image/jpeg"><img src="assets/landing/team-drills.jpg" alt="Sprinter starting on a track while a coach times him on a phone" width="1280" height="720" loading="eager" fetchpriority="high"></picture>');
-      }
-    }
-    var frames = landingEl.querySelectorAll('.landing-feature .landing-frame');
-    Array.prototype.forEach.call(frames, function (frame, i) {
-      var img = frame.querySelector('img');
-      if (!img) return;
-      var path = LANDING_SHOTS[i];
-      if (path && img.getAttribute('src') !== path) img.setAttribute('src', path);
-      if (img.getAttribute('data-bound')) return;
-      img.setAttribute('data-bound', '1');
-      function miss() { img.classList.add('is-missing'); }
-      img.addEventListener('error', miss);
-      if (img.complete && img.naturalWidth === 0 && img.currentSrc) miss();
-    });
+    if (window.WBLanding) return WBLanding.bindShots();
   }
   // Remember a confirmed sign-in so the next route does not paint the marketing
   // page while getSession() is still reading the new token.
@@ -5114,115 +5000,12 @@
     } catch (e) {}
     return false;
   }
-  var GA_ID = 'G-YEWFXLKCVK';
-  var GA_TITLE = 'Coach Trainer App | Build, Run, and Track Client Training';
-  var gaStarted = false, gaStopsBound = false;
-  function gaBareHash() {
-    var hash = '';
-    try { hash = location.hash || ''; } catch (e) { return false; }
-    return hash === '' || hash === '#';
-  }
-  function gaQueryOk(search) {
-    var q = String(search || '');
-    if (q.charAt(0) === '?') q = q.slice(1);
-    if (!q) return true;
-    var allow = Object.create(null);
-    allow.utm_source = 1; allow.utm_medium = 1; allow.utm_campaign = 1; allow.utm_content = 1; allow.utm_term = 1;
-    var parts = q.split('&');
-    for (var i = 0; i < parts.length; i++) {
-      if (!parts[i]) continue;
-      var eq = parts[i].indexOf('=');
-      var nm = eq < 0 ? parts[i] : parts[i].slice(0, eq);
-      var val = eq < 0 ? '' : parts[i].slice(eq + 1);
-      try { nm = decodeURIComponent(nm.replace(/\+/g, ' ')); val = decodeURIComponent(val.replace(/\+/g, ' ')); } catch (e) { return false; }
-      if (!allow[nm] || !/^[A-Za-z0-9._-]{1,64}$/.test(val)) return false;
-    }
-    return true;
-  }
-  function gaAddressOk() {
-    try {
-      if (location.hostname !== 'coachtrainerapp.com') return false;
-      if (location.pathname !== '/' && location.pathname !== '/index.html') return false;
-      if (!gaBareHash()) return false;
-      return gaQueryOk(location.search || '');
-    } catch (e) { return false; }
-  }
-  function gaStorageClear() {
-    try {
-      for (var i = 0; i < localStorage.length; i++) {
-        var key = localStorage.key(i) || '';
-        if (key.indexOf('-auth-token') === -1 || key.indexOf('code-verifier') !== -1) continue;
-        if ((localStorage.getItem(key) || '').indexOf('access_token') !== -1) return false;
-      }
-      return true;
-    } catch (e) { return false; }
-  }
-  function gaReferrerOrigin() {
-    try {
-      if (!document.referrer) return '';
-      var origin = new URL(document.referrer).origin || '';
-      return origin === 'null' ? '' : origin;
-    } catch (e) { return ''; }
-  }
   function stopPublicAnalytics() {
-    window['ga-disable-' + GA_ID] = true;
-    try { window.dataLayer = []; } catch (e) {}
-    try { window.gtag = function () {}; } catch (e2) {}
-  }
-  function bindPublicAnalyticsStops() {
-    if (gaStopsBound) return;
-    gaStopsBound = true;
-    window.addEventListener('hashchange', stopPublicAnalytics);
-    window.addEventListener('popstate', stopPublicAnalytics);
-    window.addEventListener('storage', function (e) {
-      if (e && String(e.key || '').indexOf('-auth-token') !== -1) stopPublicAnalytics();
-    });
-    if (landingEl) landingEl.addEventListener('click', function (e) {
-      var t = e && e.target;
-      if (!t || t.nodeType !== 1 || typeof t.closest !== 'function') return;
-      if (t.closest('a[href^="#/"], [data-landing-join], [data-landing-plan], a[href="/?trial=1"]')) stopPublicAnalytics();
-    }, true);
-    if (window.WBAuth && WBAuth.onAuth) {
-      WBAuth.onAuth(function (event, session) {
-        if (session) stopPublicAnalytics();
-      });
-    }
+    if (window.WBLanding) WBLanding.stopAnalytics();
   }
   function startPublicAnalytics() {
-    try {
-      if (gaStarted || window['ga-disable-' + GA_ID]) return;
-      if (!window.__wbGaLanding) return;
-      if (!gaAddressOk() || !gaStorageClear() || signedInNow || recoveryLocked() || pendingCode() || inviteVisit) return;
-      gaStarted = true;
-      bindPublicAnalyticsStops();
-      if (window['ga-disable-' + GA_ID]) return;
-      window.dataLayer = window.dataLayer || [];
-      window.gtag = function () { window.dataLayer.push(arguments); };
-      window.gtag('consent', 'default', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' });
-      window.gtag('consent', 'default', { analytics_storage: 'denied', region: ['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE','IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE','IS','LI','NO','GB','CH','AX','GF','GP','MQ','RE','YT','MF'] });
-      window.gtag('set', {
-        page_location: 'https://coachtrainerapp.com/',
-        page_referrer: gaReferrerOrigin(),
-        page_title: GA_TITLE,
-        allow_google_signals: false,
-        allow_ad_personalization_signals: false
-      });
-      window.gtag('js', new Date());
-      window.gtag('config', GA_ID, {
-        send_page_view: true,
-        page_location: 'https://coachtrainerapp.com/',
-        page_referrer: gaReferrerOrigin(),
-        page_title: GA_TITLE,
-        allow_google_signals: false,
-        allow_ad_personalization_signals: false
-      });
-      if (window['ga-disable-' + GA_ID]) { stopPublicAnalytics(); return; }
-      var s = document.createElement('script');
-      s.async = true;
-      s.src = 'https://www.googletagmanager.com/gtag/js?id=' + GA_ID;
-      s.onload = function () { if (window['ga-disable-' + GA_ID]) stopPublicAnalytics(); };
-      document.head.appendChild(s);
-    } catch (e) { stopPublicAnalytics(); }
+    if (!window.WBLanding) return;
+    WBLanding.startAnalytics(signedInNow || recoveryLocked() || pendingCode() || inviteVisit);
   }
   function hideLanding() {
     stopPublicAnalytics();
@@ -5230,25 +5013,13 @@
     document.documentElement.classList.remove('wb-landing');
     syncChrome();
   }
-  function paintDeletedNotice() {
-    if (!landingEl) return;
-    var existing = document.getElementById('landing-deleted');
-    if (existing) return;
-    var msg = '';
-    try { msg = sessionStorage.getItem('wb.account.deleted') || ''; } catch (e) { msg = ''; }
-    if (!msg) return;
-    try { sessionStorage.removeItem('wb.account.deleted'); } catch (e2) {}
-    var wrap = landingEl.querySelector('.landing-wrap');
-    if (!wrap) return;
-    wrap.insertAdjacentHTML('afterbegin', '<p class="landing-deleted" id="landing-deleted">' + esc(msg) + '</p>');
-  }
   function showLanding() {
     if (!landingEl) return;
     document.documentElement.classList.remove('wb-app');
     document.documentElement.classList.add('wb-landing');
     fillLandingPlans();
     bindLandingShots();
-    paintDeletedNotice();
+    if (window.WBLanding) WBLanding.paintDeletedNotice();
     backBtn.hidden = true;
     syncChrome();
   }
@@ -5334,7 +5105,7 @@
         h += '<div class="row"><h3 class="grow">' + esc(t.name) + '</h3>';
         var pills = '';
         if (t.recommended) pills += '<span class="pill solid">Recommended</span>';
-        if (t.beta && betaPricingOn) pills += '<span class="pill amber">Beta</span>';
+        if (t.beta && betaOn()) pills += '<span class="pill amber">Beta</span>';
         if (pills) h += '<span class="plan-pills">' + pills + '</span>';
         h += '</div>';
         h += planPriceHtml(t);
@@ -5760,7 +5531,7 @@
       var pills = '';
       if (t.recommended) pills += '<span class="pill solid">Recommended</span>';
       if (currentId && t.id === currentId) pills += '<span class="pill blue" id="current-plan">Current plan</span>';
-      if (t.beta && betaPricingOn) pills += '<span class="pill amber">Beta</span>';
+      if (t.beta && betaOn()) pills += '<span class="pill amber">Beta</span>';
       if (pills) h += '<span class="plan-pills">' + pills + '</span>';
       h += '</div>';
       h += planPriceHtml(t);
@@ -9776,7 +9547,7 @@
   window.WBEnsureScripts = function (files) { return loadFiles(files); };
   window.WBPageScripts = pageNeeds;
   function route() {
-    if (!gaBareHash()) stopPublicAnalytics();
+    if (!(window.WBLanding && WBLanding.bareHash())) stopPublicAnalytics();
     trialPickerLive = false;
     clearStaleTrialFlags();
     profileOpenGen++;

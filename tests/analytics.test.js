@@ -9,6 +9,7 @@ const vm = require('vm');
 const root = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+const landing = fs.readFileSync(path.join(root, 'landing.js'), 'utf8');
 const privacy = fs.readFileSync(path.join(root, 'privacy.html'), 'utf8');
 const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
 
@@ -17,30 +18,32 @@ assert.strictEqual(html.indexOf('google-analytics.com'), -1);
 assert.strictEqual(html.indexOf('G-YEWFXLKCVK'), -1);
 assert.ok(html.indexOf('window.__wbGaLanding') !== -1);
 assert.ok(html.indexOf("location.hostname === 'coachtrainerapp.com'") !== -1);
-assert.ok(app.indexOf("if (!gaBareHash()) stopPublicAnalytics();") !== -1);
+assert.ok(app.indexOf('WBLanding.bareHash()') !== -1);
 assert.ok(app.indexOf('function go(h) { stopPublicAnalytics(); location.hash = h; }') !== -1);
 assert.ok(app.indexOf('function hideLanding() {\n    stopPublicAnalytics();') !== -1);
 assert.ok(app.indexOf('function goTrialPicker() {\n    stopPublicAnalytics();') !== -1);
 assert.strictEqual(app.indexOf('stopPublicAnalytics();\n      var joinBtn'), -1);
-assert.ok(app.indexOf('a[href^="#/"], [data-landing-join], [data-landing-plan], a[href="/?trial=1"]') !== -1);
-assert.ok(app.indexOf('} catch (e) { stopPublicAnalytics(); }') !== -1);
+assert.ok(landing.indexOf('a[href^="#/"], [data-landing-join], [data-landing-plan], a[href="/?trial=1"]') !== -1);
+assert.ok(landing.indexOf('} catch (e) { stopPublicAnalytics(); }') !== -1);
 assert.ok(html.indexOf('Object.create(null)') !== -1);
-assert.ok(app.indexOf('Object.create(null)') !== -1);
-assert.ok(app.indexOf("origin === 'null'") !== -1);
+assert.ok(landing.indexOf('Object.create(null)') !== -1);
+assert.ok(landing.indexOf("origin === 'null'") !== -1);
 assert.ok(app.indexOf('startPublicAnalytics();') !== -1);
 assert.ok(app.indexOf('function showLanding() {\n    if (!landingEl) return;\n    document.documentElement.classList.remove') !== -1);
 assert.strictEqual(app.slice(app.indexOf('function showLanding()'), app.indexOf('function showRepeatTrialNotice()')).indexOf('startPublicAnalytics'), -1);
-assert.ok(app.indexOf("page_location: 'https://coachtrainerapp.com/'") !== -1);
-assert.ok(app.indexOf('allow_google_signals: false') !== -1);
-assert.ok(app.indexOf('allow_ad_personalization_signals: false') !== -1);
-assert.ok(app.indexOf("ad_storage: 'denied'") !== -1);
-assert.ok(app.indexOf("WBAuth.onAuth") !== -1);
+assert.ok(landing.indexOf("page_location: 'https://coachtrainerapp.com/'") !== -1);
+assert.ok(landing.indexOf('allow_google_signals: false') !== -1);
+assert.ok(landing.indexOf('allow_ad_personalization_signals: false') !== -1);
+assert.ok(landing.indexOf("ad_storage: 'denied'") !== -1);
+assert.ok(landing.indexOf("WBAuth.onAuth") !== -1);
 assert.ok(privacy.indexOf('We do not use advertising cookies. We use Google Analytics only on our public home page') !== -1);
 assert.ok(privacy.indexOf('https://policies.google.com/technologies/partner-sites') !== -1);
 assert.ok(privacy.indexOf('Google Analytics keeps visit-event data for 2 months and visitor-level data for up to 14 months.') !== -1);
 assert.ok(privacy.indexOf('For visitors in the European Economic Area, the United Kingdom, and Switzerland, Google Analytics cookies are turned off, and Google Analytics receives only limited visit signals without those cookies.') !== -1);
-assert.ok(app.indexOf("analytics_storage: 'denied'") !== -1);
-assert.strictEqual(app.indexOf('url_passthrough'), -1);
+assert.ok(landing.indexOf("analytics_storage: 'denied'") !== -1);
+assert.strictEqual(landing.indexOf('url_passthrough'), -1);
+assert.strictEqual(app.indexOf('function gaBareHash('), -1);
+assert.strictEqual(app.indexOf('function startPublicAnalytics() {\n    try {'), -1);
 assert.ok(sw.indexOf('url.origin !== self.location.origin') !== -1);
 
 function loadHead(state) {
@@ -124,6 +127,21 @@ async function withPage(browser, setup) {
   await page.setRequestInterception(true);
   page.on('request', function (req) {
     const url = req.url();
+    if (/supabase\.co/.test(url)) {
+      const cors = {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Headers': '*',
+        'Access-Control-Allow-Methods': 'GET,POST,OPTIONS'
+      };
+      if (req.method() === 'OPTIONS') return req.respond({ status: 204, headers: cors, body: '' });
+      if (/beta_mode_enabled/.test(url)) {
+        return req.respond({ status: 200, contentType: 'application/json', headers: cors, body: 'true' });
+      }
+      return req.respond({ status: 200, contentType: 'application/json', headers: cors, body: '{}' });
+    }
+    if (/stripe\.com|stripe\.network|kinisiexercises/.test(url)) {
+      return req.respond({ status: 204, body: '' });
+    }
     if (!gaUrl(url)) return req.continue();
     if (/gtag\/js/.test(url)) {
       scripts.push(url);
@@ -276,6 +294,9 @@ function siteUrl(base, extra) {
         });
       });
     });
+    await signed.page.evaluateOnNewDocument(function () {
+      localStorage.setItem('sb-thyrgloermygnezfareg-auth-token', '{"access_token":"abc"}');
+    });
     await signed.page.goto(siteUrl(SITE, '/'), { waitUntil: 'domcontentloaded' });
     await signed.page.waitForSelector('#account-card', { timeout: 10000 });
     assert.strictEqual(signed.scripts.length, 0);
@@ -356,6 +377,8 @@ function siteUrl(base, extra) {
     });
     await authStop.page.goto(siteUrl(SITE, '/'), { waitUntil: 'networkidle0' });
     await authStop.page.waitForFunction(function () { return (window.__gaHits || []).some(function (row) { return row.cmd === 'config'; }); });
+    await authStop.page.evaluate(function () { return window.WBLanding.loadApp(); });
+    await authStop.page.waitForFunction(function () { return (window.__gaAuthFns || []).length > 0; });
     await authStop.page.evaluate(function () {
       (window.__gaAuthFns || []).forEach(function (fn) {
         fn('SIGNED_IN', { user: { id: 'u2', email: 'b@example.com' } });
@@ -370,6 +393,21 @@ function siteUrl(base, extra) {
     await delayed.setRequestInterception(true);
     delayed.on('request', function (req) {
       const url = req.url();
+      if (/supabase\.co/.test(url)) {
+        const cors = {
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Headers': '*',
+          'Access-Control-Allow-Methods': 'GET,POST,OPTIONS'
+        };
+        if (req.method() === 'OPTIONS') return req.respond({ status: 204, headers: cors, body: '' });
+        if (/beta_mode_enabled/.test(url)) {
+          return req.respond({ status: 200, contentType: 'application/json', headers: cors, body: 'true' });
+        }
+        return req.respond({ status: 200, contentType: 'application/json', headers: cors, body: '{}' });
+      }
+      if (/stripe\.com|stripe\.network|kinisiexercises/.test(url)) {
+        return req.respond({ status: 204, body: '' });
+      }
       if (/gtag\/js/.test(url)) {
         held.then(function () {
           req.respond({ status: 200, contentType: 'application/javascript', body: stubTag() });

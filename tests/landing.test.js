@@ -7,6 +7,7 @@ const path = require('path');
 const root = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const appSrc = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+const landingSrc = fs.readFileSync(path.join(root, 'landing.js'), 'utf8');
 const Mem = require('../membership.js');
 
 const TITLE = 'Coach Trainer App | Build, Run, and Track Client Training';
@@ -71,7 +72,7 @@ assert.ok(landing.indexOf('loading="eager"') !== -1);
 assert.ok(landing.indexOf('fetchpriority="high"') !== -1);
 assert.ok(landing.split('loading="eager"').length - 1 >= 1);
 assert.strictEqual(landing.split('loading="lazy"').length - 1, 1);
-assert.ok(appSrc.indexOf('heroFrame.insertAdjacentHTML') !== -1);
+assert.ok(landingSrc.indexOf('heroFrame.insertAdjacentHTML') !== -1);
 assert.ok(landing.indexOf('assets/landing/team-gym.jpg" alt="Coach with a tablet watching a group train" width="1280" height="720" loading="lazy"') !== -1);
 assert.strictEqual(landing.indexOf('team-gym-phone'), -1);
 assert.strictEqual(landing.indexOf('team-drills-phone.jpg'), -1);
@@ -114,17 +115,18 @@ assert.strictEqual(landing.split('href="#/signin"').length - 1, 2);
 assert.ok(landing.indexOf('Coach Trainer <b>App</b>') !== -1);
 assert.ok(landing.indexOf('data-plan') === -1);
 
-const shotStart = appSrc.indexOf('var LANDING_SHOTS = [');
-const shotEnd = appSrc.indexOf('];', shotStart);
+const shotStart = landingSrc.indexOf('var LANDING_SHOTS = [');
+const shotEnd = landingSrc.indexOf('];', shotStart);
 assert.ok(shotStart > 0 && shotEnd > shotStart);
 SHOTS.forEach(function (shot) {
-  assert.ok(appSrc.slice(shotStart, shotEnd).indexOf("'" + shot + "'") !== -1, shot);
+  assert.ok(landingSrc.slice(shotStart, shotEnd).indexOf("'" + shot + "'") !== -1, shot);
 });
-assert.strictEqual(appSrc.slice(shotStart, shotEnd).split('assets/landing/').length - 1, SHOTS.length);
-const plansStart = appSrc.indexOf('function landingPlansHtml(');
-const plansEnd = appSrc.indexOf('function fillLandingPlans(');
+assert.strictEqual(landingSrc.slice(shotStart, shotEnd).split('assets/landing/').length - 1, SHOTS.length);
+const plansStart = landingSrc.indexOf('function planPriceHtml(');
+const plansEnd = landingSrc.indexOf('function readBetaRpc(');
+assert.ok(landingSrc.indexOf('function planPriceHtml(') !== -1);
 assert.ok(plansStart > 0 && plansEnd > plansStart);
-const plans = appSrc.slice(plansStart, plansEnd);
+const plans = landingSrc.slice(plansStart, plansEnd);
 assert.ok(plans.indexOf('WBMembership.TIERS.forEach') !== -1);
 assert.strictEqual(plans.indexOf("t.id === 'free_client'"), -1);
 assert.strictEqual(plans.indexOf('inviteOnly) return'), -1);
@@ -144,8 +146,11 @@ assert.ok(plans.indexOf('landing-plans-chevron') < plans.indexOf('<h2>' + PLANS_
 assert.strictEqual(plans.indexOf('Choose how you want to train'), -1);
 assert.strictEqual(plans.indexOf('Every plan is defined'), -1);
 assert.ok(plans.indexOf('betaNoteText()') !== -1);
-assert.ok(appSrc.indexOf('Lifetime beta pricing for the first 100 subscribers') !== -1);
-assert.ok(appSrc.indexOf('Standard monthly pricing.') !== -1);
+assert.ok(landingSrc.indexOf('Lifetime beta pricing for the first 100 subscribers') !== -1);
+assert.ok(landingSrc.indexOf('Standard monthly pricing.') !== -1);
+assert.ok(appSrc.indexOf('WBLanding.fillPlans') !== -1);
+assert.strictEqual(appSrc.indexOf('function landingPlansHtml('), -1);
+assert.strictEqual(appSrc.indexOf('function gaBareHash('), -1);
 assert.ok(appSrc.indexOf('<h2>Choose how you want to train</h2>') !== -1);
 assert.ok(appSrc.indexOf('Every plan is defined by what you can do, now and as the next features arrive.') !== -1);
 Mem.TIERS.forEach(function (tier) {
@@ -187,11 +192,34 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
   }
   if (!pp) throw new Error('puppeteer-core is required to open the landing page');
   const stubAuth = require('./allow.js').stubAuth;
+  async function stubLive(page) {
+    await page.setRequestInterception(true);
+    page.on('request', function (req) {
+      const url = req.url();
+      if (/supabase\.co/.test(url)) {
+        const cors = {
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Headers': '*',
+          'Access-Control-Allow-Methods': 'GET,POST,OPTIONS'
+        };
+        if (req.method() === 'OPTIONS') return req.respond({ status: 204, headers: cors, body: '' });
+        if (/beta_mode_enabled/.test(url)) {
+          return req.respond({ status: 200, contentType: 'application/json', headers: cors, body: 'true' });
+        }
+        return req.respond({ status: 200, contentType: 'application/json', headers: cors, body: '{}' });
+      }
+      if (/stripe\.com|googletagmanager|google-analytics|kinisiexercises/.test(url)) {
+        return req.respond({ status: 204, body: '' });
+      }
+      req.continue();
+    });
+  }
   const browser = await pp.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   const errors = [];
   try {
     const page = await browser.newPage();
     page.on('pageerror', function (err) { errors.push(String(err)); });
+    await stubLive(page);
     await stubAuth(page, { session: null });
     await page.evaluateOnNewDocument(function () {
       window.__appChromeInstead = false;
@@ -647,6 +675,7 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
     hidden.on('request', function (req) {
       if (/\/assets\/landing\/team-drills/.test(req.url())) hiddenDrills.push(req.url());
     });
+    await stubLive(hidden);
     await stubAuth(hidden, { session: null });
     await hidden.setViewport({ width: 390, height: 844, isMobile: true, deviceScaleFactor: 1 });
     await hidden.goto(URL + '#/signin', { waitUntil: 'networkidle0' });
@@ -658,6 +687,7 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
     await hidden.close();
 
     const noJs = await browser.newPage();
+    await stubLive(noJs);
     await noJs.setJavaScriptEnabled(false);
     await noJs.setViewport({ width: 390, height: 844, isMobile: true, deviceScaleFactor: 1 });
     await noJs.goto(URL, { waitUntil: 'networkidle0' });
@@ -673,7 +703,11 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
 
     const signedIn = await browser.newPage();
     signedIn.on('pageerror', function (err) { errors.push(String(err)); });
+    await stubLive(signedIn);
     await stubAuth(signedIn);
+    await signedIn.evaluateOnNewDocument(function () {
+      localStorage.setItem('sb-thyrgloermygnezfareg-auth-token', '{"access_token":"abc"}');
+    });
     await signedIn.goto(URL, { waitUntil: 'domcontentloaded' });
     await signedIn.waitForSelector('#account-card');
     assert.strictEqual(await signedIn.evaluate(function () {
@@ -726,6 +760,7 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
     async function neverShowsLanding(setup, url, ready) {
       const p = await browser.newPage();
       p.on('pageerror', function (err) { errors.push(String(err)); });
+      await stubLive(p);
       await p.evaluateOnNewDocument(function () {
         window.__landingShown = false;
         function note() {

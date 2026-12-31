@@ -1,5 +1,5 @@
 // Raw Home HTML must already contain the same plans, prices, and trial link
-// that app.js / membership.js / terms.html define.
+// that landing.js / membership.js / terms.html define.
 // node tests/home-pricing-html.test.js
 const assert = require('assert');
 const fs = require('fs');
@@ -8,6 +8,7 @@ const path = require('path');
 const root = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const appSrc = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+const landingSrc = fs.readFileSync(path.join(root, 'landing.js'), 'utf8');
 const terms = fs.readFileSync(path.join(root, 'terms.html'), 'utf8');
 const Mem = require('../membership.js');
 
@@ -76,10 +77,10 @@ const innerStart = plansHost.indexOf('>') + 1;
 const inner = plansHost.slice(innerStart, plansHost.lastIndexOf('</div>')).trim();
 assert.strictEqual(inner, landingPlansHtml(true), 'prefilled Home plans match the Beta-on landingPlansHtml render');
 
-const renderStart = appSrc.indexOf('function landingPlansHtml(');
-const renderEnd = appSrc.indexOf('function fillLandingPlans(');
+const renderStart = landingSrc.indexOf('function landingPlansHtml(');
+const renderEnd = landingSrc.indexOf('function readBetaRpc(');
 assert.ok(renderStart > 0 && renderEnd > renderStart);
-const render = appSrc.slice(renderStart, renderEnd);
+const render = landingSrc.slice(renderStart, renderEnd);
 [
   'Simple Plans for Every Coach',
   'Lifetime beta pricing for the first 100 subscribers',
@@ -95,13 +96,15 @@ const render = appSrc.slice(renderStart, renderEnd);
   '>Subscribe</button>',
   '>Join with invite code</button>'
 ].forEach(function (piece) {
-  assert.ok(appSrc.indexOf(piece) !== -1, 'app.js still defines ' + piece);
+  assert.ok(landingSrc.indexOf(piece) !== -1, 'landing.js still defines ' + piece);
 });
 assert.ok(render.indexOf('t.value') !== -1);
-assert.ok(appSrc.indexOf('function fillLandingPlans() {\n    if (!landingEl || !window.WBMembership) return;\n    var host = landingEl.querySelector(\'#landing-plans\');\n    if (!host) return;\n    function paint() { host.innerHTML = landingPlansHtml(); }\n    paint();') !== -1);
-assert.strictEqual(appSrc.slice(appSrc.indexOf('function fillLandingPlans('), appSrc.indexOf('function bindLandingPlanClicks(')).indexOf('childElementCount'), -1);
-assert.ok(appSrc.indexOf('function bindLandingPlanClicks(') !== -1);
-assert.ok(appSrc.indexOf("landingEl.getAttribute('data-plan-clicks')") !== -1);
+assert.ok(landingSrc.indexOf('function fillPlans() {\n    if (!landingEl || !root.WBMembership) return;\n    var host = landingEl.querySelector(\'#landing-plans\');\n    if (!host) return;\n    function paint() { host.innerHTML = landingPlansHtml(); }\n    paint();') !== -1);
+assert.strictEqual(landingSrc.slice(landingSrc.indexOf('function fillPlans('), landingSrc.indexOf('function trialStoreRemove(')).indexOf('childElementCount'), -1);
+assert.ok(landingSrc.indexOf('function bindPlanClicks(') !== -1);
+assert.ok(landingSrc.indexOf("landingEl.getAttribute('data-plan-clicks')") !== -1);
+assert.strictEqual(appSrc.indexOf('function landingPlansHtml('), -1);
+assert.ok(appSrc.indexOf('WBLanding.fillPlans()') !== -1);
 
 Mem.TIERS.forEach(function (tier) {
   assert.ok(inner.indexOf(esc(tier.name)) !== -1, tier.name);
@@ -143,6 +146,6 @@ assert.strictEqual(Mem.isTrialPlan('enthusiast'), false);
 assert.strictEqual(Mem.isTrialPlan('trainer'), true);
 assert.strictEqual(Mem.isTrialPlan('master_trainer'), true);
 assert.ok(appSrc.indexOf('Start free trial') === -1 || html.indexOf('Start free trial') !== -1);
-assert.ok(html.indexOf('<script src="app.js"></script>') > html.indexOf('id="landing-plans"'));
+assert.ok(html.indexOf("'app.js'") > html.indexOf('id="landing-plans"'));
 
 console.log('HOME PRICING HTML OK');

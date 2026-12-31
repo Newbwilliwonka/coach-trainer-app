@@ -15,6 +15,11 @@ async function stubAuth(page, opts) {
     };
   }
   await page.evaluateOnNewDocument(function (session, profile, hasProfile) {
+    if (session) {
+      try {
+        localStorage.setItem('sb-thyrgloermygnezfareg-auth-token', JSON.stringify({ access_token: 'allow-test-token' }));
+      } catch (e) {}
+    }
     var current;
     function patch(api) {
       if (!api || api.__sessionStub) return api;

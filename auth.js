@@ -1,8 +1,12 @@
 /* Email/password sign-in for the public Supabase project. No service key. */
 (function (root) {
   'use strict';
-  var URL = 'https://thyrgloermygnezfareg.supabase.co';
-  var PUBLISHABLE_KEY = 'sb_publishable_YT4vJriMUtcFRveDBA0GaA_eDiu5_Py';
+  if (!root.WBAuthConfig && typeof require === 'function') {
+    try { require('./auth-config.js'); } catch (e) {}
+  }
+  var AUTH_CFG = root.WBAuthConfig || {};
+  var URL = AUTH_CFG.url || '';
+  var PUBLISHABLE_KEY = AUTH_CFG.key || '';
   var REDIRECT = 'https://coachtrainerapp.com/';
   // Public Cloudflare Turnstile site key for coachtrainerapp.com and
   // www.coachtrainerapp.com. An empty string skips the captcha completely.

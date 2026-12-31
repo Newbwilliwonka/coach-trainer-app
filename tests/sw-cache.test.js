@@ -91,6 +91,10 @@ function fire(worker, name, event) {
     assert.ok(shell.precache.indexOf('/' + src) !== -1, 'precache first screen ' + src);
   });
   assert.ok(shell.precache.indexOf('/style.css') !== -1);
+  assert.ok(shell.precache.indexOf('/landing.js') !== -1);
+  assert.ok(shell.precache.indexOf('/auth-config.js') !== -1);
+  assert.ok(shell.precache.indexOf('/membership.js') !== -1);
+  assert.ok(shell.precache.indexOf('/app.js') !== -1);
   assert.ok(shell.precache.indexOf('/') !== -1);
   assert.ok(shell.precache.indexOf('/index.html') !== -1);
   ['/messages.js', '/player.js', '/hub.js', '/preview.js', '/circuits.js', '/sw.js', '/privacy.html', '/terms.html'].forEach(function (src) {

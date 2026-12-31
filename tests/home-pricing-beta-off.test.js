@@ -6,14 +6,16 @@ const fs = require('fs');
 const path = require('path');
 
 const appSrc = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
-const fillStart = appSrc.indexOf('function fillLandingPlans(');
-const fillEnd = appSrc.indexOf('function bindLandingPlanClicks(');
+const landingSrc = fs.readFileSync(path.join(__dirname, '..', 'landing.js'), 'utf8');
+const fillStart = landingSrc.indexOf('function fillPlans(');
+const fillEnd = landingSrc.indexOf('function trialStoreRemove(');
 assert.ok(fillStart > 0 && fillEnd > fillStart);
-const fill = appSrc.slice(fillStart, fillEnd);
+const fill = landingSrc.slice(fillStart, fillEnd);
 assert.ok(fill.indexOf('paint();') !== -1);
-assert.strictEqual(fill.indexOf('childElementCount'), -1, 'fillLandingPlans always paints the current Beta state');
-assert.ok(fill.indexOf('bindLandingPlanClicks()') !== -1);
+assert.strictEqual(fill.indexOf('childElementCount'), -1, 'fillPlans always paints the current Beta state');
+assert.ok(fill.indexOf('bindPlanClicks()') !== -1);
 assert.ok(fill.indexOf('refreshBetaPricing(') !== -1);
+assert.ok(appSrc.indexOf('WBLanding.fillPlans()') !== -1);
 
 const SITE = process.argv[2];
 if (!SITE) {
