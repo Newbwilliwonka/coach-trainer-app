@@ -21,11 +21,13 @@
       if ((localStorage.getItem(key) || '').indexOf('access_token') !== -1) { stored = true; break; }
     }
   } catch (e) {}
+  var recoveryHold = false;
+  try { recoveryHold = localStorage.getItem('wb.recovery') === '1'; } catch (e2) { recoveryHold = false; }
   var trialPick = /(?:^|[?&])trial=1(?:&|$)/.test(search);
   var previewPrograms = /(?:^|[?&])preview=programs(?:&|$)/.test(search) || /(?:^|[?&#])preview=programs(?:&|$)/.test(hash);
-  if (!marketing || authLink || stored || trialPick) document.documentElement.classList.add('wb-app');
+  if (!marketing || authLink || stored || trialPick || recoveryHold) document.documentElement.classList.add('wb-app');
   if (trialPick && !stored && (!hash || hash === '#' || hash === '#/')) document.documentElement.classList.add('wb-bare');
-  window.__wbLoadAppNow = !marketing || authLink || stored || trialPick || previewPrograms;
+  window.__wbLoadAppNow = !marketing || authLink || stored || trialPick || previewPrograms || recoveryHold;
   var gaOk = false;
   try {
     var gaHost = location.hostname === 'coachtrainerapp.com';

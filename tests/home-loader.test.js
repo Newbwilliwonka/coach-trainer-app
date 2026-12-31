@@ -122,7 +122,7 @@ async function pageScripts(page) {
 }
 
 (async function () {
-  const browser = await pp.launch({ executablePath: chrome, args: ['--no-sandbox'] });
+  const browser = await pp.launch({ executablePath: chrome, args: ['--no-sandbox', '--host-resolver-rules=MAP coachtrainerapp.com 127.0.0.1'] });
   try {
     const home = await withPage(browser, function (page) {
       return stubAuth(page, { session: null });
@@ -380,6 +380,121 @@ async function pageScripts(page) {
     await opensApp(SITE + '#/subscriptions?checkout=cancel', function () {
       return !!window.WB && !!window.WBAuth;
     });
+
+    function gaSite(extra) {
+      const u = new URL(SITE);
+      u.hostname = 'coachtrainerapp.com';
+      return u.origin + (extra || '/');
+    }
+    async function analyticsOff(setup) {
+      const page = await withPage(browser, setup);
+      await page.goto(gaSite('/'), { waitUntil: 'domcontentloaded' });
+      await page.waitForFunction(function () {
+        return document.body.innerText.indexOf('Simple Plans for Every Coach') !== -1 || !!window.WB;
+      });
+      await new Promise(function (resolve) { setTimeout(resolve, 400); });
+      const state = await page.evaluate(function () {
+        return {
+          gtag: Array.prototype.some.call(document.scripts, function (s) { return (s.src || '').indexOf('gtag/js') !== -1; }),
+          layer: (window.dataLayer || []).length,
+          light: !window.WB
+        };
+      });
+      await page.close();
+      return state;
+    }
+    const inviteGa = await analyticsOff(function (page) {
+      return page.evaluateOnNewDocument(function () {
+        sessionStorage.setItem('wb.invite', 'ABCD2345');
+      }).then(function () { return stubAuth(page, { session: null }); });
+    });
+    assert.strictEqual(inviteGa.light, true, 'pending invite still shows the light Home');
+    assert.strictEqual(inviteGa.gtag, false, 'pending invite started analytics');
+    assert.strictEqual(inviteGa.layer, 0, 'pending invite queued a page view');
+
+    const throwGa = await analyticsOff(function (page) {
+      return page.evaluateOnNewDocument(function () {
+        var get = Storage.prototype.getItem;
+        Storage.prototype.getItem = function (key) {
+          if (key === 'wb.invite' || key === 'wb.recovery') throw new Error('blocked');
+          return get.call(this, key);
+        };
+      }).then(function () { return stubAuth(page, { session: null }); });
+    });
+    assert.strictEqual(throwGa.gtag, false, 'throwing storage started analytics');
+    assert.strictEqual(throwGa.layer, 0, 'throwing storage queued a page view');
+
+    const recovery = await withPage(browser, function (page) {
+      return page.evaluateOnNewDocument(function () {
+        localStorage.setItem('wb.recovery', '1');
+      }).then(function () { return stubAuth(page, { session: null }); });
+    });
+    await recovery.goto(SITE, { waitUntil: 'domcontentloaded' });
+    await recovery.waitForFunction(function () {
+      return !!window.WB && document.body.innerText.indexOf('Set a new password') !== -1;
+    });
+    const recoveryView = await recovery.evaluate(function () {
+      var landing = document.getElementById('landing');
+      return {
+        light: getComputedStyle(landing).display !== 'none',
+        app: document.documentElement.classList.contains('wb-app'),
+        text: document.body.innerText
+      };
+    });
+    assert.strictEqual(recoveryView.light, false, 'recovery lock showed the light Home');
+    assert.strictEqual(recoveryView.app, true);
+    assert.ok(loadedApp(await pageScripts(recovery)));
+    assert.ok(recoveryView.text.indexOf('Set a new password') !== -1);
+    await recovery.close();
+
+    const failed = await browser.newPage();
+    await failed.setBypassServiceWorker(true);
+    await failed.evaluateOnNewDocument(function () {
+      var n = Number(sessionStorage.getItem('wb.testDocs') || '0') + 1;
+      sessionStorage.setItem('wb.testDocs', String(n));
+    });
+    await failed.setRequestInterception(true);
+    failed.on('request', function (req) {
+      if (/\/app\.js(?:\?|$)/.test(req.url())) return req.abort('failed');
+      req.continue();
+    });
+    await failed.goto(SITE, { waitUntil: 'domcontentloaded' });
+    await failed.waitForFunction(function () {
+      return document.body.innerText.indexOf('Simple Plans for Every Coach') !== -1;
+    });
+    const docsAfterHome = await failed.evaluate(function () { return Number(sessionStorage.getItem('wb.testDocs') || '0'); });
+    await failed.evaluate(function () {
+      function mark(name, value) { sessionStorage.setItem(name, value); }
+      return WBLanding.loadApp().then(function () {
+        mark('wb.testLoad1', 'resolved');
+      }, function () {
+        mark('wb.testLoad1', 'rejected');
+        location.hash = '#/signin';
+        return WBLanding.loadApp().then(function () {
+          mark('wb.testLoad2', 'resolved');
+        }, function () {
+          mark('wb.testLoad2', 'rejected');
+          location.hash = '#/join';
+          return WBLanding.loadApp().then(function () {
+            mark('wb.testLoad3', 'resolved');
+          }, function () {
+            mark('wb.testLoad3', 'rejected');
+          });
+        });
+      });
+    }).catch(function () {});
+    await failed.waitForFunction(function () {
+      return sessionStorage.getItem('wb.testLoad1') && sessionStorage.getItem('wb.testLoad2') && sessionStorage.getItem('wb.testLoad3');
+    });
+    assert.strictEqual(await failed.evaluate(function () { return sessionStorage.getItem('wb.testLoad1'); }), 'rejected', 'failed app.js resolved as loaded');
+    assert.strictEqual(await failed.evaluate(function () { return sessionStorage.getItem('wb.testLoad2'); }), 'rejected', 'second load resolved loadApp as loaded');
+    assert.strictEqual(await failed.evaluate(function () { return sessionStorage.getItem('wb.testLoad3'); }), 'rejected', 'hash change resolved loadApp as loaded');
+    await new Promise(function (resolve) { setTimeout(resolve, 400); });
+    const reloads = await failed.evaluate(function (start) {
+      return Number(sessionStorage.getItem('wb.testDocs') || '0') - start;
+    }, docsAfterHome);
+    assert.ok(reloads <= 2, 'reload ran more than once per hash change: ' + reloads);
+    await failed.close();
 
     const signed = await withPage(browser, function (page) {
       return page.evaluateOnNewDocument(function () {

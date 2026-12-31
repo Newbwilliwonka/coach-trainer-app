@@ -283,10 +283,20 @@
       if (session) stopPublicAnalytics();
     });
   }
+  function analyticsHeld() {
+    try {
+      if (sessionStorage.getItem('wb.invite')) return true;
+    } catch (e) { return true; }
+    try {
+      if (localStorage.getItem('wb.recovery') === '1') return true;
+    } catch (e2) { return true; }
+    return false;
+  }
   function startPublicAnalytics(blocked) {
     try {
       if (blocked || gaStarted || window['ga-disable-' + GA_ID]) return;
       if (!window.__wbGaLanding) return;
+      if (analyticsHeld()) return;
       if (!gaAddressOk() || !gaStorageClear()) return;
       gaStarted = true;
       bindPublicAnalyticsStops();
@@ -327,6 +337,7 @@
     }
     return false;
   }
+  var loadFailed = false;
   function loadScript(src) {
     if (scriptPresent(src)) return Promise.resolve();
     return new Promise(function (resolve, reject) {
@@ -334,11 +345,15 @@
       el.src = src;
       el.async = false;
       el.onload = function () { resolve(); };
-      el.onerror = function () { reject(new Error('Could not load ' + src)); };
+      el.onerror = function () {
+        if (el.parentNode) el.parentNode.removeChild(el);
+        reject(new Error('Could not load ' + src));
+      };
       document.body.appendChild(el);
     });
   }
   function loadApp() {
+    if (loadFailed) return Promise.reject(new Error('Could not load the app'));
     if (root.WBBoot && scriptPresent('app.js')) return Promise.resolve();
     if (loadPromise) return loadPromise;
     loadPromise = APP_SCRIPTS.reduce(function (chain, src) {
@@ -346,6 +361,7 @@
     }, Promise.resolve()).then(function () {
       bindAuthStop();
     }, function (err) {
+      loadFailed = true;
       loadPromise = null;
       throw err;
     });
