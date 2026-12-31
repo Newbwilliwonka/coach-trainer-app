@@ -127,6 +127,21 @@ async function withPage(browser, setup) {
   await page.setRequestInterception(true);
   page.on('request', function (req) {
     const url = req.url();
+    if (/supabase\.co/.test(url)) {
+      const cors = {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Headers': '*',
+        'Access-Control-Allow-Methods': 'GET,POST,OPTIONS'
+      };
+      if (req.method() === 'OPTIONS') return req.respond({ status: 204, headers: cors, body: '' });
+      if (/beta_mode_enabled/.test(url)) {
+        return req.respond({ status: 200, contentType: 'application/json', headers: cors, body: 'true' });
+      }
+      return req.respond({ status: 200, contentType: 'application/json', headers: cors, body: '{}' });
+    }
+    if (/stripe\.com|stripe\.network|kinisiexercises/.test(url)) {
+      return req.respond({ status: 204, body: '' });
+    }
     if (!gaUrl(url)) return req.continue();
     if (/gtag\/js/.test(url)) {
       scripts.push(url);
@@ -378,6 +393,21 @@ function siteUrl(base, extra) {
     await delayed.setRequestInterception(true);
     delayed.on('request', function (req) {
       const url = req.url();
+      if (/supabase\.co/.test(url)) {
+        const cors = {
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Headers': '*',
+          'Access-Control-Allow-Methods': 'GET,POST,OPTIONS'
+        };
+        if (req.method() === 'OPTIONS') return req.respond({ status: 204, headers: cors, body: '' });
+        if (/beta_mode_enabled/.test(url)) {
+          return req.respond({ status: 200, contentType: 'application/json', headers: cors, body: 'true' });
+        }
+        return req.respond({ status: 200, contentType: 'application/json', headers: cors, body: '{}' });
+      }
+      if (/stripe\.com|stripe\.network|kinisiexercises/.test(url)) {
+        return req.respond({ status: 204, body: '' });
+      }
       if (/gtag\/js/.test(url)) {
         held.then(function () {
           req.respond({ status: 200, contentType: 'application/javascript', body: stubTag() });

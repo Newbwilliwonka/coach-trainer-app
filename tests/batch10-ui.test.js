@@ -276,7 +276,7 @@ function workout() {
         play: document.body.classList.contains('r5-play'),
         workouts: document.body.classList.contains('r5-workouts'),
         playing: document.body.classList.contains('playing'),
-        mounted: !!document.querySelector('main#app .pl'),
+        mounted: !!document.querySelector('#app .pl'),
         list: !!document.getElementById('saved-workouts') || !!document.getElementById('home-tiles'),
         text: (document.body.innerText || '').replace(/\s+/g, ' ').slice(0, 180)
       };
@@ -301,13 +301,13 @@ function workout() {
   await page.waitForSelector('.pl-screen');
   page.once('dialog', function (dialog) { dialog.accept(); });
   await page.click('.pl-endw');
-  await page.waitForSelector('main#app .pl-done');
+  await page.waitForSelector('#app .pl-done');
   const doneBefore = await page.evaluate(function () {
     return {
       hash: location.hash,
       playing: document.body.classList.contains('playing'),
-      done: !!document.querySelector('main#app .pl-done'),
-      pl: !!document.querySelector('main#app .pl'),
+      done: !!document.querySelector('#app .pl-done'),
+      pl: !!document.querySelector('#app .pl'),
       r5: document.body.classList.contains('r5-page'),
       play: document.body.classList.contains('r5-play')
     };
@@ -345,8 +345,8 @@ function workout() {
     return {
       hash: location.hash,
       playing: document.body.classList.contains('playing'),
-      done: !!document.querySelector('main#app .pl-done'),
-      pl: !!document.querySelector('main#app .pl'),
+      done: !!document.querySelector('#app .pl-done'),
+      pl: !!document.querySelector('#app .pl'),
       r5: document.body.classList.contains('r5-page'),
       play: document.body.classList.contains('r5-play'),
       bg: !!document.getElementById('r5-bg')

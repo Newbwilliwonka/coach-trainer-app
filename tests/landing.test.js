@@ -50,16 +50,44 @@ assert.ok(html.indexOf('<meta name="twitter:card" content="summary_large_image">
 const landingStart = html.indexOf('<div id="landing">');
 const landingEnd = html.indexOf('<div id="toast"');
 assert.ok(landingStart > 0 && landingEnd > landingStart);
+assert.strictEqual(html.split('<main').length - 1, 1);
+assert.ok(html.indexOf('<main>') !== -1 && html.indexOf('<main>') < landingStart);
+assert.ok(html.indexOf('</main>') > landingStart && html.indexOf('</main>') < landingEnd);
+assert.ok(html.indexOf('<header class="landing-bar" role="banner">') !== -1);
+assert.ok(html.indexOf('<footer class="landing-legal" role="contentinfo">') !== -1);
 const landing = html.slice(landingStart, landingEnd);
 const headings = [];
 landing.replace(/<h2>([^<]*)<\/h2>/g, function (_, text) { headings.push(text); return _; });
-assert.deepStrictEqual(headings, HEADINGS);
+assert.deepStrictEqual(headings, HEADINGS.concat([PLANS_HEADING]));
 const srcs = [];
 landing.replace(/<img src="([^"]+)"/g, function (_, src) { srcs.push(src); return _; });
-assert.deepStrictEqual(srcs, SHOTS);
+assert.ok(srcs.indexOf(SHOTS[0]) !== -1);
+assert.strictEqual(srcs[srcs.length - 1], SHOTS[1]);
+assert.ok(landing.indexOf('<noscript><picture>') !== -1);
+assert.ok(landing.indexOf('classList.contains("wb-app")') !== -1);
 assert.ok(landing.indexOf('<img src="assets/landing/team-drills.jpg" alt="Sprinter starting on a track while a coach times him on a phone"') !== -1);
 assert.ok(landing.indexOf('<img src="assets/landing/team-gym.jpg" alt="Coach with a tablet watching a group train"') !== -1);
-assert.strictEqual(landing.split('loading="lazy"').length - 1, SHOTS.length);
+assert.ok(landing.indexOf('<source media="(max-width: 480px)" srcset="assets/landing/team-drills-400.jpg 400w, assets/landing/team-drills-720.jpg 720w, assets/landing/team-drills-1088.jpg 1088w" sizes="calc(100vw - 32px)"') !== -1);
+assert.ok(landing.indexOf('loading="eager"') !== -1);
+assert.ok(landing.indexOf('fetchpriority="high"') !== -1);
+assert.ok(landing.split('loading="eager"').length - 1 >= 1);
+assert.strictEqual(landing.split('loading="lazy"').length - 1, 1);
+assert.ok(landingSrc.indexOf('heroFrame.insertAdjacentHTML') !== -1);
+assert.ok(landing.indexOf('assets/landing/team-gym.jpg" alt="Coach with a tablet watching a group train" width="1280" height="720" loading="lazy"') !== -1);
+assert.strictEqual(landing.indexOf('team-gym-phone'), -1);
+assert.strictEqual(landing.indexOf('team-drills-phone.jpg'), -1);
+const fullShot = path.join(root, 'assets/landing/team-drills.jpg');
+const fullSize = fs.statSync(fullShot).size;
+[
+  'assets/landing/team-drills-400.jpg',
+  'assets/landing/team-drills-720.jpg'
+].forEach(function (rel) {
+  var file = path.join(root, rel);
+  assert.ok(fs.existsSync(file), rel);
+  assert.ok(fs.statSync(file).size * 2 <= fullSize, rel + ' should be about half the original or smaller');
+});
+assert.ok(fs.existsSync(path.join(root, 'assets/landing/team-drills-1088.jpg')));
+assert.ok(fs.statSync(path.join(root, 'assets/landing/team-drills-1088.jpg')).size < fullSize);
 assert.strictEqual(landing.split('class="landing-frame"').length - 1, SHOTS.length);
 assert.strictEqual(landing.indexOf('is-text'), -1);
 const sections = [];
@@ -126,8 +154,10 @@ assert.strictEqual(appSrc.indexOf('function gaBareHash('), -1);
 assert.ok(appSrc.indexOf('<h2>Choose how you want to train</h2>') !== -1);
 assert.ok(appSrc.indexOf('Every plan is defined by what you can do, now and as the next features arrive.') !== -1);
 Mem.TIERS.forEach(function (tier) {
+  assert.ok(landing.indexOf(tier.name) !== -1, tier.name);
+  assert.ok(landing.indexOf(tier.value) !== -1, tier.value);
   tier.available.concat(tier.comingSoon || []).forEach(function (line) {
-    assert.strictEqual(landing.indexOf(line), -1, 'plan copy stays in the shared tier list: ' + line);
+    assert.ok(landing.indexOf(line) !== -1, 'plan copy is on the Home page: ' + line);
   });
 });
 
@@ -162,11 +192,34 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
   }
   if (!pp) throw new Error('puppeteer-core is required to open the landing page');
   const stubAuth = require('./allow.js').stubAuth;
+  async function stubLive(page) {
+    await page.setRequestInterception(true);
+    page.on('request', function (req) {
+      const url = req.url();
+      if (/supabase\.co/.test(url)) {
+        const cors = {
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Headers': '*',
+          'Access-Control-Allow-Methods': 'GET,POST,OPTIONS'
+        };
+        if (req.method() === 'OPTIONS') return req.respond({ status: 204, headers: cors, body: '' });
+        if (/beta_mode_enabled/.test(url)) {
+          return req.respond({ status: 200, contentType: 'application/json', headers: cors, body: 'true' });
+        }
+        return req.respond({ status: 200, contentType: 'application/json', headers: cors, body: '{}' });
+      }
+      if (/stripe\.com|googletagmanager|google-analytics|kinisiexercises/.test(url)) {
+        return req.respond({ status: 204, body: '' });
+      }
+      req.continue();
+    });
+  }
   const browser = await pp.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   const errors = [];
   try {
     const page = await browser.newPage();
     page.on('pageerror', function (err) { errors.push(String(err)); });
+    await stubLive(page);
     await stubAuth(page, { session: null });
     await page.evaluateOnNewDocument(function () {
       window.__appChromeInstead = false;
@@ -298,7 +351,9 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
         var box = el.getBoundingClientRect();
         return {
           src: img ? img.getAttribute('src') : '',
+          currentSrc: img ? img.currentSrc : '',
           lazy: img ? img.getAttribute('loading') : '',
+          fetchpriority: img ? img.getAttribute('fetchpriority') : '',
           ratio: box.width ? box.height / box.width : 0
         };
       });
@@ -307,6 +362,8 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
       var doc = document.documentElement;
       return {
         hash: location.hash,
+        mains: document.querySelectorAll('main').length,
+        landingInMain: !!(document.querySelector('main') && document.querySelector('main').contains(landing)),
         heads: heads,
         values: values,
         textCards: textCards,
@@ -337,6 +394,30 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
       };
     });
     assert.strictEqual(seen.hash, '');
+    assert.strictEqual(seen.mains, 1);
+    assert.strictEqual(seen.landingInMain, true);
+    assert.strictEqual(await page.$eval('.landing-bar', function (el) { return el.getAttribute('role'); }), 'banner');
+    assert.strictEqual(await page.$eval('.landing-legal', function (el) { return el.getAttribute('role'); }), 'contentinfo');
+    async function landmarkRoles(target) {
+      const client = await target.target().createCDPSession();
+      await client.send('Accessibility.enable');
+      const tree = await client.send('Accessibility.getFullAXTree');
+      const roles = [];
+      (tree.nodes || []).forEach(function (node) {
+        if (node.ignored) return;
+        const role = node.role && node.role.value;
+        if (role !== 'banner' && role !== 'main' && role !== 'contentinfo' && role !== 'navigation') return;
+        const name = node.name && node.name.value ? node.name.value : '';
+        roles.push(role + (name ? ':' + name : ''));
+      });
+      await client.detach();
+      return roles;
+    }
+    const homeRoles = await landmarkRoles(page);
+    assert.ok(homeRoles.indexOf('banner') !== -1, homeRoles.join(','));
+    assert.ok(homeRoles.indexOf('main') !== -1, homeRoles.join(','));
+    assert.ok(homeRoles.indexOf('contentinfo') !== -1, homeRoles.join(','));
+    assert.ok(homeRoles.indexOf('navigation:Legal') !== -1, homeRoles.join(','));
     assert.deepStrictEqual(seen.heads, HEADINGS);
     assert.deepStrictEqual(seen.values, VALUES);
     assert.strictEqual(seen.textCards, 0);
@@ -462,7 +543,13 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
     assert.strictEqual(seen.frames.length, SHOTS.length);
     seen.frames.forEach(function (frame, i) {
       assert.strictEqual(frame.src, SHOTS[i]);
-      assert.strictEqual(frame.lazy, 'lazy');
+      assert.strictEqual(frame.lazy, i === 0 ? 'eager' : 'lazy');
+      if (i === 0) {
+        assert.strictEqual(frame.fetchpriority, 'high');
+        assert.ok(frame.currentSrc.indexOf('assets/landing/team-drills-400.jpg') !== -1, frame.currentSrc);
+      } else {
+        assert.ok(frame.currentSrc.indexOf('assets/landing/team-gym.jpg') !== -1, frame.currentSrc);
+      }
       assert.ok(Math.abs(frame.ratio - 9 / 16) < 0.04, 'frame ' + i + ' ratio ' + frame.ratio);
     });
     await page.evaluate(function () {
@@ -557,6 +644,15 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
     assert.notStrictEqual(backState.landing, 'none');
     assert.strictEqual(backState.bar, 'none');
     assert.strictEqual(backState.appClass, false);
+    const backPhoto = await page.evaluate(function () {
+      var img = document.querySelector('#landing .landing-feature img');
+      return img ? { src: img.getAttribute('src'), currentSrc: img.currentSrc, loading: img.getAttribute('loading'), fetchpriority: img.getAttribute('fetchpriority') } : null;
+    });
+    assert.ok(backPhoto, 'top photo returns with the public Home page');
+    assert.strictEqual(backPhoto.src, SHOTS[0]);
+    assert.strictEqual(backPhoto.loading, 'eager');
+    assert.strictEqual(backPhoto.fetchpriority, 'high');
+    assert.ok(backPhoto.currentSrc.indexOf('assets/landing/team-drills-400.jpg') !== -1, backPhoto.currentSrc);
     await page.evaluate(function () {
       window.WBAuth.session = function () { return Promise.resolve(null); };
     });
@@ -573,8 +669,41 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
       return location.hash === '#/join' && h && h.textContent === 'Create your account' && code && code.value === 'ABCD-2345' && landing && getComputedStyle(landing).display === 'none';
     });
 
+    const hidden = await browser.newPage();
+    hidden.on('pageerror', function (err) { errors.push(String(err)); });
+    const hiddenDrills = [];
+    hidden.on('request', function (req) {
+      if (/\/assets\/landing\/team-drills/.test(req.url())) hiddenDrills.push(req.url());
+    });
+    await stubLive(hidden);
+    await stubAuth(hidden, { session: null });
+    await hidden.setViewport({ width: 390, height: 844, isMobile: true, deviceScaleFactor: 1 });
+    await hidden.goto(URL + '#/signin', { waitUntil: 'networkidle0' });
+    assert.deepStrictEqual(hiddenDrills, []);
+    assert.strictEqual(await hidden.evaluate(function () {
+      var landing = document.getElementById('landing');
+      return !!(landing && getComputedStyle(landing).display === 'none');
+    }), true);
+    await hidden.close();
+
+    const noJs = await browser.newPage();
+    await stubLive(noJs);
+    await noJs.setJavaScriptEnabled(false);
+    await noJs.setViewport({ width: 390, height: 844, isMobile: true, deviceScaleFactor: 1 });
+    await noJs.goto(URL, { waitUntil: 'networkidle0' });
+    const noJsPhoto = await noJs.evaluate(function () {
+      var img = document.querySelector('#landing .landing-feature img');
+      return img ? { src: img.getAttribute('src'), width: img.naturalWidth, alt: img.getAttribute('alt') } : null;
+    });
+    assert.ok(noJsPhoto, 'no-JS Home still shows the top photo');
+    assert.strictEqual(noJsPhoto.src, SHOTS[0]);
+    assert.ok(noJsPhoto.width > 0);
+    assert.strictEqual(noJsPhoto.alt, 'Sprinter starting on a track while a coach times him on a phone');
+    await noJs.close();
+
     const signedIn = await browser.newPage();
     signedIn.on('pageerror', function (err) { errors.push(String(err)); });
+    await stubLive(signedIn);
     await stubAuth(signedIn);
     await signedIn.evaluateOnNewDocument(function () {
       localStorage.setItem('sb-thyrgloermygnezfareg-auth-token', '{"access_token":"abc"}');
@@ -586,13 +715,31 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
       return !!(el && el.isConnected && getComputedStyle(el).display === 'none');
     }), true);
     assert.ok(await signedIn.$('header.bar'));
+    const signedInClient = await signedIn.target().createCDPSession();
+    await signedInClient.send('Accessibility.enable');
+    const signedInTree = await signedInClient.send('Accessibility.getFullAXTree');
+    const signedInRoles = [];
+    (signedInTree.nodes || []).forEach(function (node) {
+      if (node.ignored) return;
+      const role = node.role && node.role.value;
+      if (role !== 'banner' && role !== 'main' && role !== 'contentinfo' && role !== 'navigation') return;
+      const name = node.name && node.name.value ? node.name.value : '';
+      signedInRoles.push(role + (name ? ':' + name : ''));
+    });
+    await signedInClient.detach();
+    assert.strictEqual(signedInRoles.filter(function (role) { return role === 'banner' || role.indexOf('banner:') === 0; }).length, 1, signedInRoles.join(','));
+    assert.strictEqual(signedInRoles.filter(function (role) { return role === 'main'; }).length, 1, signedInRoles.join(','));
+    assert.strictEqual(signedInRoles.indexOf('contentinfo'), -1, signedInRoles.join(','));
+    assert.strictEqual(signedInRoles.indexOf('navigation:Legal'), -1, signedInRoles.join(','));
     assert.deepStrictEqual(await signedIn.evaluate(function () {
       var before = getComputedStyle(document.body, '::before');
       var after = getComputedStyle(document.body, '::after');
       return {
         account: document.body.classList.contains('wp-account'),
         field: document.body.classList.contains('field-page'),
-        pad: getComputedStyle(document.querySelector('main#app')).padding,
+        pad: getComputedStyle(document.querySelector('#app')).padding,
+        mains: document.querySelectorAll('main').length,
+        appInMain: !!(document.querySelector('main') && document.getElementById('app') && document.querySelector('main').contains(document.getElementById('app'))),
         r5: document.body.classList.contains('r5-page') && document.body.classList.contains('r5-account') && !!document.getElementById('r5-bg'),
         before: before.backgroundImage.indexOf('app-bg-phone') !== -1,
         after: after.content,
@@ -602,6 +749,8 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
       account: true,
       field: true,
       pad: '12px 12px 120px',
+      mains: 1,
+      appInMain: true,
       r5: true,
       before: false,
       after: 'none',
@@ -611,6 +760,7 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
     async function neverShowsLanding(setup, url, ready) {
       const p = await browser.newPage();
       p.on('pageerror', function (err) { errors.push(String(err)); });
+      await stubLive(p);
       await p.evaluateOnNewDocument(function () {
         window.__landingShown = false;
         function note() {
