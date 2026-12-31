@@ -49,6 +49,11 @@ assert.ok(html.indexOf('<meta name="twitter:card" content="summary_large_image">
 const landingStart = html.indexOf('<div id="landing">');
 const landingEnd = html.indexOf('<div id="toast"');
 assert.ok(landingStart > 0 && landingEnd > landingStart);
+assert.strictEqual(html.split('<main').length - 1, 1);
+assert.ok(html.indexOf('<main>') !== -1 && html.indexOf('<main>') < landingStart);
+assert.ok(html.indexOf('</main>') > landingStart && html.indexOf('</main>') < landingEnd);
+assert.ok(html.indexOf('<header class="landing-bar" role="banner">') !== -1);
+assert.ok(html.indexOf('<footer class="landing-legal" role="contentinfo">') !== -1);
 const landing = html.slice(landingStart, landingEnd);
 const headings = [];
 landing.replace(/<h2>([^<]*)<\/h2>/g, function (_, text) { headings.push(text); return _; });
@@ -327,6 +332,8 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
       var doc = document.documentElement;
       return {
         hash: location.hash,
+        mains: document.querySelectorAll('main').length,
+        landingInMain: !!(document.querySelector('main') && document.querySelector('main').contains(landing)),
         heads: heads,
         values: values,
         textCards: textCards,
@@ -357,6 +364,30 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
       };
     });
     assert.strictEqual(seen.hash, '');
+    assert.strictEqual(seen.mains, 1);
+    assert.strictEqual(seen.landingInMain, true);
+    assert.strictEqual(await page.$eval('.landing-bar', function (el) { return el.getAttribute('role'); }), 'banner');
+    assert.strictEqual(await page.$eval('.landing-legal', function (el) { return el.getAttribute('role'); }), 'contentinfo');
+    async function landmarkRoles(target) {
+      const client = await target.target().createCDPSession();
+      await client.send('Accessibility.enable');
+      const tree = await client.send('Accessibility.getFullAXTree');
+      const roles = [];
+      (tree.nodes || []).forEach(function (node) {
+        if (node.ignored) return;
+        const role = node.role && node.role.value;
+        if (role !== 'banner' && role !== 'main' && role !== 'contentinfo' && role !== 'navigation') return;
+        const name = node.name && node.name.value ? node.name.value : '';
+        roles.push(role + (name ? ':' + name : ''));
+      });
+      await client.detach();
+      return roles;
+    }
+    const homeRoles = await landmarkRoles(page);
+    assert.ok(homeRoles.indexOf('banner') !== -1, homeRoles.join(','));
+    assert.ok(homeRoles.indexOf('main') !== -1, homeRoles.join(','));
+    assert.ok(homeRoles.indexOf('contentinfo') !== -1, homeRoles.join(','));
+    assert.ok(homeRoles.indexOf('navigation:Legal') !== -1, homeRoles.join(','));
     assert.deepStrictEqual(seen.heads, HEADINGS);
     assert.deepStrictEqual(seen.values, VALUES);
     assert.strictEqual(seen.textCards, 0);
@@ -648,13 +679,31 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
       return !!(el && el.isConnected && getComputedStyle(el).display === 'none');
     }), true);
     assert.ok(await signedIn.$('header.bar'));
+    const signedInClient = await signedIn.target().createCDPSession();
+    await signedInClient.send('Accessibility.enable');
+    const signedInTree = await signedInClient.send('Accessibility.getFullAXTree');
+    const signedInRoles = [];
+    (signedInTree.nodes || []).forEach(function (node) {
+      if (node.ignored) return;
+      const role = node.role && node.role.value;
+      if (role !== 'banner' && role !== 'main' && role !== 'contentinfo' && role !== 'navigation') return;
+      const name = node.name && node.name.value ? node.name.value : '';
+      signedInRoles.push(role + (name ? ':' + name : ''));
+    });
+    await signedInClient.detach();
+    assert.strictEqual(signedInRoles.filter(function (role) { return role === 'banner' || role.indexOf('banner:') === 0; }).length, 1, signedInRoles.join(','));
+    assert.strictEqual(signedInRoles.filter(function (role) { return role === 'main'; }).length, 1, signedInRoles.join(','));
+    assert.strictEqual(signedInRoles.indexOf('contentinfo'), -1, signedInRoles.join(','));
+    assert.strictEqual(signedInRoles.indexOf('navigation:Legal'), -1, signedInRoles.join(','));
     assert.deepStrictEqual(await signedIn.evaluate(function () {
       var before = getComputedStyle(document.body, '::before');
       var after = getComputedStyle(document.body, '::after');
       return {
         account: document.body.classList.contains('wp-account'),
         field: document.body.classList.contains('field-page'),
-        pad: getComputedStyle(document.querySelector('main#app')).padding,
+        pad: getComputedStyle(document.querySelector('#app')).padding,
+        mains: document.querySelectorAll('main').length,
+        appInMain: !!(document.querySelector('main') && document.getElementById('app') && document.querySelector('main').contains(document.getElementById('app'))),
         r5: document.body.classList.contains('r5-page') && document.body.classList.contains('r5-account') && !!document.getElementById('r5-bg'),
         before: before.backgroundImage.indexOf('app-bg-phone') !== -1,
         after: after.content,
@@ -664,6 +713,8 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
       account: true,
       field: true,
       pad: '12px 12px 120px',
+      mains: 1,
+      appInMain: true,
       r5: true,
       before: false,
       after: 'none',
