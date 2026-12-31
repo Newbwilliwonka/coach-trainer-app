@@ -1150,6 +1150,7 @@ html.wb-landing body::after{content:"";position:absolute;z-index:-1;top:min(calc
 .landing-feature h2{font-size:22px;line-height:1.25;margin:16px 0 0;letter-spacing:-.02em;font-weight:800;text-align:left;overflow-wrap:break-word}
 .landing-value{margin:8px 0 0;font-size:15px;line-height:1.45;font-weight:400;color:#4b5563;text-align:left;overflow-wrap:break-word}
 .landing-frame{aspect-ratio:16/9;border-radius:14px;overflow:hidden;background:radial-gradient(120% 90% at 0% 0%,#1e293b 0%,#111827 55%,#0b1220 100%);box-shadow:0 10px 28px rgba(17,24,39,.14),0 2px 8px rgba(17,24,39,.08)}
+.landing-frame picture{display:block;width:100%;height:100%}
 .landing-frame img{width:100%;height:100%;object-fit:cover;display:block;background:transparent}
 .landing-frame img.is-missing{display:none}
 .landing-pricing{margin-top:16px}
