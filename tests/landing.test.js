@@ -55,14 +55,18 @@ landing.replace(/<h2>([^<]*)<\/h2>/g, function (_, text) { headings.push(text); 
 assert.deepStrictEqual(headings, HEADINGS);
 const srcs = [];
 landing.replace(/<img src="([^"]+)"/g, function (_, src) { srcs.push(src); return _; });
-assert.deepStrictEqual(srcs, SHOTS);
+assert.ok(srcs.indexOf(SHOTS[0]) !== -1);
+assert.strictEqual(srcs[srcs.length - 1], SHOTS[1]);
+assert.ok(landing.indexOf('<noscript><picture>') !== -1);
+assert.ok(landing.indexOf('classList.contains("wb-app")') !== -1);
 assert.ok(landing.indexOf('<img src="assets/landing/team-drills.jpg" alt="Sprinter starting on a track while a coach times him on a phone"') !== -1);
 assert.ok(landing.indexOf('<img src="assets/landing/team-gym.jpg" alt="Coach with a tablet watching a group train"') !== -1);
 assert.ok(landing.indexOf('<source media="(max-width: 480px)" srcset="assets/landing/team-drills-400.jpg 400w, assets/landing/team-drills-720.jpg 720w, assets/landing/team-drills-1088.jpg 1088w" sizes="calc(100vw - 32px)"') !== -1);
 assert.ok(landing.indexOf('loading="eager"') !== -1);
 assert.ok(landing.indexOf('fetchpriority="high"') !== -1);
-assert.strictEqual(landing.split('loading="eager"').length - 1, 1);
+assert.ok(landing.split('loading="eager"').length - 1 >= 1);
 assert.strictEqual(landing.split('loading="lazy"').length - 1, 1);
+assert.ok(appSrc.indexOf('heroFrame.insertAdjacentHTML') !== -1);
 assert.ok(landing.indexOf('assets/landing/team-gym.jpg" alt="Coach with a tablet watching a group train" width="1280" height="720" loading="lazy"') !== -1);
 assert.strictEqual(landing.indexOf('team-gym-phone'), -1);
 assert.strictEqual(landing.indexOf('team-drills-phone.jpg'), -1);
@@ -579,6 +583,15 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
     assert.notStrictEqual(backState.landing, 'none');
     assert.strictEqual(backState.bar, 'none');
     assert.strictEqual(backState.appClass, false);
+    const backPhoto = await page.evaluate(function () {
+      var img = document.querySelector('#landing .landing-feature img');
+      return img ? { src: img.getAttribute('src'), currentSrc: img.currentSrc, loading: img.getAttribute('loading'), fetchpriority: img.getAttribute('fetchpriority') } : null;
+    });
+    assert.ok(backPhoto, 'top photo returns with the public Home page');
+    assert.strictEqual(backPhoto.src, SHOTS[0]);
+    assert.strictEqual(backPhoto.loading, 'eager');
+    assert.strictEqual(backPhoto.fetchpriority, 'high');
+    assert.ok(backPhoto.currentSrc.indexOf('assets/landing/team-drills-400.jpg') !== -1, backPhoto.currentSrc);
     await page.evaluate(function () {
       window.WBAuth.session = function () { return Promise.resolve(null); };
     });
@@ -594,6 +607,36 @@ function assertCopyBlock(card, i, size, headGap, h2Line, valueLine) {
       var landing = document.getElementById('landing');
       return location.hash === '#/join' && h && h.textContent === 'Create your account' && code && code.value === 'ABCD-2345' && landing && getComputedStyle(landing).display === 'none';
     });
+
+    const hidden = await browser.newPage();
+    hidden.on('pageerror', function (err) { errors.push(String(err)); });
+    const hiddenDrills = [];
+    hidden.on('request', function (req) {
+      if (/\/assets\/landing\/team-drills/.test(req.url())) hiddenDrills.push(req.url());
+    });
+    await stubAuth(hidden, { session: null });
+    await hidden.setViewport({ width: 390, height: 844, isMobile: true, deviceScaleFactor: 1 });
+    await hidden.goto(URL + '#/signin', { waitUntil: 'networkidle0' });
+    assert.deepStrictEqual(hiddenDrills, []);
+    assert.strictEqual(await hidden.evaluate(function () {
+      var landing = document.getElementById('landing');
+      return !!(landing && getComputedStyle(landing).display === 'none');
+    }), true);
+    await hidden.close();
+
+    const noJs = await browser.newPage();
+    await noJs.setJavaScriptEnabled(false);
+    await noJs.setViewport({ width: 390, height: 844, isMobile: true, deviceScaleFactor: 1 });
+    await noJs.goto(URL, { waitUntil: 'networkidle0' });
+    const noJsPhoto = await noJs.evaluate(function () {
+      var img = document.querySelector('#landing .landing-feature img');
+      return img ? { src: img.getAttribute('src'), width: img.naturalWidth, alt: img.getAttribute('alt') } : null;
+    });
+    assert.ok(noJsPhoto, 'no-JS Home still shows the top photo');
+    assert.strictEqual(noJsPhoto.src, SHOTS[0]);
+    assert.ok(noJsPhoto.width > 0);
+    assert.strictEqual(noJsPhoto.alt, 'Sprinter starting on a track while a coach times him on a phone');
+    await noJs.close();
 
     const signedIn = await browser.newPage();
     signedIn.on('pageerror', function (err) { errors.push(String(err)); });

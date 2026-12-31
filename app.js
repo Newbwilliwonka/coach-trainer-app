@@ -5078,8 +5078,18 @@
   }
   function bindLandingShots() {
     if (!landingEl) return;
-    var imgs = landingEl.querySelectorAll('.landing-feature img');
-    Array.prototype.forEach.call(imgs, function (img, i) {
+    // Hidden Home visits skip the hero markup so the unused photo is not fetched.
+    // Put it back when the public Home page is shown again, including after sign-out.
+    if (!document.documentElement.classList.contains('wb-app')) {
+      var heroFrame = landingEl.querySelector('.landing-feature .landing-frame');
+      if (heroFrame && !heroFrame.querySelector('img')) {
+        heroFrame.insertAdjacentHTML('beforeend', '<picture><source media="(max-width: 480px)" srcset="assets/landing/team-drills-400.jpg 400w, assets/landing/team-drills-720.jpg 720w, assets/landing/team-drills-1088.jpg 1088w" sizes="calc(100vw - 32px)" type="image/jpeg"><img src="assets/landing/team-drills.jpg" alt="Sprinter starting on a track while a coach times him on a phone" width="1280" height="720" loading="eager" fetchpriority="high"></picture>');
+      }
+    }
+    var frames = landingEl.querySelectorAll('.landing-feature .landing-frame');
+    Array.prototype.forEach.call(frames, function (frame, i) {
+      var img = frame.querySelector('img');
+      if (!img) return;
       var path = LANDING_SHOTS[i];
       if (path && img.getAttribute('src') !== path) img.setAttribute('src', path);
       if (img.getAttribute('data-bound')) return;
