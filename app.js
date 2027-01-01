@@ -32,7 +32,6 @@
     }
     if (ex.mode === 'intervals' && !(c.workSec > 0)) return true;
     if (ex.mode === 'timer' && (!(c.workSec > 0) || !(typeof c.restSec === 'number' && c.restSec >= 0))) return true;
-    if (ex.mode === 'stopwatch' && c.lapsEnabled !== false && !(Number.isInteger(c.lapCount) && c.lapCount >= 1)) return true;
     return false;
   }
   function workoutRunnable(w) {
@@ -12401,38 +12400,6 @@
       '<input maxlength="2"' + attrs + ' data-b="' + prefix + '.' + mk + '" value="' + esc(c[mk]) + '" placeholder="min"' + d + '><span>:</span>' +
       '<input maxlength="2"' + attrs + ' data-b="' + prefix + '.' + sk + '" value="' + esc(c[sk]) + '" placeholder="sec"' + d + '>' + hint + '</div>';
   }
-  function lapQuantity(v) {
-    var n = M.num(v);
-    return Number.isInteger(n) && n >= 1 ? n : 0;
-  }
-  function ensureEventDraft(c) {
-    if (!c.eventDraft) {
-      c.eventDraft = [];
-      (c.events || []).forEach(function (ev) {
-        if (!ev || !(ev.lap >= 1)) return;
-        c.eventDraft[ev.lap - 1] = { on: true, name: ev.name || '' };
-      });
-    }
-    var n = lapQuantity(c.lapCount);
-    for (var i = 0; i < n; i++) if (!c.eventDraft[i]) c.eventDraft[i] = { on: false, name: '' };
-    return c.eventDraft;
-  }
-  function lapEventsHtml(c) {
-    var n = lapQuantity(c.lapCount);
-    if (!n) return '';
-    var rows = ensureEventDraft(c), h = '';
-    for (var i = 0; i < n; i++) {
-      var row = rows[i];
-      h += '<div class="lap-ev"><div class="row" style="margin-top:10px"><span class="grow" style="font-weight:600">Lap ' + (i + 1) + '</span>' +
-        '<label class="row" style="font-weight:400;margin:0"><input type="checkbox" class="sel" data-lev="' + i + '"' + (row.on ? ' checked' : '') + '> Event</label></div>';
-      if (row.on) {
-        h += '<input data-lename="' + i + '" value="' + esc(row.name) + '" placeholder="Event name" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="event-suggest-' + i + '">';
-        h += '<div id="event-suggest-' + i + '" class="name-suggest event-suggest" data-for="' + i + '" role="listbox" aria-label="Saved event names" hidden></div>';
-      }
-      h += '</div>';
-    }
-    return h;
-  }
   var libToken = 0, libFilters = { bodyParts: [], equipment: [], targets: [] }, libFiltersLoaded = false, libCatalog = {};
   function gifBase() { return (window.WBAuth && WBAuth.gifBase) || ''; }
   var IMAGE_PENDING_KEY = 'wb.exerciseImagePending.v1';
@@ -13056,86 +13023,14 @@
     var t = nameSuggestTarget(e);
     return !!(t && (t.closest('#name-suggest') || t.closest('[data-b=name]')));
   }
-  // Stopwatch event names. Same list, keyboard, and screen-reader behavior as
-  // manual exercise names. Choosing one only fills that event. Notes stay.
-  var eventSuggestActive = -1;
-  function eventSuggestInput(index) {
-    return app.querySelector('[data-lename="' + index + '"]');
-  }
-  function closeEventSuggest() {
-    eventSuggestActive = -1;
-    var boxes = app.querySelectorAll('.event-suggest');
-    Array.prototype.forEach.call(boxes, function (box) {
-      box.hidden = true;
-      box.innerHTML = '';
-      var input = eventSuggestInput(box.getAttribute('data-for'));
-      if (!input) return;
-      input.setAttribute('aria-expanded', 'false');
-      input.removeAttribute('aria-activedescendant');
-    });
-  }
-  function markEventSuggest(index) {
-    var box = document.getElementById('event-suggest-' + index);
-    var input = eventSuggestInput(index);
-    if (!box) return;
-    var opts = box.querySelectorAll('[data-a=suggest-event]');
-    if (eventSuggestActive >= opts.length) eventSuggestActive = opts.length - 1;
-    Array.prototype.forEach.call(opts, function (el, i) {
-      var on = i === eventSuggestActive;
-      if (on) el.classList.add('on'); else el.classList.remove('on');
-      el.setAttribute('aria-selected', on ? 'true' : 'false');
-    });
-    if (!input) return;
-    if (eventSuggestActive >= 0 && opts[eventSuggestActive]) input.setAttribute('aria-activedescendant', opts[eventSuggestActive].id);
-    else input.removeAttribute('aria-activedescendant');
-  }
-  function paintEventSuggest(input) {
-    if (!input || !draft || !window.WBNames || !WBNames.suggestEventNames) return;
-    var index = input.getAttribute('data-lename');
-    var box = document.getElementById('event-suggest-' + index);
-    if (index == null || !box) return;
-    var names = WBNames.suggestEventNames(data.workouts || [], input.value, { limit: 6 });
-    closeEventSuggest();
-    if (!names.length) return;
-    eventSuggestActive = -1;
-    box.hidden = false;
-    input.setAttribute('aria-expanded', 'true');
-    input.removeAttribute('aria-activedescendant');
-    box.innerHTML = names.map(function (name, i) {
-      return '<button type="button" class="name-hit" role="option" id="event-suggest-' + index + '-opt-' + i + '" data-a="suggest-event" data-lap="' + index + '" data-name="' + esc(name) + '" aria-selected="false"><span class="name">' + esc(name) + '</span></button>';
-    }).join('');
-  }
-  function chooseSuggestedEvent(index, name) {
-    if (!draft || !name) return;
-    var row = ensureEventDraft(draft.cfg.stopwatch)[+index];
-    if (row) row.name = name;
-    var input = eventSuggestInput(index);
-    if (input) {
-      input.value = name;
-      try { input.setSelectionRange(name.length, name.length); } catch (err) {}
-      input.focus();
-    }
-    closeEventSuggest();
-  }
-  function eventSuggestInside(e) {
-    var t = nameSuggestTarget(e);
-    if (!t) return false;
-    if (t.closest('.event-suggest')) return true;
-    var input = t.closest('[data-lename]');
-    if (!input) return false;
-    var box = document.getElementById('event-suggest-' + input.getAttribute('data-lename'));
-    return !!(box && !box.hidden);
-  }
   document.addEventListener('click', function (e) {
     var box = document.getElementById('name-suggest');
     if (box && !box.hidden && !nameSuggestInside(e)) closeNameSuggest();
-    if (!eventSuggestInside(e)) closeEventSuggest();
     if (!libSearchInside(e)) collapseLibResults();
   });
   document.addEventListener('focusin', function (e) {
     var box = document.getElementById('name-suggest');
     if (box && !box.hidden && !nameSuggestInside(e)) closeNameSuggest();
-    if (!eventSuggestInside(e)) closeEventSuggest();
     if (e.target && e.target.id === 'lib-q') reopenLibResults();
   });
   document.addEventListener('pointerdown', function (e) {
@@ -13148,11 +13043,6 @@
     if (document.getElementById('profile-sheet')) return;
     var nameBox = document.getElementById('name-suggest');
     if (nameBox && !nameBox.hidden) return;
-    var evOpen = false;
-    Array.prototype.forEach.call(document.querySelectorAll('.event-suggest'), function (box) {
-      if (!box.hidden) evOpen = true;
-    });
-    if (evOpen) return;
     if (!draft || draft.source !== 'library' || draft.libCollapsed) return;
     collapseLibResults();
     e.preventDefault();
@@ -13380,20 +13270,6 @@
         scheduleLibSearch(false);
         return;
       }
-      if (t.dataset && t.dataset.lev != null) {
-        var row = ensureEventDraft(d.cfg.stopwatch)[+t.dataset.lev];
-        if (row) row.on = !!t.checked;
-        closeEventSuggest();
-        var evBox = document.getElementById('lap-events');
-        if (evBox) evBox.innerHTML = lapEventsHtml(d.cfg.stopwatch);
-        return;
-      }
-      if (t.dataset && t.dataset.lename != null) {
-        var named = ensureEventDraft(d.cfg.stopwatch)[+t.dataset.lename];
-        if (named) named.name = t.value;
-        if (e.type === 'input') paintEventSuggest(t);
-        return;
-      }
       var b = t.dataset.b; if (!b) return;
       var v = t.type === 'checkbox' ? t.checked : t.value;
       if (b.indexOf('cfg.') === 0) d.cfg[d.mode][b.slice(4)] = v; else d[b] = v;
@@ -13402,18 +13278,6 @@
         if (e.type === 'input' && d.source !== 'library') paintNameSuggest();
         return;
       }
-      if (b === 'cfg.lapCount') {
-        var box = document.getElementById('lap-events');
-        // Skip a no-op refresh (the field's change event on blur) so it doesn't
-        // replace a checkbox the user is clicking in the lap list.
-        var next = lapEventsHtml(d.cfg.stopwatch);
-        if (box && box.innerHTML !== next) {
-          closeEventSuggest();
-          box.innerHTML = next;
-        }
-        return;
-      }
-      if (b === 'cfg.lapsEnabled') renderEditor(w, exId);
     };
     app.onclick = function (e) {
       if (e.target && e.target.id === 'lib-q') reopenLibResults();
@@ -13436,7 +13300,6 @@
       }
       var b = e.target.closest('[data-a]'); if (!b) return;
       if (b.dataset.a === 'suggest-name') { chooseSuggestedName(b.getAttribute('data-name') || ''); return; }
-      if (b.dataset.a === 'suggest-event') { chooseSuggestedEvent(b.getAttribute('data-lap'), b.getAttribute('data-name') || ''); return; }
       if (b.dataset.a === 'libfilter') { d.libSheet = !d.libSheet; return renderEditor(w, exId); }
       if (b.dataset.a === 'libdone') { d.libSheet = false; return renderEditor(w, exId); }
       if (b.dataset.a === 'clearfilter') {
@@ -13529,38 +13392,13 @@
       }
     };
     app.onmousedown = function (e) {
-      var hit = e.target && e.target.closest && e.target.closest('[data-a=suggest-name], [data-a=suggest-event]');
+      var hit = e.target && e.target.closest && e.target.closest('[data-a=suggest-name]');
       if (!hit) return;
       e.preventDefault();
     };
     app.onkeydown = function (e) {
       if (e.isComposing || e.keyCode === 229) return;
       var t = e.target;
-      if (t && t.getAttribute('data-lename') != null) {
-        var index = t.getAttribute('data-lename');
-        var evBox = document.getElementById('event-suggest-' + index);
-        var evOpen = evBox && !evBox.hidden;
-        if (e.key === 'Escape') {
-          if (evOpen) { closeEventSuggest(); e.preventDefault(); }
-          return;
-        }
-        if (!evOpen) return;
-        var evOpts = evBox.querySelectorAll('[data-a=suggest-event]');
-        if (!evOpts.length) return;
-        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-          e.preventDefault();
-          if (eventSuggestActive < 0) eventSuggestActive = e.key === 'ArrowDown' ? 0 : evOpts.length - 1;
-          else if (e.key === 'ArrowDown') eventSuggestActive = Math.min(evOpts.length - 1, eventSuggestActive + 1);
-          else eventSuggestActive = Math.max(0, eventSuggestActive - 1);
-          markEventSuggest(index);
-          return;
-        }
-        if (e.key === 'Enter' && eventSuggestActive >= 0 && evOpts[eventSuggestActive]) {
-          e.preventDefault();
-          chooseSuggestedEvent(index, evOpts[eventSuggestActive].getAttribute('data-name') || '');
-        }
-        return;
-      }
       if (!t || t.getAttribute('data-b') !== 'name' || !draft || draft.source === 'library') return;
       var box = document.getElementById('name-suggest');
       var open = box && !box.hidden;
@@ -13594,7 +13432,6 @@
     if (d.mode === 'intervals' && (blank(c.wm) || blank(c.ws)) && /^Interval time must/.test(msg)) return true;
     if (d.mode === 'timer' && (blank(c.wm) || blank(c.ws)) && /^Work time must/.test(msg)) return true;
     if (d.mode === 'timer' && (blank(c.rm) || blank(c.rs)) && /^Rest time cannot/.test(msg)) return true;
-    if (d.mode === 'stopwatch' && c.lapsEnabled && blank(c.lapCount) && /^Lap quantity/.test(msg)) return true;
     if (d.mode === 'cardio' && (blank(c.tm) || blank(c.ts)) && /^Time must/.test(msg)) return true;
     return false;
   }
@@ -13641,18 +13478,6 @@
       if (!level.ok) errs.push('Level must be a number from 0 to 99.9, in tenths.');
       if (!rpe.ok) errs.push('RPE must be a whole number from 1 to 10.');
     }
-    if (d.mode === 'stopwatch') {
-      ex.modeConfig = { lapsEnabled: !!c.lapsEnabled };
-      if (c.lapsEnabled) {
-        ex.modeConfig.lapCount = intOf(c.lapCount);
-        raw.push(c.lapCount);
-        var evs = [];
-        (c.eventDraft || []).forEach(function (row, i) {
-          if (row && row.on && i < ex.modeConfig.lapCount) evs.push({ lap: i + 1, name: String(row.name || '').trim() });
-        });
-        if (evs.length) ex.modeConfig.events = evs;
-      }
-    }
     if (d.mode !== 'cardio' && d.unit !== 'bodyweight') {
       var wv = String(d.wval == null ? '' : d.wval).trim();
       var dot = wv.indexOf('.');
@@ -13663,7 +13488,7 @@
     if (raw.some(function (v) { var n = M.num(v); return n !== null && n < 0; })) errs.push('Numbers cannot be negative.');
     if (d.mode === 'cardio') {
       if (timeTooBig(c.tm, c.ts)) errs.push('Time cannot be more than 99:59.');
-    } else if (d.mode !== 'stopwatch') {
+    } else {
       [['wm', 'ws'], ['rm', 'rs']].forEach(function (pair) {
         if (c[pair[0]] == null && c[pair[1]] == null) return;
         if (timeTooBig(c[pair[0]], c[pair[1]])) errs.push('Time cannot be more than 99:59.');

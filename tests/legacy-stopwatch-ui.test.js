@@ -32,7 +32,7 @@ function profile(membership) {
 
   const shuttle = M.normalizeExercise(M.newExercise({
     name: 'Shuttle drill', sets: 2, weight: { unit: 'bodyweight', value: null },
-    mode: 'stopwatch', modeConfig: { lapsEnabled: true, lapCount: 3 }
+    mode: 'stopwatch', modeConfig: { lapsEnabled: true, lapCount: 3, events: [{ lap: 1, name: 'First cone' }, { lap: 3, name: 'Finish' }] }
   }));
   const squat = M.normalizeExercise(M.newExercise({
     name: 'Goblet squat', sets: 1, weight: { unit: 'lb', value: 35 },
@@ -85,7 +85,70 @@ function profile(membership) {
     assert.notStrictEqual(row.pad, '2px', row.text);
   });
   assert.strictEqual(await page.$('.seg.modes'), null);
+  const newForm = await page.$eval('#app', function (el) { return el.innerText; });
+  assert.ok(newForm.indexOf('Lap quantity') < 0);
+  assert.ok(newForm.indexOf('Event name') < 0);
+  assert.strictEqual(await page.$('#lap-events'), null);
+  assert.strictEqual(await page.$('[data-lename]'), null);
+  assert.strictEqual(await page.$('[data-lev]'), null);
+  const built = await page.evaluate(function () {
+    function draftFor(mode, over) {
+      var ex = WB.newExercise(Object.assign({
+        name: 'Mode check', sets: 3, weight: { unit: 'bodyweight', value: null },
+        mode: mode, modeConfig: WB.defaultModeConfig(mode)
+      }, over || {}));
+      return WB_makeDraft(ex);
+    }
+    function build(mode, over) {
+      var d = draftFor(mode, over);
+      if (mode === 'reps') { d.cfg.reps.count = '8'; d.cfg.reps.rm = '0'; d.cfg.reps.rs = '20'; }
+      if (mode === 'intervals') { d.cfg.intervals.wm = '0'; d.cfg.intervals.ws = '20'; }
+      if (mode === 'timer') { d.cfg.timer.wm = '0'; d.cfg.timer.ws = '30'; d.cfg.timer.rm = '0'; d.cfg.timer.rs = '15'; }
+      if (mode === 'cardio') { d.cfg.cardio.tm = '5'; d.cfg.cardio.ts = '0'; }
+      return WB_buildFromDraft(d);
+    }
+    function tooBig(mode) {
+      var d = draftFor(mode);
+      if (mode === 'reps') { d.cfg.reps.count = '8'; d.cfg.reps.rm = '100'; d.cfg.reps.rs = '0'; }
+      if (mode === 'intervals') { d.cfg.intervals.wm = '100'; d.cfg.intervals.ws = '0'; }
+      if (mode === 'timer') { d.cfg.timer.wm = '0'; d.cfg.timer.ws = '30'; d.cfg.timer.rm = '100'; d.cfg.timer.rs = '0'; }
+      if (mode === 'cardio') { d.cfg.cardio.tm = '100'; d.cfg.cardio.ts = '0'; }
+      return WB_buildFromDraft(d);
+    }
+    return {
+      reps: build('reps'),
+      intervals: build('intervals'),
+      timer: build('timer'),
+      cardio: build('cardio'),
+      repsBig: tooBig('reps'),
+      intervalsBig: tooBig('intervals'),
+      timerBig: tooBig('timer'),
+      cardioBig: tooBig('cardio')
+    };
+  });
+  ['reps', 'intervals', 'timer', 'cardio'].forEach(function (mode) {
+    assert.deepStrictEqual(built[mode].errors, [], mode);
+    assert.strictEqual(built[mode].ex.mode, mode);
+    assert.ok(built[mode + 'Big'].errors.some(function (msg) { return /99:59/.test(msg); }), mode + ' over 99:59');
+  });
   await page.screenshot({ path: OUT + '/mode-buttons-412.png' });
+
+  await page.goto(URL + '#/w/' + workout.id + '/ex/' + squat.id, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('[data-b=name]');
+  await page.$eval('[data-b="cfg.count"]', function (el) { el.value = ''; });
+  await page.type('[data-b="cfg.count"]', '9');
+  await page.click('[data-a=save]');
+  await page.waitForSelector('[data-a=add]');
+  const afterSave = await page.evaluate(function (key) {
+    return JSON.parse(localStorage.getItem(key)).workouts[0].items;
+  }, M.STORAGE_KEY);
+  const keptShuttle = afterSave.filter(function (it) { return it.id === shuttle.id; })[0];
+  assert.ok(keptShuttle);
+  assert.strictEqual(keptShuttle.mode, 'stopwatch');
+  assert.strictEqual(keptShuttle.name, 'Shuttle drill');
+  assert.deepStrictEqual(keptShuttle.modeConfig, { lapsEnabled: true, lapCount: 3, events: [{ lap: 1, name: 'First cone' }, { lap: 3, name: 'Finish' }] });
+  const savedSquat = afterSave.filter(function (it) { return it.id === squat.id; })[0];
+  assert.strictEqual(savedSquat.modeConfig.count, 9);
 
   await page.goto(URL + '#/subscriptions', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(function () {
