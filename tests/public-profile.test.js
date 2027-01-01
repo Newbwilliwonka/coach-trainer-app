@@ -169,7 +169,13 @@ assert.ok(auth.indexOf('publicProfile: function') !== -1);
 assert.ok(auth.indexOf("rpc('public_profile'") !== -1);
 assert.ok(auth.indexOf('author_id') !== -1);
 const hubPostFn = auth.slice(auth.indexOf('hubPost: function'), auth.indexOf('hubSavePost: function'));
-assert.ok(hubPostFn.indexOf('(postRes && postRes.error) || (replyRes && replyRes.error)') !== -1);
+assert.ok(hubPostFn.indexOf("welcome_pinned_at,author_id") !== -1);
+assert.ok(hubPostFn.indexOf('if (postRes.error) throw hubError(postRes.error)') !== -1);
+assert.ok(hubPostFn.indexOf('if (replyRes.error) throw hubError(replyRes.error)') !== -1);
+assert.strictEqual((hubPostFn.match(/c\.from\('hub_feed'\)\.select/g) || []).length, 1);
+assert.strictEqual((hubPostFn.match(/c\.from\('hub_reply_feed'\)\.select/g) || []).length, 1);
+assert.ok(hubPostFn.indexOf('(postRes && postRes.error) || (replyRes && replyRes.error)') === -1);
+assert.ok(hubPostFn.indexOf('missingHubCol') === -1);
 assert.ok(hubPostFn.indexOf('if (postRes && postRes.error && /welcome_pinned_at') === -1);
 
 // Leaving the page (hashchange) closes the card, cancels a still-loading
@@ -251,6 +257,101 @@ function tick() {
 
 (async function () {
   const ID = '11111111-1111-4111-8111-111111111111';
+  const POST = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+  // hubPost reads the current columns once. A real failure is not retried
+  // with a shorter list, and hubError still turns it into the Hub sentence.
+  global.WBMembership = require('../membership.js');
+  require('../auth.js');
+  const hubCalls = [];
+  let hubMode = 'missing-table';
+  function hubResult(table) {
+    if (hubMode === 'missing-table') {
+      return {
+        data: null,
+        error: { code: 'PGRST205', message: "Could not find the table 'public." + table + "' in the schema cache" }
+      };
+    }
+    if (hubMode === 'missing-column' && table === 'hub_feed') {
+      return {
+        data: null,
+        error: { code: 'PGRST204', message: "Could not find the 'welcome_pinned_at' column of 'hub_feed' in the schema cache" }
+      };
+    }
+    if (table === 'hub_feed') {
+      return {
+        data: {
+          id: POST,
+          title: 'Welcome',
+          body: 'Hello',
+          created_at: '2026-12-22T12:00:00.000Z',
+          updated_at: '2026-12-22T12:00:00.000Z',
+          activity_at: '2026-12-22T12:00:00.000Z',
+          author_name: 'Coach Kim',
+          author_role: 'Trainer',
+          author_verified: true,
+          author_avatar_path: null,
+          reply_count: 0,
+          reported: false,
+          mine: false,
+          welcome_pinned_at: '2026-12-22T12:00:00.000Z',
+          author_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+        },
+        error: null
+      };
+    }
+    return { data: [], error: null };
+  }
+  global.__wbTestDb = {
+    from: function (table) {
+      const q = { table: table, select: '' };
+      const chain = {
+        select: function (cols) {
+          q.select = cols;
+          hubCalls.push({ table: table, select: cols });
+          return chain;
+        },
+        eq: function () { return chain; },
+        order: function () { return chain; },
+        maybeSingle: function () { return Promise.resolve(hubResult(table)); },
+        then: function (ok, bad) { return Promise.resolve(hubResult(table)).then(ok, bad); }
+      };
+      return chain;
+    }
+  };
+  hubMode = 'ok';
+  hubCalls.length = 0;
+  const loaded = await global.WBAuth.hubPost(POST);
+  assert.strictEqual(loaded.post.id, POST);
+  assert.strictEqual(loaded.post.title, 'Welcome');
+  assert.strictEqual(hubCalls.length, 2);
+  assert.ok(hubCalls.every(function (call) { return call.select.indexOf('author_id') !== -1; }));
+  assert.ok(hubCalls.some(function (call) {
+    return call.table === 'hub_feed' && call.select.indexOf('welcome_pinned_at') !== -1;
+  }));
+
+  hubMode = 'missing-table';
+  hubCalls.length = 0;
+  await assert.rejects(global.WBAuth.hubPost(POST), function (err) {
+    assert.strictEqual(err.message, 'Trainer Hub is not available yet. Apply the hub SQL in the Supabase SQL editor.');
+    assert.ok(err.hub);
+    return true;
+  });
+  assert.strictEqual(hubCalls.length, 2, 'a failed hubPost read is not retried');
+  assert.ok(hubCalls.every(function (call) { return call.select.indexOf('author_id') !== -1; }));
+
+  hubMode = 'missing-column';
+  hubCalls.length = 0;
+  await assert.rejects(global.WBAuth.hubPost(POST), function (err) {
+    assert.strictEqual(err.message, 'Trainer Hub is not available yet. Apply the hub SQL in the Supabase SQL editor.');
+    assert.ok(err.hub);
+    return true;
+  });
+  assert.strictEqual(hubCalls.filter(function (call) { return call.table === 'hub_feed'; }).length, 1);
+  assert.ok(hubCalls.every(function (call) {
+    return call.table !== 'hub_feed' || call.select.indexOf('welcome_pinned_at') !== -1;
+  }));
+  delete global.__wbTestDb;
 
   // hashchange while the card is open closes #pp-scrim.
   const openEnv = makeProfileEnv(function () {

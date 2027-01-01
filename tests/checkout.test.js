@@ -139,9 +139,26 @@ assert.ok(app.indexOf('data-switch') !== -1);
   assert.ok(start > 0 && end > start);
   assert.strictEqual(app.slice(start, end).indexOf('route()'), -1);
 })();
-assert.ok(auth.indexOf("var full = 'billing_status,stripe_customer_id,complimentary,beta_locked,plan_ended_at,cancel_at';") !== -1);
-assert.ok(auth.indexOf("var held = 'billing_status,stripe_customer_id,complimentary,beta_locked,plan_ended_at';") !== -1);
-assert.ok(auth.indexOf("var base = 'billing_status,stripe_customer_id,complimentary,beta_locked';") !== -1);
+(function () {
+  var start = auth.indexOf('function withBilling(');
+  var end = auth.indexOf('function withGrace(', start);
+  assert.ok(start > 0 && end > start);
+  var billing = auth.slice(start, end);
+  assert.strictEqual((billing.match(/\.select\(/g) || []).length, 1, 'withBilling uses one billing read');
+  [
+    'billing_status',
+    'stripe_customer_id',
+    'complimentary',
+    'beta_locked',
+    'plan_ended_at',
+    'cancel_at'
+  ].forEach(function (col) {
+    assert.ok(billing.indexOf(col) !== -1, 'billing select includes ' + col);
+  });
+  assert.strictEqual(auth.indexOf("var full = 'billing_status,stripe_customer_id,complimentary,beta_locked,plan_ended_at,cancel_at';"), -1);
+  assert.strictEqual(auth.indexOf("var held = 'billing_status,stripe_customer_id,complimentary,beta_locked,plan_ended_at';"), -1);
+  assert.strictEqual(auth.indexOf("var base = 'billing_status,stripe_customer_id,complimentary,beta_locked';"), -1);
+})();
 assert.ok(app.indexOf('id="plan-ended-hold"') !== -1);
 assert.ok(app.indexOf('Your plan has ended. Rejoin within 2 weeks to keep your clients, workouts and history.') === -1);
 
