@@ -158,7 +158,8 @@ with (security_barrier = true, security_invoker = false) as
    FROM profiles p
   WHERE (membership = ANY (ARRAY['trainer'::text, 'master_trainer'::text])) AND NULLIF(btrim(display_name), ''::text) IS NOT NULL AND private.is_approved(( SELECT auth.uid() AS uid));;
 revoke all on table public.trainer_directory from public, anon, authenticated, service_role;
-grant truncate, references, trigger, maintain on table public.trainer_directory to service_role;
+grant truncate, references, trigger on table public.trainer_directory to service_role;
+do $$ begin if current_setting('server_version_num')::int >= 170000 then execute 'grant maintain on table public.trainer_directory to service_role'; end if; end $$;
 
 notify pgrst, 'reload schema';
 commit;
