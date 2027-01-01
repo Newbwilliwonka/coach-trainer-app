@@ -35,11 +35,11 @@ function dbWith(handler) {
     return chain;
   });
   await assert.rejects(global.WBAuth.programEntries('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'), function (err) {
-    assert.strictEqual(err.message, 'Couldn\'t load the calendar. Check your connection and try again.');
+    assert.strictEqual(err.message, 'Showing what\'s saved on this device.');
     return true;
   });
   await assert.rejects(global.WBAuth.programEntriesFor(['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']), function (err) {
-    assert.strictEqual(err.message, 'Couldn\'t load the calendar. Check your connection and try again.');
+    assert.strictEqual(err.message, 'Showing what\'s saved on this device.');
     return true;
   });
 

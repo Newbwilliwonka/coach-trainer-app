@@ -3115,9 +3115,8 @@
     }
     return new Error(msg || 'Could not save the calendar.');
   }
-  function programLoadError(err) {
-    if (!err) return new Error('Couldn\'t load the calendar. Check your connection and try again.');
-    return new Error('Couldn\'t load the calendar. Check your connection and try again.');
+  function programLoadError() {
+    return new Error('Showing what\'s saved on this device.');
   }
   function libraryError(err) {
     var msg = (err && (err.message || err.details || err.hint)) || '';
