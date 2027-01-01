@@ -6,15 +6,27 @@ const fs = require('fs');
 const pp = require('puppeteer-core');
 
 const URL = process.argv[2] || 'http://127.0.0.1:8787/';
+const PAGE_ORIGIN = new globalThis.URL(URL).origin;
 const ART = '/opt/cursor/artifacts';
 const TIERS = ['free_client', 'enthusiast', 'trainer', 'master_trainer'];
 const PIXEL_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const liveHits = [];
 
+function isPageOrigin(url) {
+  try {
+    var origin = new globalThis.URL(url).origin;
+    if (/supabase\.co/i.test(origin)) return false;
+    return origin === PAGE_ORIGIN;
+  } catch (e) {
+    return false;
+  }
+}
+
 function isLocalUrl(url) {
   return url.indexOf('data:') === 0
     || url.indexOf('blob:') === 0
     || url.indexOf('about:') === 0
+    || isPageOrigin(url)
     || /^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(url);
 }
 
