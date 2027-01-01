@@ -49,7 +49,7 @@ const hFit = G.fitDrill(hCones, hSegs, 'left');
 assert.strictEqual(hFit.scaled, false, '180 m fits on Fit');
 near(G.yardsBetween(byN(hFit.cones, 1), byN(hFit.cones, 2)) * M, 180, 0.001, '180 m length after Fit');
 assertCentered(hFit.cones, '180 m Fit');
-const hSave = G.layoutDrill(hCones, hSegs, 'left');
+const hSave = G.fitDrill(hCones, hSegs, 'left');
 assert.strictEqual(hSave.scaled, false, '180 m fits on Save');
 near(G.yardsBetween(byN(hSave.cones, 1), byN(hSave.cones, 2)) * M, 180, 0.001, '180 m length after Save');
 assertCentered(hSave.cones, '180 m Save');
@@ -61,31 +61,25 @@ const vFit = G.fitDrill(vCones, vSegs, 'left');
 assert.strictEqual(vFit.scaled, false, '95 m fits on Fit');
 near(G.yardsBetween(byN(vFit.cones, 1), byN(vFit.cones, 2)) * M, 95, 0.001, '95 m length after Fit');
 assertCentered(vFit.cones, '95 m Fit');
-const vSave = G.layoutDrill(vCones, vSegs, 'left');
+const vSave = G.fitDrill(vCones, vSegs, 'left');
 assert.strictEqual(vSave.scaled, false, '95 m fits on Save');
 near(G.yardsBetween(byN(vSave.cones, 1), byN(vSave.cones, 2)) * M, 95, 0.001, '95 m length after Save');
 assertCentered(vSave.cones, '95 m Save');
+near(byN(vSave.cones, 1).x, byN(vSave.cones, 2).x, 0.001, '95 m Save keeps the drawn vertical heading');
 
 // Too long or too wide does not fit. Fit leaves the drawn cones unchanged.
 const longFit = G.fitDrill(hCones, [{ from: 1, to: 2, distance: 185, distanceUnit: 'm', event: '' }], 'left');
 assert.strictEqual(longFit.scaled, true, '185 m does not fit on Fit');
 assert.deepStrictEqual(longFit.cones, hCones);
-const longSave = G.layoutDrill(hCones, [{ from: 1, to: 2, distance: 185, distanceUnit: 'm', event: '' }], 'left');
+const longSave = G.fitDrill(hCones, [{ from: 1, to: 2, distance: 185, distanceUnit: 'm', event: '' }], 'left');
 assert.strictEqual(longSave.scaled, true, '185 m does not fit on Save');
+assert.deepStrictEqual(longSave.cones, hCones);
 const tallFit = G.fitDrill(vCones, [{ from: 1, to: 2, distance: 100, distanceUnit: 'm', event: '' }], 'left');
 assert.strictEqual(tallFit.scaled, true, '100 m does not fit on Fit');
 assert.deepStrictEqual(tallFit.cones, vCones);
-// Save turns the first lap horizontal, so a straight vertical line is laid out
-// along the length. A 100 m leg across the width is what Save rejects.
-const tallSave = G.layoutDrill(
-  [{ n: 1, x: 10, y: 10 }, { n: 2, x: 30, y: 10 }, { n: 3, x: 30, y: 30 }],
-  [
-    { from: 1, to: 2, distance: 20, distanceUnit: 'm', event: '' },
-    { from: 2, to: 3, distance: 100, distanceUnit: 'm', event: '', turn: 'right' }
-  ],
-  'left'
-);
-assert.strictEqual(tallSave.scaled, true, '100 m across the width does not fit on Save');
+const tallSave = G.fitDrill(vCones, [{ from: 1, to: 2, distance: 100, distanceUnit: 'm', event: '' }], 'left');
+assert.strictEqual(tallSave.scaled, true, '100 m upright does not fit on Save');
+assert.deepStrictEqual(tallSave.cones, vCones);
 
 // Corner label: usable field in the selected unit.
 const src = fs.readFileSync(path.join(__dirname, '..', 'drills.js'), 'utf8');

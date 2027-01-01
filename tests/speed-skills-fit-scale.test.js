@@ -239,8 +239,8 @@ assert.strictEqual(G.fitDrill([
   { from: 1, to: 2, distance: 5, distanceUnit: 'yd', event: '' }
 ], 'left'), null);
 
-// Existing layoutDrill behavior is unchanged: first lap still runs along +x, and oversized drills still shrink.
-const ell = G.layoutDrill([
+// Save uses the same Fit layout: keep the drawn heading, and leave oversized drills unshrunk.
+const ell = G.fitDrill([
   { n: 1, x: 20, y: 20 },
   { n: 2, x: 40, y: 20 },
   { n: 3, x: 40, y: 40 }
@@ -249,20 +249,20 @@ const ell = G.layoutDrill([
   { from: 2, to: 3, distance: 5, distanceUnit: 'yd', event: 'cut' }
 ], 'left');
 assert.strictEqual(ell.scaled, false);
-near(headingDeg(byN(ell.cones, 1), byN(ell.cones, 2)), 0, 0.01, 'save still points right');
+near(headingDeg(byN(ell.cones, 1), byN(ell.cones, 2)), 0, 0.01, 'save keeps the drawn heading');
 near(G.yardsBetween(byN(ell.cones, 1), byN(ell.cones, 2)), 10, 0.001, 'save first lap');
 near(G.yardsBetween(byN(ell.cones, 2), byN(ell.cones, 3)), 5, 0.001, 'save second lap');
 assert.strictEqual(ell.segments[1].angle, 90);
 assert.strictEqual(ell.segments[1].side, 'left');
 
-const savedHuge = G.layoutDrill([
+const savedHugeDrawn = [
   { n: 1, x: 20, y: 20 },
   { n: 2, x: 40, y: 20 }
-], [
+];
+const savedHuge = G.fitDrill(savedHugeDrawn, [
   { from: 1, to: 2, distance: 200, distanceUnit: 'yd', event: '' }
 ], 'left');
 assert.strictEqual(savedHuge.scaled, true);
-assert.ok(savedHuge.cones.every(function (cone) { return G.inside(cone.x, cone.y); }));
-assert.ok(G.yardsBetween(savedHuge.cones[0], savedHuge.cones[1]) < G.LIMIT_LENGTH_YD + 0.01);
+assert.deepStrictEqual(savedHuge.cones, savedHugeDrawn);
 
 console.log('speed-skills-fit-scale tests passed');

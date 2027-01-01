@@ -72,11 +72,6 @@ assert.ok(!('eventSpots' in annotated[0]));
 assert.strictEqual(annotated[1].eventIcon, 'agility_ladder_elevated');
 assert.ok(!('eventSpots' in annotated[1]));
 
-const laid = G.layoutDrill(cones, segs, 'right');
-assert.strictEqual(laid.segments[0].eventIcon, 'agility_ladder');
-assert.ok(!('eventSpots' in laid.segments[0]));
-assert.strictEqual(laid.segments[1].eventIcon, 'agility_ladder_elevated');
-assert.ok(!('eventSpots' in laid.segments[1]));
 const fitted = G.fitDrill(cones, segs, 'right');
 assert.strictEqual(fitted.segments[0].eventIcon, 'agility_ladder');
 assert.ok(!('eventSpots' in fitted.segments[0]));
