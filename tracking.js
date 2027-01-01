@@ -3,7 +3,6 @@
    A missing table or a signed-out visit resolves as not saved and does not throw. */
 (function (root) {
   'use strict';
-  var LB_TO_KG = 0.45359237;
 
   function isUuid(id) {
     return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(id || ''));
@@ -21,14 +20,6 @@
       if (zone && /^[A-Za-z0-9_+\-/]{1,64}$/.test(zone)) return zone;
     } catch (e) {}
     return 'UTC';
-  }
-  function toKg(value, unit) {
-    if (unit === 'bodyweight' || value == null || value === '') return null;
-    var n = Number(value);
-    if (!isFinite(n) || n < 0) return null;
-    if (unit === 'kg') return n;
-    if (unit === 'lb') return n * LB_TO_KG;
-    return null;
   }
   function num(value) {
     if (value == null || value === '') return null;
@@ -81,45 +72,6 @@
     name = name.replace(/^\s+|\s+$/g, '');
     if (!name) name = 'Exercise';
     return name.slice(0, 200);
-  }
-  function secFromMs(ms) {
-    var n = Number(ms);
-    if (!isFinite(n) || n < 0) return null;
-    return Math.round(n) / 1000;
-  }
-  function plannedEvents(events) {
-    var out = [];
-    (events || []).forEach(function (ev) {
-      if (!ev || ev.name == null) return;
-      var name = String(ev.name).replace(/^\s+|\s+$/g, '');
-      var lap = Number(ev.lap);
-      if (!name || !isFinite(lap) || lap < 1) return;
-      out.push({ lap: lap, name: name.slice(0, 80) });
-    });
-    return out.length ? out : null;
-  }
-  function actualEvents(events, marks) {
-    var out = [];
-    (events || []).forEach(function (ev) {
-      if (!ev || ev.name == null) return;
-      var mark = marks && (marks[ev.lap] || marks[String(ev.lap)]);
-      if (mark !== 'pass' && mark !== 'fail') return;
-      var name = String(ev.name).replace(/^\s+|\s+$/g, '');
-      if (!name) return;
-      out.push({ lap: Number(ev.lap), name: name.slice(0, 80), result: mark });
-    });
-    return out.length ? out : null;
-  }
-  function lapsOf(laps) {
-    var out = [];
-    (laps || []).forEach(function (lap, i) {
-      if (!lap) return;
-      var lapSec = secFromMs(lap.lapMs);
-      var totalSec = secFromMs(lap.totalMs);
-      if (lapSec == null || totalSec == null) return;
-      out.push({ n: i + 1, lapSec: lapSec, totalSec: totalSec });
-    });
-    return out.length ? out : null;
   }
   function blankMeasures() {
     return {
@@ -187,14 +139,6 @@
       // time-only timer. Leave planned_hold_sec empty so Hit the plan still
       // scores the work target and nothing else.
       if (c.repsType === 'static' && row.actualWorkSec != null) row.actualHoldSec = row.actualWorkSec;
-    } else if (mode === 'stopwatch') {
-      if (c.lapsEnabled !== false) row.plannedLapCount = num(c.lapCount);
-      row.plannedEvents = plannedEvents(c.events);
-      if (completed && result) {
-        row.actualTotalSec = secFromMs(result.durationMs);
-        row.actualLaps = lapsOf(result.laps);
-        row.actualEvents = actualEvents(c.events, result.eventResults);
-      }
     }
     return row;
   }
@@ -287,11 +231,9 @@
   }
 
   var api = {
-    LB_TO_KG: LB_TO_KG,
     isUuid: isUuid,
     localDate: localDate,
     timeZone: timeZone,
-    toKg: toKg,
     build: build,
     note: note,
     save: save

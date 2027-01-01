@@ -204,11 +204,6 @@
     if (y !== year) label += ', ' + y;
     return label;
   }
-  function statusLabel(status) {
-    if (status === 'replied') return 'REPLIED';
-    if (status === 'fixed') return 'FIXED';
-    return 'NEW';
-  }
   function normalize(row) {
     row = row || {};
     return {

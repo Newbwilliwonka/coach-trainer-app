@@ -26,13 +26,13 @@ assert.strictEqual(P.label(people[2]), 'Jo Park');
 assert.strictEqual(P.label(people[3]), 'Sam');
 assert.strictEqual(P.label(people[4]), 'Trainer');
 
-const fromEmail = P.fromTrainerHtml({ sourceTrainerEmail: 'kinisiathletics@gmail.com', sourceTrainerName: '' });
-const fromNamed = P.fromTrainerHtml({ sourceTrainerEmail: 'kinisiathletics@gmail.com', sourceTrainerName: 'Coach Lee' });
-const fromAddressName = P.fromTrainerHtml({ sourceTrainerName: 'coach@example.com' });
-assert.strictEqual(fromEmail, 'Trainer');
-assert.ok(fromNamed.indexOf('Coach Lee') !== -1);
+const fromEmail = P.fromTrainer({ sourceTrainerEmail: 'kinisiathletics@gmail.com', sourceTrainerName: '' });
+const fromNamed = P.fromTrainer({ sourceTrainerEmail: 'kinisiathletics@gmail.com', sourceTrainerName: 'Coach Lee' });
+const fromAddressName = P.fromTrainer({ sourceTrainerName: 'coach@example.com' });
+assert.strictEqual(fromEmail, '');
+assert.strictEqual(fromNamed, 'Coach Lee');
 assert.ok(fromNamed.indexOf('@') === -1);
-assert.strictEqual(fromAddressName, 'Trainer');
+assert.strictEqual(fromAddressName, '');
 
 const sendsSrc = fs.readFileSync(path.join(__dirname, '..', 'sends.js'), 'utf8');
 assert.strictEqual(S.confirmation, undefined);

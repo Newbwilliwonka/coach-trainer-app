@@ -53,10 +53,6 @@ const results = {
   }
 };
 
-assert.strictEqual(T.toKg(140, 'lb'), 140 * T.LB_TO_KG);
-assert.strictEqual(T.toKg(16, 'kg'), 16);
-assert.strictEqual(T.toKg(99, 'bodyweight'), null);
-assert.strictEqual(T.toKg(-1, 'lb'), null);
 assert.strictEqual(T.build({ track: false, id: 'ses_1', workout: workout, queue: queue, results: results, startedAt: started, endedAt: ended }), null);
 
 const early = T.build({
@@ -76,7 +72,9 @@ assert.strictEqual(early.sets[0].groupTag, 'ss1');
 assert.strictEqual(early.sets[0].actualReps, 11);
 assert.strictEqual(early.sets[0].plannedReps, 10);
 assert.strictEqual(early.sets[0].actualWeight, 140);
+assert.strictEqual(early.sets[0].plannedWeight, 135);
 assert.strictEqual(early.sets[0].displayUnit, 'lb');
+assert.notStrictEqual(early.sets[0].actualWeight, 140 * 0.45359237);
 assert.strictEqual(early.sets[1].status, 'skipped');
 assert.strictEqual(early.sets[1].actualHoldSec, null);
 assert.strictEqual(early.sets.filter(function (row) { return row.step === 0; }).length, 1);

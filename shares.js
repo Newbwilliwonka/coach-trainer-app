@@ -56,14 +56,6 @@
     order[j] = tmp;
     return order;
   }
-  function moveBefore(list, id, beforeId, membership) {
-    if (known(membership).indexOf(id) < 0) return orderOf(list, membership);
-    var order = orderOf(list, membership).filter(function (item) { return item !== id; });
-    var at = order.indexOf(beforeId);
-    if (at < 0) order.push(id);
-    else order.splice(at, 0, id);
-    return order;
-  }
   function viewed(row) {
     return !!(row && (row.viewed_at || row.viewedAt));
   }
@@ -94,7 +86,6 @@
     addCard: addCard,
     removeCard: removeCard,
     moveCard: moveCard,
-    moveBefore: moveBefore,
     unread: unread,
     byNewest: byNewest
   };

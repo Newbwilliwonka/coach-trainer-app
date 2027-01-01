@@ -34,7 +34,6 @@ assert.deepStrictEqual(S.addCard(S.standard().concat(['records']), 'records').le
 assert.deepStrictEqual(S.removeCard(['plan', 'records', 'holds'], 'records'), ['plan', 'holds']);
 assert.deepStrictEqual(S.moveCard(['plan', 'volume', 'records'], 'volume', -1), ['volume', 'plan', 'records']);
 assert.deepStrictEqual(S.moveCard(['plan'], 'plan', -1), ['plan']);
-assert.deepStrictEqual(S.moveBefore(['plan', 'volume', 'records'], 'records', 'plan'), ['records', 'plan', 'volume']);
 
 const shares = [
   { id: 'b', created_at: '2026-11-10T12:00:00.000Z', viewed_at: null },

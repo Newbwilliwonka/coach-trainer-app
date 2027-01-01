@@ -169,12 +169,6 @@
     if (compact.length >= 2) return compact.slice(0, 2).toUpperCase();
     return (raw.charAt(0) || '?').toUpperCase();
   }
-  function trainerTag(w) {
-    if (root.WBProfile && root.WBProfile.fromTrainerHtml) return root.WBProfile.fromTrainerHtml(w);
-    var name = w && String(w.sourceTrainerName || '').replace(/^\s+|\s+$/g, '');
-    if (!name || name.indexOf('@') !== -1) name = 'Trainer';
-    return esc(name);
-  }
   function newId() {
     var c = (root && root.crypto) || (typeof crypto !== 'undefined' ? crypto : null);
     if (c && c.randomUUID) return c.randomUUID();

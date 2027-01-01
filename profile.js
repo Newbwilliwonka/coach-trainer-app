@@ -269,10 +269,6 @@
     if (!verified) return text;
     return '<span class="person-name"><span class="nm">' + text + '</span>' + sealHtml() + '</span>';
   }
-  function fromTrainerHtml(workout) {
-    var name = fromTrainer(workout) || 'Trainer';
-    return nameHtml(name, !!(workout && workout.sourceTrainerVerified));
-  }
   function verifyAreaHtml(view) {
     view = view || {};
     if (!view.show || view.mode === 'hidden') return '';
@@ -668,7 +664,6 @@
     roleLabel: roleLabel,
     label: label,
     fromTrainer: fromTrainer,
-    fromTrainerHtml: fromTrainerHtml,
     verifyAreaHtml: verifyAreaHtml,
     personIcon: personIcon,
     PIN_NOTE: PIN_NOTE,
