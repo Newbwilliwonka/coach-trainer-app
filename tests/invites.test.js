@@ -1,6 +1,7 @@
 // Invite rules without a network: node tests/invites.test.js
 const assert = require('assert');
 const Inv = require('../invites.js');
+const Book = require('./invite-book.js');
 const trainer = { id: 't1', email: 'coach@example.com', membership: 'none', intended_plan: 'trainer' };
 const master = { id: 'm1', email: 'master@example.com', membership: 'master_trainer', intended_plan: null };
 const newbie = { id: 'n1', email: 'new@example.com', membership: 'none', intended_plan: null };
@@ -39,7 +40,7 @@ assert.strictEqual(Inv.formatCode('ABCD2345'), 'ABCD-2345');
 assert.strictEqual(Inv.inviteLink('ABCD2345'), 'https://coachtrainerapp.com/?invite=ABCD2345#/join');
 
 function book(me, signed) {
-  return Inv.createBook({
+  return Book.createBook({
     me: me, signedIn: signed !== false,
     users: { t1: Object.assign({}, trainer), m1: Object.assign({}, master), n1: Object.assign({}, newbie), e1: Object.assign({}, fan), e2: Object.assign({}, paidFan), t2: Object.assign({}, coach) }
   });

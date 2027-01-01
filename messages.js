@@ -204,12 +204,7 @@
     if (!box) return;
     drafts[openId] = box.value;
   }
-  function stop() {
-    saveDraftFromDom();
-    mutedUntil = null;
-    if (ctx && ctx.titleEl) ctx.titleEl.classList.remove('title-system');
-    openId = '';
-    gen += 1;
+  function haltLive() {
     if (timer) clearInterval(timer);
     timer = 0;
     if (onVis && typeof document !== 'undefined') {
@@ -221,6 +216,14 @@
       unwatch = null;
       try { off(); } catch (e) {}
     }
+  }
+  function stop() {
+    saveDraftFromDom();
+    mutedUntil = null;
+    if (ctx && ctx.titleEl) ctx.titleEl.classList.remove('title-system');
+    openId = '';
+    gen += 1;
+    haltLive();
   }
   function ensureLive(refresh) {
     if (timer) return;
@@ -600,8 +603,8 @@
     }, function (err) {
       if (myGen !== gen || threadSeq[id] !== seq || currentThread() !== id) return;
       if (isClosed(err)) {
-        if (timer) clearInterval(timer);
-        timer = 0;
+        gen += 1;
+        haltLive();
         return showClosed();
       }
       if (quiet && document.getElementById('talk')) return;

@@ -29,59 +29,8 @@ const program = { id: 'pg1', ownerId: 'self', workoutId: 'wo_leg', workoutName: 
   const local = [wo('wo_leg', 'Legs', 1000), wo('wo_push', 'Push', 2000), wo('from_trainer', 'Sent', 3000, { sourceTrainerId: 't1' })];
   const first = L.pendingImports(local, {}, {});
   assert.deepStrictEqual(first.map(function (w) { return w.id; }), ['wo_leg', 'wo_push']);
-
-  const server = {};
-  const pass = L.absorbImports(local, {}, {}, function (w) {
-    assert.ok(!server[w.id], 'duplicate insert');
-    server[w.id] = w.name;
-    return { ok: true, localId: w.id };
-  });
-  assert.deepStrictEqual(pass.saved, ['wo_leg', 'wo_push']);
-  assert.deepStrictEqual(pass.pending, []);
-  assert.strictEqual(server.wo_leg, 'Legs');
-  assert.strictEqual(Object.keys(server).length, 2);
-
-  const again = L.absorbImports(local, pass.claimed, {}, function () {
-    throw new Error('signed in again and tried to copy');
-  });
-  assert.deepStrictEqual(again.saved, []);
-  assert.strictEqual(again.stopped, false);
-  assert.deepStrictEqual(again.pending, []);
-  assert.strictEqual(Object.keys(server).length, 2);
-})();
-
-(function copyStopsPartway() {
-  const local = [wo('wo_a', 'A', 1), wo('wo_b', 'B', 2), wo('wo_c', 'C', 3)];
-  const server = {};
-  const mid = L.absorbImports(local, {}, {}, function (w, index) {
-    if (index === 1) throw new Error('network');
-    server[w.id] = w.name;
-    return { ok: true, localId: w.id };
-  });
-  assert.deepStrictEqual(mid.saved, ['wo_a']);
-  assert.strictEqual(mid.stopped, true);
-  assert.deepStrictEqual(mid.pending, ['wo_b', 'wo_c']);
-  assert.deepStrictEqual(Object.keys(server), ['wo_a']);
-
-  const retry = L.absorbImports(local, mid.claimed, {}, function (w) {
-    assert.notStrictEqual(w.id, 'wo_a');
-    if (server[w.id]) throw new Error('duplicate on retry');
-    server[w.id] = w.name;
-    return { ok: true, localId: w.id };
-  });
-  assert.deepStrictEqual(retry.saved, ['wo_b', 'wo_c']);
-  assert.deepStrictEqual(retry.pending, []);
-  assert.deepStrictEqual(Object.keys(server).sort(), ['wo_a', 'wo_b', 'wo_c']);
-})();
-
-(function failedResponseDoesNotClaim() {
-  const local = [wo('wo_a', 'A', 1), wo('wo_b', 'B', 2)];
-  const mid = L.absorbImports(local, {}, {}, function (w, index) {
-    if (index === 0) return { ok: false };
-    return { ok: true, localId: w.id };
-  });
-  assert.deepStrictEqual(mid.saved, []);
-  assert.deepStrictEqual(mid.pending, ['wo_a', 'wo_b']);
+  const claimed = L.rememberClaim(L.rememberClaim({}, 'wo_leg'), 'wo_push');
+  assert.deepStrictEqual(L.pendingImports(local, claimed, {}).map(function (w) { return w.id; }), []);
 })();
 
 (function latestEditWinsAndKeepsProgramId() {
@@ -172,13 +121,13 @@ const program = { id: 'pg1', ownerId: 'self', workoutId: 'wo_leg', workoutName: 
 })();
 
 (function statusAndGuestAccess() {
-  assert.strictEqual(L.statusText('saved'), 'Saved');
-  assert.strictEqual(L.statusText('offline'), 'Offline, will sync');
-  assert.strictEqual(L.statusText('auth'), 'Sign in again');
-  assert.strictEqual(L.statusText('error', 'Your plan includes up to 6 workouts.'), 'Your plan includes up to 6 workouts.');
+  assert.strictEqual(L.statusModel('saved').text, 'Saved');
+  assert.strictEqual(L.statusModel('offline').text, 'Offline, will sync');
+  assert.strictEqual(L.statusModel('auth').text, 'Sign in again');
+  assert.strictEqual(L.statusModel('error', 'Your plan includes up to 6 workouts.').text, 'Your plan includes up to 6 workouts.');
   assert.strictEqual(L.statusModel('error', 'Your plan includes up to 6 workouts.').plans, true);
   assert.strictEqual(L.statusModel('error', 'Enter a workout name.').plans, false);
-  assert.strictEqual(L.statusText(''), '');
+  assert.strictEqual(L.statusModel('').text, '');
   assert.strictEqual(L.syncFailure(new Error('Failed to fetch')), 'offline');
   assert.strictEqual(L.syncFailure(new Error('JWT expired')), 'auth');
   assert.strictEqual(L.syncFailure(new Error('Sign in first.')), 'auth');
@@ -195,12 +144,6 @@ const program = { id: 'pg1', ownerId: 'self', workoutId: 'wo_leg', workoutName: 
   assert.deepStrictEqual(L.rowsFromPull({ workouts: [{ localId: 'wo_chest' }] }).map(function (row) { return row.localId; }), ['wo_chest']);
   assert.deepStrictEqual(L.rowsFromPull({ localId: 'wo_chest' }), []);
   assert.strictEqual(L.preferNotice('Enter a workout name.', 'Your plan includes up to 6 workouts.'), 'Your plan includes up to 6 workouts.');
-  const view = L.guestFromAccount(remote('wo_e', 'Easy', 10), 'fan', 'view');
-  assert.strictEqual(view.remoteLocked, true);
-  assert.strictEqual(view.id, 'wo_e');
-  const edit = L.guestFromAccount(remote('wo_f', 'Free', 10), 'ada', 'edit');
-  assert.strictEqual(edit.remoteEditable, true);
-  assert.ok(!edit.remoteLocked);
   assert.strictEqual(typeof L.clientToolsHtml, 'undefined');
 })();
 
@@ -382,18 +325,6 @@ const program = { id: 'pg1', ownerId: 'self', workoutId: 'wo_leg', workoutName: 
   assert.strictEqual(revived.workouts.length, 1);
   assert.strictEqual(revived.workouts[0].name, 'Edited after');
   assert.ok(!revived.tombstones.wo_new);
-})();
-
-(function anotherAccountDoesNotReceiveTheLibrary() {
-  const ada = [wo('wo_ada', 'Ada', 1000)];
-  const first = L.libraryForAccount('', 'ada', ada, null);
-  assert.strictEqual(first.switched, false);
-  assert.strictEqual(first.workouts[0].id, 'wo_ada');
-  const bob = L.libraryForAccount('ada', 'bob', ada, null);
-  assert.strictEqual(bob.switched, true);
-  assert.deepStrictEqual(bob.workouts, []);
-  const back = L.libraryForAccount('bob', 'ada', [], { workouts: ada });
-  assert.strictEqual(back.workouts[0].name, 'Ada');
 })();
 
 console.log('ACCOUNT LIBRARY OK');

@@ -1,8 +1,11 @@
 // Trainer invites in the browser, using the in-memory invite book. No live database.
 // node tests/invites-ui.test.js [url]
 const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
 const pp = require('puppeteer-core');
 const URL = process.argv[2] || 'http://127.0.0.1:8787/';
+const INVITE_BOOK = fs.readFileSync(path.join(__dirname, 'invite-book.js'), 'utf8');
 
 (async () => {
   const b = await pp.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
@@ -10,6 +13,7 @@ const URL = process.argv[2] || 'http://127.0.0.1:8787/';
   await p.setViewport({ width: 412, height: 915, isMobile: true, deviceScaleFactor: 2 });
   const errs = [];
   p.on('pageerror', e => errs.push(String(e)));
+  await p.evaluateOnNewDocument(INVITE_BOOK);
   await p.evaluateOnNewDocument(() => {
     var current;
     function persist(book) {
@@ -40,7 +44,7 @@ const URL = process.argv[2] || 'http://127.0.0.1:8787/';
         }
         var saved = null;
         try { saved = JSON.parse(sessionStorage.getItem('wb.inviteBook') || 'null'); } catch (e) {}
-        var book = window.WBInvites.createBook(saved || {
+        var book = window.WBInviteBook.createBook(saved || {
           me: 't1', signedIn: true,
           users: {
             t1: { id: 't1', email: 'coach@example.com', membership: 'trainer', intended_plan: 'trainer', display_name: 'Coach' },
