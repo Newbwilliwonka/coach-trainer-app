@@ -120,6 +120,45 @@ function dbWith(handler) {
     return true;
   });
 
+  global.__wbTestDb = {
+    rpc: function () {
+      return Promise.resolve({
+        data: null,
+        error: { code: '23505', message: 'duplicate key value violates unique constraint "program_entries_owner_id_local_id_key"' }
+      });
+    }
+  };
+  await assert.rejects(global.WBAuth.circuitGuestRemove('placement-1'), function (err) {
+    assert.strictEqual(err.message, 'Couldn\'t remove that circuit. Check your connection and try again.');
+    assert.ok(err.message.indexOf('duplicate key') === -1);
+    assert.notStrictEqual(err.message, 'Couldn\'t save to the server. Check your connection and try again.');
+    return true;
+  });
+
+  global.__wbTestDb = {
+    rpc: function () {
+      return Promise.resolve({
+        data: null,
+        error: { code: 'P0001', message: 'That circuit was not found.' }
+      });
+    }
+  };
+  await assert.rejects(global.WBAuth.circuitGuestRemove('placement-1'), function (err) {
+    assert.strictEqual(err.message, 'That circuit was not found.');
+    assert.strictEqual(err.code, 'P0001');
+    return true;
+  });
+
+  global.__wbTestDb = {
+    rpc: function () {
+      return Promise.reject(new TypeError('Failed to fetch'));
+    }
+  };
+  await assert.rejects(global.WBAuth.circuitGuestRemove('placement-1'), function (err) {
+    assert.strictEqual(err.message, 'Couldn\'t remove that circuit. Check your connection and try again.');
+    return true;
+  });
+
   delete global.__wbTestDb;
   console.log('calendar error wording ok');
 })().catch(function (err) {

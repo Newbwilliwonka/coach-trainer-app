@@ -2574,8 +2574,10 @@
       return db().then(function (c) {
         return c.rpc('circuit_guest_remove', { p_placement: placement });
       }).then(function (res) {
-        if (res && res.error) throw programError(res.error);
+        if (res && res.error) throw circuitGuestRemoveError(res.error);
         return true;
+      }, function (err) {
+        throw circuitGuestRemoveError(err);
       });
     },
     circuitGuestView: function (clientId, placementId) {
@@ -3120,6 +3122,16 @@
   }
   function programLoadError() {
     return new Error('Couldn\'t load the shared calendar. Showing what\'s saved on this device.');
+  }
+  function circuitGuestRemoveError(err) {
+    var code = String((err && err.code) || '');
+    var msg = (err && (err.message || err.details || err.hint)) || '';
+    if (code === 'P0001' && msg) {
+      var known = new Error(msg);
+      known.code = 'P0001';
+      return known;
+    }
+    return new Error('Couldn\'t remove that circuit. Check your connection and try again.');
   }
   function libraryError(err) {
     var msg = (err && (err.message || err.details || err.hint)) || '';

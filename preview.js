@@ -1775,7 +1775,7 @@
         render();
       }, function (err) {
         if (!state) return;
-        state.remote = (err && err.message) || 'Could not remove that circuit.';
+        state.remote = (err && err.message) || 'Couldn\'t remove that circuit. Check your connection and try again.';
         pullGuestCircuits();
         render();
       });
