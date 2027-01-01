@@ -158,7 +158,7 @@ assert.strictEqual(G.editedName('A'.repeat(80), 'A'.repeat(80)).length, 80);
 assert.ok(G.editedName('A'.repeat(80), 'A'.repeat(80)).endsWith(' (edited)'));
 assert.strictEqual(G.editedName('Shuttle', 'Lane'), 'Lane');
 
-const ell = G.layoutDrill([
+const ell = G.fitDrill([
   { n: 1, x: 20, y: 20 },
   { n: 2, x: 40, y: 20 },
   { n: 3, x: 40, y: 40 }
@@ -194,7 +194,7 @@ assert.ok(Math.abs(G.yardsBetween(c2, c3) - 5) < 0.001);
 assert.ok((c2.x - c1.x) * (c3.y - c2.y) - (c2.y - c1.y) * (c3.x - c2.x) > 0);
 assert.ok(ell.cones.every(function (cone) { return G.inside(cone.x, cone.y); }));
 
-const back = G.layoutDrill([
+const back = G.fitDrill([
   { n: 1, x: 10, y: 20 },
   { n: 2, x: 30, y: 20 },
   { n: 3, x: 30, y: 20 }
@@ -206,7 +206,7 @@ assert.strictEqual(back.segments[1].angle, 180);
 assert.strictEqual(back.segments[1].side, 'right');
 assert.strictEqual(back.mismatch, false);
 assert.ok(Math.abs(G.yardsBetween(back.cones[0], back.cones[1]) - 15) < 0.001);
-const longReturn = G.layoutDrill([
+const longReturn = G.fitDrill([
   { n: 1, x: 10, y: 20 },
   { n: 2, x: 30, y: 20 }
 ], [
@@ -216,15 +216,15 @@ const longReturn = G.layoutDrill([
 assert.strictEqual(longReturn.mismatch, true);
 assert.ok(Math.abs(G.yardsBetween(longReturn.cones[0], longReturn.cones[1]) - 15) < 0.001);
 
-const huge = G.layoutDrill([
+const hugeDrawn = [
   { n: 1, x: 20, y: 20 },
   { n: 2, x: 40, y: 20 }
-], [
+];
+const huge = G.fitDrill(hugeDrawn, [
   { from: 1, to: 2, distance: 200, distanceUnit: 'yd', event: '' }
 ], 'left');
 assert.strictEqual(huge.scaled, true);
-assert.ok(huge.cones.every(function (cone) { return G.inside(cone.x, cone.y); }));
-assert.ok(G.yardsBetween(huge.cones[0], huge.cones[1]) < G.LIMIT_LENGTH_YD + 0.01);
+assert.deepStrictEqual(huge.cones, hugeDrawn);
 
 const shape = G.coneShape();
 assert.strictEqual(shape.oldWidth, 18);
@@ -232,40 +232,63 @@ assert.strictEqual(shape.oldHeight, 20);
 assert.strictEqual(shape.width, 11);
 assert.strictEqual(shape.height, 12);
 
-// A -> B -> A comes straight back. A -> B -> C weaves around B.
-assert.strictEqual(G.routeCorner({ n: 1, x: 0, y: 0 }, { n: 2, x: 10, y: 0 }, { n: 1, x: 0, y: 0 }), 'back');
-assert.strictEqual(G.routeCorner({ n: 2, x: 0, y: 0 }, { n: 3, x: 10, y: 0 }, { n: 2, x: 0, y: 0 }), 'back');
-assert.strictEqual(G.routeCorner({ n: 1, x: 0, y: 0 }, { n: 2, x: 10, y: 0 }, { n: 3, x: 10, y: 10 }), 'around');
-assert.strictEqual(G.routeCorner({ n: 3, x: 10, y: 10 }, { n: 2, x: 10, y: 0 }, { n: 4, x: 20, y: 0 }), 'around');
-assert.strictEqual(G.routeCorner({ n: 1, x: 0, y: 0 }, { n: 2, x: 10, y: 0 }, { n: 3, x: 20, y: 0 }), 'straight');
-const shuttlePts = [
+// Screen space, y down. A -> B -> A comes straight back. A -> B -> C turns.
+assert.strictEqual(G.runnerPlan([
   { n: 1, x: 0, y: 0 },
   { n: 2, x: 10, y: 0 },
-  { n: 3, x: 5, y: 8 },
-  { n: 2, x: 10, y: 0 },
-  { n: 4, x: 16, y: 4 }
-];
-assert.strictEqual(G.routeCorner(shuttlePts[0], shuttlePts[1], shuttlePts[2]), 'around');
-assert.strictEqual(G.routeCorner(shuttlePts[1], shuttlePts[2], shuttlePts[3]), 'back');
-assert.strictEqual(G.routeCorner(shuttlePts[2], shuttlePts[3], shuttlePts[4]), 'around');
-const teePts = [
-  { n: 1, x: 0, y: 0 },
-  { n: 2, x: -10, y: 0 },
-  { n: 1, x: 0, y: 0 },
-  { n: 3, x: 10, y: 0 },
   { n: 1, x: 0, y: 0 }
+], 'right').turns[1].kind, 'back');
+assert.strictEqual(G.runnerPlan([
+  { n: 2, x: 0, y: 0 },
+  { n: 3, x: 10, y: 0 },
+  { n: 2, x: 0, y: 0 }
+], 'right').turns[1].kind, 'back');
+assert.strictEqual(G.runnerPlan([
+  { n: 1, x: 0, y: 40 },
+  { n: 2, x: 40, y: 40 },
+  { n: 3, x: 40, y: 80 }
+], 'right').turns[1].kind, 'right');
+assert.strictEqual(G.runnerPlan([
+  { n: 3, x: 40, y: 80 },
+  { n: 2, x: 40, y: 40 },
+  { n: 4, x: 80, y: 40 }
+], 'right').turns[1].kind, 'right');
+assert.strictEqual(G.runnerPlan([
+  { n: 1, x: 0, y: 40 },
+  { n: 2, x: 40, y: 40 },
+  { n: 3, x: 80, y: 40 }
+], 'right').turns[1].degrees, 0);
+const shuttlePts = [
+  { n: 1, x: 40, y: 80 },
+  { n: 2, x: 140, y: 80 },
+  { n: 3, x: 90, y: 20 },
+  { n: 2, x: 140, y: 80 },
+  { n: 4, x: 180, y: 50 }
 ];
-assert.strictEqual(G.routeCorner(teePts[0], teePts[1], teePts[2]), 'back');
-assert.strictEqual(G.routeCorner(teePts[1], teePts[2], teePts[3]), 'straight');
-assert.strictEqual(G.routeCorner(teePts[2], teePts[3], teePts[4]), 'back');
+const shuttleTurns = G.runnerPlan(shuttlePts, 'right').turns;
+assert.strictEqual(shuttleTurns[1].kind, 'left');
+assert.strictEqual(shuttleTurns[2].kind, 'back');
+assert.strictEqual(shuttleTurns[3].kind, 'left');
+const teePts = [
+  { n: 1, x: 150, y: 180 },
+  { n: 2, x: 50, y: 180 },
+  { n: 1, x: 150, y: 180 },
+  { n: 3, x: 250, y: 180 },
+  { n: 1, x: 150, y: 180 }
+];
+const teeTurns = G.runnerPlan(teePts, 'right').turns;
+assert.strictEqual(teeTurns[1].kind, 'back');
+assert.strictEqual(teeTurns[2].degrees, 0);
+assert.strictEqual(teeTurns[3].kind, 'back');
 
 function assertRouteClear(points, start) {
   ['left', 'right'].forEach(function (side) {
-    const built = G.routeLines(points, side || start);
-    assert.ok(built.segments.length > 0, 'route has a line');
-    built.segments.forEach(function (seg) {
+    const plan = G.runnerPlan(points, side || start, null, 28);
+    assert.ok(plan.lane.length > 1, 'route has a line');
+    plan.lane.forEach(function (pt, index) {
+      if (!plan.lane[index + 1]) return;
       points.forEach(function (cone) {
-        assert.strictEqual(G.segmentHitsLowerHalf(seg.a, seg.b, cone), false);
+        assert.strictEqual(G.segmentHitsLowerHalf(pt, plan.lane[index + 1], cone), false);
       });
     });
   });

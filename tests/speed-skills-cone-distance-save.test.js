@@ -98,9 +98,9 @@ const tooTall = G.fitDrill(upright, [{ from: 1, to: 2, distance: 100, distanceUn
 assert.strictEqual(tooTall.scaled, true, '100 m upright does not fit');
 assert.deepStrictEqual(tooTall.cones, upright);
 
-const flattened = G.layoutDrill(upright, [{ from: 1, to: 2, distance: 100, distanceUnit: 'm', event: '' }], 'left');
-assert.strictEqual(flattened.scaled, false, 'layoutDrill still turns the first lap horizontal');
-near(headingDeg(flattened.cones), 0, 0.05, 'layoutDrill heading is still +x');
+const uprightFit = G.fitDrill(upright, [{ from: 1, to: 2, distance: 30, distanceUnit: 'yd', event: '' }], 'left');
+assert.strictEqual(uprightFit.scaled, false, 'Fit keeps an upright lap that fits');
+near(Math.abs(headingDeg(uprightFit.cones)), 90, 0.05, 'Fit keeps the upright heading');
 
 
 assert.strictEqual(formatAutoDistance(0.04), '0.1', 'a tiny positive auto distance shows 0.1 instead of 0');

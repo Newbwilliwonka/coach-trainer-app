@@ -112,9 +112,6 @@ assert.strictEqual(segs[0].eventSpots[0], 0.35, 'annotateSegments copies eventSp
 assert.ok(!('eventIcon' in annotated[1]));
 assert.ok(!('eventSpots' in annotated[1]), 'spots without an icon are omitted');
 
-const laid = G.layoutDrill(cones, segs, 'right');
-assert.strictEqual(laid.segments[0].eventIcon, 'hurdle');
-assert.deepStrictEqual(laid.segments[0].eventSpots, [0.35]);
 const fitted = G.fitDrill(cones, segs, 'right');
 assert.strictEqual(fitted.segments[0].eventIcon, 'hurdle');
 assert.deepStrictEqual(fitted.segments[0].eventSpots, [0.35]);
