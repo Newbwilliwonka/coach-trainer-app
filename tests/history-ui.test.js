@@ -39,9 +39,14 @@ async function shot(page, name) {
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   const errors = [];
   page.on('pageerror', function (err) { errors.push(String(err)); });
+  await page.setRequestInterception(true);
   page.on('request', function (req) {
     const url = req.url();
-    if (/supabase\.co/i.test(url)) errors.push('live database request ' + url);
+    if (/supabase\.co/i.test(url)) {
+      errors.push('live database request ' + url);
+      return req.abort('blockedbyclient');
+    }
+    req.continue();
   });
   await require('./allow.js').stubAuth(page, {
     session: { user: { id: 'test-alex', email: 'alex.rivera@example.com' } },
@@ -68,6 +73,7 @@ async function shot(page, name) {
           window.__historyCalls = (window.__historyCalls || 0) + 1;
           return Promise.resolve(window.__wbHistoryPayload || { sets: [], sessions: [], exercises: [] });
         };
+        value.betaPricing = function () { return Promise.resolve(true); };
         ['workoutCopies', 'accountPull', 'accountPush', 'accountImport', 'saveWorkoutCopy', 'deleteWorkoutCopy', 'freshSession', 'myConnection', 'roster', 'shareSetting', 'myShares'].forEach(function (name) {
           value[name] = function () { return Promise.resolve(null); };
         });
