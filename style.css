@@ -1160,11 +1160,16 @@ html.wb-landing body::after{content:"";position:absolute;z-index:-1;top:min(calc
 .landing-pricing .plan-grid .card{margin-bottom:0}
 .landing-end{text-align:center;margin:6px 0 8px}
 .landing-end a{color:var(--pri);font-weight:700;font-size:16px;text-decoration:underline;text-underline-offset:3px;display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:8px 12px}
-.landing-legal{margin:18px 0 0;padding:16px 0 0;border-top:1px solid rgba(17,24,39,.12);text-align:center;color:#6b7280;font-size:13px;line-height:1.45;font-weight:500}
+.landing-legal{margin:18px 0 0;padding:16px 0 0;border-top:1px solid rgba(17,24,39,.12);text-align:center;color:#454e5b;font-size:13px;line-height:1.45;font-weight:500}
 .landing-legal nav{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:2px 10px}
-.landing-legal a{color:#4b5563;font-weight:600;font-size:13px;text-decoration:underline;text-decoration-color:rgba(75,85,99,.4);text-underline-offset:3px;display:inline-flex;align-items:center;min-height:44px}
+.landing-legal a{color:#454e5b;font-weight:600;font-size:13px;text-decoration:underline;text-decoration-color:rgba(75,85,99,.4);text-underline-offset:3px;display:inline-flex;align-items:center;min-height:44px}
 .landing-legal a:hover{color:var(--pri);text-decoration-color:var(--pri)}
 .landing-legal p{margin:2px 0 0}
+.landing-legal nav a{height:44px;min-height:44px;padding-top:17px;margin-top:-8.5px;margin-bottom:8.5px}
+.landing-legal-support{margin:2px 0 0;text-align:center;line-height:1.45}
+.landing-legal .landing-legal-support a{position:relative;display:inline;min-height:0;line-height:1.45}
+.landing-legal .landing-legal-support a::after{content:"";position:absolute;left:-8px;right:-8px;top:calc(50% + 2.5px);height:44px;transform:translateY(-50%)}
+.landing-legal .landing-legal-support + p{margin:14.575px 0 0}
 .wb-grid{position:relative;z-index:2;display:grid;gap:16px}
 .wb-cell{position:relative;min-height:132px;border:1px solid rgba(17,24,39,.12);border-radius:12px;background:rgba(255,255,255,.72)}
 .wb-cell.wb-over{box-shadow:0 0 0 2px var(--pri);background:#eff6ff}
