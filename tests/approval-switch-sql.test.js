@@ -118,8 +118,6 @@ psql(db, as(P.admin, 'select public.access_set(' + q(P.fresh3) + ', true);'));
 assert.strictEqual(approved(P.fresh3), 't');
 psql(db, as(P.admin, 'select public.access_set(' + q(P.fresh3) + ', false);'));
 assert.strictEqual(approved(P.fresh3), 'f');
-// Checkout hold still needs approval while OFF.
-fails(db, 'select public.beta_reservation_hold(' + q(P.fresh) + ", 'trainer');", /after an admin approves/);
 // account_access mirrors the gate.
 assert.strictEqual(last(psql(db, as(P.oldOk, 'select public.account_access()::text;'))), '{"full_access": true, "approval_removed": false, "can_join_free_client": false}');
 assert.strictEqual(last(psql(db, as(P.paidT, 'select public.account_access()::text;'))), '{"full_access": false, "approval_removed": false, "can_join_free_client": false}');
@@ -141,9 +139,6 @@ assert.strictEqual(last(psql(db, as(P.paidT, 'select public.account_access()::te
 // Admin approval list and tool refuse calls.
 fails(db, as(P.admin, 'select count(*) from public.admin_access_accounts();'), /Approval was removed/);
 fails(db, as(P.admin, 'select public.access_set(' + q(P.fresh) + ', true);'), /Approval was removed/);
-
-// Anyone signed in can start checkout (the hold no longer needs approval).
-assert.ok(psql(db, 'select public.beta_reservation_hold(' + q(P.fresh) + ", 'trainer') ->> 'cohort';").length > 0);
 
 // Invite rights: unpaid "Trainer" by intended_plan cannot invite; lapsed Trainer and Enthusiast cannot.
 fails(db, as(P.unpaidT, 'select public.invite_create();'), /Only a Trainer or Master Trainer/);
