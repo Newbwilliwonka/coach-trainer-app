@@ -97,8 +97,11 @@ function fire(worker, name, event) {
   assert.ok(shell.precache.indexOf('/app.js') !== -1);
   assert.ok(shell.precache.indexOf('/') !== -1);
   assert.ok(shell.precache.indexOf('/index.html') !== -1);
-  ['/messages.js', '/player.js', '/hub.js', '/preview.js', '/circuits.js', '/sw.js', '/privacy.html', '/terms.html'].forEach(function (src) {
+  ['/messages.js', '/player.js', '/hub.js', '/preview.js', '/circuits.js', '/sw.js'].forEach(function (src) {
     assert.strictEqual(shell.precache.indexOf(src), -1, src + ' is not precached');
+  });
+  ['/privacy.html', '/terms.html', '/guidelines.html'].forEach(function (src) {
+    assert.ok(shell.precache.indexOf(src) !== -1, src + ' is precached for offline reading');
   });
   shell.precache.forEach(function (item) {
     const rel = item === '/' ? 'index.html' : item.replace(/^\//, '');
@@ -160,6 +163,9 @@ function fire(worker, name, event) {
   assert.ok(stored);
   assert.ok(stored.has(ORIGIN + '/app.js'));
   assert.ok(stored.has(ORIGIN + '/'));
+  assert.ok(stored.has(ORIGIN + '/privacy.html'));
+  assert.ok(stored.has(ORIGIN + '/terms.html'));
+  assert.ok(stored.has(ORIGIN + '/guidelines.html'));
   assert.ok(!stored.has(ORIGIN + '/messages.js'));
 
   caches.stores['wb-shell-old'] = new Map();
@@ -207,6 +213,17 @@ function fire(worker, name, event) {
   global.fetch = function () { return Promise.reject(new Error('offline')); };
   const offline = await respond(requestFor(ORIGIN + '/?wbout=1', { mode: 'navigate' }));
   assert.strictEqual(await offline.text(), 'body:' + ORIGIN + '/');
+  const offlinePrivacy = await respond(requestFor(ORIGIN + '/privacy.html', { mode: 'navigate' }));
+  assert.strictEqual(await offlinePrivacy.text(), 'body:' + ORIGIN + '/privacy.html');
+  const offlineTerms = await respond(requestFor(ORIGIN + '/terms.html', { mode: 'navigate' }));
+  assert.strictEqual(await offlineTerms.text(), 'body:' + ORIGIN + '/terms.html');
+  const offlineRules = await respond(requestFor(ORIGIN + '/guidelines.html', { mode: 'navigate' }));
+  assert.strictEqual(await offlineRules.text(), 'body:' + ORIGIN + '/guidelines.html');
+  caches.stores[shell.cache].delete(ORIGIN + '/privacy.html');
+  const missingPrivacy = await respond(requestFor(ORIGIN + '/privacy.html', { mode: 'navigate' }));
+  assert.strictEqual(missingPrivacy.ok, false, 'offline legal pages must not fall back to the app shell');
+  assert.notStrictEqual(await missingPrivacy.text().catch(function () { return ''; }), 'body:' + ORIGIN + '/');
+  caches.stores[shell.cache].set(ORIGIN + '/privacy.html', new Response('body:' + ORIGIN + '/privacy.html', { status: 200 }));
 
   let networkHits = 0;
   global.fetch = function (input) {
@@ -255,6 +272,8 @@ async function browserCheck(url, shell) {
   const errors = [];
   try {
     await checkOfflineShell(browser, url, errors);
+    await checkOfflineLegalPages(browser, url, errors);
+    await checkUpdateServesNewFiles(browser, url, swPath, originalSw);
     for (let i = 0; i < tiers.length; i++) {
       await checkTier(browser, url, tiers[i], data, errors, art, swPath, originalSw);
     }
@@ -412,6 +431,166 @@ async function checkOfflineShell(browser, url, errors) {
     await page.setOfflineMode(false);
     errors.push.apply(errors, page.__errors);
   } finally {
+    await page.close();
+  }
+}
+
+async function checkOfflineLegalPages(browser, url, errors) {
+  const http = require('http');
+  const pages = [
+    { path: '/privacy.html', title: 'Privacy Policy | Coach Trainer App', heading: 'Privacy Policy' },
+    { path: '/terms.html', title: 'Terms of Service | Coach Trainer App', heading: 'Terms of Service' },
+    { path: '/guidelines.html', title: 'Community Rules — Coach Trainer App', heading: 'Community Rules of Conduct' }
+  ];
+  const mime = {
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.webp': 'image/webp',
+    '.ico': 'image/x-icon',
+    '.webmanifest': 'application/manifest+json',
+    '.svg': 'image/svg+xml'
+  };
+  const server = http.createServer(function (req, res) {
+    const pathname = decodeURIComponent((req.url || '/').split('?')[0]);
+    const rel = pathname === '/' ? 'index.html' : pathname.replace(/^\//, '');
+    const file = path.join(root, rel);
+    if (file.indexOf(root) !== 0 || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+      res.writeHead(404);
+      res.end('missing');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': mime[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+    res.end(fs.readFileSync(file));
+  });
+  await new Promise(function (resolve) { server.listen(0, '127.0.0.1', resolve); });
+  const port = server.address().port;
+  const origin = 'http://127.0.0.1:' + port + '/';
+  const page = await preparePage(browser, origin, tierProfile('trainer'), 'wb.data.v1', JSON.stringify({ version: 4, workouts: [], sessions: [], programs: [] }));
+  try {
+    await page.goto(origin + '#/signin', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(function () { return navigator.serviceWorker.controller; }, { timeout: 15000 });
+    await page.waitForFunction(function () {
+      return caches.keys().then(function (names) {
+        return Promise.all(names.map(function (name) {
+          return caches.open(name).then(function (cache) { return cache.match('/privacy.html'); });
+        })).then(function (hits) { return hits.some(Boolean); });
+      });
+    }, { timeout: 15000 });
+    await new Promise(function (resolve, reject) { server.close(function (err) { err ? reject(err) : resolve(); }); });
+    for (let i = 0; i < pages.length; i++) {
+      const spec = pages[i];
+      await page.goto(origin.replace(/\/$/, '') + spec.path, { waitUntil: 'domcontentloaded' });
+      const seen = await page.evaluate(function () {
+        return {
+          title: document.title,
+          heading: document.querySelector('h1') && document.querySelector('h1').textContent,
+          legal: document.documentElement.classList.contains('legal-page'),
+          landing: !!document.getElementById('landing'),
+          app: !!document.getElementById('app')
+        };
+      });
+      assert.strictEqual(seen.legal, true, spec.path + ' stays a legal page offline: ' + JSON.stringify(seen));
+      assert.strictEqual(seen.title, spec.title);
+      assert.strictEqual(seen.heading, spec.heading);
+      assert.strictEqual(seen.landing, false, spec.path + ' must not show the Home shell');
+      assert.strictEqual(seen.app, false, spec.path + ' must not show the app shell');
+    }
+    errors.push.apply(errors, page.__errors);
+  } finally {
+    try { server.close(); } catch (e) {}
+    await page.close();
+  }
+}
+
+async function checkUpdateServesNewFiles(browser, url, swPath, originalSw) {
+  const spinnerPath = path.join(root, 'spinner.js');
+  const originalSpinner = fs.readFileSync(spinnerPath);
+  const token = 'wb-shell-update-' + Date.now();
+  const page = await preparePage(browser, url, tierProfile('trainer'), 'wb.data.v1', JSON.stringify({ version: 4, workouts: [], sessions: [], programs: [] }));
+  try {
+    await page.goto(url + '#/signin', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(function () { return navigator.serviceWorker.controller; }, { timeout: 15000 });
+    const before = await page.evaluate(function () {
+      return caches.keys().then(function (names) {
+        return {
+          caches: names.filter(function (name) { return name.indexOf('wb-shell-') === 0; }),
+          spinner: null
+        };
+      }).then(function (info) {
+        return caches.open(info.caches[0]).then(function (cache) {
+          return cache.match('/spinner.js').then(function (hit) {
+            return hit.text().then(function (text) {
+              info.spinner = text;
+              return info;
+            });
+          });
+        });
+      });
+    });
+    assert.ok(before.caches.length >= 1, 'older worker installed a shell cache');
+    assert.ok(before.spinner.indexOf(token) === -1);
+
+    fs.writeFileSync(spinnerPath, originalSpinner.toString('utf8') + '\n/* ' + token + ' */\n');
+    const nextVersion = require('../scripts/sw-version.js').hash();
+    fs.writeFileSync(swPath, originalSw.toString('utf8').replace(/var WB_SHELL_VERSION = '[^']*';/, "var WB_SHELL_VERSION = '" + nextVersion + "';"));
+    const stamped = new Date(Date.now() + 10000);
+    fs.utimesSync(swPath, stamped, stamped);
+    fs.utimesSync(spinnerPath, stamped, stamped);
+
+    await page.evaluate(function () {
+      return navigator.serviceWorker.getRegistration().then(function (reg) { return reg ? reg.update() : null; });
+    });
+    const deadline = Date.now() + 20000;
+    let activated = false;
+    while (Date.now() < deadline) {
+      try {
+        activated = await page.evaluate(function (next) {
+          return navigator.serviceWorker.getRegistration().then(function (reg) {
+            var worker = reg && (reg.waiting || reg.installing);
+            if (worker) worker.postMessage({ type: 'SKIP_WAITING' });
+            return caches.open('wb-shell-' + next).then(function (cache) {
+              return cache.match('/spinner.js').then(function (hit) { return !!hit; });
+            });
+          });
+        }, nextVersion);
+      } catch (e) {
+        activated = false;
+      }
+      if (activated) break;
+      await new Promise(function (resolve) { setTimeout(resolve, 200); });
+    }
+    assert.ok(activated, 'new service worker activated the new cache');
+    await page.waitForFunction(function () { return navigator.serviceWorker.controller; }, { timeout: 15000 });
+    const after = await page.evaluate(function (next) {
+      return caches.keys().then(function (names) {
+        return {
+          caches: names.filter(function (name) { return name.indexOf('wb-shell-') === 0; }),
+          active: names.indexOf('wb-shell-' + next) !== -1
+        };
+      }).then(function (info) {
+        return caches.open('wb-shell-' + next).then(function (cache) {
+          return cache.match('/spinner.js').then(function (hit) {
+            return hit.text().then(function (text) {
+              info.spinner = text;
+              return info;
+            });
+          });
+        });
+      });
+    }, nextVersion);
+    assert.deepStrictEqual(after.caches, ['wb-shell-' + nextVersion], 'activate drops the old shell cache');
+    assert.ok(after.spinner.indexOf(token) !== -1, 'new cache serves the updated file');
+    const served = await page.evaluate(function () {
+      return fetch('/spinner.js', { cache: 'no-store' }).then(function (res) { return res.text(); });
+    });
+    assert.ok(served.indexOf(token) !== -1, 'the controlled page is served the new file');
+  } finally {
+    fs.writeFileSync(spinnerPath, originalSpinner);
+    fs.writeFileSync(swPath, originalSw);
+    try { await clearWorkers(page); } catch (e) {}
     await page.close();
   }
 }
