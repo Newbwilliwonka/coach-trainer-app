@@ -103,12 +103,46 @@ async function openSetup(browser, viewport) {
   page.on('pageerror', function (err) { errors.push(String(err)); });
   page.__errors = errors;
   await page.setViewport(viewport || { width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
+  await page.setRequestInterception(true);
+  page.on('request', function (req) {
+    const url = req.url();
+    if (/supabase\.co|stripe\.com|resend\.com/i.test(url)) {
+      errors.push('live database request ' + url);
+      console.log('blocked live request ' + url);
+      return req.abort('blockedbyclient');
+    }
+    req.continue();
+  });
   await require('./allow.js').stubAuth(page, { profile: profile(), session: { user: { id: 'allow-test', email: 'kinisiathletics@gmail.com' } } });
+  await page.evaluateOnNewDocument(function () {
+    var desc = Object.getOwnPropertyDescriptor(window, 'WBAuth');
+    if (!desc || !desc.set) return;
+    var prev = desc.set;
+    Object.defineProperty(window, 'WBAuth', {
+      configurable: true,
+      enumerable: true,
+      get: desc.get,
+      set: function (value) {
+        prev(value);
+        if (!value) return;
+        value.betaPricing = function () { return Promise.resolve(true); };
+        ['workoutCopies', 'accountPull', 'accountPush', 'accountImport', 'saveWorkoutCopy', 'deleteWorkoutCopy', 'freshSession', 'myConnection', 'roster', 'shareSetting', 'myShares'].forEach(function (name) {
+          value[name] = function () { return Promise.resolve(null); };
+        });
+      }
+    });
+  });
   const M = require('../model.js');
   await page.evaluateOnNewDocument(function (key, raw) { localStorage.setItem(key, raw); }, M.STORAGE_KEY, JSON.stringify(M.emptyData()));
   await page.goto(URL + '#/workouts');
   await page.waitForSelector('#speed-skills-open');
   await page.tap('#speed-skills-open');
+  // Speed Skills Sessions (#289) opens the sessions list first. A coach then taps + New drill.
+  await page.waitForSelector('#drill-new');
+  assert.strictEqual(await page.evaluate(function () { return location.hash; }), '#/drills', 'Speed Skills opens the sessions list');
+  assert.strictEqual(await page.$('#drill-canvas'), null, 'sessions list has no drill canvas yet');
+  if (viewport && viewport.hasTouch === false) await page.click('#drill-new');
+  else await page.tap('#drill-new');
   await page.waitForSelector('#drill-canvas');
   await page.waitForFunction(function () { return window.WBDrills && WBDrills.snapshot && WBDrills.snapshot().zoom > 0; });
   return page;
@@ -410,6 +444,7 @@ function turnChips(page) {
   near(fsp.cy, cy, 0.01, 'Fit centers y');
   assert.ok(await fitp.$('#drill-fit-bar'), 'bar stays after Fit');
   near(norm(heading(fitted.cones)), 0, 0.5, 'Fit keeps direction');
+  assert.strictEqual(fitp.__errors.length, 0, fitp.__errors.join('\n'));
   await fitp.close();
 
   // Landscape / wide: row sits in the grid column, centered on it.
@@ -417,6 +452,7 @@ function turnChips(page) {
   const W = await layout(wide);
   near(W.bar.x + W.bar.w / 2, W.wrap.x + W.wrap.w / 2, 1.5, 'landscape Fit bar centered over grid column');
   assert.ok(W.row.bottom <= W.wrap.y + 0.5, 'landscape row above grid');
+  assert.strictEqual(wide.__errors.length, 0, wide.__errors.join('\n'));
   await wide.close();
 
   // Leaving and reopening the page still shows the permanent bar, and Cone starts off.
@@ -427,6 +463,7 @@ function turnChips(page) {
   await reset.waitForSelector('#drill-fit-bar');
   assert.ok(await reset.$('#drill-fit-bar'), 'reopening keeps the permanent bar');
   assert.strictEqual(await reset.$eval('#drill-tool-cone', function (el) { return el.getAttribute('aria-pressed'); }), 'false', 'Cone starts off');
+  assert.strictEqual(reset.__errors.length, 0, reset.__errors.join('\n'));
   await reset.close();
 
   await browser.close();
