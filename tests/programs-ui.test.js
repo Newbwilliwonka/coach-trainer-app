@@ -1052,14 +1052,18 @@ async function stub(page, extra) {
   assert.strictEqual(picked.invites, false);
 
   const circuit = await scrollPage.evaluate(function () {
+    var card = document.querySelector('#pv-sheet .pv-sheet-card');
     var picks = document.querySelector('#pv-sheet .pv-picks');
+    var cardTop = card.scrollTop;
+    var picksTop = picks.scrollTop;
     var target = null;
     var buttons = picks.querySelectorAll('.pv-pick');
     for (var i = 0; i < buttons.length; i++) {
       if (buttons[i].textContent.indexOf('Saturday class') !== -1) target = buttons[i];
     }
     target.click();
-    // Switching onto a circuit rebuilds the add sheet, so read the new card.
+    // Switching onto a circuit rebuilds the add sheet. Read the new card and
+    // picks list: a trainer should still see the same scroll positions.
     var nextCard = document.querySelector('#pv-sheet .pv-sheet-card');
     var nextPicks = document.querySelector('#pv-sheet .pv-picks');
     var chips = document.querySelectorAll('#pv-invites [data-invite]');
@@ -1070,11 +1074,18 @@ async function stub(page, extra) {
     }
     return {
       open: !!(nextCard && nextCard.getAttribute('aria-label') === 'Add a workout'),
+      card: nextCard ? nextCard.scrollTop : -1,
+      picks: nextPicks ? nextPicks.scrollTop : -1,
+      cardTop: cardTop,
+      picksTop: picksTop,
       on: on,
       chips: Array.prototype.map.call(chips, function (el) { return el.textContent; })
     };
   });
   assert.strictEqual(circuit.open, true);
+  assert.strictEqual(circuit.card, circuit.cardTop);
+  assert.strictEqual(circuit.picks, circuit.picksTop);
+  assert.ok(circuit.cardTop > 0 && circuit.picksTop > 0, 'circuit scroll ' + circuit.cardTop + '/' + circuit.picksTop);
   assert.strictEqual(circuit.on, true);
   assert.deepStrictEqual(circuit.chips, ['Ada Client', 'Ben Client', 'Cia Client', 'Dee Client', 'Eli Client']);
 
