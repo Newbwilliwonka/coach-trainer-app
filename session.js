@@ -32,6 +32,7 @@
   var lastPersist = 0;
   var suppressClick = false;
   var drag = null;
+  var dragStop = null;
   var played = false;
   var plusKey = '';
   var guest = false;
@@ -1069,6 +1070,24 @@
     var startY = e.clientY;
     var moved = false;
     var ghost = null;
+    function detachListeners() {
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', up);
+      document.removeEventListener('pointercancel', up);
+      drag = null;
+      dragStop = null;
+    }
+    function clearDragDom() {
+      clearFrames();
+      if (chip && chip.classList) chip.classList.remove('is-dim');
+      try { document.body.classList.remove('is-face-drag'); } catch (err1) {}
+      if (ghost && ghost.parentNode) ghost.parentNode.removeChild(ghost);
+      ghost = null;
+    }
+    function detach() {
+      detachListeners();
+      clearDragDom();
+    }
     function move(ev) {
       if (ev.pointerId !== pointerId) return;
       if (!moved && Math.abs(ev.clientX - startX) + Math.abs(ev.clientY - startY) < 8) return;
@@ -1090,15 +1109,13 @@
       showFrames(hitAt(ev.clientX, ev.clientY));
     }
     function up(ev) {
-      document.removeEventListener('pointermove', move);
-      document.removeEventListener('pointerup', up);
-      document.removeEventListener('pointercancel', up);
-      drag = null;
+      detachListeners();
       clearFrames();
-      chip.classList.remove('is-dim');
+      if (chip && chip.classList) chip.classList.remove('is-dim');
       try { document.body.classList.remove('is-face-drag'); } catch (err1) {}
       var hit = moved ? hitAt(ev.clientX, ev.clientY) : null;
       if (ghost && ghost.parentNode) ghost.parentNode.removeChild(ghost);
+      ghost = null;
       if (!moved) return;
       swallowClick();
       if (!hit) return;
@@ -1108,6 +1125,7 @@
       if (hit.kind === 'station' && mode === 'live') return moveLiveTo(key, hit.id);
     }
     drag = true;
+    dragStop = detach;
     document.addEventListener('pointermove', move);
     document.addEventListener('pointerup', up);
     document.addEventListener('pointercancel', up);
@@ -1455,6 +1473,7 @@
     closeStationSheet();
     document.removeEventListener('visibilitychange', onVis);
     if (clockApi()) clockApi().unlockScreen();
+    if (dragStop) dragStop();
     if (ctx && ctx.app) {
       ctx.app.onclick = null;
       ctx.app.onpointerdown = null;

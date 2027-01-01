@@ -102,10 +102,6 @@
   function editorCols() {
     return 3;
   }
-  function snakeOn() {
-    if (arranging) return false;
-    return !!(draft && draft.id && model().displaySnake && model().displaySnake(draft.stations, draft.order, 3));
-  }
   function boardSpan(stations) {
     var cols = 3;
     var rows = 4;

@@ -146,25 +146,24 @@ assert.strictEqual(C.setExercise(one, one.stations[0].id, { source: 'library', n
 assert.strictEqual(C.setExercise(one, one.stations[0].id, { source: 'manual', name: '  ' }).ok, false);
 assert.strictEqual(C.normalizeExercise({ source: 'manual', name: 'Farmer carry', libraryId: 'nope' }).libraryId, null);
 
-let clients = C.toggleLinked([], { id: ADA, name: 'Ada Client', email: 'ada@example.com' });
-assert.deepStrictEqual(clients, [{ source: 'linked', id: ADA, name: 'Ada Client' }]);
-assert.ok(!('email' in clients[0]));
-const pictured = C.toggleLinked([], { id: ADA, name: 'Ada Client', avatarPath: 'ada/avatar.jpg', email: 'ada@example.com' });
-assert.strictEqual(pictured[0].avatarPath, 'ada/avatar.jpg');
-assert.ok(!('email' in pictured[0]));
+const adaLinked = C.linkedClient({ id: ADA, name: 'Ada Client', email: 'ada@example.com' });
+assert.deepStrictEqual(adaLinked, { source: 'linked', id: ADA, name: 'Ada Client' });
+assert.ok(!('email' in adaLinked));
+const pictured = C.linkedClient({ id: ADA, name: 'Ada Client', avatarPath: 'ada/avatar.jpg', email: 'ada@example.com' });
+assert.strictEqual(pictured.avatarPath, 'ada/avatar.jpg');
+assert.ok(!('email' in pictured));
 assert.ok(!C.linkedClient({ id: ADA, name: 'Ada Client', avatar_path: 'ada@example.com' }).avatarPath);
-clients = C.toggleLinked(clients, { id: ADA, name: 'Ada Client' });
-assert.deepStrictEqual(clients, []);
-clients = C.toggleLinked([], { id: ADA, display_name: 'ada@example.com' });
-assert.strictEqual(clients[0].name, 'Client');
+assert.strictEqual(C.linkedClient({ id: ADA, display_name: 'ada@example.com' }).name, 'Client');
+let clients = [adaLinked];
 const manual = C.addManualClient(clients, ' Walk-in ');
 assert.strictEqual(manual.ok, true);
 assert.deepStrictEqual(manual.clients[1], { source: 'manual', name: 'Walk-in' });
 assert.strictEqual(C.addManualClient(manual.clients, 'walk-in').ok, false);
 assert.strictEqual(C.addManualClient(manual.clients, 'guest@gym.com').ok, false);
 assert.strictEqual(C.addManualClient(manual.clients, '   ').error, 'Enter a name.');
-const without = C.removeManualClient(manual.clients, 'Walk-in');
-assert.strictEqual(without.length, 1);
+assert.strictEqual(manual.clients.length, 2);
+assert.strictEqual(C.toggleLinked, undefined);
+assert.strictEqual(C.removeManualClient, undefined);
 
 const ready = build(6);
 ready.clients = manual.clients;
@@ -446,23 +445,9 @@ checkLoop([[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1], [0, 2], [1, 2]], pack
   assert.notStrictEqual(ports.s2.entry, 'top');
 })();
 
-(function () {
-  var stations = [
-    { id: 's0', col: 2, row: 4 },
-    { id: 's1', col: 0, row: 2 },
-    { id: 's2', col: 1, row: 9 },
-    { id: 's3', col: 3, row: 1 },
-    { id: 's4', col: 1, row: 0 },
-    { id: 's5', col: 0, row: 7 }
-  ];
-  var before = JSON.stringify(stations);
-  var order = ['s0', 's1', 's2', 's3', 's4', 's5'];
-  assert.strictEqual(C.displaySnake(stations, order.slice(0, 5), 3), null);
-  var shown = C.displaySnake(stations, order, 3);
-  assert.strictEqual(JSON.stringify(stations), before);
-  assert.deepStrictEqual(shown.map(function (s) { return s.col + ',' + s.row; }), ['0,0', '1,0', '2,0', '2,1', '1,1', '0,1']);
-  assert.deepStrictEqual(order, ['s0', 's1', 's2', 's3', 's4', 's5']);
-})();
+assert.strictEqual(C.displaySnake, undefined);
+assert.strictEqual(C.applySnake, undefined);
+assert.strictEqual(C.gridLayout, undefined);
 
 function flowBoxes(n) {
   var boxes = [];
@@ -569,24 +554,24 @@ function flowBoxes(n) {
   assert.strictEqual(at(saved2.data.stations, ids[3]), '2,1');
   assert.deepStrictEqual(saved2.data.order, edit.order);
 
-  // A circuit already saved out of snake order still draws the snake, with a
-  // gap arrow on every step and no line through a station.
+  // A circuit saved out of placement order keeps those cells. Arrows follow
+  // the saved squares, with a gap arrow on every adjacent step.
   var messy = JSON.parse(JSON.stringify(doc.stations));
-  var shown = C.gridLayout(messy, tapped, 3);
-  assert.strictEqual(at(shown, ids[1]), '0,0');
-  assert.strictEqual(at(shown, ids[0]), '1,0');
-  assert.strictEqual(at(shown, ids[3]), '2,0');
-  assert.strictEqual(at(shown, ids[2]), '2,1');
-  assert.strictEqual(at(shown, ids[4]), '1,1');
-  assert.strictEqual(at(shown, ids[5]), '0,1');
-  assert.deepStrictEqual(messy.map(function (s) { return s.col + ',' + s.row; }), doc.stations.map(function (s) { return s.col + ',' + s.row; }));
+  messy.forEach(function (s) {
+    if (s.id === ids[1]) { s.col = 0; s.row = 0; }
+    if (s.id === ids[0]) { s.col = 1; s.row = 0; }
+    if (s.id === ids[3]) { s.col = 2; s.row = 0; }
+    if (s.id === ids[2]) { s.col = 2; s.row = 1; }
+    if (s.id === ids[4]) { s.col = 1; s.row = 1; }
+    if (s.id === ids[5]) { s.col = 0; s.row = 1; }
+  });
   var placed = tapped.map(function (id) {
-    var s = shown.filter(function (st) { return st.id === id; })[0];
+    var s = messy.filter(function (st) { return st.id === id; })[0];
     return [s.col, s.row];
   });
   checkLoop(placed, cellGrid(3, 2), 'reorder');
   var boxes = tapped.map(function (id) {
-    var s = shown.filter(function (st) { return st.id === id; })[0];
+    var s = messy.filter(function (st) { return st.id === id; })[0];
     var left = 28 + s.col * 108;
     var top = 12 + s.row * 118;
     return { col: s.col, row: s.row, left: left, right: left + 80, top: top, bottom: top + 90, cx: left + 40, cy: top + 45 };
@@ -602,8 +587,9 @@ function flowBoxes(n) {
     data: { stations: messy, order: tapped, clock: { workSec: 45, moveSec: 15, rounds: 6 } }
   });
   assert.strictEqual(legacy.ok, true);
-  assert.strictEqual(at(legacy.value.stations, ids[1]), at(doc.stations, ids[1]));
-  assert.strictEqual(at(legacy.value.stations, ids[5]), at(doc.stations, ids[5]));
+  assert.strictEqual(at(legacy.value.stations, ids[1]), '0,0');
+  assert.strictEqual(at(legacy.value.stations, ids[0]), '1,0');
+  assert.strictEqual(at(legacy.value.stations, ids[5]), '0,1');
 })();
 
 (function () {
