@@ -51,7 +51,6 @@
   // A real tap or keyboard focus clears a pre-filled number. A scroll does not.
   // Leaving a cleared field blank keeps it blank.
   var clearGesture = null;
-  var clearTap = 0;
   var clearEdited = new WeakSet();
   var clearDecision = null;
   var clearWiping = false;
@@ -141,15 +140,13 @@
     clearGesture = null;
     var doClear = !moved && !(already && fieldEdited(el));
     clearDecision = { el: el, clear: doClear, at: Date.now() };
-    if (!doClear) { clearTap = 0; return; }
-    clearTap = Date.now();
+    if (!doClear) return;
     clearPrefilled(el);
   }, true);
   document.addEventListener('pointercancel', function (e) {
     if (!clearGesture || e.pointerId !== clearGesture.id) return;
     clearDecision = { el: clearGesture.el, clear: false, at: Date.now() };
     clearGesture = null;
-    clearTap = 0;
   }, true);
   document.addEventListener('click', function (e) {
     var el = clearTarget(e);
@@ -769,11 +766,6 @@
       history.replaceState(null, '', path + (search ? '?' + search : '') + (u.hash || ''));
     } catch (e) {}
   }
-  function signedOutHome() {
-    if (linkInviteCode() || inviteArrival) return '#/join';
-    if (searchParam('trial') === '1' && trialRootHash()) return '#/join';
-    return '';
-  }
   function goTrialCreateAccount() {
     rememberTrialFlow();
     hideLanding();
@@ -1053,7 +1045,6 @@
   var sessionRows = null;
   var sessionLoadError = '';
   var sessionCopies = null;
-  var sessionCopyError = '';
   var sessionPick = [];
   var sessionEditId = '';
   var sessionEditName = '';
@@ -1067,7 +1058,7 @@
   var listInviteHeld = false;
   var cachedProfile = null, applyingCopies = false, copyStamp = {}, copySaveGen = {}, copyFlight = {}, copyPending = {}, removedCopies = [], pullToken = 0, profileLookup = 0;
   var copyBaselineReady = false;
-  var profileGateOn = false, accessWaitOn = false, profileSheetRequired = false, profilePhotoBlob = null, profileObjectUrl = '', profileKeyBound = false;
+  var accessWaitOn = false, profileSheetRequired = false, profilePhotoBlob = null, profileObjectUrl = '', profileKeyBound = false;
   var shareState = window.WBSharing ? WBSharing.initialState() : null;
   var shareUser = '', shareLoadGen = 0, shareSaveGen = 0, linkShareChoice = true;
   var shareLookup = null, shareSessionFlight = false, shareRetryTimer = null, shareRetryWait = 1000;
@@ -1354,7 +1345,6 @@
     sessionRows = null;
     sessionLoadError = '';
     sessionCopies = null;
-    sessionCopyError = '';
     sessionPick = [];
     sessionEditId = '';
     sessionEditName = '';
@@ -1454,40 +1444,6 @@
     var ids = WBLibrary.seedIds(null, data.workouts);
     writeUserMap(LIBRARY_SEED_KEY, userId, ids);
     return ids;
-  }
-  function parkLibrary(ownerId) {
-    if (!ownerId) return;
-    var box = libraryBox(LIBRARY_CACHE_KEY);
-    box[ownerId] = {
-      workouts: data.workouts || [],
-      sessions: data.sessions || [],
-      programs: data.programs || []
-    };
-    writeLibraryBox(LIBRARY_CACHE_KEY, box);
-    var prevDrops = userMap(WBLibrary.DROP_KEY, ownerId);
-    function copyUserDrop(id, value) {
-      if (!WBLibrary.isUserDrop(value)) return;
-      var stamp = WBLibrary.dropTime(value);
-      if (!WBLibrary.isUserDrop(prevDrops[id]) || stamp > WBLibrary.dropTime(prevDrops[id])) {
-        prevDrops[id] = WBLibrary.userDrop(stamp);
-      }
-    }
-    Object.keys(userMap(WBLibrary.DROP_KEY, '_pending')).forEach(function (id) {
-      copyUserDrop(id, userMap(WBLibrary.DROP_KEY, '_pending')[id]);
-    });
-    Object.keys(pendingDrops).forEach(function (id) { copyUserDrop(id, pendingDrops[id]); });
-    writeUserMap(WBLibrary.DROP_KEY, ownerId, prevDrops);
-    writeUserMap(WBLibrary.DROP_KEY, '_pending', {});
-    var parked = WBLibrary.rememberWorkouts(readArchive(ownerId), data.workouts);
-    writeUserMap(ARCHIVE_KEY, ownerId, WBLibrary.pruneArchive(parked, data.workouts));
-    var looseQueue = userMap(WBLibrary.QUEUE_KEY, '_pending');
-    if (Array.isArray(looseQueue) && looseQueue.length) {
-      var prevQueue = userMap(WBLibrary.QUEUE_KEY, ownerId);
-      var queued = Array.isArray(prevQueue) ? prevQueue.slice() : [];
-      looseQueue.forEach(function (item) { queued = WBLibrary.queueUpsert(queued, item); });
-      writeUserMap(WBLibrary.QUEUE_KEY, ownerId, queued);
-    }
-    writeUserMap(WBLibrary.QUEUE_KEY, '_pending', []);
   }
   var SIGN_OUT_HOLD_KEY = 'wb.signOutHold.v1';
   function signOutUserId() {
@@ -2056,9 +2012,6 @@
     app.oninput = null;
     app.onchange = null;
     syncChrome();
-  }
-  function renderLocked(w) {
-    renderWorkoutDetails(w);
   }
   var pendingSignNotice = null, authBusy = false, planBusy = false, checkoutGen = 0;
   var checkoutWatchGen = 0;
@@ -2956,7 +2909,6 @@
           if (!ownAccountPage()) return go(nameGateHash());
           return showProfileGate(profile);
         }
-        profileGateOn = false;
         closeProfileSheet(true);
         if (!accessApproved(gate.profile, session)) return renderAccessWait(gate.profile);
         accessWaitOn = false;
@@ -3620,12 +3572,6 @@
     if (name && name.indexOf('@') === -1) return name;
     return '';
   }
-  function trainerFrom(w) {
-    if (window.WBProfile) return WBProfile.fromTrainer(w);
-    var name = w && String(w.sourceTrainerName || '').replace(/^\s+|\s+$/g, '');
-    if (name && name.indexOf('@') === -1) return name;
-    return '';
-  }
   // The signed-in person may see their own address. Nobody else does.
   function signedInLabel(profile, session) {
     var named = personLabel({ display_name: profile && profile.display_name });
@@ -4086,12 +4032,6 @@
       }
     }
   }
-  function signedInCircuitId() {
-    if (!window.WBAuth || !WBAuth.session) return Promise.resolve('');
-    return Promise.resolve().then(function () { return WBAuth.session(); }).then(function (session) {
-      return session && session.user && session.user.id || '';
-    }, function () { return ''; });
-  }
   var SIGN_OUT_SAVE = "Couldn't save your data. Connect to the internet and try again.";
   var signOutBusy = false;
   function clearAuthTokens() {
@@ -4131,7 +4071,6 @@
     stopPushRetry();
     resetLibraryMemory();
     librarySwitched = false;
-    profileGateOn = false;
     closeProfileSheet(true);
     if (window.WBSharing) shareState = WBSharing.initialState();
     if (window.WBPlayer && WBPlayer.unmount) WBPlayer.unmount();
@@ -4408,7 +4347,6 @@
     }
   }
   function showProfileGate(profile) {
-    profileGateOn = true;
     if (titleEl) titleEl.textContent = 'Profile';
     if (backBtn) backBtn.hidden = true;
     var open = document.getElementById('profile-sheet');
@@ -4450,7 +4388,6 @@
     var hadSheet = !!document.getElementById('profile-sheet');
     profile = profile || cachedProfile || {};
     profileSheetRequired = !!opts.required;
-    if (profileSheetRequired) profileGateOn = true;
     if (backBtn && !hadSheet) profileBarBackHidden = profileSheetRequired ? true : !!backBtn.hidden;
     if (titleEl && titleEl.textContent !== 'Profile') profileBarTitle = titleEl.textContent;
     if (titleEl) titleEl.textContent = 'Profile';
@@ -4957,7 +4894,6 @@
         if (!saved || typeof saved !== 'object') saved = Object.assign({}, fields, { profileReady: true });
         cachedProfile = Object.assign({}, profile, saved);
         var wasRequired = profileSheetRequired;
-        profileGateOn = false;
         closeProfileSheet(true);
         syncHeaderSignOut();
         if (pinMissed) pendingPinMiss = PIN_MISS;
@@ -5924,7 +5860,6 @@
   function drawClientAccount(session, profile, status, clientId) {
     clientAccountView = true;
     accountProfile = profile;
-    clientInfoEditing = false;
     clearCardDirty();
     openFolds.metrics = false;
     openFolds.goals = false;
@@ -6063,7 +5998,6 @@
   var clientInfoLoading = false;
   var clientBioRow = null;
   var accountProfile = null;
-  var clientInfoEditing = false;
   var clientInfoDirty = false;
   var clientAccountView = false;
   var cardDirty = { metrics: false, goals: false, bio: false };
@@ -6087,7 +6021,6 @@
     clientInfoRow = null;
     clientInfoReady = false;
     clientBioRow = null;
-    clientInfoEditing = false;
     clearCardDirty();
     openFolds.metrics = false;
     openFolds.goals = false;
@@ -6806,34 +6739,6 @@
     if (other.indexOf('@') !== -1) return { error: 'Other goals cannot include an email.' };
     return { error: '', fields: { goals: goals, goalsOther: other || null } };
   }
-  function storedMetrics() {
-    var row = clientInfoRow || {};
-    return {
-      birthday: row.birthday || null,
-      sex: row.sex || null,
-      heightCm: row.height_cm == null ? null : row.height_cm,
-      weightKg: row.weight_kg == null ? null : row.weight_kg
-    };
-  }
-  function storedGoals() {
-    var row = clientInfoRow || {};
-    return { goals: row.goals || [], goalsOther: row.goals_other || null };
-  }
-  function mergeCard(which, partial) {
-    var metrics = which === 'metrics' ? partial : storedMetrics();
-    var goals = which === 'goals' ? partial : storedGoals();
-    return {
-      birthday: metrics.birthday,
-      sex: metrics.sex,
-      heightCm: metrics.heightCm,
-      weightKg: metrics.weightKg,
-      goals: goals.goals || [],
-      goalsOther: goals.goalsOther || null
-    };
-  }
-  function clientInfoBlank(fields) {
-    return !fields.birthday && !fields.sex && fields.heightCm == null && fields.weightKg == null && !(fields.goals && fields.goals.length) && !fields.goalsOther;
-  }
   function segValue(name) {
     var on = document.querySelector('#client-biometrics [data-seg="' + name + '"] button.on');
     return on ? on.getAttribute('data-value') : '';
@@ -7067,7 +6972,6 @@
     dropClientInfoLoads();
     clientInfoRow = row;
     clientInfoReady = true;
-    clientInfoEditing = false;
     if (which) cardDirty[which] = false;
     syncCardDirty();
     clientInfoSaving = false;
@@ -7240,7 +7144,6 @@
         clientInfoReady = true;
       }
       if (bioFresh) clientBioRow = pair[1];
-      clientInfoEditing = false;
       if (infoFresh && bioFresh) clearCardDirty();
       if (hashPage() !== 'account') return;
       paintClientInfo(true);
@@ -7806,7 +7709,6 @@
     var uid = (session && session.user && session.user.id) || '';
     clientAccountView = false;
     accountProfile = profile;
-    clientInfoEditing = false;
     clearCardDirty();
     openFolds.metrics = false;
     openFolds.goals = false;
@@ -7922,7 +7824,6 @@
   var navWriteGen = 0;
   var navSeenSeq = 0;
   var navGateReady = false;
-  var navBadgePending = false;
   var navSection = '';
   var navBadgeUser = '';
   var navCounts = { messages: 0, hub: 0, tracking: 0, workouts: 0 };
@@ -8012,7 +7913,6 @@
     navBadgeGen++;
     navSeenSeq++;
     navGateReady = false;
-    navBadgePending = false;
     navSection = '';
     navBadgeUser = '';
     navSeenFlight = { messages: 0, hub: 0, tracking: 0, workouts: 0 };
@@ -8046,15 +7946,12 @@
   }
   function refreshNavBadges() {
     if (!signedInNow) {
-      navBadgePending = false;
       stopNavWatch();
       return;
     }
     if (!navGateReady) {
-      navBadgePending = true;
       return;
     }
-    navBadgePending = false;
     var user = (cachedProfile && cachedProfile.id) || '';
     if (user !== navBadgeUser) {
       var switched = !!navBadgeUser && user !== navBadgeUser;
@@ -9555,7 +9452,6 @@
     navGateReady = false;
     if (!accountClientId()) clientAccountView = false;
     if (hashPage() !== 'account') {
-      clientInfoEditing = false;
       clearCardDirty();
     }
     accessWaitOn = false;
@@ -9642,7 +9538,6 @@
     if (profileSheetRequired && signedInNow && !ownAccountPage()) return go(nameGateHash());
     if (page === 'signin' || page === 'join' || page === 'forgot' || page === 'reset') {
       if (!(profileSheetRequired && signedInNow)) {
-        profileGateOn = false;
         closeProfileSheet(true);
       }
     } else closeProfileSheet(false);
@@ -11008,10 +10903,6 @@
   }
 
   // ---------- Workout list ----------
-  function drillsOnNow() {
-    var trainerHome = !!(window.WBPrograms && WBPrograms.isTrainer(WBPrograms.roleOf(cachedProfile)));
-    return trainerHome && circuitsAllowed(cachedProfile);
-  }
   function coneCount(row) {
     var cones = row && row.data && row.data.cones;
     return Array.isArray(cones) ? cones.length : 0;
@@ -11195,12 +11086,6 @@
     if (onWorkoutList()) renderList();
     if (onSessionsPage()) renderSessionsPage();
     startDrillOp(owner, label, work, reloadAfter, failText);
-  }
-  function drillLoadPending() {
-    if (drillLock || !drillsOnNow()) return false;
-    if (drillLoadFailedFor === routeToken) return false;
-    if (drillLoadedFor === routeToken && Array.isArray(drillRows)) return false;
-    return true;
   }
   // The note is taken once, then kept through the paint that follows the
   // drill load, so a second draw in the same frame still shows it.
@@ -11497,7 +11382,6 @@
       var next = Array.isArray(rows) ? rows : [];
       var before = JSON.stringify(sessionCopies || []);
       sessionCopies = next;
-      sessionCopyError = '';
       if (onWorkoutList() && JSON.stringify(next) !== before) renderList();
     }, function () {
       if (token !== sessionCopyGen || route !== routeToken) return;
@@ -12441,7 +12325,6 @@
       if (a === 'up' || a === 'down') M.moveExercise(w, id, a === 'up' ? -1 : 1);
       else if (a === 'gup' || a === 'gdown') M.moveGroup(w, g, a === 'gup' ? -1 : 1);
       else if (a === 'unlink') { M.unlinkGroup(w, g); toast('Superset unlinked'); }
-      else if (a === 'unlink1') M.unlinkExercise(w, id);
       else if (a === 'link') {
         var ids = Object.keys(selected);
         M.linkSuperset(w, ids); selected = {};
@@ -12568,9 +12451,6 @@
         return (ref.key && cur.key === ref.key) || (ref.path && cur.path === ref.path);
       });
     });
-  }
-  function customKeyInUse(key, exceptId) {
-    return customRefInUse({ key: key, path: '' }, exceptId);
   }
   // Storage writes require an active membership (private.exercise_image_can_write_role),
   // so intended_plan never counts here.
@@ -13491,11 +13371,10 @@
         renderEditor(w, exId);
         return;
       }
-      if (t.id === 'lib-q' || t.id === 'lib-body' || t.id === 'lib-equip' || t.id === 'lib-target') {
+      if (t.id === 'lib-q' || t.id === 'lib-equip' || t.id === 'lib-target') {
         var nextQuery = (document.getElementById('lib-q') || {}).value || '';
         if (t.id === 'lib-q' && nextQuery !== (d.libQuery || '')) d.libCollapsed = false;
         d.libQuery = nextQuery;
-        d.libBody = (document.getElementById('lib-body') || {}).value || '';
         d.libEquip = (document.getElementById('lib-equip') || {}).value || '';
         d.libTarget = (document.getElementById('lib-target') || {}).value || '';
         scheduleLibSearch(false);
