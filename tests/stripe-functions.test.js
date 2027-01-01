@@ -149,6 +149,16 @@ async function main() {
   }, /TEST_MODE/);
   guard.assertStripeKeyAllowed(TEST_KEY, 'true');
   guard.assertStripeKeyAllowed(LIVE_KEY, '');
+  assert.strictEqual(guard.publicMessage(new Error('secret stripe detail'), 'Checkout could not be started.'), 'Checkout could not be started.');
+  assert.strictEqual(guard.publicMessage(new guard.BillingError('This account has been banned.', 403), 'Checkout could not be started.'), 'This account has been banned.');
+  assert.strictEqual(guard.publicMessage(new guard.BillingError('This account has been permanently banned.', 403), 'Checkout could not be started.'), 'Checkout could not be started.');
+  assert.strictEqual(guard.publicMessage(new guard.BillingError('That checkout session was not found.', 404), 'Checkout could not be confirmed.'), 'That checkout session was not found.');
+  assert.strictEqual(guard.publicMessage(new guard.BillingError('That checkout session does not belong to this account.', 403), 'Checkout could not be confirmed.'), 'That checkout session does not belong to this account.');
+  assert.strictEqual(guard.publicMessage(new guard.BillingError('That checkout session is not a free trial.', 400), 'Checkout could not be confirmed.'), 'That checkout session is not a free trial.');
+  assert.strictEqual(guard.publicMessage(new guard.BillingError('That checkout session is not valid.', 400), 'Checkout could not be confirmed.'), 'That checkout session is not valid.');
+  assert.strictEqual(guard.publicMessage(new guard.BillingError('That checkout session has expired.', 400), 'Checkout could not be confirmed.'), 'That checkout session has expired.');
+  assert.strictEqual(guard.publicMessage(new guard.BillingError('Sign in first.', 401), 'Checkout could not be confirmed.'), 'Sign in first.');
+  assert.strictEqual(guard.publicMessage(new guard.BillingError('Method not allowed.', 405), 'Checkout could not be started.'), 'Method not allowed.');
 
   assert.strictEqual(plans.lookupKey('enthusiast', 'beta'), 'enthusiast_beta_monthly');
   assert.strictEqual(plans.lookupKey('master_trainer', 'standard'), 'master_trainer_standard_monthly');
@@ -174,7 +184,7 @@ async function main() {
       secretKey: TEST_KEY,
       testMode: 'true'
     });
-  }, /permanently banned/);
+  }, /This account has been banned\./);
   assert.deepStrictEqual(stripe.calls, []);
   assert.deepStrictEqual(names(banned.calls), ['loadProfile']);
 
@@ -950,7 +960,7 @@ async function main() {
       userId: USER,
       db: dbMock({ profile: { banned_at: '2026-12-20T00:00:00Z', stripe_customer_id: 'cus_Existing1', beta_locked: false } })
     });
-  }, /permanently banned/);
+  }, /This account has been banned\./);
 
   const upgrade = eventDb();
   const lineEnd = Date.parse('2027-02-01T00:00:00Z') / 1000;
@@ -3825,7 +3835,7 @@ async function main() {
       db: withSwitch(dbMock({ profile: { banned_at: '2026-12-20T00:00:00Z', beta_locked: false, stripe_customer_id: null } }), false),
       userId: USER, plan: 'trainer', secretKey: TEST_KEY, testMode: 'true'
     });
-  }, /permanently banned/);
+  }, /This account has been banned\./);
   assert.deepStrictEqual(offStripe.calls, []);
   // An unpaid signed-in account can check out and pay.
   const onStripe = stripeMock();
@@ -3954,7 +3964,7 @@ async function main() {
       stripe: stripeMock(), secretKey: TEST_KEY, testMode: 'true', userId: USER,
       db: withSwitch(dbMock({ profile: { banned_at: '2026-12-20T00:00:00Z', stripe_customer_id: 'cus_Existing1' } }), false)
     });
-  }, /permanently banned/);
+  }, /This account has been banned\./);
   const portalOn = await portal.createPortalSession({
     stripe: stripeMock(), secretKey: TEST_KEY, testMode: 'true', userId: USER,
     db: withSwitch(dbMock({ profile: { banned_at: null, stripe_customer_id: 'cus_Existing1' } }), true)
@@ -3966,7 +3976,7 @@ async function main() {
       stripe: stripeMock(), secretKey: TEST_KEY, testMode: 'true', userId: USER, plan: 'trainer',
       db: withSwitch(dbMock({ profile: { banned_at: '2026-12-20T00:00:00Z', stripe_customer_id: null } }), false)
     });
-  }, /permanently banned/);
+  }, /This account has been banned\./);
   await assert.rejects(function () {
     return change.changeSubscription({
       stripe: stripeMock(), secretKey: TEST_KEY, testMode: 'true', userId: USER, plan: 'trainer',

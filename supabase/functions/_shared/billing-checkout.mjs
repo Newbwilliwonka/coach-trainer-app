@@ -668,7 +668,7 @@ export async function createCheckoutSession(input) {
   const profile = await db.loadProfile(userId)
   if (!profile) throw new BillingError('That account was not found.', 404)
   if (bannedAccount(profile)) {
-    throw new BillingError('This account has been permanently banned.', 403)
+    throw new BillingError('This account has been banned.', 403)
   }
   if (profile.complimentary === true) {
     throw new BillingError('This account keeps its current plan. Checkout is not used.', 403)

@@ -8,7 +8,7 @@ export async function createPortalSession(input) {
   const profile = await input.db.loadProfile(input.userId)
   if (!profile) throw new BillingError('That account was not found.', 404)
   if (bannedAccount(profile)) {
-    throw new BillingError('This account has been permanently banned.', 403)
+    throw new BillingError('This account has been banned.', 403)
   }
   const customer = profile.stripe_customer_id
   if (!customer) throw new BillingError('Billing starts after you subscribe.', 400)

@@ -56,6 +56,13 @@ const PUBLIC_MESSAGE = [
   'Beta pricing could not be changed.',
   'Invalid signature.',
   'Webhook is not configured.',
+  'This account has been banned.',
+  'That checkout session was not found.',
+  'That checkout session does not belong to this account.',
+  'That checkout session is not a free trial.',
+  'That checkout session is not valid.',
+  'That checkout session has expired.',
+  'Sign in first.',
   'Method not allowed.'
 ]
 

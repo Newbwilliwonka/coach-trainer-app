@@ -11,6 +11,7 @@ import { createCheckoutSession } from '../supabase/functions/_shared/billing-che
 import { changeSubscription } from '../supabase/functions/_shared/billing-change.mjs'
 import { handleWebhook } from '../supabase/functions/_shared/billing-webhook.mjs'
 import { confirmCheckoutSession } from '../supabase/functions/_shared/billing-confirm.mjs'
+import { BillingError, publicMessage } from '../supabase/functions/_shared/billing-guard.mjs'
 import { SUCCESS_URL, TRIAL_SUCCESS_URL } from '../supabase/functions/_shared/billing-plans.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -1310,9 +1311,11 @@ function confirmInput(stripe, db, body) {
 test('confirmCheckoutSession rejects missing or invalid session_id with 400', async () => {
   const stripe = makeStripe()
   const db = makeConfirmDb()
-  await assert.rejects(() => confirmCheckoutSession(confirmInput(stripe, db, {})), (e) => e.status === 400)
-  await assert.rejects(() => confirmCheckoutSession(confirmInput(stripe, db, { session_id: 'not-a-session' })), (e) => e.status === 400)
-  await assert.rejects(() => confirmCheckoutSession(confirmInput(stripe, db, { session_id: 'cs_test_' })), (e) => e.status === 400)
+  await assert.rejects(() => confirmCheckoutSession(confirmInput(stripe, db, {})), (e) => e.status === 400 && e.message === 'That checkout session is not valid.')
+  await assert.rejects(() => confirmCheckoutSession(confirmInput(stripe, db, { session_id: 'not-a-session' })), (e) => e.status === 400 && e.message === 'That checkout session is not valid.')
+  await assert.rejects(() => confirmCheckoutSession(confirmInput(stripe, db, { session_id: 'cs_test_' })), (e) => e.status === 400 && e.message === 'That checkout session is not valid.')
+  assert.equal(publicMessage(new BillingError('That checkout session is not valid.', 400), 'Checkout could not be confirmed.'), 'That checkout session is not valid.')
+  assert.equal(publicMessage(new Error('stripe raw detail'), 'Checkout could not be confirmed.'), 'Checkout could not be confirmed.')
 })
 
 test('confirmCheckoutSession returns 404 when Stripe reports resource_missing', async () => {
@@ -1325,8 +1328,9 @@ test('confirmCheckoutSession returns 404 when Stripe reports resource_missing', 
   })
   await assert.rejects(
     () => confirmCheckoutSession(confirmInput(stripe, makeConfirmDb())),
-    (e) => e.status === 404
+    (e) => e.status === 404 && e.message === 'That checkout session was not found.'
   )
+  assert.equal(publicMessage(new BillingError('That checkout session was not found.', 404), 'Checkout could not be confirmed.'), 'That checkout session was not found.')
 })
 
 test('confirmCheckoutSession returns 403 for the wrong user or customer', async () => {
@@ -1337,7 +1341,7 @@ test('confirmCheckoutSession returns 403 for the wrong user or customer', async 
   })
   await assert.rejects(
     () => confirmCheckoutSession(confirmInput(stripeWrongUser, makeConfirmDb())),
-    (e) => e.status === 403
+    (e) => e.status === 403 && e.message === 'That checkout session does not belong to this account.'
   )
 
   const stripeWrongCustomer = makeStripe({
@@ -1346,8 +1350,9 @@ test('confirmCheckoutSession returns 403 for the wrong user or customer', async 
   })
   await assert.rejects(
     () => confirmCheckoutSession(confirmInput(stripeWrongCustomer, makeConfirmDb())),
-    (e) => e.status === 403
+    (e) => e.status === 403 && e.message === 'That checkout session does not belong to this account.'
   )
+  assert.equal(publicMessage(new BillingError('That checkout session does not belong to this account.', 403), 'Checkout could not be confirmed.'), 'That checkout session does not belong to this account.')
 })
 
 test('confirmCheckoutSession returns 400 when the Checkout Session is not a subscription', async () => {
@@ -1357,8 +1362,28 @@ test('confirmCheckoutSession returns 400 when the Checkout Session is not a subs
   })
   await assert.rejects(
     () => confirmCheckoutSession(confirmInput(stripe, makeConfirmDb())),
-    (e) => e.status === 400
+    (e) => e.status === 400 && e.message === 'That checkout session is not a free trial.'
   )
+  assert.equal(publicMessage(new BillingError('That checkout session is not a free trial.', 400), 'Checkout could not be confirmed.'), 'That checkout session is not a free trial.')
+})
+
+test('confirmCheckoutSession public messages cover expired sessions and signed-out callers', async () => {
+  const expired = makeStripe({
+    checkoutSessions: { [CONFIRM_SESSION_ID]: trialConfirmSession({ status: 'expired' }) },
+    subscriptionById: { sub_trial_confirm: trialConfirmSub() }
+  })
+  await assert.rejects(
+    () => confirmCheckoutSession(confirmInput(expired, makeConfirmDb())),
+    (e) => e.status === 400 && e.message === 'That checkout session has expired.'
+  )
+  await assert.rejects(
+    () => confirmCheckoutSession({ stripe: makeStripe(), db: makeConfirmDb(), userId: '', body: { session_id: CONFIRM_SESSION_ID }, log: function () {} }),
+    (e) => e.status === 401 && e.message === 'Sign in first.'
+  )
+  assert.equal(publicMessage(new BillingError('That checkout session has expired.', 400), 'Checkout could not be confirmed.'), 'That checkout session has expired.')
+  assert.equal(publicMessage(new BillingError('Sign in first.', 401), 'Checkout could not be confirmed.'), 'Sign in first.')
+  const confirmSrc = fs.readFileSync(path.join(__dirname, '../supabase/functions/confirm-checkout-session/index.ts'), 'utf8')
+  assert.match(confirmSrc, /publicMessage\(err, 'Checkout could not be confirmed\.'\)/)
 })
 
 test('confirmCheckoutSession returns pending while the Checkout Session is still open', async () => {
