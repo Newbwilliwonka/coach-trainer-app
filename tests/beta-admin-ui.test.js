@@ -31,7 +31,6 @@ const OUT = '/opt/cursor/artifacts';
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
   await page.evaluate(function () {
     window.WBAuth.verificationQueue = function () { return Promise.resolve([]); };
-    window.WBAuth.accessAccounts = function () { return Promise.resolve([]); };
     window.WBAuth.hubReports = function () { return Promise.resolve([]); };
     window.WBAuth.betaPricing = function () { return Promise.resolve(true); };
     window.WBAuth.betaPricingStatus = function () {

@@ -116,7 +116,6 @@ assert.ok(html.indexOf('id="feedback-open" hidden') !== -1);
       api.messages = function () { return Promise.resolve({ person: null, messages: [] }); };
       api.avatarUrl = function () { return Promise.resolve(''); };
       api.verificationQueue = function () { return Promise.resolve([]); };
-      api.accessAccounts = function () { return Promise.resolve([]); };
       api.hubReports = function () { return Promise.resolve([]); };
       api.circuits = function () { return Promise.resolve([]); };
       api.circuitGuestPlacements = function () { return Promise.resolve([]); };

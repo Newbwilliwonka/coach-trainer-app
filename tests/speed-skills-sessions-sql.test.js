@@ -66,6 +66,8 @@ psql(db, [
 fs.readdirSync(path.join(root, 'supabase/migrations')).filter(function (f) { return f.endsWith('.sql'); }).sort()
   .forEach(function (f) {
     if (f === '20261229210000_speed_skills_sessions.sql') return;
+    // The search_path pin alters functions created by the sessions migration.
+    if (f === '20270101171000_pin_program_search_path.sql') return;
     psql(db, null, path.join(root, 'supabase/migrations', f));
   });
 
@@ -111,6 +113,7 @@ values
 assert.strictEqual(psql(db, "select presence from public.program_entries where local_id = 'oldBoot';"), 'solo');
 assert.strictEqual(psql(db, "select presence from public.program_entries where local_id = 'oldLift';"), 'solo');
 psql(db, null, path.join(root, migration));
+psql(db, null, path.join(root, 'supabase/migrations/20270101171000_pin_program_search_path.sql'));
 assert.strictEqual(psql(db, "select presence from public.program_entries where local_id = 'oldBoot';"), 'trainer');
 assert.strictEqual(psql(db, "select presence from public.program_entries where local_id = 'oldLift';"), 'solo');
 
