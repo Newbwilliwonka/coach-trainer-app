@@ -74,22 +74,29 @@ declare
   seen_plan text;
   seen_until timestamptz;
 begin
+  if to_regprocedure('public.mark_beta_paid(uuid)') is not null then
+    raise exception 'mark_beta_paid is still present';
+  end if;
   if has_function_privilege('authenticated', 'public.beta_paid_count()', 'execute')
      or has_function_privilege('anon', 'public.beta_paid_count()', 'execute')
-     or has_function_privilege('authenticated', 'public.mark_beta_paid(uuid)', 'execute')
-     or has_function_privilege('anon', 'public.mark_beta_paid(uuid)', 'execute') then
+     or has_function_privilege('authenticated', 'public.lock_beta_if_room(uuid)', 'execute')
+     or has_function_privilege('anon', 'public.lock_beta_if_room(uuid)', 'execute') then
     raise exception 'a signed-in person can count or lock Beta';
   end if;
   if not has_function_privilege('service_role', 'public.beta_paid_count()', 'execute')
-     or not has_function_privilege('service_role', 'public.mark_beta_paid(uuid)', 'execute') then
+     or not has_function_privilege('service_role', 'public.lock_beta_if_room(uuid)', 'execute') then
     raise exception 'service role cannot count or lock Beta';
   end if;
 
   n := public.beta_paid_count();
   if n <> 0 then raise exception 'count started at %', n; end if;
 
-  perform public.mark_beta_paid('${USER}'::uuid);
-  perform public.mark_beta_paid('${USER}'::uuid);
+  if public.lock_beta_if_room('${USER}'::uuid) is not true then
+    raise exception 'paid Beta was not locked';
+  end if;
+  if public.lock_beta_if_room('${USER}'::uuid) is not true then
+    raise exception 'repeat lock was refused';
+  end if;
   select beta_locked into locked from public.profiles where id = '${USER}';
   if locked is not true then raise exception 'paid Beta was not locked'; end if;
   n := public.beta_paid_count();
