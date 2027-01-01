@@ -26,16 +26,6 @@ function boxCenter(cones) {
   return { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
 }
 
-function fieldCenter() {
-  var box = G.bounds();
-  return { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 };
-}
-
-const center = fieldCenter();
-near(center.x, (G.bounds().minX + G.bounds().maxX) / 2, 0.000001, 'field center x');
-near(center.y, (G.bounds().minY + G.bounds().maxY) / 2, 0.000001, 'field center y');
-assert.strictEqual(typeof G.fitDrill, 'function');
-
 // Metric: 10 m north, then 20 m east after a 90° right turn. Drawn off-center.
 const metricCones = [
   { n: 1, x: 8, y: 6 },

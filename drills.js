@@ -41,13 +41,11 @@
   var renameBase = '';
   var placeLap = -1;
   var eventSheetLap = -1;
-  var hurdleDrag = null;
   var hurdleNote = '';
   // Id of the drill whose save removed hurdles, set only after that save succeeds.
   var hurdleNoteAfterSave = '';
   var hurdleNoteFromSave = false;
   var CONE = '#ea580c';
-  var PATH = '#2563eb';
   var INK = '#111827';
 
   function math() {
@@ -79,12 +77,6 @@
     (draft.cones || []).forEach(function (cone) { if (cone.n > n) n = cone.n; });
     return n + 1;
   }
-  function pathEnd() {
-    if (!draft || !draft.segments.length) {
-      return draft && draft.cones.length ? draft.cones[0].n : 0;
-    }
-    return draft.segments[draft.segments.length - 1].to;
-  }
   function pathPoints() {
     if (!draft || !draft.segments.length) return [];
     var first = coneByN(draft.segments[0].from);
@@ -114,10 +106,6 @@
     if (shown === 0) shown = 0;
     if (Math.abs(shown - Math.round(shown)) < 0.0005) shown = Math.round(shown);
     return shown + '°';
-  }
-  function angleText(index, turn) {
-    if (index === 0 || !turn || turn.degrees == null) return '–';
-    return degreeLabel(turn.degrees);
   }
   function defaultUnit() {
     return draft && draft.unit === 'metric' ? 'm' : 'yd';
@@ -651,23 +639,6 @@
     ctx2.strokeStyle = '#334155';
     ctx2.lineWidth = 1;
     ctx2.strokeRect(left + 0.5, top + 0.5, Math.max(0, gw - 1), Math.max(0, gh - 1));
-  }
-  function drawArrow(ctx2, a, b) {
-    var dx = b.x - a.x;
-    var dy = b.y - a.y;
-    var len = Math.hypot(dx, dy);
-    if (len < 28) return;
-    var ux = dx / len;
-    var uy = dy / len;
-    var x = a.x + dx * 0.78;
-    var y = a.y + dy * 0.78;
-    ctx2.beginPath();
-    ctx2.fillStyle = PATH;
-    ctx2.moveTo(x + ux * 7, y + uy * 7);
-    ctx2.lineTo(x - ux * 5 + uy * 4.5, y - uy * 5 - ux * 4.5);
-    ctx2.lineTo(x - ux * 5 - uy * 4.5, y - uy * 5 + ux * 4.5);
-    ctx2.closePath();
-    ctx2.fill();
   }
   function drawMapFlag(ctx2, flag, checker) {
     var sq = math().iconSize();
@@ -1219,9 +1190,6 @@
   }
   function nearPathPx() {
     return Math.max(22, math().iconSize() * 1.6);
-  }
-  function setPlaceLap(next) {
-    placeLap = next;
   }
   function refreshEventIconBoxes() {
     if (!draft) return;
@@ -2324,7 +2292,6 @@
         id: e.pointerId, x: p.x, y: p.y, kind: 'hurdle', moved: false, coneN: 0,
         lap: hurdle.lap, spot: hurdle.spot
       };
-      hurdleDrag = { lap: hurdle.lap, spot: hurdle.spot };
       return;
     }
     if (!coneMode) {
@@ -2500,7 +2467,6 @@
     dragging = 0;
     if (!draft) return;
     if (act.kind === 'hurdle') {
-      hurdleDrag = null;
       draw();
       return;
     }
@@ -3154,7 +3120,6 @@
     renaming = false;
     placeLap = -1;
     eventSheetLap = -1;
-    hurdleDrag = null;
     flagAdjust = '';
   }
   function begin(row, token) {

@@ -546,14 +546,6 @@ async function typeDegrees(page, value) {
       const ys = plan.lane.filter(function (p) { return p.x < -20 && p.x > -90 && Math.abs(p.y) > 6; }).map(function (p) { return p.y; });
       return ys[ys.length - 1];
     }
-    function sweepSign(plan) {
-      // Order of the far-side point relative to the entry: left decreases screen angle.
-      const cone = pts[1];
-      const arc = plan.lane.filter(function (p) { return Math.hypot(p.x - cone.x, p.y - cone.y) > 12 && Math.hypot(p.x - cone.x, p.y - cone.y) < 18 && p.x >= cone.x - 1; });
-      const far = arc.filter(function (p) { return p.x > cone.x + 8; })[0];
-      const before = arc[0];
-      return Math.sign(far.y - before.y) || Math.sign(before.y);
-    }
     for (const start of ['right', 'left']) {
       const left = G.runnerPlan(pts, start, [null, 'left'], 24);
       const right = G.runnerPlan(pts, start, [null, 'right'], 24);

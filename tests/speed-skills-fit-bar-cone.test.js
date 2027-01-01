@@ -45,13 +45,6 @@ function coneState(page) {
   });
 }
 
-async function setCone(page, on) {
-  const now = await page.$eval('#drill-tool-cone', function (el) { return el.getAttribute('aria-pressed') === 'true'; });
-  if (now !== on) await page.tap('#drill-tool-cone');
-  const after = await page.$eval('#drill-tool-cone', function (el) { return el.getAttribute('aria-pressed') === 'true'; });
-  assert.strictEqual(after, on, 'cone mode ' + on);
-}
-
 async function tapYard(page, x, y) {
   await page.$eval('#drill-canvas', function (el) { el.scrollIntoView({ block: 'center' }); });
   const p = await page.evaluate(function (x, y) { return WBDrills.yardToClient(x, y); }, x, y);

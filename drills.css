@@ -192,7 +192,6 @@ button.ss-thumb{
   display:flex;flex-direction:column;min-height:calc(100dvh - 108px)
 }
 #drill-setup button,
-#drill-setup .drill-angle,
 #drill-setup .drill-lap-name,
 #drill-canvas{
   user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation
