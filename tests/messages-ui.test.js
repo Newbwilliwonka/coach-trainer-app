@@ -17,6 +17,8 @@ function install(page, who) {
     var KEY = 'wb.msgbox';
     window.__wbMessagePollMs = 250;
     window.__sentIds = [];
+    window.__msgLoads = 0;
+    window.__watchOff = 0;
     function seed() {
       var now = Date.now();
       return {
@@ -134,6 +136,7 @@ function install(page, who) {
       endConnection: function () { return Promise.resolve({ message: 'Connection ended.' }); },
       threads: function () { return Promise.resolve(threads()); },
       messages: function (personId) {
+        window.__msgLoads = (window.__msgLoads || 0) + 1;
         var wait = window.__msgOpenDelay || 0;
         window.__msgOpenDelay = 0;
         return new Promise(function (resolve, reject) {
@@ -172,7 +175,10 @@ function install(page, who) {
           if (!e || e.key === KEY) { try { handler(); } catch (err) {} }
         }
         window.addEventListener('storage', onStorage);
-        return Promise.resolve(function () { window.removeEventListener('storage', onStorage); });
+        return Promise.resolve(function () {
+          window.__watchOff = (window.__watchOff || 0) + 1;
+          window.removeEventListener('storage', onStorage);
+        });
       }
     };
     var current = stub;
@@ -401,6 +407,11 @@ function install(page, who) {
   }, E);
   await trainer.waitForSelector('#messages-closed');
   assert.strictEqual(await trainer.$('#msg-send'), null);
+  assert.ok((await trainer.evaluate(function () { return window.__watchOff || 0; })) >= 1, 'closed card stops live message updates');
+  const loadsAtClose = await trainer.evaluate(function () { return window.__msgLoads || 0; });
+  await trainer.evaluate(function () { document.dispatchEvent(new Event('visibilitychange')); });
+  await trainer.evaluate(function () { return new Promise(function (resolve) { setTimeout(resolve, 800); }); });
+  assert.strictEqual(await trainer.evaluate(function () { return window.__msgLoads || 0; }), loadsAtClose, 'tab return does not reload a closed conversation');
   assert.strictEqual(await trainer.evaluate(function (id) {
     return window.WBAuth.sendMessage(id, 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'after end').then(function () { return 'sent'; }, function (err) { return err.message; });
   }, E), 'There is no connection.');

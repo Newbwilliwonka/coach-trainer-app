@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const S = require('../sharing.js');
 const Inv = require('../invites.js');
+const Book = require('./invite-book.js');
 const root = path.join(__dirname, '..');
 const authSrc = fs.readFileSync(path.join(root, 'auth.js'), 'utf8');
 const appSrc = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
@@ -205,7 +206,7 @@ assert.strictEqual(store.getItem(S.LOG_KEY), '{');
 assert.strictEqual(S.payload(data, S.readLog(store)), null);
 
 (async function () {
-var book = Inv.createBook({
+var book = Book.createBook({
   me: 't1', signedIn: true,
   users: {
     t1: { id: 't1', email: 'coach@example.com', membership: 'trainer', intended_plan: null },

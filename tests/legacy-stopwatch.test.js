@@ -53,11 +53,7 @@ M.moveGroup(grouped, left.groupId, 1);
 assert.deepStrictEqual(M.withoutStopwatch(grouped).items.map(function (it) { return it.name; }), ['Plank', 'Curl', 'Press']);
 assert.ok(grouped.items.some(function (it) { return it.id === gap.id && it.mode === 'stopwatch'; }));
 
-const L = require('../library.js');
 const S = require('../sends.js');
-const onlyHidden = L.viewOnlyHtml({ name: 'Agility', items: [shuttle] });
-assert.ok(onlyHidden.indexOf('Shuttle') < 0);
-assert.ok(onlyHidden.indexOf('id="copy-run"') < 0);
 const locked = S.lockedHtml({ name: 'Mix', items: [shuttle, squat] });
 assert.ok(locked.indexOf('Squat') >= 0);
 assert.ok(locked.indexOf('Shuttle') < 0);

@@ -85,15 +85,6 @@
       return allow[String(w.id)];
     });
   }
-  // A browser already tied to one account does not hand that library to the next person.
-  function libraryForAccount(ownerId, userId, workouts, cached) {
-    if (!userId) return { ownerId: ownerId || '', workouts: workouts || [], switched: false };
-    if (!ownerId || ownerId === userId) {
-      return { ownerId: userId, workouts: workouts || [], switched: false };
-    }
-    var saved = cached && Array.isArray(cached.workouts) ? cached.workouts : [];
-    return { ownerId: userId, workouts: saved, switched: true };
-  }
   function pendingImports(workouts, claimed, tombstones) {
     claimed = claimed || {};
     tombstones = tombstones || {};
@@ -106,28 +97,6 @@
     var next = Object.assign({}, claimed || {});
     next[String(localId)] = 1;
     return next;
-  }
-  // Runs the copy one workout at a time. A failed step keeps the earlier
-  // claims and leaves the failed workout, and anything after it, still pending.
-  function absorbImports(workouts, claimed, tombstones, absorb) {
-    var next = Object.assign({}, claimed || {});
-    var pending = pendingImports(workouts, next, tombstones);
-    var saved = [];
-    var stopped = false;
-    for (var i = 0; i < pending.length; i++) {
-      var result;
-      try { result = absorb(pending[i], i); }
-      catch (e) { stopped = true; break; }
-      if (!result || result.ok !== true || !result.localId) { stopped = true; break; }
-      next[String(result.localId)] = 1;
-      saved.push(String(result.localId));
-    }
-    return {
-      claimed: next,
-      saved: saved,
-      stopped: stopped,
-      pending: pendingImports(workouts, next, tombstones).map(function (w) { return String(w.id); })
-    };
   }
   function fromRemote(row, previous) {
     var at = ms(row && row.revisedAt);
@@ -450,9 +419,6 @@
     }
     return { text: '', plans: false };
   }
-  function statusText(phase, detail) {
-    return statusModel(phase, detail).text;
-  }
   function preferNotice(current, next) {
     if (!next) return current || '';
     if (!current) return next;
@@ -468,55 +434,6 @@
     if (Array.isArray(data)) return data;
     if (data && Array.isArray(data.workouts)) return data.workouts;
     return [];
-  }
-  function esc(s) {
-    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
-  }
-  function shownItems(w) {
-    if (root.WB && root.WB.withoutStopwatch) return root.WB.withoutStopwatch(w).items;
-    return (w && w.items || []).filter(function (it) { return it && it.mode !== 'stopwatch'; });
-  }
-  function viewOnlyHtml(w) {
-    var h = '<p class="mute" id="copy-note">You can run this workout. You cannot edit or delete it.</p>';
-    var items = shownItems(w);
-    items.forEach(function (it) {
-      var line = '';
-      try { if (root.WB && root.WB.summarize) line = root.WB.summarize(it); } catch (e) { line = ''; }
-      h += '<div class="card"><div class="name">' + esc(it && it.name || 'Exercise') + '</div>' +
-        (line ? '<div class="mute">' + esc(line) + '</div>' : '') + '</div>';
-    });
-    if (items.length) h += '<button type="button" class="pri" id="copy-run" style="width:100%">Start</button>';
-    return h;
-  }
-  function guestFromAccount(row, ownerId, permission) {
-    var at = ms(row && row.revisedAt) || Date.now();
-    return {
-      id: String(row.localId),
-      name: row.name || 'Workout',
-      items: clone(row.items || []),
-      createdAt: ms(row.createdAt) || at,
-      updatedAt: at,
-      remoteOwnerId: String(ownerId || ''),
-      remoteLocked: permission !== 'edit',
-      remoteEditable: permission === 'edit'
-    };
-  }
-  function guestFromCopy(row, ownerId) {
-    var at = ms(row && row.updatedAt) || Date.now();
-    return {
-      id: String(row.id),
-      name: row.name || 'Workout',
-      items: clone(row.items || []),
-      createdAt: ms(row.createdAt) || at,
-      updatedAt: at,
-      sourceTrainerId: row.sourceTrainerId || 'trainer',
-      sourceWorkoutId: row.sourceWorkoutId || '',
-      remoteOwnerId: String(ownerId || ''),
-      remoteEditable: true,
-      sentCopy: true
-    };
   }
   function queueUpsert(queue, item) {
     var list = (queue || []).filter(function (row) {
@@ -546,9 +463,7 @@
     pendingImports: pendingImports,
     seedIds: seedIds,
     importsForSeed: importsForSeed,
-    libraryForAccount: libraryForAccount,
     rememberClaim: rememberClaim,
-    absorbImports: absorbImports,
     mergeAccount: mergeAccount,
     pushChanges: pushChanges,
     dropTime: dropTime,
@@ -566,12 +481,8 @@
     bodyStamp: bodyStamp,
     rejectionHolds: rejectionHolds,
     statusModel: statusModel,
-    statusText: statusText,
     preferNotice: preferNotice,
     rowsFromPull: rowsFromPull,
-    viewOnlyHtml: viewOnlyHtml,
-    guestFromAccount: guestFromAccount,
-    guestFromCopy: guestFromCopy,
     queueUpsert: queueUpsert,
     queueDrop: queueDrop
   };
