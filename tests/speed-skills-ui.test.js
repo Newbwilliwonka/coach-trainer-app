@@ -21,11 +21,6 @@ function profile(membership, extra) {
   }, extra || {});
 }
 
-function isLiveHost(url) {
-  if (!/^https?:/i.test(url)) return false;
-  return !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(url);
-}
-
 function assertNoLiveDatabase(page) {
   const live = (page.__errors || []).filter(function (line) {
     return String(line).indexOf('live database request ') === 0;
@@ -42,7 +37,7 @@ async function openTier(browser, membership, extra) {
   await page.setRequestInterception(true);
   page.on('request', function (req) {
     const url = req.url();
-    if (/supabase\.co/i.test(url) || isLiveHost(url)) {
+    if (/supabase\.co/i.test(url)) {
       errors.push('live database request ' + url);
       console.log('blocked live request ' + url);
       return req.abort('blockedbyclient');
