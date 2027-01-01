@@ -201,7 +201,7 @@
     if (!msg && res.statusText) msg = res.statusText;
     var friendly = String(msg || '');
     if (/schema cache|could not find the function|does not exist|PGRST202|PGRST205/i.test(friendly)) {
-      friendly = 'Invite storage is not ready yet. Apply the invite SQL in the Supabase SQL editor.';
+      friendly = 'Invites aren\'t available right now. Try again later.';
     }
     var out = new Error(friendly || 'Could not use invites');
     if (err && err.name && err.name !== 'Error') {

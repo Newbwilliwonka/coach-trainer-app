@@ -189,7 +189,7 @@
     try { return decodeURIComponent(parts[1]); } catch (e) { return parts[1]; }
   }
   function isUnavailable(err) {
-    return !!(err && /not available yet|not ready/i.test(err.message || ''));
+    return !!(err && /not available yet|not ready|(?:isn't|aren't) available right now/i.test(err.message || ''));
   }
   function isClosed(err) {
     return !!(err && /no connection/i.test(err.message || ''));
@@ -377,8 +377,8 @@
     openId = '';
     ctx.titleEl.textContent = 'Messages';
     ctx.backBtn.hidden = true;
-    var detail = (err && err.message) || 'Messages are not available yet. Apply the messages SQL in the Supabase SQL editor.';
-    ctx.app.innerHTML = '<div class="card" id="messages-wait"><div class="name">Not available yet</div><p class="mute">' + esc(detail) + '</p></div>';
+    var detail = (err && err.message) || 'Messages aren\'t available right now. Try again later.';
+    ctx.app.innerHTML = '<div class="card" id="messages-wait"><div class="name">Not available right now</div><p class="mute">' + esc(detail) + '</p></div>';
     ctx.app.onclick = null;
   }
   function showClosed() {

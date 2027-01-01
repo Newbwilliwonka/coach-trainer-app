@@ -3075,7 +3075,7 @@
     paint();
     var job;
     try {
-      job = ctx.saveDrill ? ctx.saveDrill(payload) : Promise.reject(new Error('Saved drills are not available yet.'));
+      job = ctx.saveDrill ? ctx.saveDrill(payload) : Promise.reject(new Error('Saved drills aren\'t available right now. Try again later.'));
     } catch (err) {
       job = Promise.reject(err);
     }
@@ -3172,7 +3172,7 @@
     draft = null;
     if (!math()) {
       ctx.titleEl.textContent = 'Drill';
-      ctx.app.innerHTML = '<p class="errs" id="drill-setup">Drill setup is not available yet.</p>';
+      ctx.app.innerHTML = '<p class="errs" id="drill-setup">Drill setup isn\'t available right now. Try again later.</p>';
       return;
     }
     if (ctx.id && !ctx.row) {

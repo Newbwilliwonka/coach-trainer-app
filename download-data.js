@@ -948,7 +948,7 @@
   function isMissing(err) {
     if (err && err.missing === true) return true;
     var msg = String((err && (err.message || err.details || err.hint || err.code)) || err || '');
-    return /schema cache|does not exist|PGRST202|PGRST204|PGRST205|42P01|42883|could not find the function|not available yet|not on the server yet|until the .+ SQL is applied|stay on this device/i.test(msg);
+    return /schema cache|does not exist|PGRST202|PGRST204|PGRST205|42P01|42883|could not find the function|not available yet|(?:isn't|aren't) available right now|not on the server yet|until the .+ SQL is applied|stay on this device/i.test(msg);
   }
   function soft(auth, name, fallback, args) {
     if (!auth || typeof auth[name] !== 'function') return Promise.resolve({ ok: true, value: fallback, missing: true });

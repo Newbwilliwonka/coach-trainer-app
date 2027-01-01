@@ -44,9 +44,9 @@ assert.ok(src.indexOf("getAttribute('data-pin-kind')") !== -1);
 assert.ok(src.indexOf('saveServiceLocation') !== -1);
 
 const auth = fs.readFileSync(path.join(__dirname, '..', 'auth.js'), 'utf8');
-const clientMissing = auth.indexOf('Location is not available yet. Apply the client pin SQL in the Supabase SQL editor.');
-const serviceMissing = auth.indexOf('Service location is not available yet. Apply the near-me SQL in the Supabase SQL editor.');
-const searchMissing = auth.indexOf('Find a trainer is not available yet. Apply the trainer search SQL in the Supabase SQL editor.');
+const clientMissing = auth.indexOf("Location isn\\'t available right now. Try again later.");
+const serviceMissing = auth.indexOf("Service location isn\\'t available right now. Try again later.");
+const searchMissing = auth.indexOf("Find a trainer isn\\'t available right now. Try again later.");
 assert.ok(clientMissing !== -1);
 assert.ok(serviceMissing !== -1);
 assert.ok(clientMissing < serviceMissing);

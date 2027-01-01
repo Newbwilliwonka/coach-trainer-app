@@ -394,7 +394,7 @@
     if (!err) return 'retry';
     if (err.missing) return 'missing';
     var msg = String((err && (err.message || err.details || err.hint)) || err || '');
-    if (/account workout SQL|not available yet|schema cache|could not find the function|PGRST202|PGRST205|42883|42P01/i.test(msg)) return 'missing';
+    if (/account workout SQL|not available yet|(?:isn't|aren't) available right now|schema cache|could not find the function|PGRST202|PGRST205|42883|42P01/i.test(msg)) return 'missing';
     if (err.offline || /failed to fetch|networkerror|load failed|network request failed|the internet connection appears to be offline|could not reach|fetch failed|econnreset|etimedout|timeout/i.test(msg)) return 'offline';
     if (err.auth || /jwt expired|invalid jwt|invalid claim|not authenticated|sign in first|sign in again|pgrst301|invalid token|refresh token|auth session missing|permission denied|42501/i.test(msg)) return 'auth';
     if (err.permanent || /up to 6 workouts|enter a workout name|could not save that workout|that workout could not be saved|you cannot (save|edit|delete)|cannot be reassigned|there is no connection|only view these workouts|choose a linked client|only an enthusiast|was not found/i.test(msg)) return 'permanent';

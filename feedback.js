@@ -166,7 +166,7 @@
       return;
     }
     if (!auth || !auth.submitFeedback) {
-      toast('Feedback is not ready yet. Apply the feedback SQL in the Supabase SQL editor.');
+      toast('Feedback isn\'t available right now. Try again later.');
       return;
     }
     if (send) send.disabled = true;
@@ -291,15 +291,15 @@
   function paint(next) {
     if (next == null) {
       rows = [];
-      paintBody('<div class="card" id="feedback-wait"><div class="name">Not available yet</div><p class="mute">Feedback is not ready yet. Apply the feedback SQL in the Supabase SQL editor.</p></div>');
+      paintBody('<div class="card" id="feedback-wait"><div class="name">Not available right now</div><p class="mute">Feedback isn\'t available right now. Try again later.</p></div>');
       return;
     }
     if (next && next.__err) {
       rows = [];
       var msg = (next.__err && next.__err.message) || 'Could not load feedback.';
-      var unavailable = /not ready yet|not available yet/i.test(msg);
+      var unavailable = /not ready yet|not available yet|(?:isn't|aren't) available right now/i.test(msg);
       if (unavailable) {
-        paintBody('<div class="card" id="feedback-wait"><div class="name">Not available yet</div><p class="mute">' + esc(msg) + '</p></div>');
+        paintBody('<div class="card" id="feedback-wait"><div class="name">Not available right now</div><p class="mute">' + esc(msg) + '</p></div>');
       } else {
         paintBody('<div class="errs" id="feedback-error">' + esc(msg) + '</div>');
       }
@@ -386,7 +386,7 @@
       return;
     }
     if (!auth || !auth.replyFeedback) {
-      toast('Messages are not available yet. Apply the messages SQL in the Supabase SQL editor.');
+      toast('Messages aren\'t available right now. Try again later.');
       return;
     }
     if (send) send.disabled = true;

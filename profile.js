@@ -374,7 +374,7 @@
     h += '<div class="profile-scroll">';
     if (opts.verified && clean(opts.display_name)) h += '<h3 class="name" id="profile-title">' + nameHtml(opts.display_name, true) + '</h3>';
     else h += '<h3 class="name" id="profile-title">Profile</h3>';
-    if (opts.unavailable) h += '<p class="errs" id="profile-unavailable">Profile details are not available yet. Apply the profile SQL in the Supabase SQL editor.</p>';
+    if (opts.unavailable) h += '<p class="errs" id="profile-unavailable">Profile details aren\'t available right now. Try again later.</p>';
     h += '<div class="profile-id"><div class="avatar" id="profile-photo" aria-hidden="true">' + (opts.photoUrl ? '<img alt="" src="' + esc(opts.photoUrl) + '">' : personIcon()) + '</div>';
     h += '<label class="file-btn">Upload photo<input id="profile-file" type="file" accept="image/*"></label></div>';
     var nameSaved = !!clean(opts.display_name);

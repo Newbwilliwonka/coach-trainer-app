@@ -634,14 +634,14 @@
     if (!ctx) return;
     ctx.titleEl.textContent = 'Trainer Hub';
     ctx.backBtn.hidden = true;
-    var detail = failMessage(err, 'Trainer Hub is not available yet. Apply the hub SQL in the Supabase SQL editor.');
-    ctx.app.innerHTML = '<div class="card" id="hub-wait"><div class="name">Not available yet</div><p class="mute">' + esc(detail) + '</p></div>';
+    var detail = failMessage(err, 'Trainer Hub isn\'t available right now. Try again later.');
+    ctx.app.innerHTML = '<div class="card" id="hub-wait"><div class="name">Not available right now</div><p class="mute">' + esc(detail) + '</p></div>';
     ctx.app.onclick = null;
   }
   function showFailure(err) {
     if (!ctx) return;
     var msg = failMessage(err, 'Could not load Trainer Hub.');
-    if (/not available yet/i.test(msg)) return showUnavailable(err);
+    if (/not available yet|(?:isn't|aren't) available right now/i.test(msg)) return showUnavailable(err);
     ctx.titleEl.textContent = 'Trainer Hub';
     ctx.backBtn.hidden = true;
     ctx.app.innerHTML = '<div class="errs" id="hub-error">' + esc(msg) + '</div>';
@@ -918,7 +918,7 @@
     if (!ctx) return;
     ctx.titleEl.textContent = 'Find a trainer';
     ctx.backBtn.hidden = false;
-    if (!auth || !auth.trainerSearch) return showUnavailable(new Error('Find a trainer is not available yet. Apply the trainer search SQL in the Supabase SQL editor.'));
+    if (!auth || !auth.trainerSearch) return showUnavailable(new Error('Find a trainer isn\'t available right now. Try again later.'));
     if (!onFindList()) return;
     ctx.app.innerHTML = '<p class="mute">Loading…</p>';
     Promise.resolve().then(function () { return auth.trainerSearch('online'); }).then(function (result) {
@@ -987,7 +987,7 @@
     var seq = ++findSeq;
     var myGen = gen;
     if (!ctx || myGen !== gen || !onFindList()) return;
-    if (!auth || !auth.trainerSearch) return showUnavailable(new Error('Find a trainer is not available yet. Apply the trainer search SQL in the Supabase SQL editor.'));
+    if (!auth || !auth.trainerSearch) return showUnavailable(new Error('Find a trainer isn\'t available right now. Try again later.'));
     ctx.app.innerHTML = '<p class="mute">Loading…</p>';
     Promise.resolve().then(function () { return auth.trainerSearch('near', lat, lng); }).then(function (result) {
       if (!findCurrent(seq, myGen)) return;
@@ -1000,7 +1000,7 @@
           mode: 'near',
           trainers: [],
           searched: false,
-          unavailable: 'Near me is not available yet. Apply the near-me SQL in the Supabase SQL editor.'
+          unavailable: 'Near me isn\'t available right now. Try again later.'
         });
         return;
       }
@@ -1100,7 +1100,7 @@
     }
     var cached = trainerFromCache(id);
     if (cached) return draw(cached);
-    if (!auth || !auth.trainerSearch) return showUnavailable(new Error('Find a trainer is not available yet. Apply the trainer search SQL in the Supabase SQL editor.'));
+    if (!auth || !auth.trainerSearch) return showUnavailable(new Error('Find a trainer isn\'t available right now. Try again later.'));
     ctx.app.innerHTML = '<p class="mute">Loading…</p>';
     Promise.resolve().then(function () { return auth.trainerSearch('online'); }).then(function (result) {
       draw(((result && result.trainers) || []).filter(function (row) { return row && String(row.id) === String(id); })[0]);
@@ -1114,7 +1114,7 @@
     if (!ctx) return;
     ctx.titleEl.textContent = 'Requests';
     ctx.backBtn.hidden = false;
-    if (!auth || !auth.trainerRequests) return showUnavailable(new Error('Requests are not available yet. Apply the trainer search SQL in the Supabase SQL editor.'));
+    if (!auth || !auth.trainerRequests) return showUnavailable(new Error('Requests aren\'t available right now. Try again later.'));
     ctx.app.innerHTML = '<p class="mute">Loading…</p>';
     Promise.resolve().then(function () { return auth.trainerRequests(); }).then(function (rows) {
       if (!ctx || myGen !== gen || parts()[1] !== 'requests') return;
@@ -1141,7 +1141,7 @@
     var check = validateRequest(box.value);
     if (!check.ok) return showError('find-error', check.message);
     var auth = root.WBAuth;
-    if (!auth || !auth.trainerRequestSend) return showUnavailable(new Error('Find a trainer is not available yet. Apply the trainer search SQL in the Supabase SQL editor.'));
+    if (!auth || !auth.trainerRequestSend) return showUnavailable(new Error('Find a trainer isn\'t available right now. Try again later.'));
     if (button) button.disabled = true;
     Promise.resolve().then(function () { return auth.trainerRequestSend(id, check.note); }).then(function () {
       if (ctx && ctx.toast) ctx.toast('Request sent.');
@@ -1153,7 +1153,7 @@
   }
   function decideRequest(id, approve) {
     var auth = root.WBAuth;
-    if (!auth || !auth.trainerRequestDecide) return showUnavailable(new Error('Requests are not available yet. Apply the trainer search SQL in the Supabase SQL editor.'));
+    if (!auth || !auth.trainerRequestDecide) return showUnavailable(new Error('Requests aren\'t available right now. Try again later.'));
     var myGen = gen;
     Promise.resolve().then(function () { return auth.trainerRequestDecide(id, approve); }).then(function () {
       if (ctx && ctx.toast) ctx.toast(approve ? 'Approved. They can message you for 7 days.' : 'Declined.');

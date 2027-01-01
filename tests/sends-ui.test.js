@@ -160,11 +160,11 @@ function install(page, who, opts) {
         markRead: function () { return Promise.resolve({ ok: true }); },
         watchMessages: function () { return Promise.resolve(function () {}); },
         workoutCopies: function () {
-          if (opts.unavailable) return Promise.reject(new Error('Sending workouts is not available yet. Apply the workout SQL in the Supabase SQL editor.'));
+          if (opts.unavailable) return Promise.reject(new Error("Sending workouts isn't available right now. Try again later."));
           return window.__wbCopies(who.id);
         },
         sendWorkout: function (deliveries, name, items, source) {
-          if (opts.unavailable) return Promise.reject(new Error('Sending workouts is not available yet. Apply the workout SQL in the Supabase SQL editor.'));
+          if (opts.unavailable) return Promise.reject(new Error("Sending workouts isn't available right now. Try again later."));
           return window.__wbSend(deliveries, name, items, source);
         },
         saveWorkoutCopy: function (id, name, items) { return window.__wbSave(id, name, items); },
@@ -783,7 +783,7 @@ function armSlow() {
   await closed.goto(URL + '#/workouts');
   await closed.waitForSelector('[data-a=new]');
   await closed.goto(URL + '#/send');
-  await closed.waitForFunction(function () { return document.body.innerText.indexOf('Not available yet') !== -1; });
+  await closed.waitForFunction(function () { return document.body.innerText.indexOf('Not available right now') !== -1; });
   assert.ok(await closed.$('#feature-wait'));
   await closed.goto(URL + '#/workouts');
   await closed.waitForSelector('[data-a=new]');

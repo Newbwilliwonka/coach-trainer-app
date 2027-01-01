@@ -86,7 +86,7 @@ function birthdayForAge(age) {
       clientStatus: function (id) {
         window.__statusIds.push(id);
         var cfg = read();
-        if (cfg.status === 'down') return Promise.reject(new Error('Sharing workouts is not available yet. Apply the sharing SQL in the Supabase SQL editor.'));
+        if (cfg.status === 'down') return Promise.reject(new Error("Sharing workouts isn't available right now. Try again later."));
         if (cfg.status === 'missing') return Promise.reject(new Error('There is no connection.'));
         if (cfg.status === 'bad') return Promise.resolve({ shared: 'yes' });
         var enthusiast = id !== SAM;

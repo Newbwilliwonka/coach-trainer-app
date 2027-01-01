@@ -1260,7 +1260,7 @@
     return '<div id="dashboard"><div class="db-sheet" id="dashboard-sheet">' + sections + '</div></div>';
   }
   function unavailableHtml() {
-    return '<div id="dashboard"><div class="empty db-empty" id="dashboard-unavailable"><div class="name">Saved sessions are not available yet.</div></div></div>';
+    return '<div id="dashboard"><div class="empty db-empty" id="dashboard-unavailable"><div class="name">Saved sessions aren\'t available right now. Try again later.</div></div></div>';
   }
   var CARD_LABEL = {
     plan: 'Hit the plan',

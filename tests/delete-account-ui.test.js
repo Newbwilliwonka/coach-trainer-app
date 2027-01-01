@@ -681,10 +681,10 @@ const paid = { billing_status: 'active', stripe_customer_id: 'cus_paid', complim
   await missing.click('#delete-account-go');
   await missing.waitForFunction(function () {
     var err = document.getElementById('delete-account-err');
-    return err && err.textContent === 'Account deletion is not available yet.';
+    return err && err.textContent === 'Unavailable. Try again later.';
   });
   const missingShown = await lineFit(missing);
-  assert.strictEqual(missingShown.text, 'Account deletion is not available yet.');
+  assert.strictEqual(missingShown.text, 'Unavailable. Try again later.');
   assert.strictEqual(missingShown.lines, 1);
   assert.strictEqual(missingShown.clipped, false);
   const hintFit = await missing.evaluate(function () {
