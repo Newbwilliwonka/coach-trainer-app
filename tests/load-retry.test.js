@@ -67,6 +67,7 @@ function installAccount(page, queued) {
 (async function () {
   const browser = await pp.launch({ executablePath: chromePath(), args: ['--no-sandbox', '--hide-scrollbars'] });
   const page = await browser.newPage();
+  await page.setBypassServiceWorker(true);
   const errors = [];
   page.on('pageerror', function (err) { errors.push(String(err)); });
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
@@ -76,6 +77,11 @@ function installAccount(page, queued) {
   await page.setRequestInterception(true);
   page.on('request', function (req) {
     const url = req.url();
+    if (!req.interception || !req.interception.enabled) return;
+    if (/supabase\.co|stripe\.com|resend\.com/i.test(url)) {
+      req.abort('blockedbyclient');
+      return;
+    }
     if (url.indexOf('/messages.js') !== -1) {
       messageHits += 1;
       if (failMessages) {
@@ -107,6 +113,7 @@ function installAccount(page, queued) {
 
   await page.setRequestInterception(false);
   const profile = await browser.newPage();
+  await profile.setBypassServiceWorker(true);
   profile.on('pageerror', function (err) { errors.push(String(err)); });
   await profile.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
   await installAccount(profile, false);
@@ -114,6 +121,11 @@ function installAccount(page, queued) {
   let holdPlaces = true;
   await profile.setRequestInterception(true);
   profile.on('request', function (req) {
+    if (!req.interception || !req.interception.enabled) return;
+    if (/supabase\.co|stripe\.com|resend\.com/i.test(req.url())) {
+      req.abort('blockedbyclient');
+      return;
+    }
     if (holdPlaces && req.url().indexOf('/places.js') !== -1) {
       held.push(req);
       return;
@@ -141,6 +153,7 @@ function installAccount(page, queued) {
   await profile.waitForSelector('#profile-sheet', { timeout: 8000 });
 
   const queued = await browser.newPage();
+  await queued.setBypassServiceWorker(true);
   queued.on('pageerror', function (err) { errors.push(String(err)); });
   const circuitHits = [];
   queued.on('request', function (req) {
@@ -155,6 +168,7 @@ function installAccount(page, queued) {
   assert.ok(circuitHits.length >= 1, 'queued circuit history loads the module at startup');
 
   const empty = await browser.newPage();
+  await empty.setBypassServiceWorker(true);
   empty.on('pageerror', function (err) { errors.push(String(err)); });
   const emptyHits = [];
   empty.on('request', function (req) {
@@ -166,6 +180,7 @@ function installAccount(page, queued) {
   await new Promise(function (resolve) { setTimeout(resolve, 400); });
   assert.deepStrictEqual(emptyHits, [], 'an empty queue does not load circuit history');
 
+  assert.strictEqual(errors.length, 0, errors.join('\n'));
   await browser.close();
   console.log('load-retry ok', { messageHits: messageHits, circuitHits: circuitHits.length, pageErrors: errors.length });
 })().catch(function (err) {
