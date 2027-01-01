@@ -1,4 +1,4 @@
-// Installable app shell and the top-bar full screen control.
+// Installable app shell and the top-bar full screen control. Does not call the database.
 // node tests/pwa-ui.test.js [url]
 const assert = require('assert');
 const fs = require('fs');
@@ -79,8 +79,39 @@ function pngSize(buf) {
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', function (err) { errors.push(String(err)); });
+  await page.setRequestInterception(true);
+  page.on('request', function (req) {
+    const url = req.url();
+    if (/supabase\.co|stripe\.com|resend\.com/i.test(url)) {
+      const safe = url.split('?')[0];
+      console.error('blocked live request ' + safe);
+      errors.push('live database request ' + safe);
+      return req.abort('blockedbyclient');
+    }
+    req.continue();
+  });
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
   await require('./allow.js').stubAuth(page);
+  await page.evaluateOnNewDocument(function () {
+    var desc = Object.getOwnPropertyDescriptor(window, 'WBAuth');
+    if (!desc || !desc.set) return;
+    var prev = desc.set;
+    Object.defineProperty(window, 'WBAuth', {
+      configurable: true,
+      enumerable: true,
+      get: desc.get,
+      set: function (value) {
+        prev(value);
+        if (!value) return;
+        value.betaPricing = function () { return Promise.resolve(true); };
+        ['workoutCopies', 'accountPull', 'accountPush', 'accountImport', 'saveWorkoutCopy', 'deleteWorkoutCopy', 'freshSession', 'myConnection', 'roster', 'shareSetting', 'myShares'].forEach(function (name) {
+          value[name] = function () { return Promise.resolve(null); };
+        });
+        value.verificationQueue = function () { return Promise.resolve([]); };
+        value.hubReports = function () { return Promise.resolve([]); };
+      }
+    });
+  });
   await page.goto(URL + '#/workouts', { waitUntil: 'domcontentloaded' });
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#account-me');
@@ -118,7 +149,12 @@ function pngSize(buf) {
         }),
         rowH: row.getBoundingClientRect().height,
         fs: box('fullscreen-btn'),
+        fb: box('feedback-open'),
         me: box('account-me'),
+        slot: (function () {
+          var r = document.getElementById('me-slot').getBoundingClientRect();
+          return { left: r.left, right: r.right, w: r.width, h: r.height };
+        })(),
         out: document.getElementById('account-signout').hidden,
         label: document.getElementById('fullscreen-btn').getAttribute('aria-label'),
         exit: getComputedStyle(document.querySelector('#fullscreen-btn .fs-exit')).display,
@@ -131,10 +167,15 @@ function pngSize(buf) {
   assert.ok(home.scroll <= home.client + 1, 'home bar overflows ' + home.scroll + '>' + home.client);
   assert.ok(home.rowH < 60, 'home bar height ' + home.rowH);
   assert.ok(Math.max.apply(null, home.mids) - Math.min.apply(null, home.mids) < 2, 'home bar wraps ' + JSON.stringify(home.mids));
-  assert.ok(Math.abs(home.fs.w - 32) < 1 && Math.abs(home.fs.h - 32) < 1);
+  assert.ok(Math.abs(home.fs.w - 44) < 1 && Math.abs(home.fs.h - 44) < 1);
   assert.ok(Math.abs(home.fs.svg.w - 20) < 1 && Math.abs(home.fs.svg.h - 20) < 1);
   assert.strictEqual(home.fs.color, 'rgb(209, 213, 219)');
-  assert.ok(Math.abs((home.me.left - home.fs.right) - 6) <= 1, 'gap ' + (home.me.left - home.fs.right));
+  assert.strictEqual(home.fb.hidden, false);
+  assert.ok(home.fs.right <= home.fb.left);
+  assert.ok(Math.abs((home.fb.left - home.fs.right) - 12) <= 1, 'gap ' + (home.fb.left - home.fs.right));
+  assert.ok(home.fb.right <= home.slot.left);
+  assert.ok(Math.abs((home.slot.left - home.fb.right) - 12) <= 1, 'slot gap ' + (home.slot.left - home.fb.right));
+  assert.ok(home.fs.right <= home.me.left);
   assert.strictEqual(home.label, 'Full screen');
   assert.strictEqual(home.enter, 'block');
   assert.strictEqual(home.exit, 'none');
@@ -150,7 +191,11 @@ function pngSize(buf) {
   assert.ok(account.rowH < 60, 'account bar height ' + account.rowH);
   assert.ok(Math.max.apply(null, account.mids) - Math.min.apply(null, account.mids) < 2, 'account bar wraps ' + JSON.stringify(account.mids));
   assert.ok(account.fs.right <= account.me.left);
-  assert.ok(Math.abs((account.me.left - account.fs.right) - 6) <= 1);
+  assert.strictEqual(account.fb.hidden, false);
+  assert.ok(account.fs.right <= account.fb.left);
+  assert.ok(Math.abs((account.fb.left - account.fs.right) - 12) <= 1, 'account gap ' + (account.fb.left - account.fs.right));
+  assert.ok(account.fb.right <= account.slot.left);
+  assert.ok(Math.abs((account.slot.left - account.fb.right) - 12) <= 1, 'account slot gap ' + (account.slot.left - account.fb.right));
 
   await page.evaluate(function () {
     window.__fs = 0;
