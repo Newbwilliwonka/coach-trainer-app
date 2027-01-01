@@ -210,28 +210,6 @@
   function errorHtml(message) {
     return '<div class="card" id="client-error"><div class="name">Could not load this client</div><p class="mute">' + esc(message || 'Could not load this client.') + '</p></div>';
   }
-  function setLine(r) {
-    if (!r || r.logged === false) return '';
-    var bits = [];
-    if (r.name) bits.push(String(r.name));
-    if (r.set != null && r.set !== '') bits.push('set ' + r.set + (r.of ? ' of ' + r.of : ''));
-    if (r.reps != null && r.reps !== '') bits.push(r.reps + ' reps');
-    if (r.holdSec != null && r.holdSec !== '') bits.push(r.holdSec + 's hold');
-    if (r.rounds != null && r.rounds !== '') bits.push(r.rounds + ' rounds');
-    if (r.workSec != null && r.workSec !== '') bits.push(r.workSec + 's work');
-    if (r.mode === 'stopwatch') return '';
-    if (r.unit === 'bodyweight') bits.push('bodyweight');
-    else if (r.weight != null && r.weight !== '' && r.unit) bits.push(r.weight + ' ' + r.unit);
-    return bits.join(' · ');
-  }
-  function whenLabel(v) {
-    if (v == null || v === '') return '';
-    var t = typeof v === 'number' ? v : Date.parse(v);
-    if (!isFinite(t)) return '';
-    var d = new Date(t);
-    function p(n) { return (n < 10 ? '0' : '') + n; }
-    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
-  }
   function isOwnWorkout(w) {
     return !!(w && w.id && !w.sourceTrainerId);
   }
@@ -309,7 +287,6 @@
     birthdayDisplay: birthdayDisplay, sexDisplay: sexDisplay,
     shouldPush: shouldPush, showSwitch: showSwitch,
     linkOption: linkOption, accountCard: accountCard, unavailableHtml: unavailableHtml, errorHtml: errorHtml,
-    setLine: setLine, whenLabel: whenLabel,
     isOwnWorkout: isOwnWorkout, classifySession: classifySession, sessionIsOwn: sessionIsOwn,
     readLog: readLog, rememberSession: rememberSession, payload: payload
   };

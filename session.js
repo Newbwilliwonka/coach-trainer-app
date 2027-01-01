@@ -253,14 +253,6 @@
     return '<div class="c-spot" data-person="' + esc(person.key) + '" data-label="' + esc(model().firstName(person.name)) + '">' +
       '<span class="c-spot-ring" aria-hidden="true"></span><span class="c-name">spot</span></div>';
   }
-  function facesAt(stationId) {
-    var html = '';
-    views().forEach(function (person) {
-      if (person.stationId === stationId) html += personButton(person, selected === person.key);
-      if (person.spotId === stationId) html += spotHtml(person);
-    });
-    return html ? '<div class="c-faces">' + html + '</div>' : '<div class="c-faces"></div>';
-  }
   var PLAY_TRI = 'M0 0 L14 7 L0 14 Z';
   function iconPause() {
     return '<svg viewBox="0 0 14 14" aria-hidden="true"><rect x="1" y="0" width="4" height="14" rx="0.8" fill="currentColor"></rect><rect x="9" y="0" width="4" height="14" rx="0.8" fill="currentColor"></rect></svg>';

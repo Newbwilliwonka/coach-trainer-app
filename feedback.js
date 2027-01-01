@@ -43,19 +43,6 @@
     if (!text) text = 'Workouts';
     return text.slice(0, 120);
   }
-  function hashParts() {
-    var raw = '';
-    try { raw = (root.location && root.location.hash) || ''; } catch (e) { raw = ''; }
-    return raw.replace(/^#\/?/, '').split('?')[0].split('/');
-  }
-  function coversControls() {
-    var parts = hashParts();
-    var page = parts[0] || '';
-    if (page === 'play' || page === 'view') return true;
-    if (typeof document !== 'undefined' && document.body && document.body.classList.contains('playing')) return true;
-    if (page === 'circuits' && (parts[2] === 'run' || parts[2] === 'view')) return true;
-    return false;
-  }
   function toast(msg) {
     if (typeof document === 'undefined') return;
     var t = document.getElementById('toast');
@@ -448,7 +435,6 @@
     safeName: safeName,
     dayLabel: dayLabel,
     pageName: pageName,
-    coversControls: coversControls,
     sync: sync,
     sectionShell: sectionShell,
     paint: paint,
