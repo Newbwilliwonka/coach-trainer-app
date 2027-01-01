@@ -49,16 +49,14 @@ assert.strictEqual(S.unread(shares), 3, 'each new unopened share raises the coun
 const remote = require('./history-fixture').remoteHistory();
 const sets = H.fromRows(remote.sessions, remote.sets, remote.exercises);
 const live = D.build({ sets: sets, sessions: remote.sessions, entries: [], now: NOW, layout: true });
-assert.strictEqual(live.pass.passes, 5);
-assert.strictEqual(live.pass.total, 8);
-assert.strictEqual(live.pass.pct, 63);
+assert.strictEqual(live.pass, undefined);
+assert.strictEqual(live.stopwatch, undefined);
 assert.strictEqual(live.workouts.streak, null);
 
 const frozen = D.freeze(live, S.standard(), { asOf: '2026-11-16', trainerName: 'Coach Lee' });
 const keptOrder = D.freeze(live, ['records', 'stopwatch', 'pass'], { asOf: '2026-11-16', trainerName: 'Coach Lee' });
 live.plan.pct = 1;
 live.plan.rating = { label: 'Changed', color: '#000000' };
-live.pass.pct = 1;
 assert.strictEqual(frozen.cards.length, 4);
 assert.strictEqual(frozen.cards[0].plan.pct, 65);
 assert.strictEqual(frozen.cards[0].plan.rating.label, 'Keep trying');

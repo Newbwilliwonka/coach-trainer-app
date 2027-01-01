@@ -34,12 +34,9 @@
       name: 'Enthusiast',
       priceCents: 999,
       priceLabel: '$9.99',
-      // standardPrice* is charged when Beta pricing is off.
-      // oldPrice* is the crossed-out standard price while Beta is on.
+      // standardPrice* is charged when Beta pricing is off, and crossed out while Beta is on.
       standardPriceCents: 1999,
       standardPriceLabel: '$19.99',
-      oldPriceCents: 1999,
-      oldPriceLabel: '$19.99',
       beta: true,
       inviteOnly: false,
       selfServe: true,
@@ -69,8 +66,6 @@
       priceLabel: '$19.99',
       standardPriceCents: 3999,
       standardPriceLabel: '$39.99',
-      oldPriceCents: 3999,
-      oldPriceLabel: '$39.99',
       beta: true,
       inviteOnly: false,
       selfServe: true,
@@ -106,8 +101,6 @@
       priceLabel: '$29.99',
       standardPriceCents: 5999,
       standardPriceLabel: '$59.99',
-      oldPriceCents: 5999,
-      oldPriceLabel: '$59.99',
       beta: true,
       inviteOnly: false,
       selfServe: true,

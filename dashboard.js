@@ -745,18 +745,10 @@
     var n = num(set.actualHoldSec);
     return n != null && n > 0 ? n : null;
   }
-  function speedSeconds(set) {
-    var n = num(set.actualTotalSec);
-    return n != null && n > 0 ? n : null;
-  }
   function longer(a, b) { return a > b + 1e-9; }
-  function faster(a, b) { return a < b - 1e-9; }
   function holdsBlock(sets, now, workouts, schemaVersion) {
     var known = staticIndex(workouts, schemaVersion);
     return bestRows(sets, now, function (set) { return holdSet(set, known); }, holdSeconds, longer, function (sec) { return fmtTime(sec); });
-  }
-  function stopwatchBlock(sets, now) {
-    return bestRows(sets, now, 'stopwatch', speedSeconds, faster, function (sec) { return formatStopwatch(sec * 1000); });
   }
   function calendarBlock(sessions, now) {
     var year = now.getFullYear();
@@ -842,8 +834,6 @@
       records: recordBlock(sets, now),
       calendar: calendarBlock(sessions, now),
       holds: holdsBlock(sets, now, input.workouts, input.schemaVersion),
-      stopwatch: stopwatchBlock(sets, now),
-      pass: passBlock(sets, now),
       circuit: circuitBlock(sessions, sets, now),
       cardio: cardioBlock(sets, now)
     };
@@ -852,22 +842,6 @@
     var cardio = cardioApi();
     if (!cardio) return null;
     return cardio.dashboardBlock(sets, now);
-  }
-  function passBlock(sets, now) {
-    var key = monthKey(now);
-    var passes = 0;
-    var total = 0;
-    sets.forEach(function (set) {
-      if (!set || String(set.localDate || '').slice(0, 7) !== key) return;
-      if (set.mode !== 'stopwatch' || set.status === 'skipped') return;
-      (set.actualEvents || []).forEach(function (ev) {
-        if (!ev) return;
-        if (ev.result === 'pass') { passes++; total++; }
-        else if (ev.result === 'fail') total++;
-      });
-    });
-    if (!total) return { passes: 0, total: 0, pct: null };
-    return { passes: passes, total: total, pct: Math.round((passes / total) * 100) };
   }
   function ring(plan) {
     var size = 96;
@@ -1059,9 +1033,6 @@
   }
   function holdsHtml(rows) {
     return bestHtml('holds', 'Static holds', rows, 'No holds yet.');
-  }
-  function stopwatchHtml(rows) {
-    return bestHtml('stopwatch', 'Stopwatch', rows, 'No times yet.');
   }
   function calendarHtml(block) {
     var h = '<section class="db-sec" id="dashboard-calendar" aria-labelledby="dashboard-calendar-title">';
@@ -1333,24 +1304,9 @@
     if (id === 'records') return recordsHtml(model.records || []);
     if (id === 'calendar') return model.calendar && Array.isArray(model.calendar.cells) ? calendarHtml(model.calendar) : '';
     if (id === 'holds') return holdsHtml(model.holds || []);
-    if (id === 'stopwatch') return stopwatchHtml(model.stopwatch || []);
-    if (id === 'pass') return passHtml(model.pass || { passes: 0, total: 0, pct: null });
     if (id === 'circuit') return circuitHtml(model.circuit, opts);
     if (id === 'cardio') return cardioHtml(model.cardio, opts);
     return '';
-  }
-  function passHtml(block) {
-    block = block || { passes: 0, total: 0, pct: null };
-    var h = '<section class="db-sec" id="dashboard-pass" aria-labelledby="dashboard-pass-title">';
-    h += '<h2 class="db-label" id="dashboard-pass-title">Stopwatch pass rate</h2>';
-    if (block.pct == null) {
-      h += '<p class="db-note" id="dashboard-pass-note">No stopwatch events this month.</p></section>';
-      return h;
-    }
-    var noun = block.total === 1 ? 'event' : 'events';
-    h += '<div class="db-vol" id="dashboard-pass-pct">' + esc(String(block.pct)) + '%</div>';
-    h += '<p class="db-note" id="dashboard-pass-note">' + esc(String(block.passes)) + ' of ' + esc(String(block.total)) + ' stopwatch ' + noun + ' passed this month</p></section>';
-    return h;
   }
   function copyPlan(plan) {
     plan = plan || { total: 0, hits: 0, pct: null, rating: null };
@@ -1445,7 +1401,6 @@
         cards.push({ type: 'volume', volume: { weekKg: volume.weekKg || 0, weeks: copyWeeks(volume.weeks) } });
       } else if (id === 'records') cards.push({ type: 'records', records: copyRecords(model.records) });
       else if (id === 'holds') cards.push({ type: 'holds', holds: copyBests(model.holds) });
-      else if (id === 'stopwatch') cards.push({ type: 'stopwatch', stopwatch: copyBests(model.stopwatch) });
       else if (id === 'calendar' && model.calendar) {
         cards.push({
           type: 'calendar',
@@ -1456,9 +1411,6 @@
             cells: copyCells(model.calendar.cells)
           }
         });
-      } else if (id === 'pass') {
-        var pass = model.pass || { passes: 0, total: 0, pct: null };
-        cards.push({ type: 'pass', pass: { passes: pass.passes || 0, total: pass.total || 0, pct: pass.pct == null ? null : pass.pct } });
       } else if (id === 'circuit') {
         var circuit = model.circuit || { sessions: 0, seconds: 0, minutes: 0, weeks: [], stations: [] };
         cards.push({
@@ -1520,9 +1472,7 @@
     if (card.type === 'volume') model.volume = card.volume;
     if (card.type === 'records') model.records = card.records;
     if (card.type === 'holds') model.holds = card.holds;
-    if (card.type === 'stopwatch') model.stopwatch = card.stopwatch;
     if (card.type === 'calendar') model.calendar = card.calendar;
-    if (card.type === 'pass') model.pass = card.pass;
     if (card.type === 'circuit') model.circuit = card.circuit;
     if (card.type === 'cardio') model.cardio = card.cardio;
     return model;
