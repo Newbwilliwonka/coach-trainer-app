@@ -1941,7 +1941,7 @@
     deleteAccount: function (password, confirmText) {
       var fallback = 'Could not delete the account.';
       return db().then(function (c) {
-        if (!c.functions || !c.functions.invoke) throw new Error('Account deletion isn\'t available right now. Try again later.');
+        if (!c.functions || !c.functions.invoke) throw new Error('Unavailable. Try again later.');
         return c.functions.invoke('delete-account', { body: { password: password, confirm: confirmText } });
       }).then(function (res) {
         if (res && res.data && res.data.ok === true && !res.error) return { ok: true };

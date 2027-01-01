@@ -7637,7 +7637,7 @@
       return;
     }
     if (!WBAuth.deleteAccount) {
-      showDeleteError('Account deletion isn\'t available right now. Try again later.');
+      showDeleteError('Unavailable. Try again later.');
       return;
     }
     deleteBusy = true;
