@@ -1352,7 +1352,7 @@
     listInviteHeld = false;
   }
   function libraryMissing(err) {
-    return !!(err && (err.missing || /account workout SQL|not available yet/i.test(String(err.message || ''))));
+    return !!(err && (err.missing || /account workout SQL|not available yet|(?:isn't|aren't) available right now/i.test(String(err.message || ''))));
   }
   // A successful sync used to print "Saved" under the action row. The section
   // headings already say Saved workouts and Saved drills, so that word stays off.
@@ -4660,7 +4660,7 @@
   }
   function loadVerification(profile) {
     if (!WBAuth.myVerifications) {
-      paintVerification(profile, { unavailable: 'Verification is not available yet. Apply the verification SQL in the Supabase SQL editor.' });
+      paintVerification(profile, { unavailable: 'Verification isn\'t available right now. Try again later.' });
       return;
     }
     var token = routeToken;
@@ -4671,7 +4671,7 @@
       paintVerification(profile);
     }, function (err) {
       if (token !== routeToken || !document.getElementById('verify-slot')) return;
-      var unavailable = err && /not available yet/i.test(err.message || '');
+      var unavailable = err && /not available yet|(?:isn't|aren't) available right now/i.test(err.message || '');
       if (unavailable) {
         paintVerification(profile, { unavailable: err.message });
         return;
@@ -4695,7 +4695,7 @@
       return;
     }
     if (!WBAuth.submitVerification) {
-      showVerifyErr('Verification is not available yet. Apply the verification SQL in the Supabase SQL editor.');
+      showVerifyErr('Verification isn\'t available right now. Try again later.');
       return;
     }
     var btn = document.getElementById('verify-submit');
@@ -4778,11 +4778,11 @@
         return;
       }
       if (!profile.profileReady || !WBAuth.saveProfile) {
-        rejectSave('Profile details are not available yet. Apply the profile SQL in the Supabase SQL editor.');
+        rejectSave('Profile details aren\'t available right now. Try again later.');
         return;
       }
       if (profilePhotoBlob && !WBAuth.uploadAvatar) {
-        rejectSave('Photos are not available yet. Apply the profile SQL in the Supabase SQL editor.');
+        rejectSave('Photos aren\'t available right now. Try again later.');
         return;
       }
       if (!started) started = lockSave(btn);
@@ -5314,7 +5314,7 @@
         stopLoadTimer();
         if (hashPage() !== 'subscriptions' || gen !== checkoutGen) return;
         backBtn.hidden = true;
-        drawSubscriptions(session, null, message || 'Signed in, but membership storage is not ready yet. Apply the profiles SQL in the Supabase SQL editor.', true, null, true);
+        drawSubscriptions(session, null, message || 'Membership details aren\'t available right now. Try again later.', true, null, true);
       });
     }).catch(function (e) {
       stopLoadTimer();
@@ -5761,7 +5761,7 @@
           if (hashPage() !== 'account') return;
           var roster = pair[0], conn = pair[1];
           if (roster && roster.__err) {
-            roster = WBInvites.trainerRole(profile) ? { error: roster.__err.message || 'Invite storage is not ready yet. Apply the invite SQL in the Supabase SQL editor.' } : { role: null };
+            roster = WBInvites.trainerRole(profile) ? { error: roster.__err.message || 'Invites aren\'t available right now. Try again later.' } : { role: null };
           }
           syncTrainerWorkouts(conn, session.user && session.user.id);
           noteProfile(profile);
@@ -8688,7 +8688,7 @@
     h += '<section id="beta-pricing-section"><div class="sec">Beta pricing</div><div id="beta-pricing-body"><p class="mute" id="beta-pricing-loading">Loading…</p></div></section>';
     h += '<section id="verifications-section"><div class="sec">Verifications</div>';
     if (!WBAuth.verificationQueue || queue == null) {
-      h += '<div class="card" id="verify-wait"><div class="name">Not available yet</div><p class="mute">Verification is not available yet. Apply the verification SQL in the Supabase SQL editor.</p></div>';
+      h += '<div class="card" id="verify-wait"><div class="name">Not available yet</div><p class="mute">Verification isn\'t available right now. Try again later.</p></div>';
     } else if (queue && queue.__err) {
       h += '<div class="errs" id="verify-admin-error">' + esc((queue.__err && queue.__err.message) || 'Could not load verification requests.') + '</div>';
     } else {
@@ -8760,7 +8760,7 @@
   function paintBetaUnavailable() {
     var body = document.getElementById('beta-pricing-body');
     if (!body) return;
-    body.innerHTML = '<div class="card" id="beta-pricing-wait"><div class="name">Not available yet</div><p class="mute">Beta pricing is not available yet. Apply the Beta pricing SQL in the Supabase SQL editor.</p></div>';
+    body.innerHTML = '<div class="card" id="beta-pricing-wait"><div class="name">Not available yet</div><p class="mute">Beta pricing isn\'t available right now. Try again later.</p></div>';
   }
   function paintBetaCard(status) {
     var body = document.getElementById('beta-pricing-body');
@@ -8787,7 +8787,7 @@
       paintBetaCard(status || {});
     }, function (err) {
       if (hashPage() !== 'admin') return;
-      var missing = err && /not available|schema cache|could not find|PGRST/i.test((err && err.message) || '');
+      var missing = err && /not available|isn't available right now|schema cache|could not find|PGRST/i.test((err && err.message) || '');
       if (missing) return paintBetaUnavailable();
       var body = document.getElementById('beta-pricing-body');
       if (!body) return;
@@ -8853,12 +8853,12 @@
     if (!body) return;
     if (reports == null) {
       paintHubCount(0);
-      body.innerHTML = '<div class="card" id="hub-reports-wait"><div class="name">Not available yet</div><p class="mute">Trainer Hub is not available yet. Apply the hub SQL in the Supabase SQL editor.</p></div>';
+      body.innerHTML = '<div class="card" id="hub-reports-wait"><div class="name">Not available yet</div><p class="mute">Trainer Hub isn\'t available right now. Try again later.</p></div>';
       return;
     }
     if (reports.__err) {
       paintHubCount(0);
-      var unavailable = reports.__err && /not available yet/i.test(reports.__err.message || '');
+      var unavailable = reports.__err && /not available yet|(?:isn't|aren't) available right now/i.test(reports.__err.message || '');
       if (unavailable) {
         body.innerHTML = '<div class="card" id="hub-reports-wait"><div class="name">Not available yet</div><p class="mute">' + esc(reports.__err.message) + '</p></div>';
       } else {
@@ -9057,7 +9057,7 @@
       if (!session) return goSignedOutHome();
       if (!window.WBHub) {
         titleEl.textContent = 'Trainer Hub';
-        app.innerHTML = '<div class="card" id="hub-wait"><div class="name">Not available yet</div><p class="mute">Trainer Hub is not available yet. Apply the hub SQL in the Supabase SQL editor.</p></div>';
+        app.innerHTML = '<div class="card" id="hub-wait"><div class="name">Not available yet</div><p class="mute">Trainer Hub isn\'t available right now. Try again later.</p></div>';
         return;
       }
       WBHub.mount({

@@ -430,7 +430,7 @@ function install(page, who) {
       session: function () { return Promise.resolve({ user: { id: '22222222-2222-4222-8222-222222222222', email: 'ada@example.com' } }); },
       profile: function () { return Promise.resolve({ id: '22222222-2222-4222-8222-222222222222', email: 'ada@example.com', membership: 'free_client', intended_plan: null }); },
       myConnection: function () { return Promise.resolve(null); },
-      threads: function () { return Promise.reject(new Error('Messages are not available yet. Apply the messages SQL in the Supabase SQL editor.')); }
+      threads: function () { return Promise.reject(new Error("Messages aren't available right now. Try again later.")); }
     };
     Object.defineProperty(window, 'WBAuth', {
       configurable: true, enumerable: true,
@@ -442,6 +442,7 @@ function install(page, who) {
   await closed.reload();
   await closed.waitForSelector('#messages-wait');
   assert.ok((await closed.evaluate(function () { return document.body.innerText; })).includes('Not available yet'));
+  assert.ok((await closed.evaluate(function () { return document.body.innerText; })).includes("Messages aren't available right now. Try again later."));
   assert.strictEqual(await closed.$('[data-a=new], .pl-screen, #msg-send'), null);
   await closed.evaluate(function () { location.hash = '#/subscriptions'; });
   await closed.waitForFunction(function () { return document.body.innerText.indexOf('Choose how you want to train') !== -1; });

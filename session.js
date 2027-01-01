@@ -1242,7 +1242,7 @@
     return sessionReady;
   }
   function unavailable(err) {
-    return (err && err.message) || 'Group circuits are not available yet. Apply the circuits SQL in the Supabase SQL editor.';
+    return (err && err.message) || 'Group circuits aren\'t available right now. Try again later.';
   }
   function showError(message) {
     if (!ctx) return;

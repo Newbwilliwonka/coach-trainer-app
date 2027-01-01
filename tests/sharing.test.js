@@ -37,6 +37,7 @@ assert.strictEqual(S.parseStatus({ shared: false }).ok, false);
 assert.strictEqual(S.parseStatus({ shared: 'false', enthusiast: true, linked: true }).ok, false);
 assert.strictEqual(S.parseStatus({ shared: false, enthusiast: true, linked: true }).shared, false);
 assert.strictEqual(S.isUnavailable(new Error('Sharing workouts is not available yet.')), true);
+assert.strictEqual(S.isUnavailable(new Error("Sharing workouts isn't available right now. Try again later.")), true);
 assert.strictEqual(S.isUnavailable(new Error('Could not find the function public.share_setting')), true);
 assert.strictEqual(S.isUnavailable(new Error('Failed to fetch')), false);
 

@@ -186,8 +186,8 @@
     }
     function missingPinMessage() {
       return clientPin()
-        ? 'Location is not available yet. Apply the client pin SQL in the Supabase SQL editor.'
-        : 'Service location is not available yet. Apply the near-me SQL in the Supabase SQL editor.';
+        ? 'Location isn\'t available right now. Try again later.'
+        : 'Service location isn\'t available right now. Try again later.';
     }
     function setPlace(city, region) {
       var node = el('pin-place');
@@ -474,7 +474,7 @@
       if (!profilePinSavedFlag) profilePinUnconfirmedFlag = true;
       if (touched) return;
       var msg = (err && err.message) || '';
-      if (/not available yet/i.test(msg)) setError(msg);
+      if (/not available yet|(?:isn't|aren't) available right now/i.test(msg)) setError(msg);
     }).then(function () {
       if (token !== pinToken) return;
       setPinBusy(false);
@@ -508,8 +508,8 @@
       var save = auth && (client ? auth.saveClientLocation : auth.saveServiceLocation);
       if (!save) {
         return Promise.reject(new Error(client
-          ? 'Location is not available yet. Apply the client pin SQL in the Supabase SQL editor.'
-          : 'Service location is not available yet. Apply the near-me SQL in the Supabase SQL editor.'));
+          ? 'Location isn\'t available right now. Try again later.'
+          : 'Service location isn\'t available right now. Try again later.'));
       }
       var saving = {
         latitude: draft.latitude,

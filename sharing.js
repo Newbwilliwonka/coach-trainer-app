@@ -3,7 +3,7 @@
   'use strict';
   var LOG_KEY = 'wb.ownSessions.v1';
   var NOTE = 'This helps avoid training conflicts when you also train on your own.';
-  var UNAVAILABLE = 'Sharing workouts is not available yet. Apply the sharing SQL in the Supabase SQL editor.';
+  var UNAVAILABLE = 'Sharing workouts isn\'t available right now. Try again later.';
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -15,7 +15,7 @@
   }
   function isUnavailable(err) {
     var msg = String((err && err.message) || '');
-    return /not available yet|not ready|schema cache|could not find the function|does not exist|PGRST202|PGRST205|42P01|share_with_trainer|own_workouts|own_sessions/i.test(msg);
+    return /not available yet|not ready|(?:isn't|aren't) available right now|schema cache|could not find the function|does not exist|PGRST202|PGRST205|42P01|share_with_trainer|own_workouts|own_sessions/i.test(msg);
   }
   // A setting is usable only when the server sent a real boolean. Anything else
   // is unknown and must not be stored as on or off.

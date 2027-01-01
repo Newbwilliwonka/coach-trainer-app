@@ -333,7 +333,7 @@ function tick() {
   hubMode = 'missing-table';
   hubCalls.length = 0;
   await assert.rejects(global.WBAuth.hubPost(POST), function (err) {
-    assert.strictEqual(err.message, 'Trainer Hub is not available yet. Apply the hub SQL in the Supabase SQL editor.');
+    assert.strictEqual(err.message, "Trainer Hub isn't available right now. Try again later.");
     assert.ok(err.hub);
     return true;
   });
@@ -343,7 +343,7 @@ function tick() {
   hubMode = 'missing-column';
   hubCalls.length = 0;
   await assert.rejects(global.WBAuth.hubPost(POST), function (err) {
-    assert.strictEqual(err.message, 'Trainer Hub is not available yet. Apply the hub SQL in the Supabase SQL editor.');
+    assert.strictEqual(err.message, "Trainer Hub isn't available right now. Try again later.");
     assert.ok(err.hub);
     return true;
   });

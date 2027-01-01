@@ -114,6 +114,7 @@ assert.strictEqual(S.sendLabel(0, 0), 'Send 0 workouts to 0 clients');
 assert.strictEqual(S.selectionKey(['b', 'a'], ['d', 'c']), S.selectionKey(['a', 'b'], ['c', 'd']));
 
 assert.strictEqual(S.isUnavailable(new Error('Sending workouts is not available yet.')), true);
+assert.strictEqual(S.isUnavailable(new Error("Sending workouts isn't available right now. Try again later.")), true);
 assert.strictEqual(S.isUnavailable(new Error('Failed to fetch')), false);
 
 const fs = require('fs');

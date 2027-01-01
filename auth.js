@@ -128,7 +128,7 @@
     var msg = (err && (err.message || err.details || err.hint || err.error)) || '';
     msg = String(msg);
     if (/bucket not found|Bucket not found|exercise-images/i.test(msg)) {
-      return new Error('Custom exercise images are not available yet. Apply the exercise images SQL in the Supabase SQL editor.');
+      return new Error('Custom exercise images aren\'t available right now. Try again later.');
     }
     return new Error(msg || 'Could not save the image.');
   }
@@ -487,7 +487,7 @@
     var msg = String((err && (err.message || err.details || err.hint || err.code)) || '');
     var code = String((err && err.code) || '');
     if (code === '42P01' || code === 'PGRST205' || /could not find the table|relation ["']?public\.client_info["']? does not exist/i.test(msg)) {
-      return new Error('Client info is not available yet. Apply the client info SQL in the Supabase SQL editor.');
+      return new Error('Client info isn\'t available right now. Try again later.');
     }
     if (/client_info_height|height_cm/i.test(msg)) return new Error('Height must be between 1 ft and 9 ft 2 in.');
     if (/client_info_weight|weight_kg/i.test(msg)) return new Error('Weight must be between 3 and 1100 lb.');
@@ -499,7 +499,7 @@
     if (/Choose a goal from the list/i.test(msg)) return new Error('Choose a goal from the list.');
     if (/Only you can change your client info/i.test(msg)) return new Error('Only you can change your client info.');
     if (code === 'PGRST202' || /could not find the function|trainer_save_client_info/i.test(msg)) {
-      return new Error('Client info is not available yet. Apply the client info SQL in the Supabase SQL editor.');
+      return new Error('Client info isn\'t available right now. Try again later.');
     }
     return new Error((err && err.message) || 'Could not save client info.');
   }
@@ -2950,7 +2950,7 @@
   function circuitError(err) {
     var msg = String((err && (err.message || err.details || err.hint || err.code)) || '');
     if (/schema cache|could not find|PGRST205|PGRST202|42P01/i.test(msg)) {
-      return new Error('Group circuits are not available yet. Apply the circuits SQL in the Supabase SQL editor.');
+      return new Error('Group circuits aren\'t available right now. Try again later.');
     }
     var known = [
       'Only a trainer can save a circuit.',
@@ -3206,7 +3206,7 @@
   function workoutError(err) {
     var msg = (err && (err.message || err.details || err.hint)) || '';
     if (/schema cache|could not find the function|does not exist|PGRST202|PGRST205|42P01/i.test(msg)) {
-      return new Error('Sending workouts is not available yet. Apply the workout SQL in the Supabase SQL editor.');
+      return new Error('Sending workouts isn\'t available right now. Try again later.');
     }
     return new Error(msg || 'Could not send that workout.');
   }
@@ -3215,12 +3215,12 @@
     if (/schema cache|could not find|does not exist|PGRST202|PGRST205|42P01/i.test(msg)) {
       var fn = String(name || '');
       if (fn.indexOf('client_location') !== -1) {
-        return new Error('Location is not available yet. Apply the client pin SQL in the Supabase SQL editor.');
+        return new Error('Location isn\'t available right now. Try again later.');
       }
       if (fn.indexOf('service_location') !== -1) {
-        return new Error('Service location is not available yet. Apply the near-me SQL in the Supabase SQL editor.');
+        return new Error('Service location isn\'t available right now. Try again later.');
       }
-      return new Error('Find a trainer is not available yet. Apply the trainer search SQL in the Supabase SQL editor.');
+      return new Error('Find a trainer isn\'t available right now. Try again later.');
     }
     if (/for clients and enthusiasts/i.test(msg)) return new Error('Find a trainer is for clients and enthusiasts.');
     if (/not available/i.test(msg)) return new Error('That trainer is not available.');
@@ -3266,7 +3266,7 @@
   function feedbackError(err) {
     var msg = String((err && (err.message || err.details || err.hint || err.code)) || '');
     if (/schema cache|could not find|does not exist|PGRST202|PGRST205|42P01|feedback_admin|feedback_reply/i.test(msg)) {
-      return new Error('Feedback is not ready yet. Apply the feedback SQL in the Supabase SQL editor.');
+      return new Error('Feedback isn\'t available right now. Try again later.');
     }
     if (/only the admin can reply/i.test(msg)) return new Error('Only the admin can reply to feedback.');
     if (/only the admin can update/i.test(msg)) return new Error('Only the admin can update feedback.');
@@ -3288,7 +3288,7 @@
   function messageError(err) {
     var msg = (err && (err.message || err.details || err.hint)) || '';
     if (/schema cache|could not find the function|does not exist|PGRST202|PGRST205|42P01/i.test(msg)) {
-      return new Error('Messages are not available yet. Apply the messages SQL in the Supabase SQL editor.');
+      return new Error('Messages aren\'t available right now. Try again later.');
     }
     if (/invalid input syntax for type uuid/i.test(msg)) return new Error('There is no connection.');
     return new Error(msg || 'Could not use messages');
@@ -3389,7 +3389,7 @@
       if (/already reported|hub_reports_one_open/i.test(msg)) friendly = 'You already reported this.';
       else if (!/duplicate key|23505|already exists/i.test(friendly)) friendly = (msg ? msg + ' ' : '') + '23505';
     } else if (/schema cache|could not find|does not exist|PGRST205|PGRST202|42P01/i.test(msg)) {
-      friendly = 'Trainer Hub is not available yet. Apply the hub SQL in the Supabase SQL editor.';
+      friendly = 'Trainer Hub isn\'t available right now. Try again later.';
     } else if (/a little while/i.test(msg)) {
       friendly = /reply/i.test(msg) ? 'You can reply again in a little while.' : (/report/i.test(msg) ? 'You can report again in a little while.' : 'You can post again in a little while.');
     } else if (/already reported|hub_reports_one_open/i.test(msg)) friendly = 'You already reported this.';
@@ -3416,7 +3416,7 @@
     var msg = (err && (err.message || err.details || err.hint || err.code)) || '';
     msg = String(msg);
     if (/schema cache|could not find|does not exist|PGRST205|PGRST202|42P01|verification_requests|verification_queue|admin_verification_queue/i.test(msg)) {
-      return new Error('Verification is not available yet. Apply the verification SQL in the Supabase SQL editor.');
+      return new Error('Verification isn\'t available right now. Try again later.');
     }
     if (/already pending|verification_requests_one_pending|duplicate key/i.test(msg)) {
       return new Error('A request is already pending review.');
@@ -3435,7 +3435,7 @@
     var msg = (err && (err.message || err.details || err.hint)) || '';
     var out;
     if (/schema cache|could not find the function|does not exist|PGRST202|PGRST205|42P01|share_with_trainer|own_workouts|own_sessions/i.test(msg)) {
-      out = new Error('Sharing workouts is not available yet. Apply the sharing SQL in the Supabase SQL editor.');
+      out = new Error('Sharing workouts isn\'t available right now. Try again later.');
     } else {
       out = new Error(msg || 'Could not update sharing.');
     }

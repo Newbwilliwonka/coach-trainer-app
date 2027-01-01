@@ -72,7 +72,7 @@ const E = '33333333-3333-4333-8333-333333333333';
       shareSetting: function () {
         window.__settingCalls++;
         var cfg = read();
-        if (cfg.mode === 'unavailable') return Promise.reject(new Error('Sharing workouts is not available yet. Apply the sharing SQL in the Supabase SQL editor.'));
+        if (cfg.mode === 'unavailable') return Promise.reject(new Error("Sharing workouts isn't available right now. Try again later."));
         if (cfg.setting === 'down') return Promise.reject(new Error('Failed to fetch'));
         if (cfg.mode === 'retry') {
           cfg.mode = 'ok';
@@ -108,7 +108,7 @@ const E = '33333333-3333-4333-8333-333333333333';
         if (cfg.mode === 'save-unavail') {
           cfg.mode = 'ok';
           write(cfg);
-          return Promise.reject(new Error('Sharing workouts is not available yet. Apply the sharing SQL in the Supabase SQL editor.'));
+          return Promise.reject(new Error("Sharing workouts isn't available right now. Try again later."));
         }
         if (cfg.mode === 'garbage') {
           cfg.mode = 'ok';
@@ -174,7 +174,7 @@ const E = '33333333-3333-4333-8333-333333333333';
       clientStatus: function (id) {
         window.__statusCalls.push(id);
         var cfg = read();
-        if (cfg.mode === 'view-down') return Promise.reject(new Error('Sharing workouts is not available yet. Apply the sharing SQL in the Supabase SQL editor.'));
+        if (cfg.mode === 'view-down') return Promise.reject(new Error("Sharing workouts isn't available right now. Try again later."));
         if (cfg.mode === 'view-error') return Promise.reject(new Error('Failed to fetch'));
         if (cfg.mode === 'view-bad') return Promise.resolve({ shared: 'yes' });
         var enthusiast = id === E;

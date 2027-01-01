@@ -147,7 +147,7 @@
     return 'Client';
   }
   function isUnavailable(err) {
-    return !!(err && /not available yet|not ready/i.test(String(err.message || '')));
+    return !!(err && /not available yet|not ready|(?:isn't|aren't) available right now/i.test(String(err.message || '')));
   }
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -281,7 +281,7 @@
     if (!ctx) return;
     ctx.titleEl.textContent = pageName() === 'send' ? 'Send workout' : 'Workouts';
     ctx.backBtn.hidden = false;
-    var detail = (err && err.message) || 'Sending workouts is not available yet. Apply the workout SQL in the Supabase SQL editor.';
+    var detail = (err && err.message) || 'Sending workouts isn\'t available right now. Try again later.';
     ctx.app.innerHTML = '<div class="card" id="feature-wait"><div class="name">Not available yet</div><p class="mute">' + esc(detail) + '</p></div>';
     ctx.app.onclick = null;
   }
