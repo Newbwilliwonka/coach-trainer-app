@@ -1,12 +1,38 @@
-// First-login name gate, trainer pin, and the city/state field. No live database.
+// First-login name gate, trainer pin, and the city/state field.
+// Live hosts are blocked here; badge, welcome, beta, and map calls are stubbed in this file.
 // node tests/name-gate-ui.test.js [url]
 const assert = require('assert');
 const fs = require('fs');
 const pp = require('puppeteer-core');
 
 const URL = process.argv[2] || 'http://127.0.0.1:8787/';
+const PAGE_ORIGIN = new globalThis.URL(URL).origin;
 const ART = '/opt/cursor/artifacts';
 const TIERS = ['free_client', 'enthusiast', 'trainer', 'master_trainer'];
+const PIXEL_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+const liveHits = [];
+
+function isPageOrigin(url) {
+  try {
+    var origin = new globalThis.URL(url).origin;
+    if (/supabase\.co/i.test(origin)) return false;
+    return origin === PAGE_ORIGIN;
+  } catch (e) {
+    return false;
+  }
+}
+
+function isLocalUrl(url) {
+  return url.indexOf('data:') === 0
+    || url.indexOf('blob:') === 0
+    || url.indexOf('about:') === 0
+    || isPageOrigin(url)
+    || /^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(url);
+}
+
+function isLiveHost(url) {
+  return /supabase\.co|openstreetmap\.org|stripe\.com|googleapis\.com|googletagmanager\.com|google-analytics\.com|b-cdn\.net|bunny\.net|cloudflare\.com|challenges\.cloudflare\.com|coachtrainerapp\.com/i.test(url);
+}
 
 (async () => {
   fs.mkdirSync(ART, { recursive: true });
@@ -18,6 +44,30 @@ const TIERS = ['free_client', 'enthusiast', 'trainer', 'master_trainer'];
     const p = await b.newPage();
     p.on('pageerror', function (e) { errs.push(String(e)); });
     await p.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
+    await p.setRequestInterception(true);
+    p.on('request', function (req) {
+      const url = req.url();
+      if (isLocalUrl(url)) return req.continue();
+      if (/tile\.openstreetmap\.org/i.test(url)) {
+        return req.respond({ status: 200, contentType: 'image/png', body: PIXEL_PNG });
+      }
+      if (/nominatim\.openstreetmap\.org/i.test(url)) {
+        return req.respond({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify([{
+            lat: '30.2672', lon: '-97.7431',
+            address: { city: 'Austin', state: 'Texas', country: 'United States' }
+          }])
+        });
+      }
+      if (isLiveHost(url) || /^https?:/i.test(url)) {
+        liveHits.push(url);
+        console.error('blocked live request ' + url);
+        return req.abort('blockedbyclient');
+      }
+      return req.continue();
+    });
     await p.evaluateOnNewDocument(function (start) {
       window.__profile = start;
       window.__holdServiceLoad = !!start.holdService;
@@ -42,6 +92,11 @@ const TIERS = ['free_client', 'enthusiast', 'trainer', 'master_trainer'];
         api.accountPull = function () { return Promise.resolve([]); };
         api.accountImport = function () { return Promise.resolve({ localId: 'skip', revisedAt: 1 }); };
         api.avatarUrl = function () { return Promise.resolve(''); };
+        api.navBadges = function () { return Promise.resolve({ messages: 0, hub: 0, tracking: 0, workouts: 0 }); };
+        api.navMarkSeen = function () { return Promise.resolve(null); };
+        api.hubWelcomeUnread = function () { return Promise.resolve(null); };
+        api.hubMarkPostRead = function () { return Promise.resolve(null); };
+        api.betaPricing = function () { return Promise.resolve(true); };
         api.signOut = function () {
           try { sessionStorage.setItem('wb.testSignedOut', '1'); } catch (e) {}
           session = null;
@@ -443,26 +498,52 @@ const TIERS = ['free_client', 'enthusiast', 'trainer', 'master_trainer'];
     var place = document.getElementById('pin-place');
     var remove = document.getElementById('pin-remove');
     var save = document.getElementById('profile-save');
-    var feedback = document.getElementById('feedback-open');
     remove.scrollIntoView({ block: 'end' });
     save.scrollIntoView({ block: 'end' });
-    var saveBox = save.getBoundingClientRect();
-    var fbBox = feedback.getBoundingClientRect();
     return {
       value: place.value,
       readOnly: place.readOnly,
       abbr: place.value.indexOf('TX'),
       removeWidth: Math.round(remove.getBoundingClientRect().width),
-      sheetWidth: Math.round(document.getElementById('profile-sheet').getBoundingClientRect().width),
-      feedbackBelow: fbBox.top >= saveBox.bottom - 1
+      sheetWidth: Math.round(document.getElementById('profile-sheet').getBoundingClientRect().width)
     };
   });
   assert.strictEqual(filled.value, 'Austin, Texas');
   assert.strictEqual(filled.readOnly, true);
   assert.strictEqual(filled.abbr, -1);
   assert.ok(filled.removeWidth > filled.sheetWidth * 0.7);
-  assert.strictEqual(filled.feedbackBelow, true);
+  const headerFeedback = await coach.evaluate(function () {
+    var buttons = document.querySelectorAll('#feedback-open, button[aria-label="Feedback"]');
+    var feedback = document.getElementById('feedback-open');
+    var tools = document.getElementById('header-tools');
+    var save = document.getElementById('profile-save');
+    var fbBox = feedback.getBoundingClientRect();
+    var saveBox = save.getBoundingClientRect();
+    var fbHit = document.elementFromPoint(Math.round(fbBox.left + fbBox.width / 2), Math.round(fbBox.top + fbBox.height / 2));
+    var saveHit = document.elementFromPoint(Math.round(saveBox.left + saveBox.width / 2), Math.round(saveBox.top + saveBox.height / 2));
+    return {
+      count: buttons.length,
+      inside: !!(tools && feedback && tools.contains(feedback)),
+      width: fbBox.width,
+      height: fbBox.height,
+      feedbackHit: !!(fbHit && (fbHit.id === 'feedback-open' || (fbHit.closest && fbHit.closest('#feedback-open')))),
+      saveHit: !!(saveHit && (saveHit.id === 'profile-save' || (saveHit.closest && saveHit.closest('#profile-save')))),
+      sheetOpen: !!document.getElementById('profile-sheet')
+    };
+  });
+  assert.strictEqual(headerFeedback.count, 1);
+  assert.strictEqual(headerFeedback.inside, true);
+  assert.ok(headerFeedback.width >= 44);
+  assert.ok(headerFeedback.height >= 44);
+  assert.strictEqual(headerFeedback.feedbackHit, true);
+  assert.strictEqual(headerFeedback.saveHit, true);
+  assert.strictEqual(headerFeedback.sheetOpen, true);
   await coach.screenshot({ path: ART + '/trainer-pin-filled.png' });
+  await coach.click('#feedback-open');
+  await coach.waitForSelector('#fb-sheet');
+  assert.ok(await coach.$('#profile-sheet'));
+  await coach.click('#fb-close');
+  await coach.waitForFunction(function () { return !document.getElementById('fb-sheet') && document.getElementById('profile-sheet'); });
   await coach.click('#profile-save');
   await coach.waitForFunction(function () {
     return !document.getElementById('profile-sheet') && document.getElementById('title').textContent === 'Account';
@@ -671,6 +752,7 @@ const TIERS = ['free_client', 'enthusiast', 'trainer', 'master_trainer'];
   await master.close();
 
   assert.deepStrictEqual(errs, []);
+  assert.deepStrictEqual(liveHits, []);
   await b.close();
   console.log('name gate ui ok');
 
