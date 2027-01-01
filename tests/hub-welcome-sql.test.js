@@ -42,6 +42,11 @@ function psql(db, sql, filePath) {
 const migrations = fs.readdirSync(path.join(root, 'supabase/migrations'))
   .filter(function (name) { return name.endsWith('.sql'); })
   .sort();
+// Replay the welcome-pin file on the schema it shipped with. Later migrations
+// append hub_feed.author_id, so re-applying the older view after those files
+// fails with "cannot drop columns from view".
+const throughWelcome = migrations.filter(function (name) { return name <= migName; });
+const afterWelcome = migrations.filter(function (name) { return name > migName; });
 
 psql('postgres', 'drop database if exists wb_hub_welcome_test;\ncreate database wb_hub_welcome_test;\n');
 psql('wb_hub_welcome_test', `
@@ -57,7 +62,7 @@ grant usage on schema auth to authenticated, anon;
 grant execute on function auth.uid() to authenticated, anon;
 create publication supabase_realtime;
 `);
-migrations.forEach(function (name) {
+throughWelcome.forEach(function (name) {
   psql('wb_hub_welcome_test', null, path.join(root, 'supabase/migrations', name));
 });
 psql('wb_hub_welcome_test', null, migFile);
@@ -71,19 +76,19 @@ insert into auth.users (id, email) values
   ('${TRAIN}', 'train@example.com'),
   ('${MASTER}', 'master@example.com'),
   ('${STRANGER}', 'stranger@example.com');
-update public.profiles set access_approved = true, membership = 'trainer', display_name = 'Coach Kim',
+update public.profiles set access_approved = true, complimentary = true, membership = 'trainer', display_name = 'Coach Kim',
   created_at = '2026-12-01T00:00:00Z' where id = '${AUTHOR}';
 update public.profiles set access_approved = true, membership = 'free_client', display_name = 'Old Client',
   created_at = '2026-12-01T00:00:00Z' where id = '${OLD}';
 update public.profiles set access_approved = true, membership = 'free_client', display_name = 'Free New',
   created_at = '2026-12-22T13:00:00Z' where id = '${FREE}';
-update public.profiles set access_approved = true, membership = 'enthusiast', display_name = 'Enth New',
+update public.profiles set access_approved = true, complimentary = true, membership = 'enthusiast', display_name = 'Enth New',
   created_at = '2026-12-22T13:00:00Z' where id = '${ENTH}';
-update public.profiles set access_approved = true, membership = 'trainer', display_name = 'Train New',
+update public.profiles set access_approved = true, complimentary = true, membership = 'trainer', display_name = 'Train New',
   created_at = '2026-12-22T13:00:00Z' where id = '${TRAIN}';
-update public.profiles set access_approved = true, membership = 'master_trainer', display_name = 'Master New',
+update public.profiles set access_approved = true, complimentary = true, membership = 'master_trainer', display_name = 'Master New',
   created_at = '2026-12-22T13:00:00Z' where id = '${MASTER}';
-update public.profiles set access_approved = true, membership = 'enthusiast', display_name = 'Stranger',
+update public.profiles set access_approved = true, complimentary = true, membership = 'enthusiast', display_name = 'Stranger',
   created_at = '2026-12-22T13:00:00Z' where id = '${STRANGER}';
 `);
 
@@ -95,6 +100,10 @@ values
 `);
 
 psql('wb_hub_welcome_test', null, migFile);
+
+afterWelcome.forEach(function (name) {
+  psql('wb_hub_welcome_test', null, path.join(root, 'supabase/migrations', name));
+});
 
 psql('wb_hub_welcome_test', `
 do $$
