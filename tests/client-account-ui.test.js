@@ -13,7 +13,16 @@ const FAN = '44444444-4444-4444-8444-444444444444';
 
 function birthdayForAge(age) {
   var now = new Date();
-  return (now.getFullYear() - age) + '-01-15';
+  var y = now.getFullYear() - age;
+  var m = now.getMonth() + 1;
+  var d = now.getDate();
+  // Feb 29 is not a real date in every birth year. Use Feb 28 then, which has
+  // already passed when today is Feb 29, so the person is still `age` years old.
+  if (m === 2 && d === 29) {
+    var leap = (y % 4 === 0 && y % 100 !== 0) || (y % 400 === 0);
+    if (!leap) d = 28;
+  }
+  return y + '-' + (m < 10 ? '0' : '') + m + '-' + (d < 10 ? '0' : '') + d;
 }
 
 (async () => {
