@@ -121,12 +121,16 @@ function ids(rows) { return rows.map(function (r) { return r.id; }); }
     assert.strictEqual(rows.length, 200, m);
   }
 
-  // 4. Older database without welcome_pinned_at: falls back to the plain feed.
+  // 4. A missing welcome_pinned_at column is reported, not retried as a plain feed.
   mode = 'missing-column';
   calls.length = 0;
-  rows = await global.WBAuth.hubPosts();
-  assert.strictEqual(rows.length, 200);
-  assert.ok(calls.some(function (q) { return !q.notPinned && q.select.indexOf('welcome_pinned_at') === -1; }));
+  await assert.rejects(global.WBAuth.hubPosts(), function (err) {
+    assert.ok(String(err && err.message || err).length > 0);
+    return true;
+  });
+  assert.ok(calls.length >= 1);
+  assert.ok(calls.every(function (q) { return q.select.indexOf('welcome_pinned_at') !== -1; }));
+  assert.ok(!calls.some(function (q) { return !q.notPinned && q.select.indexOf('welcome_pinned_at') === -1; }));
 
   console.log('HUB WELCOME FEED OK');
 })().catch(function (err) {

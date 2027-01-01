@@ -1,5 +1,5 @@
-// A missing times column must still be reported when the invite column is
-// missing too and there is nobody to invite. No live database.
+// A missing times column is reported, not retried without the times.
+// No live database.
 const assert = require('assert');
 const pp = require('puppeteer-core');
 const URL = process.argv[2] || 'http://127.0.0.1:8787/';
@@ -59,15 +59,22 @@ const URL = process.argv[2] || 'http://127.0.0.1:8787/';
       presence: 'solo',
       invites: []
     }).then(function () {
-      return { ok: true, calls: calls.length };
+      return { ok: true, calls: calls.length, timed: calls[0] && !!calls[0].starts_at };
     }, function (err) {
-      return { ok: false, message: err && err.message, timesLocal: !!(err && err.timesLocal), calls: calls.length };
+      return {
+        ok: false,
+        message: err && err.message,
+        timesLocal: !!(err && err.timesLocal),
+        calls: calls.length,
+        timed: calls[0] && !!calls[0].starts_at
+      };
     });
   });
   assert.strictEqual(result.ok, false);
-  assert.strictEqual(result.timesLocal, true);
-  assert.ok(result.message.indexOf('program times SQL') !== -1);
-  assert.ok(result.calls >= 3);
+  assert.strictEqual(result.timesLocal, false);
+  assert.ok(result.message.indexOf('program times SQL') === -1);
+  assert.strictEqual(result.calls, 1, 'missing times column is not retried');
+  assert.strictEqual(result.timed, true);
   assert.deepStrictEqual(live.filter(function (url) { return /supabase\.co/i.test(url); }), []);
   await browser.close();
   console.log('ENTRY SAVE OK');

@@ -73,8 +73,8 @@ assert.ok(!/\bcommit\s*;/i.test(together));
 const auth = fs.readFileSync(path.join(__dirname, '../auth.js'), 'utf8');
 assert.ok(auth.includes("rpc('circuit_guest_placements'"));
 assert.ok(auth.includes('if (!res || res.error) return [];'));
-assert.ok(auth.includes('out.invitees = inviteIds'));
-assert.ok(auth.includes('Invites stay on this device until the circuit invite SQL is applied.'));
+assert.ok(auth.includes('row.invitees = inviteIds'));
+assert.ok(!auth.includes('Invites stay on this device until the circuit invite SQL is applied.'));
 assert.ok(!auth.includes("rpc('circuit_placement_invites_save'"));
 assert.ok(!auth.includes("from('circuit_placement_invites')"));
 
