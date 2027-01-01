@@ -16,6 +16,52 @@ const MIA = '22222222-2222-4222-8222-222222222222';
 const NINA = '33333333-3333-4333-8333-333333333333';
 const OWEN = '44444444-4444-4444-8444-444444444444';
 const GONE = '99999999-9999-4999-8999-999999999999';
+// Pin noon today so the sheet and the fixture rows share one calendar day.
+const NOW = (function () {
+  var n = new Date();
+  return new Date(n.getFullYear(), n.getMonth(), n.getDate(), 12, 0, 0);
+})();
+
+function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+function daysInMonth(year, monthIndex) {
+  return new Date(year, monthIndex + 1, 0).getDate();
+}
+
+function isoDay(year, monthIndex, day) {
+  return year + '-' + pad2(monthIndex + 1) + '-' + pad2(day);
+}
+
+// history-fixture.js writes November 2026 as this month and October 2026 as last
+// month. Shift those onto today. Clamp to the target month's length, and keep
+// this-month rows on or before today so 1 Jan and short Februaries stay valid.
+function mapFixtureDay(iso) {
+  var s = String(iso || '');
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return s;
+  var srcYear = Number(m[1]);
+  var srcMonth = Number(m[2]);
+  var srcDay = Number(m[3]);
+  var delta = (srcYear - 2026) * 12 + (srcMonth - 11);
+  var target = new Date(NOW.getFullYear(), NOW.getMonth() + delta, 1);
+  var year = target.getFullYear();
+  var monthIndex = target.getMonth();
+  var day = Math.min(srcDay, daysInMonth(year, monthIndex));
+  if (delta === 0 && day > NOW.getDate()) day = NOW.getDate();
+  if (day < 1) day = 1;
+  return isoDay(year, monthIndex, day);
+}
+
+function remapHistory(pack) {
+  var sessions = (pack.sessions || []).map(function (session) {
+    var local = mapFixtureDay(session.local_date);
+    return Object.assign({}, session, {
+      local_date: local,
+      started_at: local + 'T15:00:00.000Z'
+    });
+  });
+  return { sessions: sessions, sets: pack.sets || [], exercises: pack.exercises || [] };
+}
 
 function workout() {
   const w = M.newWorkout('Lower strength');
@@ -36,11 +82,11 @@ function logged(sessionId, day, name, exercise, libraryId) {
 }
 
 function ownHistory() {
-  return remoteHistory([logged('me-1', '2026-11-02', 'Coach day', 'Coach press', '0901')]);
+  return remapHistory(remoteHistory([logged('me-1', '2026-11-02', 'Coach day', 'Coach press', '0901')]));
 }
 
 function secretHistory() {
-  return remoteHistory([logged('owen-1', '2026-11-09', 'Owen secret', 'Owen press', '0902')]);
+  return remapHistory(remoteHistory([logged('owen-1', '2026-11-09', 'Owen secret', 'Owen press', '0902')]));
 }
 
 async function shot(page, name) {
@@ -58,8 +104,8 @@ async function shot(page, name) {
     args: ['--no-sandbox', '--disable-dev-shm-usage']
   });
   const errors = [];
-  const miaRows = remoteHistory();
-  const ninaRows = remoteHistory();
+  const miaRows = remapHistory(remoteHistory());
+  const ninaRows = remapHistory(remoteHistory());
   const owenRows = secretHistory();
   const own = ownHistory();
   const roster = {
@@ -90,7 +136,7 @@ async function shot(page, name) {
     }
   });
   await trainer.evaluateOnNewDocument(function (pack) {
-    window.__wbDashboardNow = new Date(2026, 10, 16, 12, 0, 0).getTime();
+    window.__wbDashboardNow = pack.now;
     window.__trackCalls = { history: 0, tracking: [], schedule: [], workouts: [], status: [] };
     var desc = Object.getOwnPropertyDescriptor(window, 'WBAuth');
     if (!desc || !desc.set) return;
@@ -142,13 +188,16 @@ async function shot(page, name) {
         value.navMarkSeen = function () { return Promise.resolve(null); };
         value.hubWelcomeUnread = function () { return Promise.resolve(null); };
         value.hubMarkPostRead = function () { return Promise.resolve(null); };
+        // #178 reads the Beta flag on boot. Stub it so this visit stays off the live RPC.
+        value.betaPricing = function () { return Promise.resolve(true); };
       }
     });
   }, {
     roster: roster,
     status: status,
     own: own,
-    rows: { [MIA]: miaRows, [NINA]: ninaRows, [OWEN]: owenRows }
+    rows: { [MIA]: miaRows, [NINA]: ninaRows, [OWEN]: owenRows },
+    now: NOW.getTime()
   });
   const data = M.emptyData();
   data.workouts.push(workout());
@@ -297,6 +346,23 @@ async function shot(page, name) {
   await trainer.waitForSelector('#history-by-workout.on');
 
   await trainer.click('#tracking-tab-dashboard');
+  // #252 made Strength an optional card. The default sheet is four cards, so
+  // wait for the plan note, then add Strength and keep the existing card checks.
+  await trainer.waitForFunction(function (id) {
+    var note = document.getElementById('dashboard-plan-note');
+    return location.hash === '#/tracking/dashboard/client/' + id &&
+      document.getElementById('client-pick').value === id &&
+      document.getElementById('dash-edit') &&
+      note && note.textContent.indexOf('of') >= 0;
+  }, {}, MIA);
+  await trainer.click('#dash-edit');
+  await trainer.waitForSelector('[data-card-add="strength"]');
+  await trainer.click('[data-card-add="strength"]');
+  await trainer.waitForSelector('#dashboard-strength');
+  await trainer.click('#dash-save');
+  await trainer.waitForFunction(function () {
+    return document.getElementById('dashboard-strength') && !document.getElementById('dash-save');
+  });
   await trainer.waitForFunction(function (id) {
     var note = document.getElementById('dashboard-plan-note');
     return location.hash === '#/tracking/dashboard/client/' + id &&
@@ -460,6 +526,7 @@ async function shot(page, name) {
         value.navMarkSeen = function () { return Promise.resolve(null); };
         value.hubWelcomeUnread = function () { return Promise.resolve(null); };
         value.hubMarkPostRead = function () { return Promise.resolve(null); };
+        value.betaPricing = function () { return Promise.resolve(true); };
       }
     });
   });
