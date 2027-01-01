@@ -41,7 +41,14 @@ global.WBAuth = {
 };
 
 const app = { innerHTML: '', onclick: null };
-const title = { innerHTML: '', textContent: '' };
+const title = {
+  innerHTML: '',
+  textContent: '',
+  classList: {
+    toggle: function () {},
+    remove: function () {}
+  }
+};
 const box = { value: '', oninput: null, onkeydown: null };
 const thread = {
   attrs: {},
