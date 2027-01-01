@@ -187,8 +187,8 @@ input.is-empty,select.is-empty,textarea.is-empty{border-color:var(--danger);box-
 #lib-sheet select{width:100%;align-self:stretch}
 #lib-sheet button.pri{align-self:stretch;width:100%;height:48px;min-height:48px;margin-top:12px}
 body:has(#lib-sheet:not([hidden])) .bar{z-index:45}
-#lib-results, #name-suggest, .event-suggest{margin-top:8px}
-#lib-results:empty, #name-suggest:empty, #name-suggest[hidden], .event-suggest:empty, .event-suggest[hidden]{display:none}
+#lib-results, #name-suggest{margin-top:8px}
+#lib-results:empty, #name-suggest:empty, #name-suggest[hidden]{display:none}
 .lib-hit, .name-hit{display:flex;flex-direction:column;align-items:flex-start;width:100%;text-align:left;background:#fff;border:1px solid #d1d5db;margin-top:6px;padding:10px 12px}
 .lib-hit{flex-direction:row;align-items:center;gap:10px;cursor:pointer}
 .lib-hit.on, .name-hit.on{border-color:var(--pri);background:#eff6ff}
@@ -402,7 +402,6 @@ body.playing #nav-links,body.playing #me-slot,body.playing #account-me,body.play
 .pl-pf button.on[data-pf="fail"]{background:#450a0a;color:#fecaca;border-color:#b91c1c}
 .pl-events.sm{gap:2px;margin-top:6px}
 .pl-events.sm .pl-ev{flex-direction:row;border:0;padding:0}
-.lap-ev input[data-lename]{margin-top:6px}
 .pl-list{display:flex;flex-direction:column;gap:0}
 .pl-li{display:flex;flex-direction:column;align-items:stretch;gap:0;text-align:left;background:transparent;color:var(--ink);border:0;border-radius:0;padding:12px 0;min-height:0}
 .pl-li-top{display:flex;align-items:center;gap:10px;width:100%}
