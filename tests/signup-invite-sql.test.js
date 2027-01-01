@@ -1,4 +1,4 @@
-// Sign-up links a client before approval. Local Postgres only.
+// Sign-up links a client from the invite. Local Postgres only.
 const assert = require('assert');
 const { spawnSync } = require('child_process');
 const fs = require('fs');

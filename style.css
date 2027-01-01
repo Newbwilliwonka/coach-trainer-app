@@ -812,7 +812,7 @@ input.tick{width:22px;height:22px;min-height:22px;padding:0;margin-top:2px;flex:
 ul.sets{margin:8px 0 0;padding-left:18px}
 ul.sets li{margin:4px 0}
 
-/* Programs preview. Sample screen only; the live list keeps the styles above. */
+/* Live Calendar. */
 body.pv-on #app{max-width:1240px;padding-bottom:32px}
 .pv-h{font-size:16px;margin:14px 0 4px}
 .pv-layout{display:flex;flex-direction:column;gap:16px}
@@ -3324,7 +3324,7 @@ html.wb-app body.r5-page.r5-circuitlive{
 body.r5-circuitlive .circuit-tag{
   display:none
 }
-/* Live circuit Run, Trainer Preview, and Guest Preview: grid station cards use 6px top padding */
+/* Live circuit Run and View: grid station cards use 6px top padding */
 body.r5-circuitlive.circuit-on.circuit-run .wb-grid .wb-tile{
   padding-top:6px
 }

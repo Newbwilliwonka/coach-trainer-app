@@ -9,9 +9,7 @@
    The same name with different case, spacing, or punctuation counts once.
    The spelling shown is the one used most often. A tie uses the most recent
    use (later in the list when the time is the same). The exercise being
-   edited is left out only when it is the only place that name was saved.
-
-   Stopwatch event-name suggestions are gone with that exercise mode. */
+   edited is left out only when it is the only place that name was saved. */
 (function (root) {
   'use strict';
 

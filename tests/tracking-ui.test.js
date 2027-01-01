@@ -1,4 +1,4 @@
-// Tracking page: History is the selected tab, Dashboard is a coming-soon note.
+// Tracking page: History is the selected tab, Dashboard opens #dashboard / #dashboard-sheet.
 // Phone width. History rows come from the test fixture, never from the database.
 // node tests/tracking-ui.test.js [url]
 const assert = require('assert');

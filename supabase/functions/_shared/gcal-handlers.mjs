@@ -1,5 +1,5 @@
 // HTTP handlers for gcal-oauth and gcal-sync.
-// The Edge Function verifies the Supabase JWT before calling these.
+// gcal-oauth and gcal-sync set verify_jwt = false and check the Supabase JWT themselves.
 // Do not deploy until William says so.
 
 import {

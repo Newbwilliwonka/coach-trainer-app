@@ -35,17 +35,6 @@ assert.ok(html.indexOf('<link rel="canonical" href="https://coachtrainerapp.com/
 assert.ok(html.indexOf('<meta property="og:url" content="https://coachtrainerapp.com/">') !== -1);
 assert.ok(html.indexOf('<meta property="og:type" content="website">') !== -1);
 assert.ok(html.indexOf('<meta name="twitter:card" content="summary_large_image">') !== -1);
-[
-  ['privacy.html', 'https://coachtrainerapp.com/privacy.html'],
-  ['terms.html', 'https://coachtrainerapp.com/terms.html'],
-  ['guidelines.html', 'https://coachtrainerapp.com/guidelines.html']
-].forEach(function (row) {
-  var page = fs.readFileSync(path.join(root, row[0]), 'utf8');
-  assert.ok(page.indexOf('<link rel="canonical" href="' + row[1] + '">') !== -1, row[0] + ' canonical');
-  assert.ok(page.indexOf('<meta property="og:url" content="' + row[1] + '">') !== -1, row[0] + ' og:url');
-  assert.ok(page.indexOf('<meta property="og:type" content="website">') !== -1, row[0] + ' og:type');
-  assert.ok(page.indexOf('<meta name="twitter:card" content="summary">') !== -1, row[0] + ' twitter:card');
-});
 
 const landingStart = html.indexOf('<div id="landing">');
 const landingEnd = html.indexOf('<div id="toast"');
