@@ -10,7 +10,6 @@
   var REVERSE_WAIT = 1000;
   var PRIVACY_NOTE = 'Your exact pin is private. It is only used so clients can find you in the Trainer Hub search. Only your city and state are shown publicly.';
   var NEAR_NOTE = 'Your location is used only for this search and is not saved.';
-  var ATTR = 'Maps and place names © OpenStreetMap contributors';
 
   var tail = Promise.resolve();
   var lastStart = 0;
@@ -496,7 +495,6 @@
     REVERSE_WAIT: REVERSE_WAIT,
     PRIVACY_NOTE: PRIVACY_NOTE,
     NEAR_NOTE: NEAR_NOTE,
-    ATTR: ATTR,
     NOMINATIM: NOMINATIM,
     TILES: TILES,
     placeFromAddress: placeFromAddress,

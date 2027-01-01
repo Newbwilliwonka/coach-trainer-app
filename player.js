@@ -29,7 +29,6 @@
   function buzz(pattern) {
     if (navigator.vibrate) try { navigator.vibrate(pattern || [180, 90, 180]); } catch (e) {}
   }
-  function tone(at, f, dur) { WBClock.tone(at, f, dur, S.nodes); }
   function runMs() { // ms since Start of the current interval run (pauses excluded)
     if (!S.run || S.phase === 'standoff') return elapsed();
     if (S.run.timer) return STANDOFF * 1000 + (S.queue[S.idx].set - S.run.firstSet) * (S.run.w + S.run.r) * 1000 + (S.phase === 'rest' ? S.run.w * 1000 : 0) + elapsed();
