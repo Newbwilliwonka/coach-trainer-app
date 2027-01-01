@@ -17,28 +17,6 @@ const css = fs.readFileSync(path.join(root, 'style.css'), 'utf8');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
 
-function darkBlocks(text) {
-  var blocks = [];
-  var re = /@media\s[^{]*prefers-color-scheme\s*:\s*dark[^{]*\{/g;
-  var match;
-  while ((match = re.exec(text))) {
-    var i = match.index + match[0].length;
-    var depth = 1;
-    var start = i;
-    while (i < text.length && depth) {
-      if (text.charAt(i) === '{') depth += 1;
-      else if (text.charAt(i) === '}') depth -= 1;
-      i += 1;
-    }
-    blocks.push(text.slice(start, i - 1));
-  }
-  return blocks;
-}
-
-const PLAYER_SEL = /body\.playing|\.pl(?:-|[,\s{.:#])|\.cd-clock|\.cd-tap|\.cd-head|\.cd-row|\.cd-hint|\.cd\s|\.is-rest|\.is-work|\.is-interval|\.is-static|\.is-choose|#pv-not-tracked|#rest-veil/;
-darkBlocks(css).forEach(function (block) {
-  assert.ok(!PLAYER_SEL.test(block), 'dark color-scheme block still styles the player:\n' + block.slice(0, 240));
-});
 assert.strictEqual(css.indexOf('prefers-color-scheme'), -1, 'style.css still has a prefers-color-scheme rule');
 assert.ok(css.indexOf('background:#0b0f17') === -1, 'player dark field is still in the stylesheet');
 
@@ -84,7 +62,7 @@ function plateOf() {
   var after = getComputedStyle(document.body, '::after');
   var htmlBg = getComputedStyle(document.documentElement).backgroundColor;
   var bodyBg = getComputedStyle(document.body).backgroundColor;
-  var name = document.querySelector('.pl-name, .cd-head b');
+  var name = document.querySelector('.pl-name');
   var tile = document.querySelector('#r5-bg .r5-tile');
   var screen = document.querySelector('.pl-screen');
   var still = document.querySelector('.pl-stillbox');

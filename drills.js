@@ -1,6 +1,6 @@
 /* Speed Skills drill setup. Phone upright: name, units, a 182 by 97 meter grid,
    numbered cones, and one row per path including a revisit.
-   Browser: window.WBDrills. Loaded only on the setup route. */
+   Browser: window.WBDrills. Loaded on setup, view, and run. */
 (function (root) {
   'use strict';
 

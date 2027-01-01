@@ -1,14 +1,10 @@
 // Time boxes in edit exercise, new exercise, edit circuit, and new circuit.
 // node tests/time-entry.test.js [url]
 const assert = require('assert');
-const fs = require('fs');
-const path = require('path');
 const M = require('../model.js');
 const C = require('../circuit-model.js');
 const pp = require('puppeteer-core');
 const URL = process.argv[2] || 'http://127.0.0.1:8787/';
-const TAG = process.env.SHOT_TAG || '';
-const DIR = process.env.SHOT_DIR || '/opt/cursor/artifacts/time-fields';
 const CID = '11111111-1111-4111-8111-111111111111';
 
 function timerExercise(name) {
@@ -42,20 +38,6 @@ function savedCircuit(name) {
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString()
   };
-}
-
-async function shot(page, name) {
-  if (!TAG) return;
-  fs.mkdirSync(DIR, { recursive: true });
-  await page.evaluate(function () {
-    var toast = document.getElementById('toast');
-    if (toast) toast.classList.remove('show');
-  });
-  await page.screenshot({
-    path: path.join(DIR, name + '-' + TAG + '.jpg'),
-    type: 'jpeg',
-    quality: 80
-  });
 }
 
 (async () => {
@@ -128,9 +110,7 @@ async function shot(page, name) {
   await page.waitForFunction(function () { return document.getElementById('title').textContent === 'Edit exercise'; });
   await page.evaluate(function () { document.querySelector('[data-b="cfg.wm"]').scrollIntoView({ block: 'center' }); });
   const editWidth = await page.$eval('[data-b="cfg.wm"]', function (el) { return el.getBoundingClientRect().width; });
-  if (TAG === 'before') assert.ok(editWidth > 60, String(editWidth));
-  else assert.ok(editWidth < 64, String(editWidth));
-  await shot(page, 'edit-exercise');
+  assert.ok(editWidth < 64, String(editWidth));
   await page.evaluate(function () {
     var min = document.querySelector('[data-b="cfg.wm"]');
     var sec = document.querySelector('[data-b="cfg.ws"]');
@@ -152,7 +132,6 @@ async function shot(page, name) {
   await page.click('[data-seg="mode"][data-v="timer"]');
   await page.waitForSelector('[data-b="cfg.wm"]');
   await page.evaluate(function () { document.querySelector('[data-b="cfg.wm"]').scrollIntoView({ block: 'center' }); });
-  await shot(page, 'new-exercise');
   await page.evaluate(function () {
     var name = document.querySelector('[data-b="name"]');
     var min = document.querySelector('[data-b="cfg.wm"]');
@@ -172,7 +151,7 @@ async function shot(page, name) {
   assert.strictEqual(created.modeConfig.workSec, 90);
   assert.strictEqual(created.modeConfig.restSec, 15);
 
-  async function clock90(label, prepare) {
+  async function clock90(prepare) {
     await page.waitForSelector('#circuit-work-m');
     await page.waitForSelector('#circuit-name.bar-name');
     await page.evaluate(function () { document.getElementById('circuit-work-m').scrollIntoView({ block: 'center' }); });
@@ -180,11 +159,9 @@ async function shot(page, name) {
       var style = getComputedStyle(el);
       return { width: el.getBoundingClientRect().width, border: style.borderTopWidth, color: style.color };
     });
-    if (TAG === 'before') assert.ok(look.width >= 60, String(look.width));
-    else assert.ok(look.width < 50, String(look.width));
+    assert.ok(look.width < 50, String(look.width));
     assert.strictEqual(look.border, '0px');
     assert.strictEqual(look.color, 'rgb(17, 24, 39)');
-    await shot(page, label);
     if (prepare) await prepare();
     await page.evaluate(function () {
       var min = document.getElementById('circuit-work-m');
@@ -209,9 +186,9 @@ async function shot(page, name) {
   }
 
   await page.goto(URL + '#/circuits/' + CID);
-  await clock90('edit-circuit');
+  await clock90();
   await page.goto(URL + '#/circuits/new');
-  await clock90('new-circuit', async function () {
+  await clock90(async function () {
     await page.click('#circuit-name');
     await page.waitForSelector('#circuit-name-input');
     await page.keyboard.type('Saturday class');

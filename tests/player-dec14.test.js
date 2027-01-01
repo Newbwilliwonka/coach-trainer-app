@@ -1,4 +1,4 @@
-// Dec 14 player PR 1: info line, tracking header, black clocks, pills, Static, tap chips.
+// Player info line, tracking header, black clocks, pills, Static, and tap chips.
 // node tests/player-dec14.test.js [url]
 const assert = require('assert');
 const M = require('../model.js');
@@ -67,7 +67,7 @@ const near = (n, want, msg) => assert.ok(Math.abs(n - want) <= 1, msg + ' ' + n)
     await p.evaluate((k, v) => localStorage.setItem(k, v), M.STORAGE_KEY, JSON.stringify(data));
     await p.goto(URL + hash + w.id);
     await p.reload();
-    await p.waitForSelector('.pl-screen, .cd-clock', { timeout: 15000 });
+    await p.waitForSelector('.pl-screen', { timeout: 15000 });
     await wait(60);
   }
   function read() {
@@ -79,7 +79,7 @@ const near = (n, want, msg) => assert.ok(Math.abs(n - want) <= 1, msg + ' ' + n)
       }
       const meta = document.querySelector('.pl-meta');
       const rest = document.querySelector('.pl-meta-rest');
-      const screen = document.querySelector('.pl-screen, .cd-clock');
+      const screen = document.querySelector('.pl-screen');
       const pv = document.getElementById('pv-not-tracked');
       const top = document.querySelector('.pl-top');
       const ro = document.getElementById('ro');

@@ -1,5 +1,5 @@
 /* Live group circuit. Placement, one shared clock, rotation, bench, and a time summary.
-   Nothing is written to the database. Browser: window.WBCircuitSession. */
+   A finished run is saved through WBCircuitHistory. Browser: window.WBCircuitSession. */
 (function (root) {
   'use strict';
 

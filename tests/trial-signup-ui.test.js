@@ -75,14 +75,7 @@ function trialSession(extraUser) {
     }
     page.on('pageerror', function (e) { errs.push(String(e)); });
     await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
-    if (opts.keepStorage) {
-      await page.evaluateOnNewDocument(function (saved) {
-        try {
-          sessionStorage.clear();
-          Object.keys(saved || {}).forEach(function (key) { localStorage.setItem(key, saved[key]); });
-        } catch (e) {}
-      }, opts.keepStorage);
-    } else if (opts.clearStorage) {
+    if (opts.clearStorage) {
       await page.evaluateOnNewDocument(function () {
         try {
           sessionStorage.clear();
