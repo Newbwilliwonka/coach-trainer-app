@@ -106,7 +106,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .home-links{margin:0 0 12px}
 #home-actions{gap:4px}
 #home-tiles:empty{display:none;margin:0}
-.home-tile,.home-link{flex:0 0 auto;width:auto;display:inline-flex;align-items:center;gap:6px;min-height:44px;height:44px;padding:0 2px;background:transparent;border-radius:10px;box-shadow:none;color:var(--pri);font-weight:700;font-size:15px;text-align:left;white-space:nowrap}
+.home-link{flex:0 0 auto;width:auto;display:inline-flex;align-items:center;gap:6px;min-height:44px;height:44px;padding:0 2px;background:transparent;border-radius:10px;box-shadow:none;color:var(--pri);font-weight:700;font-size:15px;text-align:left;white-space:nowrap}
 .home-tile-label{font-weight:700;font-size:15px;line-height:1.2;color:inherit}
 .home-link.has-tier{height:auto}
 .home-tile-copy{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;min-width:0}
@@ -117,7 +117,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
   #home-actions .home-tile-label{font-size:13px;letter-spacing:-.04em}
   #home-actions svg{width:16px;height:16px}
 }
-.home-tile svg,.home-link svg{flex:none;display:block}
+.home-link svg{flex:none;display:block}
 #saved-drills-empty,#saved-drills-error{margin:0 2px 16px}
 #saved-drills{position:relative}
 #saved-drills.is-busy .drill-order-wait{position:absolute;inset:0;z-index:2;display:flex;align-items:center;justify-content:center;background:rgba(219,228,238,.55);border-radius:12px}
@@ -260,7 +260,6 @@ button.lib-still-x{align-self:flex-end;width:48px;height:48px;min-width:48px;min
 .invite-code{font:700 18px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.1em;word-break:break-all;color:var(--ink)}
 .invite-url{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;font-weight:400;color:var(--mute);word-break:break-all}
 #invites>button.pri{height:44px;min-height:44px;margin-top:8px;font-size:16px}
-#invites .card.flat{margin-top:10px}
 .av{width:38px;height:38px;border-radius:50%;color:#fff;font-weight:800;font-size:13px;display:flex;align-items:center;justify-content:center;flex:none;border:2px solid #fff;box-shadow:0 0 0 1px var(--line)}
 .av.c1{background:#2563eb}.av.c2{background:#7c3aed}.av.c3{background:#d97706}.av.c4{background:#0d9488}.av.c5{background:#db2777}.av.c6{background:#4f46e5}.av.c7{background:#64748b}
 .client-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
@@ -579,10 +578,6 @@ button.client-fold-h[aria-expanded="true"] .chev,
 .client-fold-body[hidden]{display:none !important}
 #client-info .bio-section{margin:16px 0 0}
 #bio-trainer-note{margin:0}
-#bio-gate{margin-top:12px;border:0;border-radius:4px;padding:14px;background:#f3f4f6;box-shadow:0 0 0 1px #cbd5e1 inset,0 1px 0 rgba(255,255,255,.75) inset,0 2px 0 rgba(17,24,39,.10),0 3px 5px rgba(17,24,39,.08)}
-#bio-gate p{margin:0 0 10px;font-size:15px;font-weight:700;line-height:1.4;color:var(--ink)}
-#bio-gate .actions{display:flex;gap:8px;margin:0}
-#bio-gate .actions button{flex:1 1 0;width:0;min-width:0;border-radius:4px;box-shadow:0 0 0 1px #cbd5e1 inset,0 1px 0 rgba(255,255,255,.75) inset,0 2px 0 rgba(17,24,39,.10),0 3px 5px rgba(17,24,39,.08)}
 #bio-upgrade{background:#2563eb;color:#fff}
 #bio-not-now{background:#e5e7eb;color:var(--ink)}
 #bio-saved{margin:8px 0 0}
@@ -669,7 +664,6 @@ button.verify-link{display:inline-flex;width:auto;min-height:44px;padding:8px 0;
 .verify-status{margin:8px 0 0;font-weight:600;color:var(--mute)}
 #verify-ends{margin:0;font-weight:600;color:var(--ink);font-size:15px}
 .verify-note{margin:8px 0 0;padding:10px 12px;border-radius:12px;background:#fff7ed;color:#9a3412;font-size:14px;line-height:1.45}
-#account-nav #admin-open{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:8px}
 .admin-page h2{font-size:22px;margin:8px 0 10px}
 .admin-h{display:flex;align-items:center;gap:8px;margin:8px 0 6px}
 .admin-page .sec{margin:14px 2px 6px}
@@ -699,7 +693,6 @@ button.hub-card .hub-by .hub-reply-meta .mute{margin-left:0}
 #thread-list{background:#fff;border-radius:14px;box-shadow:0 1px 2px rgba(0,0,0,.06);overflow:hidden}
 #thread-list button.person{border-radius:0;box-shadow:none;margin:0;min-height:0;height:auto;padding:12px 14px;border-top:1px solid var(--line);background:#fff;color:var(--ink);font-weight:400}
 #thread-list button.person:first-child{border-top:0}
-#thread-list button.person .name{font-size:15px;font-weight:700;color:var(--ink)}
 #thread-list button.person .grow>.mute{font-size:12px;line-height:1.2;margin:0}
 #request-list .pill.role{height:16px;margin-left:4px;padding:0 6px;font-size:9px}
 #thread-list .preview{color:var(--mute);font-size:13px;font-weight:400}
@@ -818,7 +811,6 @@ body.pv-on #app{max-width:1240px;padding-bottom:32px}
 .pv-layout{display:flex;flex-direction:column;gap:16px}
 .pv-workouts{order:2}
 .pv-cal{order:1}
-.pv-nav{margin:8px 0}
 .pv-week-scroll{overflow:visible}
 .pv-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
 .pv-day{min-width:0}
@@ -855,7 +847,6 @@ body.pv-dragging button.pv-cell[data-date]:not(.pv-over){outline:2px dashed #374
 .pv-ico.trainer{color:#2563eb}
 .pv-slot-title{display:flex;align-items:center;gap:8px}
 .pv-presence{display:flex;flex-direction:column;gap:6px}
-.pv-presence-label{font-weight:600;font-size:14px}
 .pv-presence{flex-direction:row;flex-wrap:wrap;gap:0}
 .pv-presence-label{flex:1 0 100%;font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin:0 0 6px}
 .pv-presence-opt{display:flex;align-items:center;justify-content:center;gap:6px;margin:0;font-size:14px;font-weight:700;letter-spacing:0;text-transform:none;color:var(--ink);min-height:36px;height:36px;padding:0 8px;border:1px solid #d1d5db;border-radius:0;background:#fff;cursor:pointer;flex:1}
@@ -876,7 +867,6 @@ body.pv-dragging button.pv-cell[data-date]:not(.pv-over){outline:2px dashed #374
 .client-pill select{flex:1;min-width:0;height:40px;min-height:40px;border:0;background:transparent;font-weight:700;font-size:15px;padding:0}
 .pv-ico svg{display:block;width:14px;height:14px}
 .pv-views{display:flex;flex-wrap:nowrap;align-items:center;gap:8px;margin:16px 0 2px}
-.pv-views .seg{flex:1 1 auto}
 #pv-gcal{flex:1 1 auto;height:32px;min-height:32px;background:#e5e7eb;color:#111827;border:0;border-radius:4px;font-weight:700;font-size:13px;white-space:nowrap;box-shadow:0 0 0 1px #6b7280 inset,0 1px 0 rgba(255,255,255,.65) inset,0 1px 2px rgba(17,24,39,.16),0 3px 6px rgba(17,24,39,.10)}
 .pv-views .seg{flex:0 0 148px;width:148px}
 .pv-legend{display:flex;flex-wrap:nowrap;justify-content:space-between;gap:0;margin:20px 0 10px}
@@ -996,7 +986,6 @@ button.hx-row .name{font-size:16px}
 .hx-thumb.is-still{background:#fff;border:1px solid var(--line)}
 .hx-thumb.is-still img{object-fit:contain}
 .hx-date{font-size:13px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);margin:16px 2px 8px}
-.hx-session-title{margin:4px 2px 10px;font-size:20px;font-weight:800;line-height:1.25;letter-spacing:0;text-transform:none;color:var(--ink)}
 .hx-session-title{margin:4px 2px 10px;font-size:20px;font-weight:800;line-height:1.25;letter-spacing:0;text-transform:none;color:var(--ink)}
 .hx-session .name{font-size:16px}
 .hx-set{padding:10px 0 2px;border-top:1px solid var(--line)}
@@ -2477,8 +2466,6 @@ body.r5-page #dash-save{
   box-shadow:0 1px 0 rgba(255,255,255,.35) inset,0 -3px 0 rgba(0,0,0,.28) inset,0 2px 4px rgba(17,24,39,.35)
 }
 
-/* Background Sweep Batch 2: Messages list, Conversation, Trainer Hub list.
-   Reuses main's shared r5 mirror tiles. Scoped so other pages stay unchanged. */
 body.r5-messages #request-heading,
 body.r5-messages .hub-replies-h{color:#374151;margin:6px 2px 4px}
 body.r5-messages #request-list article.card{
@@ -2560,8 +2547,6 @@ body.r5-hub button.hub-card .hub-time,
 body.r5-hub button.hub-card .hub-reply-meta .mute,
 body.r5-hub .empty{color:#374151}
 
-/* Background Sweep Batch 4: Request to message, Requests, and Send workout.
-   Reuses main's shared r5 mirror tiles. Scoped so other pages stay unchanged. */
 body.r5-find-request #find-request .card,
 body.r5-requests #request-list article.card{
   background:rgba(243,244,246,0.30);
@@ -2765,9 +2750,6 @@ body.r5-page #find-city-go{
   box-shadow:0 0 0 1px #6b7280 inset,0 1px 0 rgba(255,255,255,.65) inset,0 1px 2px rgba(17,24,39,.16),0 3px 6px rgba(17,24,39,.10)
 }
 
-/* Background Sweep Batch 5: Account settings, Change subscription, and
-   Group Circuits list. Reuses main's shared r5 mirror tiles. Scoped so
-   other pages stay unchanged. */
 body.r5-settings .settings-page .settings-row,
 body.r5-settings button.settings-row,
 body.r5-settings a.settings-row{
@@ -2840,9 +2822,6 @@ body.r5-auth .gate button.pri{
 body.r5-auth .gate label,
 body.r5-auth .gate .lede{color:#374151}
 
-/* Background Sweep Batch 7: Set a new password, the banned or unverified gate,
-   and the Profile name-required sheet. Reuses main's shared r5 mirror tiles.
-   Scoped so #/signin, #/join, #/forgot, and normal #/account stay unchanged. */
 html.wb-app body.r5-namegate.field-page::after{content:none;background:none}
 body.r5-reset .gate input,
 body.r5-namegate #profile-sheet[data-required="1"] input:not([type=file]),
@@ -2894,9 +2873,6 @@ body.r5-namegate #profile-sheet[data-required="1"],
 body.r5-namegate #profile-sheet[data-required="1"] .pv-sheet-card{background:transparent}
 body.r5-namegate #profile-sheet[data-required="1"] .switch{border-radius:999px}
 
-/* Background Sweep Batch 8: Client view, Admin, Workout details,
-   workout edit, and the Speed Skills View/Run placeholder.
-   Reuses main's shared r5 mirror tiles. Scoped so other pages stay unchanged. */
 html.wb-app body.r5-page.field-page::after{
   content:none;background:none;background-image:none;mask-image:none;-webkit-mask-image:none;height:0
 }
@@ -3031,8 +3007,6 @@ body.r5-client #client-info .client-k{color:#374151}
 body.r5-admin #app{padding:12px 12px 120px}
 body.r5-admin .admin-page .card,
 body.r5-admin #beta-pricing-card,
-body.r5-admin #access-waiting .card,
-body.r5-admin #access-approved .card,
 body.r5-admin #verify-queue .card{
   background:rgba(243,244,246,0.30);
   border:1px solid rgba(15,23,42,0.12);
@@ -3113,9 +3087,6 @@ body.r5-builder .dock button[data-a=view]{
 body.r5-drills #app{padding:12px 12px 120px}
 body.r5-drills #drill-setup{color:#374151}
 
-/* Background Sweep Batch 9: own Account, Workouts list, and workout edit.
-   Seamless r5 tiles reuse the shared mirror. Account View/Edit, Close, and
-   30% read-only boxes stay on #/account so #/account/client/* is unchanged. */
 html.wb-app body.r5-page.field-page::before{
   background:transparent;background-image:none;
   -webkit-mask-image:none;mask-image:none
@@ -3178,9 +3149,6 @@ body.wp-account .switch i{border-radius:999px}
 body.wp-account .switch i{border-radius:50%}
 body.r5-workouts #saved-workouts .saved-meta{color:#374151}
 
-/* Background Sweep Batch 10: New/Edit exercise, Speed Skills setup,
-   and the Workout player/preview. Seamless r5 tiles reuse the shared
-   mirror. Player media window and carousel stay on the approved v2 look. */
 html.wb-app body.r5-page.playing::before,
 html.wb-app body.r5-page.playing::after{
   content:none;background:none;background-image:none;
@@ -3241,9 +3209,6 @@ body.r5-play .pl-agenda{
   background:transparent;border-radius:0;box-shadow:none
 }
 
-/* Background Sweep Batch 11: Calendar, Set up circuit, and Live circuit
-   class / Preview. Seamless r5 tiles reuse the shared mirror. Work / Move /
-   Rounds and Work / Move / Round stay on the approved 999px pills. */
 html.wb-app body.r5-page.pv-on:not(.playing)::before,
 html.wb-app body.r5-page.pv-on:not(.playing)::after,
 html.wb-app body.r5-page.circuit-on.circuit-edit::before,
