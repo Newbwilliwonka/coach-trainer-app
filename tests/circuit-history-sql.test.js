@@ -8,6 +8,37 @@ const T = '11111111-1111-4111-8111-111111111111';
 const C = '22222222-2222-4222-8222-222222222222';
 const E = '77777777-7777-4777-8777-777777777777';
 
+// circuit_save_run accepts a start from 7 days ago through 5 minutes ahead.
+// Stamp every save from UTC now so the fixture stays inside that window on any
+// calendar day, including month/year changes and local midnight.
+const MIN_MS = 60 * 1000;
+const HOUR_MS = 60 * MIN_MS;
+const DAY_MS = 24 * HOUR_MS;
+
+function stamp(msAgo, durationMin) {
+  const startedMs = Date.now() - msAgo;
+  return {
+    startedAt: new Date(startedMs).toISOString(),
+    endedAt: new Date(startedMs + durationMin * MIN_MS).toISOString()
+  };
+}
+
+function utcDate(msAgo) {
+  return new Date(Date.now() - (msAgo || 0)).toISOString().slice(0, 10);
+}
+
+const friday = stamp(1 * HOUR_MS, 18);
+const idle = stamp(2 * HOUR_MS, 20);
+const unlinked = stamp(90 * MIN_MS, 10);
+const intended = stamp(3 * HOUR_MS, 10);
+const nameLock = stamp(7 * DAY_MS - 2 * HOUR_MS, 12);
+const badNum = stamp(4 * HOUR_MS, 10);
+const asOf = utcDate(0);
+const badRound = stamp(5 * HOUR_MS, 10);
+const unknownStation = stamp(6 * HOUR_MS, 10);
+const tooOld = stamp(7 * DAY_MS + 2 * HOUR_MS, 10);
+const clientSave = stamp(80 * MIN_MS, 10);
+
 function psql(db, sql, file) {
   const args = ['-u', 'postgres', 'psql', '-v', 'ON_ERROR_STOP=1', '-d', db];
   const opts = { encoding: 'utf8' };
@@ -82,8 +113,8 @@ const run = JSON.stringify({
   name: 'Friday circuit',
   circuitId: 'circ1',
   status: 'completed',
-  startedAt: '2026-11-20T15:00:00Z',
-  endedAt: '2026-11-20T15:18:00Z',
+  startedAt: friday.startedAt,
+  endedAt: friday.endedAt,
   timeZone: 'UTC',
   workSec: 40,
   moveSec: 15,
@@ -145,8 +176,8 @@ select public.circuit_save_run($json$${JSON.stringify({
   name: 'Idle class',
   circuitId: 'circ1',
   status: 'completed',
-  startedAt: '2026-11-21T15:00:00Z',
-  endedAt: '2026-11-21T15:20:00Z',
+  startedAt: idle.startedAt,
+  endedAt: idle.endedAt,
   timeZone: 'UTC',
   workSec: 40,
   moveSec: 15,
@@ -168,8 +199,8 @@ begin
       name: 'Nope',
       circuitId: 'circ1',
       status: 'completed',
-      startedAt: '2026-11-20T16:00:00Z',
-      endedAt: '2026-11-20T16:10:00Z',
+      startedAt: unlinked.startedAt,
+      endedAt: unlinked.endedAt,
       timeZone: 'UTC',
       workSec: 40,
       moveSec: 15,
@@ -198,8 +229,8 @@ begin
       name: 'Nope',
       circuitId: 'circ1',
       status: 'completed',
-      startedAt: '2026-11-24T15:00:00Z',
-      endedAt: '2026-11-24T15:10:00Z',
+      startedAt: intended.startedAt,
+      endedAt: intended.endedAt,
       timeZone: 'UTC',
       workSec: 40,
       moveSec: 15,
@@ -223,8 +254,8 @@ select public.circuit_save_run($json$${JSON.stringify({
   name: 'Name lock',
   circuitId: 'circ1',
   status: 'completed',
-  startedAt: '2026-11-24T15:00:00Z',
-  endedAt: '2026-11-24T15:12:00Z',
+  startedAt: nameLock.startedAt,
+  endedAt: nameLock.endedAt,
   timeZone: 'UTC',
   workSec: 40,
   moveSec: 15,
@@ -254,8 +285,8 @@ begin
       name: 'Bad',
       circuitId: 'circ1',
       status: 'completed',
-      startedAt: '2026-11-24T15:00:00Z',
-      endedAt: '2026-11-24T15:10:00Z',
+      startedAt: badNum.startedAt,
+      endedAt: badNum.endedAt,
       timeZone: 'UTC',
       workSec: 'NaN',
       moveSec: 15,
@@ -271,7 +302,7 @@ end $$;
 insert into public.dashboard_layouts (user_id, cards)
 values ('${T}', '["plan","workouts","volume","strength","records","calendar","holds","stopwatch","pass","circuit"]'::jsonb);
 insert into public.shared_dashboards (client_id, trainer_id, trainer_name, as_of, cards)
-values ('${C}', '${T}', 'Coach', '2026-11-24', '[{"type":"circuit","circuit":{"sessions":1,"seconds":40}}]'::jsonb);
+values ('${C}', '${T}', 'Coach', '${asOf}', '[{"type":"circuit","circuit":{"sessions":1,"seconds":40}}]'::jsonb);
 do $$
 begin
   if jsonb_array_length((select cards from public.dashboard_layouts where user_id = '${T}')) <> 10 then
@@ -294,7 +325,7 @@ begin
   begin
     insert into public.shared_dashboards (client_id, trainer_id, trainer_name, as_of, cards)
     values (
-      '${C}', '${T}', 'Coach', '2026-11-24',
+      '${C}', '${T}', 'Coach', '${asOf}',
       '[{"type":"plan"},{"type":"workouts"},{"type":"strength"},{"type":"volume"},{"type":"records"},{"type":"calendar"},{"type":"holds"},{"type":"stopwatch"},{"type":"pass"},{"type":"circuit"},{"type":"extra"}]'::jsonb
     );
     raise exception 'eleven shared cards were saved';
@@ -314,8 +345,8 @@ begin
       name: 'Bad round',
       circuitId: 'circ1',
       status: 'completed',
-      startedAt: '2026-11-24T15:00:00Z',
-      endedAt: '2026-11-24T15:10:00Z',
+      startedAt: badRound.startedAt,
+      endedAt: badRound.endedAt,
       timeZone: 'UTC',
       workSec: 40,
       moveSec: 15,
@@ -339,8 +370,8 @@ select public.circuit_save_run($json$${JSON.stringify({
   name: 'Unknown station',
   circuitId: 'circ1',
   status: 'completed',
-  startedAt: '2026-11-24T15:00:00Z',
-  endedAt: '2026-11-24T15:10:00Z',
+  startedAt: unknownStation.startedAt,
+  endedAt: unknownStation.endedAt,
   timeZone: 'UTC',
   workSec: 40,
   moveSec: 15,
@@ -362,8 +393,8 @@ begin
       name: 'Too old',
       circuitId: 'circ1',
       status: 'completed',
-      startedAt: '2026-11-01T15:00:00Z',
-      endedAt: '2026-11-01T15:10:00Z',
+      startedAt: tooOld.startedAt,
+      endedAt: tooOld.endedAt,
       timeZone: 'UTC',
       workSec: 40,
       moveSec: 15,
@@ -386,7 +417,7 @@ select set_config('request.jwt.claim.sub', '${C}', false);
 do $$
 begin
   begin
-    perform public.circuit_save_run('{"runId":"run_client","name":"Nope","startedAt":"2026-11-20T16:00:00Z","endedAt":"2026-11-20T16:10:00Z","people":[]}'::jsonb);
+    perform public.circuit_save_run('{"runId":"run_client","name":"Nope","startedAt":"${clientSave.startedAt}","endedAt":"${clientSave.endedAt}","people":[]}'::jsonb);
     raise exception 'client saved a circuit';
   exception when others then
     if SQLERRM not like '%Only a trainer can save a circuit%' then
