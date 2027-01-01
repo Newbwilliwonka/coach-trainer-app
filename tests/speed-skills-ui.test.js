@@ -146,13 +146,10 @@ async function layout(page) {
       workoutsTop: workouts ? workouts.getBoundingClientRect().top : 0,
       cardTop: card ? card.getBoundingClientRect().top : 0,
       drills: drills ? drills.textContent : '',
-      drillsTop: drills ? drills.getBoundingClientRect().top : 0,
       emptyDrills: (document.getElementById('saved-drills-empty') || {}).textContent || '',
-      cardBottom: card ? card.getBoundingClientRect().bottom : 0,
       titleSelect: title.webkitUserSelect || title.userSelect,
       navSelect: navCs ? (navCs.webkitUserSelect || navCs.userSelect) : '',
-      soon: soonBox,
-      hash: location.hash
+      soon: soonBox
     };
   });
 }
@@ -350,7 +347,7 @@ async function layout(page) {
   assert.strictEqual(live.drills, '');
   assert.strictEqual(live.emptyDrills, '');
   assert.ok(live.workoutsTop < live.cardTop);
-  assert.ok(!live.drillsTop || live.drillsTop === 0 || true);
+  assert.strictEqual(await owner.$('#saved-drills-label'), null, 'Saved drills heading stays off the Workouts page');
   await owner.screenshot({ path: path.join(OUT, 'workouts-owner-412.png') });
   await owner.click('#speed-skills-open');
   await owner.waitForSelector('#drill-new');

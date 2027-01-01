@@ -458,7 +458,6 @@
   // Blue disk inside the old 2px white stroke. That stroke was centered on a
   // radius of 6, so the blue inside the ring is 5. Flag gaps use this edge.
   var DOT_R = 5;
-  var FLAG_POLE = 20;
   // Screen y grows downward. A dot above a cone's base is behind that cone.
   function coneCoversDot(coneBaseY, dotGroundY) {
     return dotGroundY < coneBaseY;
@@ -479,16 +478,6 @@
   // The player dot does not.
   function iconSize() {
     return coneShape().height;
-  }
-  function markShape() {
-    var height = iconSize();
-    return {
-      pole: height,
-      pennant: 6,
-      pennantDrop: 4,
-      finishPole: height,
-      finishCell: 2
-    };
   }
   function rightPerp(d) { return { x: -d.y, y: d.x }; }
   function leftPerp(d) { return { x: d.y, y: -d.x }; }
@@ -685,19 +674,6 @@
     if (degrees > 180) degrees = 180;
     var natural = degrees >= 150 ? 'back' : (cross < 0 ? 'left' : 'right');
     return { degrees: degrees, natural: natural };
-  }
-  function sameSpot(a, b) {
-    return Math.hypot(a.x - b.x, a.y - b.y) < 8;
-  }
-  function distPointToSeg(p, a, b) {
-    var dx = b.x - a.x;
-    var dy = b.y - a.y;
-    var len2 = dx * dx + dy * dy;
-    if (len2 < 1e-8) return Math.hypot(p.x - a.x, p.y - a.y);
-    var t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2;
-    if (t < 0) t = 0;
-    else if (t > 1) t = 1;
-    return Math.hypot(p.x - (a.x + dx * t), p.y - (a.y + dy * t));
   }
   function flagBox(flag) {
     var parts = flagPolys(flag);
@@ -1109,7 +1085,6 @@
     }
     var startFoot = lineFlag(start, dirs[0], -1, 'start');
     var finishFoot = lineFlag(finish, finDir, 1, 'finish');
-    var finishPerp = finDir;
     var arrowFrom = { x: start.x + dirs[0].x * 8, y: start.y + dirs[0].y * 8 };
     return {
       lane: pts,
@@ -1117,10 +1092,7 @@
       turns: turns,
       start: start,
       finish: finish,
-      square: square,
       startFlag: startFoot,
-      finishDir: finDir,
-      finishPerp: finishPerp,
       finishFlag: finishFoot,
       arrow: { a: arrowFrom, b: { x: arrowFrom.x + dirs[0].x * 22, y: arrowFrom.y + dirs[0].y * 22 } }
     };
@@ -1418,7 +1390,6 @@
     coneShape: coneShape,
     iconSize: iconSize,
     coneCoversDot: coneCoversDot,
-    markShape: markShape,
     DOT_R: DOT_R,
     segmentHitsLowerHalf: segmentHitsLowerHalf,
     joinWaypoint: joinWaypoint,
