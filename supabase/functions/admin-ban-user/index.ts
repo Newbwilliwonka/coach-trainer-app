@@ -1,16 +1,15 @@
 // Admin permanent ban and 1-click unban for Coach Trainer App (v1 Admin Moderation).
 // Self-contained Edge Function (verify_jwt: true). No secrets are stored in code.
 import { withSupabase } from 'npm:@supabase/server@1'
-import Stripe from 'npm:stripe@23.2.0'
+import { bridgeServiceRole } from '../_shared/stripe-env.ts'
+import { applyCors, preflightResponse } from '../_shared/billing-cors.mjs'
+import { Stripe, readStripeEnv, stripeClient } from '../_shared/stripe-client.ts'
 
-const SITE = 'https://coachtrainerapp.com'
 const ADMIN_EMAIL = 'kinisiathletics@gmail.com'
 const FROM_EMAIL = 'Coach Trainer App <noreply@mail.coachtrainerapp.com>'
 const APPEAL_EMAIL = 'support@coachtrainerapp.com'
 const BAN_SUBJECT = 'Your Coach Trainer App account has been permanently banned'
-const STRIPE_API_VERSION = '2026-11-18.endive'
 const BAN_DURATION = '876000h' // 100 years (permanent Auth-level ban)
-const TEST_MODE_ON = /^(1|true|yes|on)$/i
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 const COMMUNITY_RULES: Record<number, string> = {
@@ -23,70 +22,7 @@ const COMMUNITY_RULES: Record<number, string> = {
   7: 'Follow moderator guidance',
 }
 
-function bridgeServiceRole(): void {
-  try {
-    const legacy = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
-    if (legacy && !Deno.env.get('SUPABASE_SECRET_KEY')) {
-      Deno.env.set('SUPABASE_SECRET_KEY', legacy)
-    }
-    const anon = Deno.env.get('SUPABASE_ANON_KEY')
-    if (anon && !Deno.env.get('SUPABASE_PUBLISHABLE_KEY')) {
-      Deno.env.set('SUPABASE_PUBLISHABLE_KEY', anon)
-    }
-  } catch (_err) {
-    // Host may lock env once SUPABASE_SECRET_KEY is provided.
-  }
-}
-
 bridgeServiceRole()
-
-function allowedOrigin(origin: string | null): string | null {
-  if (!origin || typeof origin !== 'string') return null
-  if (origin === SITE) return origin
-  let url: URL
-  try {
-    url = new URL(origin)
-  } catch (_err) {
-    return null
-  }
-  if (url.protocol !== 'http:') return null
-  if (url.hostname !== 'localhost' && url.hostname !== '127.0.0.1') return null
-  if (url.username || url.password) return null
-  return origin
-}
-
-function corsHeaders(origin: string | null): Record<string, string> {
-  const headers: Record<string, string> = { vary: 'Origin' }
-  const allowed = allowedOrigin(origin)
-  if (!allowed) return headers
-  headers['access-control-allow-origin'] = allowed
-  headers['access-control-allow-methods'] = 'POST, OPTIONS'
-  headers['access-control-allow-headers'] = 'authorization, apikey, content-type, x-client-info'
-  headers['access-control-max-age'] = '86400'
-  return headers
-}
-
-function preflightResponse(origin: string | null): Response {
-  const allowed = allowedOrigin(origin)
-  return new Response(null, {
-    status: allowed ? 204 : 403,
-    headers: corsHeaders(origin),
-  })
-}
-
-function applyCors(request: Request, response: Response): Response {
-  const origin = request.headers.get('origin')
-  const headers = new Headers(response.headers)
-  const extra = corsHeaders(origin)
-  for (const key of Object.keys(extra)) {
-    headers.set(key, extra[key])
-  }
-  return new Response(response.body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers,
-  })
-}
 
 function json(status: number, body: Record<string, unknown>): Response {
   return new Response(JSON.stringify(body), {
@@ -114,19 +50,6 @@ function validEmail(value: unknown): string {
   if (!email || email.length > 320 || /[\r\n]/.test(email)) return ''
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return ''
   return email
-}
-
-function createStripeClient(): Stripe {
-  const key = Deno.env.get('STRIPE_SECRET_KEY') || ''
-  const testMode = Deno.env.get('TEST_MODE') || ''
-  if (!key) throw new Error('Stripe is not configured.')
-  if (TEST_MODE_ON.test(testMode.trim()) && (key.startsWith('sk_live_') || key.startsWith('rk_live_'))) {
-    throw new Error('Live Stripe keys are refused while TEST_MODE is on.')
-  }
-  return new Stripe(key, {
-    apiVersion: STRIPE_API_VERSION,
-    httpClient: Stripe.createFetchHttpClient(),
-  })
 }
 
 async function cancelSubscriptionNow(stripe: Stripe, subId: string): Promise<boolean> {
@@ -358,7 +281,8 @@ const authed = withSupabase({ auth: 'user', cors: 'disabled' }, async (req, ctx)
   let stripeCanceled = false
   if (subId) {
     try {
-      const stripe = createStripeClient()
+      const env = readStripeEnv()
+      const stripe = stripeClient(env.key, env.testMode)
       stripeCanceled = await cancelSubscriptionNow(stripe, subId)
     } catch (_err) {
       // Roll back pre-mark if Stripe cancel failed so the admin can retry cleanly.
