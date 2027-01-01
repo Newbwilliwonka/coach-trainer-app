@@ -31,12 +31,45 @@ function drillRow() {
   };
 }
 
+function liveRequest(url) {
+  if (!/^https?:/i.test(url)) return false;
+  return !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(url);
+}
+
+async function waitForMap(page) {
+  await page.waitForFunction(function () {
+    var snap = window.WBDrills && WBDrills.snapshot && WBDrills.snapshot();
+    if (!snap || !(snap.zoom > 0) || !snap.cones || !snap.cones.length) return false;
+    return !!WBDrills.yardToClient(snap.cones[0].x, snap.cones[0].y);
+  });
+}
+
+async function coneOnField(page) {
+  return page.evaluate(function () {
+    var cone = WBDrills.snapshot().cones[0];
+    var point = WBDrills.yardToClient(cone.x, cone.y);
+    var canvas = document.getElementById('drill-canvas');
+    var rect = canvas.getBoundingClientRect();
+    return {
+      point: point,
+      onField: !!(point && point.x >= rect.left && point.x <= rect.right && point.y >= rect.top && point.y <= rect.bottom)
+    };
+  });
+}
+
 async function open(browser) {
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', function (err) { errors.push(String(err)); });
+  await page.setRequestInterception(true);
   page.on('request', function (req) {
-    if (/supabase\.co/i.test(req.url()) && req.url().indexOf('beta_mode_enabled') === -1) errors.push('live database request ' + req.url());
+    var url = req.url();
+    if (/supabase\.co/i.test(url) || liveRequest(url)) {
+      errors.push('live database request ' + url);
+      console.log('blocked live request ' + url);
+      return req.abort('blockedbyclient');
+    }
+    req.continue();
   });
   page.__errors = errors;
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
@@ -62,6 +95,7 @@ async function open(browser) {
       set: function (value) {
         prev(value);
         if (!value) return;
+        value.betaPricing = function () { return Promise.resolve(true); };
         value.drills = function () { return Promise.resolve([row]); };
         value.roster = function () {
           return Promise.resolve({
@@ -374,8 +408,12 @@ async function finishTry(page) {
 
   await page.goto(URL + '#/drills/' + DRILL + '/view', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#drill-setup[data-drill-mode="view"] #drill-canvas');
+  await waitForMap(page);
   const viewBefore = await page.evaluate(function () { return WBDrills.snapshot(); });
-  const viewCone = await page.evaluate(function () { return WBDrills.yardToClient(20, 20); });
+  const viewHit = await coneOnField(page);
+  assert.ok(viewHit.point, 'view map reports the first cone on screen');
+  assert.ok(viewHit.onField, 'view drag starts on the field');
+  const viewCone = viewHit.point;
   await page.mouse.move(viewCone.x, viewCone.y);
   await page.mouse.down();
   await page.mouse.move(viewCone.x + 36, viewCone.y + 28);
@@ -386,8 +424,12 @@ async function finishTry(page) {
 
   await page.goto(URL + '#/drills/' + DRILL + '/run', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#drill-run[data-screen="ready"] #drill-canvas');
+  await waitForMap(page);
   const readyBefore = await page.evaluate(function () { return WBDrills.snapshot(); });
-  const readyCone = await page.evaluate(function () { return WBDrills.yardToClient(20, 20); });
+  const readyHit = await coneOnField(page);
+  assert.ok(readyHit.point, 'ready map reports the first cone on screen');
+  assert.ok(readyHit.onField, 'ready drag starts on the field');
+  const readyCone = readyHit.point;
   await page.mouse.move(readyCone.x, readyCone.y);
   await page.mouse.down();
   await page.mouse.move(readyCone.x + 36, readyCone.y + 28);
