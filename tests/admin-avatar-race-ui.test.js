@@ -37,7 +37,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.goto(URL, { waitUntil: 'domcontentloaded' });
   await page.evaluate(function () {
     window.WBAuth.verificationQueue = function () { return Promise.resolve([]); };
-    window.WBAuth.accessAccounts = function () { return Promise.resolve([]); };
     // The old report's faces wait for signing until the test releases them.
     window.__avatarWait = [];
     window.WBAuth.avatarUrls = function (paths) {

@@ -140,7 +140,6 @@ const ART = '/opt/cursor/artifacts';
       api.avatarUrl = function () { return Promise.resolve(''); };
       api.verificationQueue = function () { return Promise.resolve(window.__queue.slice()); };
       api.adminBanUser = function () { return Promise.resolve({}); };
-      api.betaMode = function () { return Promise.resolve({ enabled: true }); };
       api.reviewVerification = function () { return Promise.resolve({}); };
       return api;
     }

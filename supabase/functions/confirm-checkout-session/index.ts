@@ -40,8 +40,6 @@ const authed = withSupabase({ auth: 'user', cors: 'disabled' }, async (req, ctx)
       const stripe = stripeClient(env.key, env.testMode)
       const result = await confirmCheckoutSession({
         stripe: stripe,
-        secretKey: env.key,
-        testMode: env.testMode,
         userId: userId,
         body: body,
         log: function (fields: Record<string, string>) {

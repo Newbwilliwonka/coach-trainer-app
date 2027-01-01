@@ -1,5 +1,7 @@
 // Helpers for 2-week (14-day) Trainer and Master Trainer free trials.
 
+import { betaLockValid } from './billing-plans.mjs'
+
 export const TRIAL_DAYS = 14
 export const TRIAL_PLANS = ['trainer', 'master_trainer']
 export const TRIAL_ALREADY_USED_CODE = 'trial_already_used'
@@ -7,6 +9,13 @@ export const TRIAL_ALREADY_USED_MESSAGE = 'Free trials are one per person and ca
 
 export function isTrialPlan(value) {
   return TRIAL_PLANS.indexOf(String(value || '').trim()) !== -1
+}
+
+export async function trialTier(db, profile, nowMs, discounted) {
+  if (discounted === true) return 'standard'
+  if (betaLockValid(profile, nowMs)) return 'beta'
+  const enabled = await db.rpc('beta_mode_enabled')
+  return enabled === true ? 'beta' : 'standard'
 }
 
 export function trialFromBody(body) {

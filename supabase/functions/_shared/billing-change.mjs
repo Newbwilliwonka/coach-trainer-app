@@ -1,10 +1,10 @@
 import { BillingError, assertStripeKeyAllowed } from './billing-guard.mjs'
-import { betaLockValid, isPlan, lookupKey } from './billing-plans.mjs'
+import { isPlan, lookupKey } from './billing-plans.mjs'
 import { priceOffer } from './billing-checkout.mjs'
 import { resolvePricePlan } from './billing-price.mjs'
 import { syncAppliedSubscription } from './billing-webhook.mjs'
 import { bannedAccount, testCoupon } from './billing-access.mjs'
-import { isTrialPlan } from './trial-utils.mjs'
+import { isTrialPlan, trialTier } from './trial-utils.mjs'
 
 // Stripe allows four properties in an expand path. Prefixing the payment
 // intent with latest_invoice makes five, so the update only expands the
@@ -180,13 +180,6 @@ function cardFailure(err) {
   if (!err || typeof err !== 'object') return false
   if (err.type === 'StripeCardError' || err.type === 'card_error') return true
   return err.code === 'card_declined'
-}
-
-async function trialTier(db, profile, nowMs, discounted) {
-  if (discounted === true) return 'standard'
-  if (betaLockValid(profile, nowMs)) return 'beta'
-  const enabled = await db.rpc('beta_mode_enabled')
-  return enabled === true ? 'beta' : 'standard'
 }
 
 async function endTrialNowFlow(input, profile, customerId, requestedPlan, discounted) {

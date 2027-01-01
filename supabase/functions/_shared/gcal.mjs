@@ -13,13 +13,6 @@ export const SITE = 'https://coachtrainerapp.com'
 export const STATE_TTL_MS = 10 * 60 * 1000
 export const DESCRIPTION = 'https://coachtrainerapp.com'
 
-const BROAD_SCOPES = [
-  'https://www.googleapis.com/auth/calendar.events',
-  'https://www.googleapis.com/auth/calendar.calendars',
-  'https://www.googleapis.com/auth/calendar.readonly',
-  'https://www.googleapis.com/auth/calendar'
-]
-
 export function safeOrigin(value) {
   if (!value || typeof value !== 'string') return SITE
   let url
@@ -47,9 +40,6 @@ export function authUrl(state, clientId) {
   params.set('state', String(state || ''))
   const url = AUTH_ENDPOINT + '?' + params.toString()
   if (params.get('scope') !== SCOPE) throw new Error('Google Calendar scope was not limited.')
-  BROAD_SCOPES.forEach(function (broad) {
-    if (broad !== SCOPE && params.get('scope') === broad) throw new Error('Google Calendar scope was too broad.')
-  })
   return url
 }
 

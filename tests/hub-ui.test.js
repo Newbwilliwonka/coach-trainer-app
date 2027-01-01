@@ -170,7 +170,6 @@ const ART = '/opt/cursor/artifacts';
       api.accountPush = function () { return Promise.resolve({}); };
       api.avatarUrl = function () { return Promise.resolve(''); };
       api.verificationQueue = function () { return Promise.resolve([]); };
-      api.accessAccounts = function () { return Promise.resolve([]); };
       api.navBadges = function () { return Promise.resolve({ messages: 0, hub: 0, tracking: 0, workouts: 0 }); };
       api.navMarkSeen = function () { return Promise.resolve(null); };
       api.hubWelcomeUnread = function () { return Promise.resolve(null); };

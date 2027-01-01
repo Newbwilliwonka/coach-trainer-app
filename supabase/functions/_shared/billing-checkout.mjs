@@ -18,7 +18,8 @@ import {
   TRIAL_DAYS,
   isTrialPlan,
   normalizeTrialEmail,
-  subscriptionCardFingerprint
+  subscriptionCardFingerprint,
+  trialTier
 } from './trial-utils.mjs'
 
 const OPEN_SUBSCRIPTION = { active: true, trialing: true }
@@ -275,13 +276,6 @@ function trialAlreadyUsedResponse() {
       code: TRIAL_ALREADY_USED_CODE
     }
   }
-}
-
-async function trialTier(db, profile, nowMs, discounted) {
-  if (discounted === true) return 'standard'
-  if (betaLockValid(profile, nowMs)) return 'beta'
-  const enabled = await db.rpc('beta_mode_enabled')
-  return enabled === true ? 'beta' : 'standard'
 }
 
 async function subscriptionPlan(stripe, sub) {
