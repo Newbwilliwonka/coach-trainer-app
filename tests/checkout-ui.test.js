@@ -25,6 +25,7 @@ const paying = {
   fs.mkdirSync(OUT, { recursive: true });
   const b = await pp.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   const errs = [];
+  const liveHits = [];
   async function open(profile) {
     const p = await b.newPage();
     p.on('pageerror', function (e) { errs.push(String(e)); });
@@ -33,6 +34,12 @@ const paying = {
     await p.setRequestInterception(true);
     p.on('request', function (req) {
       var url = req.url();
+      if (/supabase\.co/i.test(url)) {
+        liveHits.push(url);
+        console.error('live database request ' + url);
+        req.abort('blockedbyclient');
+        return;
+      }
       if (/checkout\.stripe\.com|billing\.stripe\.com|invoice\.stripe\.com|evil\.example/.test(url)) {
         p.__hits.push(url);
         req.abort('aborted');
@@ -43,6 +50,25 @@ const paying = {
     await stubAuth(p, {
       session: { user: { id: 'payer', email: 'ada@example.com' } },
       profile: profile
+    });
+    await p.evaluateOnNewDocument(function () {
+      var desc = Object.getOwnPropertyDescriptor(window, 'WBAuth');
+      if (!desc || !desc.set) return;
+      var prev = desc.set;
+      Object.defineProperty(window, 'WBAuth', {
+        configurable: true,
+        enumerable: true,
+        get: desc.get,
+        set: function (value) {
+          prev(value);
+          if (!value) return;
+          value.betaPricing = function () { return Promise.resolve(true); };
+          value.myConnection = function () { return Promise.resolve(null); };
+          value.roster = function () { return Promise.resolve({ role: null }); };
+          value.clientInfo = function () { return Promise.resolve(null); };
+          value.shareSetting = function () { return Promise.resolve(null); };
+        }
+      });
     });
     await p.goto(URL, { waitUntil: 'domcontentloaded' });
     await p.evaluate(function () {
@@ -284,6 +310,21 @@ const paying = {
     var badge = document.querySelector('#app .sales .hub-badge');
     var lede = document.querySelector('#app .sales .lede');
     var soon = document.querySelector('#app .sales .plan .soon');
+    var master = Array.prototype.find.call(document.querySelectorAll('#app .sales article.card.plan'), function (card) {
+      return card.querySelector('h3') && card.querySelector('h3').textContent === 'Master Trainer';
+    });
+    var masterItems = master ? Array.prototype.map.call(master.querySelectorAll('li'), function (li) { return li.textContent; }) : [];
+    var soonColor = '';
+    if (master) {
+      var probe = document.createElement('p');
+      probe.className = 'soon';
+      probe.textContent = 'Coming soon';
+      var masterHub = master.querySelector('.hub');
+      if (masterHub) masterHub.insertAdjacentElement('afterend', probe);
+      else master.appendChild(probe);
+      soonColor = getComputedStyle(probe).color;
+      probe.remove();
+    }
     var was = document.querySelector('#app .sales .plan .price .was');
     var per = document.querySelector('#app .sales .plan .price .per');
     var pri = document.querySelector('#app .sales button.pri');
@@ -294,11 +335,14 @@ const paying = {
       hubRadius: hub ? getComputedStyle(hub).borderRadius : '',
       badgeRadius: badge ? getComputedStyle(badge).borderRadius : '',
       lede: lede ? getComputedStyle(lede).color : '',
-      soon: soon ? getComputedStyle(soon).color : '',
+      soonPresent: !!soon,
+      soon: soonColor,
+      masterItems: masterItems,
       was: was ? getComputedStyle(was).color : '',
       per: per ? getComputedStyle(per).color : '',
       priRadius: pri ? getComputedStyle(pri).borderRadius : '',
-      priShadow: pri ? getComputedStyle(pri).boxShadow : ''
+      priShadow: pri ? getComputedStyle(pri).boxShadow : '',
+      soonLeft: !!document.querySelector('#app .sales .plan .soon')
     };
   });
   assert.strictEqual(subsLook.r5, true);
@@ -313,7 +357,10 @@ const paying = {
   assert.strictEqual(subsLook.hubRadius, '4px');
   assert.strictEqual(subsLook.badgeRadius, '4px');
   assert.strictEqual(subsLook.lede, 'rgb(55, 65, 81)');
+  assert.strictEqual(subsLook.soonPresent, false);
+  assert.ok(subsLook.masterItems.indexOf('Create group speed and agility drills') !== -1);
   assert.strictEqual(subsLook.soon, 'rgb(55, 65, 81)');
+  assert.strictEqual(subsLook.soonLeft, false);
   assert.strictEqual(subsLook.was, 'rgb(55, 65, 81)');
   assert.strictEqual(subsLook.per, 'rgb(55, 65, 81)');
   assert.strictEqual(subsLook.priRadius, '4px');
@@ -863,6 +910,7 @@ const paying = {
   assert.strictEqual(fanButtons.down, 0);
 
   assert.deepStrictEqual(errs, []);
+  assert.deepStrictEqual(liveHits, []);
   console.log('CHECKOUT UI OK');
   await b.close();
 })().catch(function (err) {
