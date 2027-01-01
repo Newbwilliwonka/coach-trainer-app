@@ -8,14 +8,12 @@
   var signingOut = false, recoveryExchanging = false;
   function persist() {
     if (signingOut) return;
-    archiveCurrent(); M.save(localStorage, data); scheduleCopySave(); scheduleSharePush(); if (!applyingLibrary) scheduleAccountSync(); scheduleGuestSave();
+    archiveCurrent(); M.save(localStorage, data); scheduleCopySave(); scheduleSharePush(); if (!applyingLibrary) scheduleAccountSync();
   }
   function persistLocal() { if (signingOut) return; archiveCurrent(); M.save(localStorage, data); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function getW(id) {
-    var found = data.workouts.filter(function (w) { return w && String(w.id) === String(id); })[0];
-    if (found) return found;
-    return guests.filter(function (w) { return w && String(w.id) === String(id); })[0];
+    return data.workouts.filter(function (w) { return w && String(w.id) === String(id); })[0];
   }
   function toast(msg) { var t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(function () { t.classList.remove('show'); }, 2200); }
   var RUN_NEEDS_NUMBERS = 'Fill in every number before running this workout.';
@@ -1230,7 +1228,7 @@
       });
     });
   }
-  var guests = [], guestStamp = {}, guestGen = {}, applyingLibrary = false;
+  var applyingLibrary = false;
   var libraryFlight = null, libraryAgain = false, libraryPhase = '', libraryDetail = '', libraryOff = false, libraryUserId = '';
   var librarySwitched = false;
   var libraryResumeAt = 0;
@@ -1322,9 +1320,6 @@
     writeLibraryBox(ARCHIVE_FOLD_KEY, folded);
   }
   function resetLibraryMemory() {
-    guests = [];
-    guestStamp = {};
-    guestGen = {};
     libraryAck = {};
     pendingDrops = {};
     clientQueue = [];
@@ -1617,9 +1612,6 @@
       pendingDrops = {};
       clientQueue = [];
       libraryAck = {};
-      guests = [];
-      guestStamp = {};
-      guestGen = {};
       copyStamp = {};
       copyFlight = {};
       copyPending = {};
@@ -1925,40 +1917,6 @@
       if (signingOut) { libraryAgain = false; return; }
       if (libraryAgain && !libraryOff) { libraryAgain = false; scheduleAccountSync(); }
     }
-  }
-  function enqueueClient(item) {
-    if (!window.WBLibrary || !item) return;
-    clientQueue = WBLibrary.queueUpsert(clientQueue, item);
-    writeUserMap(WBLibrary.QUEUE_KEY, libraryUserId || '_pending', clientQueue);
-    scheduleAccountSync();
-  }
-  function scheduleGuestSave() {
-    if (!window.WBLibrary) return;
-    guests.forEach(function (w) {
-      if (!w || w.remoteLocked || !w.remoteOwnerId) return;
-      var stamp = (w.name || '') + '|' + (w.updatedAt || 0);
-      try { stamp += JSON.stringify(w.items || []); } catch (e) { return; }
-      if (guestStamp[w.id] === stamp) return;
-      guestStamp[w.id] = stamp;
-      guestGen[w.id] = (guestGen[w.id] || 0) + 1;
-      var gen = guestGen[w.id];
-      if (w.sentCopy) {
-        enqueueClient({ ownerId: w.remoteOwnerId, kind: 'sent', localId: String(w.id), name: w.name, items: w.items, deleted: false, gen: gen });
-      } else {
-        enqueueClient({
-          ownerId: w.remoteOwnerId,
-          kind: 'account',
-          localId: String(w.id),
-          change: WBLibrary.changeFrom(w, false),
-          gen: gen
-        });
-      }
-    });
-  }
-  function rememberGuest(w) {
-    if (!w || !w.id) return;
-    guests = guests.filter(function (g) { return !g || String(g.id) !== String(w.id); });
-    guests.push(w);
   }
   function workoutCanEdit(w) {
     if (!w) return false;
@@ -9148,11 +9106,6 @@
     }
     WBCircuits.mount({ app: app, titleEl: titleEl, backBtn: backBtn, go: go, toast: toast, onRendered: function () { syncChrome(); } });
     syncChrome();
-  }
-  function guestStampOf(w) {
-    var stamp = (w.name || '') + '|' + (w.updatedAt || 0);
-    try { stamp += JSON.stringify(w.items || []); } catch (e) {}
-    return stamp;
   }
   function programsRequested() {
     if (hashPage() === 'programs' || hashPage() === 'preview') return true;
