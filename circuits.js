@@ -172,13 +172,6 @@
     });
     if (changed) draft.stations = next;
   }
-  function shownRows(stations) {
-    var used = 0;
-    (stations || []).forEach(function (s) {
-      if (s && typeof s.row === 'number' && s.row + 1 > used) used = s.row + 1;
-    });
-    return Math.max(2, used + 1);
-  }
   function stillUrl(id) {
     var base = root.WBAuth && root.WBAuth.gifBase;
     if (root.WB && root.WB.exerciseStillUrl) return root.WB.exerciseStillUrl(id, base || '');

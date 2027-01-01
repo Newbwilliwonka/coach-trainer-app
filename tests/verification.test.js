@@ -111,10 +111,11 @@ assert.strictEqual(P.nameHtml('Coach Kim', false), 'Coach Kim');
 assert.ok(P.nameHtml('Coach Kim', true).indexOf('Coach Kim') > 0);
 assert.ok(P.nameHtml('Coach Kim', true).indexOf('aria-label="Verified"') > 0);
 assert.strictEqual(P.nameHtml('A & B', false), 'A &amp; B');
-assert.ok(P.fromTrainerHtml({ sourceTrainerName: 'Sam', sourceTrainerVerified: true }).indexOf('aria-label="Verified"') > 0);
-assert.strictEqual(P.fromTrainerHtml({ sourceTrainerEmail: 's@example.com' }), 'Trainer');
-assert.strictEqual(P.fromTrainerHtml({ sourceTrainerName: 's@example.com' }), 'Trainer');
-assert.ok(P.fromTrainerHtml({ sourceTrainerName: 'Sam', sourceTrainerEmail: 's@example.com' }).indexOf('s@example.com') === -1);
+assert.strictEqual(P.fromTrainer({ sourceTrainerName: 'Sam', sourceTrainerVerified: true }), 'Sam');
+assert.ok(P.nameHtml(P.fromTrainer({ sourceTrainerName: 'Sam' }) || 'Trainer', true).indexOf('aria-label="Verified"') > 0);
+assert.strictEqual(P.fromTrainer({ sourceTrainerEmail: 's@example.com' }), '');
+assert.strictEqual(P.fromTrainer({ sourceTrainerName: 's@example.com' }), '');
+assert.ok(P.fromTrainer({ sourceTrainerName: 'Sam', sourceTrainerEmail: 's@example.com' }).indexOf('s@example.com') === -1);
 
 const open = P.verifyAreaHtml(P.verificationView({ membership: 'master_trainer', today: TODAY }));
 assert.ok(open.indexOf('Get verified') > 0);
