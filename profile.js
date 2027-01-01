@@ -47,13 +47,6 @@
   function serviceLabel(value) {
     return SERVICES[serviceType(value)] || '';
   }
-  function locationRequired(profile) {
-    if (!profile) return false;
-    var membership = profile.membership || '';
-    if (membership === 'trainer' || membership === 'master_trainer') return true;
-    if (membership === 'free_client' || membership === 'enthusiast') return false;
-    return profile.intended_plan === 'trainer' || profile.intended_plan === 'master_trainer';
-  }
   // A saved map pin is required only when a trainer is listed for in-person work.
   function pinRequired(input) {
     input = input || {};
@@ -91,8 +84,6 @@
   function validate(input) {
     input = input || {};
     var name = clean(input.display_name);
-    var city = clean(input.city);
-    var state = clean(input.state);
     var listed = !!input.listed;
     var service = serviceType(input.service_type != null ? input.service_type : input.serviceType);
     var bio = String(input.bio == null ? '' : input.bio);
@@ -111,8 +102,6 @@
       message: message,
       fields: {
         display_name: name || null,
-        city: city || null,
-        state: state || null,
         online_only: onlineOnlyFor(service),
         bio: bio || null,
         listed: canListInSearch(input) ? listed : false,
@@ -317,7 +306,6 @@
   var PIN_NOTE = 'Your exact pin is private. It is only used so clients can find you in the Trainer Hub search. Only your city and state are shown publicly.';
   var CLIENT_PIN_NOTE = 'Your exact pin is private. It is only used to find trainers near you in the Trainer Hub search.';
   var PIN_HINT = 'Add a pin to appear in Near me. You can still save your profile without one.';
-  var PIN_NEED = 'Save a location pin before saving your profile.';
   var PLACE_EMPTY = 'Pick a pin on the map';
   function placeText(city, region) {
     var c = clean(city);
@@ -652,7 +640,6 @@
     REQUIRED_FIELDS: REQUIRED_FIELDS,
     SERVICE_CHOICE: SERVICE_CHOICE,
     PIN_HINT: PIN_HINT,
-    PIN_NEED: PIN_NEED,
     PLACE_EMPTY: PLACE_EMPTY,
     TRAINER_BIO: TRAINER_BIO,
     CLIENT_BIO: CLIENT_BIO,
@@ -663,7 +650,6 @@
     serviceType: serviceType,
     serviceLabel: serviceLabel,
     chosenService: chosenService,
-    locationRequired: locationRequired,
     pinRequired: pinRequired,
     mapFrameOpen: mapFrameOpen,
     validate: validate,

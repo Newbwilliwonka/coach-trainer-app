@@ -146,24 +146,6 @@
     if (/trainer/i.test(plan)) return 'Trainer';
     return 'Client';
   }
-  function nameList(list) {
-    var names = list.map(personName);
-    if (names.length <= 1) return names[0] || 'Client';
-    if (names.length === 2) return names[0] + ' and ' + names[1];
-    return names.slice(0, -1).join(', ') + ', and ' + names[names.length - 1];
-  }
-  function confirmation(clients, workoutName) {
-    var editors = [], runners = [];
-    (clients || []).forEach(function (c) {
-      if (/enthusiast/i.test((c && c.plan) || '')) editors.push(c);
-      else runners.push(c);
-    });
-    var bits = [];
-    if (editors.length) bits.push(nameList(editors) + (editors.length > 1 ? ' each get' : ' gets') + ' an editable copy of ' + workoutName);
-    if (runners.length) bits.push(nameList(runners) + (runners.length > 1 ? ' each get' : ' gets') + ' a copy of ' + workoutName + ' they can run');
-    if (!bits.length) return '';
-    return bits.join('. ') + '. Your workout was not changed.';
-  }
   function isUnavailable(err) {
     return !!(err && /not available yet|not ready/i.test(String(err.message || '')));
   }
@@ -947,7 +929,6 @@
     prepareDeliveries: prepareDeliveries,
     sendBlocked: sendBlocked,
     mergeCopies: mergeCopies,
-    confirmation: confirmation,
     isUnavailable: isUnavailable,
     lockedHtml: lockedHtml,
     mount: mount,

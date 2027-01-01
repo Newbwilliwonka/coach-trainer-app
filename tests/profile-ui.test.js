@@ -60,8 +60,9 @@ const ART = '/opt/cursor/artifacts';
       };
       api.saveProfile = function (fields) {
         window.__profile.display_name = fields.display_name;
-        window.__profile.city = fields.city;
-        window.__profile.state = fields.state;
+        // City and state are no longer typed on the profile. Leave older values.
+        if (fields.city) window.__profile.city = fields.city;
+        if (fields.state) window.__profile.state = fields.state;
         window.__profile.online_only = fields.online_only;
         window.__profile.bio = fields.bio;
         if (Object.prototype.hasOwnProperty.call(fields, 'listed')) window.__profile.listed = fields.listed;

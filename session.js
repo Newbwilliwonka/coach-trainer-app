@@ -249,10 +249,6 @@
       faceHtml(person) +
       (compact ? '' : '<span class="c-name">' + esc(C.firstName(person.name)) + '</span>') + '</button>';
   }
-  function spotHtml(person) {
-    return '<div class="c-spot" data-person="' + esc(person.key) + '" data-label="' + esc(model().firstName(person.name)) + '">' +
-      '<span class="c-spot-ring" aria-hidden="true"></span><span class="c-name">spot</span></div>';
-  }
   var PLAY_TRI = 'M0 0 L14 7 L0 14 Z';
   function iconPause() {
     return '<svg viewBox="0 0 14 14" aria-hidden="true"><rect x="1" y="0" width="4" height="14" rx="0.8" fill="currentColor"></rect><rect x="9" y="0" width="4" height="14" rx="0.8" fill="currentColor"></rect></svg>';
@@ -1252,13 +1248,6 @@
     }
     return '';
   }
-  function readProfile() {
-    var auth = root.WBAuth;
-    if (!auth || !auth.profile) return Promise.resolve(null);
-    return Promise.resolve().then(function () { return auth.profile(); }).then(function (profile) {
-      return profile || null;
-    }, function () { return null; });
-  }
   function readRoster() {
     var auth = root.WBAuth;
     if (!auth || !auth.roster) return Promise.resolve([]);
@@ -1343,8 +1332,7 @@
     Promise.all([
       Promise.resolve(pending),
       ensureRunner(),
-      readRoster(),
-      readProfile()
+      readRoster()
     ]).then(function (pair) {
       if (token !== loadToken || !ctx) return;
       var row = (pair[0] || []).filter(function (item) { return item && String(item.id) === String(id); })[0];

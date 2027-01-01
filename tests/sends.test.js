@@ -93,14 +93,6 @@ const still = S.mergeCopies([duplicate], [], { canEdit: true });
 assert.strictEqual(still.length, 1);
 assert.strictEqual(still[0].id, 'wo_dup');
 
-const text = S.confirmation(
-  [{ email: 'fan@example.com', plan: 'Enthusiast' }, { name: 'Ada', email: 'ada@example.com', plan: 'Free Client' }],
-  'Friday full body'
-);
-assert.strictEqual(text, 'Enthusiast gets an editable copy of Friday full body. Ada gets a copy of Friday full body they can run. Your workout was not changed.');
-assert.ok(text.indexOf('@') === -1);
-const unnamed = S.confirmation([{ email: 'ada@example.com', plan: 'Free Client' }], 'Friday full body');
-assert.strictEqual(unnamed, 'Client gets a copy of Friday full body they can run. Your workout was not changed.');
 const locked = S.lockedHtml({ name: 'Friday', sourceTrainerEmail: 'coach@example.com', items: [] });
 assert.ok(locked.indexOf('From Trainer') === -1);
 assert.ok(locked.indexOf('Only an Enthusiast') === -1);
@@ -134,6 +126,13 @@ assert.ok(/hashPage\(\) === 'circuits' && !hashBody\(\)\.split\('\/'\)\[1\]/.tes
 assert.ok(/body\.r5-send \.pick-list:empty\{[^}]*display:none/.test(cssSrc), 'empty client pick-list is hidden');
 assert.ok(/body\.r5-send \.pick-list:not\(:has\(button\.pick\)\)\{[^}]*border-top:0;border-bottom:0/.test(cssSrc), 'empty Send workout pick-list has no stray borders');
 const sendsSrc = fs.readFileSync(path.join(__dirname, '..', 'sends.js'), 'utf8');
+assert.strictEqual(S.confirmation, undefined);
+assert.ok(sendsSrc.indexOf('function confirmation') === -1);
+assert.ok(sendsSrc.indexOf('sent-note') === -1);
+assert.ok(sendsSrc.indexOf('Your workout was not changed.') === -1);
+assert.ok(sendsSrc.indexOf("Each person gets their own copy. An Enthusiast can edit it. A Free Client can run it. Your workout stays as it is.") !== -1);
+assert.ok(sendsSrc.indexOf("if (ctx.toast) ctx.toast('Sent');") !== -1);
+assert.ok(sendsSrc.indexOf("label: 'Sent'") !== -1);
 assert.ok(sendsSrc.indexOf('profile-tier') !== -1, 'Send workout client rows use the profile-tier label');
 assert.ok(sendsSrc.indexOf(' · client') === -1, 'Send workout client rows drop the extra client suffix');
 assert.ok(/profile-tier ' \+ \(paid \? 'is-paid' : 'is-free'\)/.test(sendsSrc), 'paid and free client tiers use is-paid and is-free');
