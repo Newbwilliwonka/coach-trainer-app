@@ -1237,7 +1237,6 @@
         if (!S.done && !quiet) flash(done ? '✓' : S.running && !was ? '▶' : !S.running && was ? '❚❚' : '✓');
       }
     }
-    else if (a === 'pause') { ensureAudio(); togglePause(); }
     else if (a === 'resume') {
       ensureAudio();
       var wasRun = S.running;
@@ -1249,8 +1248,6 @@
       skipPausedWork();
       if (S && !S.done) flash('✓');
     }
-    else if (a === 'skip') advance();
-    else if (a === 'back') enterStep(S.idx - 1);
     else if (a === 'end') api.requestEnd();
     else if (a === 'endnow') finish();
     else if (a === 'keep') { S.prompt = false; render(); }
@@ -1293,9 +1290,21 @@
     root.addEventListener('focusout', onCardioFocusOut);
   }
 
+  var boundRoot = null;
+  function releaseRoot(root) {
+    if (!root) return;
+    root.onclick = null;
+    root.oninput = null;
+    root.onchange = null;
+    root.onkeydown = null;
+    root.onmousedown = null;
+    bindCardioFocus(root, true);
+  }
+
   var api = {
     mount: function (root, w, data, persist, onExit, opts) {
       var play = M.withoutStopwatch ? M.withoutStopwatch(w) : w;
+      boundRoot = root;
       if (!play || !play.items || !play.items.length) {
         S = null;
         window.__wbPlayer = null;
@@ -1329,7 +1338,23 @@
     step: function () { if (S) tick(true); },
     redraw: function () { if (S) render(); },
     selectStep: function (i) { if (S && i >= 0 && i < S.queue.length) select(i); },
-    unmount: function () { if (!S) return; stopTones(); cancelAnimationFrame(S.raf); if (S.upnextTimer) clearTimeout(S.upnextTimer); S.running = false; document.removeEventListener('visibilitychange', onVis); bindCardioFocus(S.root, true); WBClock.unlockScreen(); S = null; },
+    unmount: function () {
+      var root = (S && S.root) || boundRoot;
+      if (!S && !boundRoot) return;
+      if (S) {
+        stopTones();
+        cancelAnimationFrame(S.raf);
+        if (S.upnextTimer) clearTimeout(S.upnextTimer);
+        S.running = false;
+        S.done = null;
+        document.removeEventListener('visibilitychange', onVis);
+        WBClock.unlockScreen();
+      }
+      releaseRoot(root);
+      boundRoot = null;
+      S = null;
+      window.__wbPlayer = null;
+    },
     requestEnd: function () {
       if (!S) return; if (S.done) return S.onExit();
       if (S.track === false) {
