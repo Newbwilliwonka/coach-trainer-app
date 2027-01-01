@@ -308,9 +308,10 @@
     state.hint = hint || 'Saved on this device.';
   }
   function remoteNote(err) {
+    var code = String(err && err.code || '');
     var msg = String(err && err.message || '');
-    if (msg.indexOf('Invite only linked clients.') !== -1) return msg;
-    if (msg) return msg;
+    if (code === 'P0001' && msg) return msg;
+    if (msg === 'Couldn\'t load the shared calendar. Showing what\'s saved on this device.') return msg;
     return 'Couldn\'t save to the server. Check your connection and try again.';
   }
   var pushEpoch = {};

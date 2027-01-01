@@ -136,7 +136,10 @@ const wideRow = {
     bio: 'Hi',
     listed: true,
     service_type: 'online'
-  }), /Apply the profile SQL/);
+  }), function (err) {
+    assert.strictEqual(err.message, 'Couldn\'t save your profile. Check your connection and try again.');
+    return true;
+  });
   assert.strictEqual(saveCalls.length, 1, 'missing banned_at is not retried');
   assert.ok(saveCalls[0].indexOf('banned_at') !== -1, 'save still asks for banned_at');
 

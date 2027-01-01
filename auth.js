@@ -472,7 +472,7 @@
       return new Error('Choose Online, In person, or In Person and Online.');
     }
     if (profileColumnMissing(err) || /bucket not found|Bucket not found|avatars/i.test(msg)) {
-      return new Error('Profile details are not available yet. Apply the profile SQL in the Supabase SQL editor.');
+      return new Error('Couldn\'t save your profile. Check your connection and try again.');
     }
     if (/enter your name/i.test(msg)) return new Error('Enter your name.');
     if (/city and state|online only/i.test(msg)) return new Error('Enter a city and state, or choose Online only.');
@@ -3109,14 +3109,17 @@
     return new Error('Could not use speed drills.');
   }
   function programError(err) {
+    var code = String((err && err.code) || '');
     var msg = (err && (err.message || err.details || err.hint)) || '';
-    if (/schema cache|could not find|does not exist|PGRST202|PGRST205|42P01|program_entries/i.test(msg)) {
-      return new Error('Couldn\'t save to the server. Check your connection and try again.');
+    if (code === 'P0001' && msg) {
+      var known = new Error(msg);
+      known.code = 'P0001';
+      return known;
     }
-    return new Error(msg || 'Could not save the calendar.');
+    return new Error('Couldn\'t save to the server. Check your connection and try again.');
   }
   function programLoadError() {
-    return new Error('Showing what\'s saved on this device.');
+    return new Error('Couldn\'t load the shared calendar. Showing what\'s saved on this device.');
   }
   function libraryError(err) {
     var msg = (err && (err.message || err.details || err.hint)) || '';

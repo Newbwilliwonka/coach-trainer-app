@@ -35,11 +35,11 @@ function dbWith(handler) {
     return chain;
   });
   await assert.rejects(global.WBAuth.programEntries('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'), function (err) {
-    assert.strictEqual(err.message, 'Showing what\'s saved on this device.');
+    assert.strictEqual(err.message, 'Couldn\'t load the shared calendar. Showing what\'s saved on this device.');
     return true;
   });
   await assert.rejects(global.WBAuth.programEntriesFor(['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa']), function (err) {
-    assert.strictEqual(err.message, 'Showing what\'s saved on this device.');
+    assert.strictEqual(err.message, 'Couldn\'t load the shared calendar. Showing what\'s saved on this device.');
     return true;
   });
 
@@ -66,6 +66,57 @@ function dbWith(handler) {
     invites: ['bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb']
   }), function (err) {
     assert.strictEqual(err.message, 'Couldn\'t save to the server. Check your connection and try again.');
+    return true;
+  });
+
+  global.__wbTestDb = dbWith(function () {
+    return {
+      upsert: function () {
+        return Promise.resolve({
+          data: null,
+          error: { code: '23505', message: 'duplicate key value violates unique constraint "program_entries_owner_id_local_id_key"' }
+        });
+      }
+    };
+  });
+  await assert.rejects(global.WBAuth.saveProgramEntry({
+    ownerId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    id: 'pg-dup',
+    workoutId: 'push',
+    workoutName: 'Push',
+    date: '2027-01-01',
+    start: '09:00',
+    end: '10:00',
+    presence: 'solo'
+  }), function (err) {
+    assert.strictEqual(err.message, 'Couldn\'t save to the server. Check your connection and try again.');
+    assert.ok(err.message.indexOf('duplicate key') === -1);
+    return true;
+  });
+
+  global.__wbTestDb = dbWith(function () {
+    return {
+      upsert: function () {
+        return Promise.resolve({
+          data: null,
+          error: { code: 'P0001', message: 'Invite only linked clients.' }
+        });
+      }
+    };
+  });
+  await assert.rejects(global.WBAuth.saveProgramEntry({
+    ownerId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    id: 'pg-invite-rule',
+    workoutId: 'circuit',
+    workoutName: 'Circuit',
+    date: '2027-01-01',
+    start: '09:00',
+    end: '10:00',
+    presence: 'trainer',
+    invites: ['bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb']
+  }), function (err) {
+    assert.strictEqual(err.message, 'Invite only linked clients.');
+    assert.strictEqual(err.code, 'P0001');
     return true;
   });
 
