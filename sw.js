@@ -3,7 +3,7 @@
    WB_SHELL_VERSION is a content hash of the static app files.
    node scripts/sw-version.js --write updates it. CI rejects a mismatch. */
 'use strict';
-var WB_SHELL_VERSION = 'cccaf53f9694';
+var WB_SHELL_VERSION = 'e7ffd539a4fc';
 var CACHE_PREFIX = 'wb-shell-';
 var CACHE = CACHE_PREFIX + WB_SHELL_VERSION;
 var PRECACHE = [
@@ -38,7 +38,10 @@ var PRECACHE = [
   '/icons/icon-192.png',
   '/img/spinner-face.png',
   '/assets/bg/app-bg-phone.webp',
-  '/assets/bg/app-bg-phone.jpg'
+  '/assets/bg/app-bg-phone.jpg',
+  '/privacy.html',
+  '/terms.html',
+  '/guidelines.html'
 ];
 
 function methodOf(request) {
@@ -61,6 +64,9 @@ function isShellDocument(request, url) {
   if (request.mode === 'navigate') return true;
   var path = url.pathname || '/';
   return path === '/' || /\.html$/i.test(path);
+}
+function isLegalPath(pathname) {
+  return pathname === '/privacy.html' || pathname === '/terms.html' || pathname === '/guidelines.html';
 }
 function isStaticAsset(url) {
   var path = url.pathname || '';
@@ -102,6 +108,9 @@ function networkFirst(request) {
     }).catch(function () {
       return cache.match(key).then(function (hit) {
         if (hit) return hit;
+        // Legal pages are their own documents. Falling back to the app shell
+        // would show Home instead of Privacy, Terms, or Community Rules.
+        if (isLegalPath(pathnameOf(request))) return null;
         if (key !== originPath('/index.html')) {
           return cache.match(originPath('/index.html')).then(function (home) {
             return home || cache.match(originPath('/'));
