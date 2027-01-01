@@ -171,15 +171,17 @@
     });
   }
   var PROFILE_FULL = 'id,email,membership,intended_plan,display_name,city,state,online_only,bio,avatar_path';
-  var PROFILE_BASE = 'id,email,membership,intended_plan';
   var PROFILE_EXTRA = 'verified_until,banned_at,listed,service_type,billing_status,stripe_customer_id,complimentary,beta_locked,plan_ended_at,cancel_at,trainer_left_grace_until,trial_ends_at,trial_rejected_at,had_trainer_tier';
   var PROFILE_WIDE = PROFILE_FULL + ',' + PROFILE_EXTRA;
   function userOf(session) { return session && session.user ? session.user : null; }
+  // True only when the error says a profile column itself does not exist.
+  // A generic schema-cache error or another failure is not proof.
   function profileColumnMissing(err) {
-    var msg = String((err && (err.message || err.details || err.hint || err.code)) || '');
-    if (/\b42703\b|PGRST204|schema cache/i.test(msg)) return true;
-    if (/display_name|online_only|avatar_path|cancel_at|plan_ended_at|banned_at|trial_ends_at|trial_rejected_at|had_trainer_tier/i.test(msg)) return true;
-    return /['"]listed['"]|['"]service_type['"]|column\s+(?:profiles\.)?(?:listed|service_type)\b/i.test(msg);
+    if (!err) return false;
+    var code = String(err.code || '');
+    var msg = String((err.message || '') + ' ' + (err.details || '') + ' ' + (err.hint || ''));
+    if (!/display_name|online_only|avatar_path|cancel_at|plan_ended_at|banned_at|trial_ends_at|trial_rejected_at|had_trainer_tier|listed|service_type/i.test(msg)) return false;
+    return code === '42703' || code === 'PGRST204' || /does not exist|could not find/i.test(msg);
   }
   function withReady(row, ready) {
     if (!row) return row;
@@ -195,15 +197,6 @@
     out.avatar_path = out.avatar_path || null;
     if (!Object.prototype.hasOwnProperty.call(out, 'verified_until')) out.verified_until = null;
     return out;
-  }
-  // True only when the error says the banned_at column itself does not exist.
-  // A generic schema-cache error or another missing column is not proof.
-  function bannedAtColumnMissing(err) {
-    if (!err) return false;
-    var code = String(err.code || '');
-    var msg = String((err.message || '') + ' ' + (err.details || '') + ' ' + (err.hint || ''));
-    if (!/banned_at/i.test(msg)) return false;
-    return code === '42703' || code === 'PGRST204' || /does not exist|could not find/i.test(msg);
   }
   function withAccess(c, userId, row) {
     if (!row || !userId) return Promise.resolve(row);
@@ -251,18 +244,11 @@
   }
   function withBilling(c, userId, row) {
     if (!row || !userId) return Promise.resolve(row);
-    var full = 'billing_status,stripe_customer_id,complimentary,beta_locked,plan_ended_at,cancel_at';
-    var held = 'billing_status,stripe_customer_id,complimentary,beta_locked,plan_ended_at';
-    var base = 'billing_status,stripe_customer_id,complimentary,beta_locked';
-    var trial = full + ',trial_ends_at,trial_rejected_at,had_trainer_tier';
-    function readBilling(columns, next) {
-      return c.from('profiles').select(columns).eq('id', userId).maybeSingle().then(function (v) {
-        if (v && !v.error && v.data) return applyBilling(row, v.data);
-        if (v && v.error && profileColumnMissing(v.error) && next) return readBilling(next.columns, next.next);
-        return emptyBilling(row);
-      }, function () { return emptyBilling(row); });
-    }
-    return readBilling(trial, { columns: full, next: { columns: held, next: { columns: base, next: null } } });
+    var trial = 'billing_status,stripe_customer_id,complimentary,beta_locked,plan_ended_at,cancel_at,trial_ends_at,trial_rejected_at,had_trainer_tier';
+    return c.from('profiles').select(trial).eq('id', userId).maybeSingle().then(function (v) {
+      if (v && !v.error && v.data) return applyBilling(row, v.data);
+      return emptyBilling(row);
+    }, function () { return emptyBilling(row); });
   }
   function withGrace(c, userId, row) {
     if (!row || !userId) return Promise.resolve(row);
@@ -403,27 +389,13 @@
     });
   }
   function insertProfile(c, user, ready) {
-    return c.from('profiles').insert({ id: user.id, email: user.email || null, membership: Mem.NONE }).select(PROFILE_BASE).single().then(function (ins) {
+    return c.from('profiles').insert({ id: user.id, email: user.email || null, membership: Mem.NONE }).select('id,email,membership,intended_plan').single().then(function (ins) {
       if (ins.error) throw ins.error;
       if (!ready) return withReady(ins.data, false);
       return c.from('profiles').select(PROFILE_FULL).eq('id', user.id).maybeSingle().then(function (full) {
         if (full.error || !full.data) return withReady(ins.data, false);
         return withReady(full.data, true);
       });
-    });
-  }
-  function ensureProfile(c, user) {
-    return c.from('profiles').select(PROFILE_FULL).eq('id', user.id).maybeSingle().then(function (res) {
-      if (res.error) {
-        if (!profileColumnMissing(res.error)) throw res.error;
-        return c.from('profiles').select(PROFILE_BASE).eq('id', user.id).maybeSingle().then(function (again) {
-          if (again.error) throw again.error;
-          if (again.data) return withReady(again.data, false);
-          return insertProfile(c, user, false);
-        });
-      }
-      if (res.data) return withReady(res.data, true);
-      return insertProfile(c, user, true);
     });
   }
   function applyWide(data) {
@@ -478,30 +450,29 @@
       withGrace(c, userId, row)
     ]).then(function () { return row; });
   }
-  function wideReadFailed(err) {
-    if (profileColumnMissing(err)) return true;
-    var code = String((err && err.code) || '');
-    var msg = String((err && (err.message || err.details || err.hint)) || '');
-    return code === '42703' || code === 'PGRST204' || /schema cache/i.test(msg);
-  }
   function loadProfileRow(c, user) {
     return c.from('profiles').select(PROFILE_WIDE).eq('id', user.id).maybeSingle().then(function (res) {
-      if (res.error) {
-        if (!wideReadFailed(res.error)) throw res.error;
-        return ensureProfile(c, user).then(function (row) {
-          return attachProfileExtras(c, user.id, row);
-        });
-      }
+      if (res.error) throw res.error;
       if (res.data) return applyWide(res.data);
       return insertProfile(c, user, true).then(function (row) {
         return attachProfileExtras(c, user.id, row);
       });
     });
   }
+  function serviceTypeSaveFailure(err) {
+    if (!err) return false;
+    var code = String(err.code || '');
+    if (code !== '23502' && code !== '23514') return false;
+    var msg = String((err.message || '') + ' ' + (err.details || '') + ' ' + (err.hint || ''));
+    return /service_type|profiles_listed_service/i.test(msg);
+  }
   function profileSaveError(err) {
     var msg = (err && (err.message || err.details || err.hint)) || '';
+    if (serviceTypeSaveFailure(err)) {
+      return new Error('Choose Online, In person, or In Person and Online.');
+    }
     if (profileColumnMissing(err) || /bucket not found|Bucket not found|avatars/i.test(msg)) {
-      return new Error('Profile details are not available yet. Apply the profile SQL in the Supabase SQL editor.');
+      return new Error('Couldn\'t save your profile. Check your connection and try again.');
     }
     if (/enter your name/i.test(msg)) return new Error('Enter your name.');
     if (/city and state|online only/i.test(msg)) return new Error('Enter a city and state, or choose Online only.');
@@ -1041,12 +1012,8 @@
               return c.from('profiles').update(payload).eq('id', user.id).select(columns).single();
             }
             // Return banned_at with the saved row so the ban flag comes straight
-            // from the database. Older databases without banned_at: save again
-            // returning PROFILE_FULL only.
+            // from the database.
             return save(PROFILE_FULL + ',banned_at').then(function (saved) {
-              if (saved.error && bannedAtColumnMissing(saved.error)) return save(PROFILE_FULL);
-              return saved;
-            }).then(function (saved) {
               if (saved.error) throw saved.error;
               return withVerified(c, user.id, withReady(saved.data, true)).then(function (ready) {
                 return withAccess(c, user.id, ready);
@@ -1055,10 +1022,7 @@
               });
             });
           }
-          return write(listing).then(function (saved) { return saved; }, function (err) {
-            if (listing && !listing.listed && profileColumnMissing(err)) return write(null);
-            throw err;
-          });
+          return write(listing);
         });
           }).then(function (saved) {
         kickGoogleCalendar();
@@ -1153,26 +1117,8 @@
         return res.data || null;
       });
     },
-    deleteClientInfo: function () {
-      return db().then(function (c) {
-        return c.auth.getSession().then(function (res) {
-          if (res.error) throw res.error;
-          var user = userOf(res.data.session);
-          if (!user) throw new Error('Sign in first.');
-          return c.from('client_info').delete().eq('user_id', user.id);
-        });
-      }).then(function (res) {
-        if (res && res.error) throw clientInfoError(res.error);
-        return null;
-      });
-    },
     biometrics: function (clientId) {
       var cols = 'saved_at,resting_hr,resting_position,recovery_hr,recovery_method,recovery_other,hrv,hrv_unit,hrv_lfhf,vo2,vo2_unit,vo2_note,body_fat,body_fat_method,lean_mass,lean_unit,goal_mass,goal_unit,goal_direction,goal_kind,goal_body_fat,goal_lean_mass,waist,hip,girth_unit,systolic,diastolic,snapshot_weight,snapshot_weight_unit';
-      var colsLegacy = 'saved_at,resting_hr,resting_position,recovery_hr,recovery_method,recovery_other,hrv,hrv_unit,hrv_lfhf,vo2,vo2_unit,vo2_note,body_fat,body_fat_method,lean_mass,lean_unit,goal_mass,goal_unit,goal_direction,goal_kind,waist,hip,girth_unit,systolic,diastolic,snapshot_weight,snapshot_weight_unit';
-      function missingGoalCols(err) {
-        var msg = String((err && (err.message || err.details || err.hint || err.code)) || '');
-        return /goal_body_fat|goal_lean_mass/i.test(msg) && (/42703|PGRST204|schema cache|does not exist|could not find/i.test(msg));
-      }
       return db().then(function (c) {
         return c.auth.getSession().then(function (res) {
           if (res.error) throw res.error;
@@ -1180,13 +1126,7 @@
           if (!user) return null;
           var owner = explicitOwner(user, clientId);
           if (!owner) throw new Error('Could not load client info.');
-          function read(selectCols) {
-            return c.from('biometrics_entries').select(selectCols).eq('user_id', owner).order('saved_at', { ascending: false }).limit(1);
-          }
-          return read(cols).then(function (got) {
-            if (got && got.error && missingGoalCols(got.error)) return read(colsLegacy);
-            return got;
-          });
+          return c.from('biometrics_entries').select(cols).eq('user_id', owner).order('saved_at', { ascending: false }).limit(1);
         });
       }).then(function (res) {
         if (!res) return null;
@@ -1198,13 +1138,8 @@
     saveBiometrics: function (fields, clientId) {
       fields = fields || {};
       var cols = 'saved_at,resting_hr,resting_position,recovery_hr,recovery_method,recovery_other,hrv,hrv_unit,hrv_lfhf,vo2,vo2_unit,vo2_note,body_fat,body_fat_method,lean_mass,lean_unit,goal_mass,goal_unit,goal_direction,goal_kind,goal_body_fat,goal_lean_mass,waist,hip,girth_unit,systolic,diastolic,snapshot_weight,snapshot_weight_unit';
-      var colsLegacy = 'saved_at,resting_hr,resting_position,recovery_hr,recovery_method,recovery_other,hrv,hrv_unit,hrv_lfhf,vo2,vo2_unit,vo2_note,body_fat,body_fat_method,lean_mass,lean_unit,goal_mass,goal_unit,goal_direction,goal_kind,waist,hip,girth_unit,systolic,diastolic,snapshot_weight,snapshot_weight_unit';
-      function missingGoalCols(err) {
-        var msg = String((err && (err.message || err.details || err.hint || err.code)) || '');
-        return /goal_body_fat|goal_lean_mass/i.test(msg) && (/42703|PGRST204|schema cache|does not exist|could not find/i.test(msg));
-      }
-      function rowOf(owner, userId, withGoals) {
-        var row = {
+      function rowOf(owner, userId) {
+        return {
           user_id: owner,
           saved_by: userId,
           resting_hr: fields.restingHr == null ? null : fields.restingHr,
@@ -1226,6 +1161,8 @@
           goal_unit: fields.goalUnit || null,
           goal_direction: fields.goalDirection || null,
           goal_kind: fields.goalKind || null,
+          goal_body_fat: fields.goalBodyFat == null ? null : fields.goalBodyFat,
+          goal_lean_mass: fields.goalLeanMass == null ? null : fields.goalLeanMass,
           waist: fields.waist == null ? null : fields.waist,
           hip: fields.hip == null ? null : fields.hip,
           girth_unit: fields.girthUnit || null,
@@ -1234,11 +1171,6 @@
           snapshot_weight: fields.snapshotWeight == null ? null : fields.snapshotWeight,
           snapshot_weight_unit: fields.snapshotWeightUnit || null
         };
-        if (withGoals) {
-          row.goal_body_fat = fields.goalBodyFat == null ? null : fields.goalBodyFat;
-          row.goal_lean_mass = fields.goalLeanMass == null ? null : fields.goalLeanMass;
-        }
-        return row;
       }
       return db().then(function (c) {
         return c.auth.getSession().then(function (res) {
@@ -1247,12 +1179,7 @@
           if (!user) throw new Error('Sign in first.');
           var owner = explicitOwner(user, clientId);
           if (!owner) throw new Error('Could not save biometrics.');
-          return c.from('biometrics_entries').insert(rowOf(owner, user.id, true)).select(cols).then(function (got) {
-            if (got && got.error && missingGoalCols(got.error)) {
-              return c.from('biometrics_entries').insert(rowOf(owner, user.id, false)).select(colsLegacy);
-            }
-            return got;
-          });
+          return c.from('biometrics_entries').insert(rowOf(owner, user.id)).select(cols);
         });
       }).then(function (res) {
         if (res.error) throw new Error('Could not save biometrics.');
@@ -1536,7 +1463,6 @@
         });
       }).then(function (done) { return done; }, function (err) { throw exerciseImageError(err); });
     },
-    forgetExerciseImageUrl: function (path) { forgetExerciseImage(path); },
     myVerifications: function () {
       return db().then(function (c) {
         return c.auth.getSession().then(function (res) {
@@ -1591,12 +1517,6 @@
         return res.data || {};
       });
     },
-    accessMode: function () {
-      return db().then(function (c) { return readAccessMode(c); }).then(function (mode) {
-        if (!mode || mode.failed) return { full_access: false, can_join_free_client: false };
-        return mode;
-      });
-    },
     // Create account: ask before any account exists. Resolves ok, notFound, used, canceled, expired, or cap.
     // If the live database does not have invite_check yet, or cannot be reached, it resolves ok and sign-up carries on as before.
     checkInvite: function (code) {
@@ -1617,20 +1537,11 @@
       }, function () { return null; });
     },
     hubPosts: function () {
-      var cols = 'id,title,body,created_at,updated_at,activity_at,author_name,author_role,author_verified,author_avatar_path,reply_count,reported,mine';
+      var cols = 'id,title,body,created_at,updated_at,activity_at,author_name,author_role,author_verified,author_avatar_path,reply_count,reported,mine,welcome_pinned_at,author_id';
       function load(selectCols) {
         return db().then(function (c) {
           return c.from('hub_feed').select(selectCols).order('activity_at', { ascending: false }).limit(200);
         });
-      }
-      function feedCols(withWelcome, withAuthor) {
-        var selectCols = cols;
-        if (withWelcome) selectCols += ',welcome_pinned_at';
-        if (withAuthor) selectCols += ',author_id';
-        return selectCols;
-      }
-      function missingHubCol(err) {
-        return /welcome_pinned_at|author_id|schema cache|could not find|PGRST204/i.test(String((err && (err.message || err.code)) || ''));
       }
       // Also fetch the Welcome pin itself, so it still reaches the feed (and
       // can be pinned with its unread badge) when 200 newer posts push it out
@@ -1640,33 +1551,19 @@
           return c.from('hub_feed').select(selectCols).not('welcome_pinned_at', 'is', null);
         }).then(function (res) { return res; }, function () { return null; });
       }
-      function loadRecent(selectCols) {
-        return Promise.all([load(selectCols), loadPinned(selectCols)]).then(function (pair) {
-          var res = pair[0];
-          var pin = pair[1];
-          if (!res || res.error || !pin || pin.error || !Array.isArray(pin.data) || !pin.data.length) return res;
-          var rows = (res.data || []).slice();
-          var seen = {};
-          rows.forEach(function (row) { if (row && row.id != null) seen[String(row.id)] = true; });
-          pin.data.forEach(function (row) {
-            if (!row || row.id == null || seen[String(row.id)]) return;
-            seen[String(row.id)] = true;
-            rows.push(row);
-          });
-          return { data: rows, error: null };
+      return Promise.all([load(cols), loadPinned(cols)]).then(function (pair) {
+        var res = pair[0];
+        var pin = pair[1];
+        if (!res || res.error || !pin || pin.error || !Array.isArray(pin.data) || !pin.data.length) return res;
+        var rows = (res.data || []).slice();
+        var seen = {};
+        rows.forEach(function (row) { if (row && row.id != null) seen[String(row.id)] = true; });
+        pin.data.forEach(function (row) {
+          if (!row || row.id == null || seen[String(row.id)]) return;
+          seen[String(row.id)] = true;
+          rows.push(row);
         });
-      }
-      return loadRecent(feedCols(true, true)).then(function (res) {
-        if (res && res.error && missingHubCol(res.error)) {
-          var msg = String((res.error && (res.error.message || res.error.code)) || '');
-          if (/author_id/i.test(msg) && !/welcome_pinned_at/i.test(msg)) return loadRecent(feedCols(true, false));
-          if (/welcome_pinned_at/i.test(msg) && !/author_id/i.test(msg)) return load(feedCols(false, true));
-          return load(cols);
-        }
-        return res;
-      }).then(function (res) {
-        if (res && res.error && missingHubCol(res.error)) return load(cols);
-        return res;
+        return { data: rows, error: null };
       }).then(function (res) {
         if (res.error) throw hubError(res.error);
         return (res.data || []).map(hubPostRow);
@@ -1674,42 +1571,13 @@
     },
     hubPost: function (id) {
       if (!isUuid(id)) return Promise.reject(new Error('That post is not available.'));
-      var cols = 'id,title,body,created_at,updated_at,activity_at,author_name,author_role,author_verified,author_avatar_path,reply_count,reported,mine';
-      var replyCols = 'id,post_id,body,created_at,updated_at,author_name,author_role,author_verified,author_avatar_path,reported,mine';
-      function load(selectCols, replySelect) {
-        return db().then(function (c) {
-          return Promise.all([
-            c.from('hub_feed').select(selectCols).eq('id', id).maybeSingle(),
-            c.from('hub_reply_feed').select(replySelect || replyCols).eq('post_id', id).order('created_at', { ascending: true })
-          ]);
-        });
-      }
-      function missingHubCol(err) {
-        return /welcome_pinned_at|author_id|schema cache|could not find|PGRST204/i.test(String((err && (err.message || err.code)) || ''));
-      }
-      return load(cols + ',welcome_pinned_at,author_id', replyCols + ',author_id').then(function (pair) {
-        var postRes = pair[0];
-        var replyRes = pair[1];
-        var err = (postRes && postRes.error) || (replyRes && replyRes.error);
-        if (err && missingHubCol(err)) {
-          var msg = String((err && (err.message || err.code)) || '');
-          if (/author_id/i.test(msg) && !/welcome_pinned_at/i.test(msg)) {
-            return load(cols + ',welcome_pinned_at', replyCols);
-          }
-          if (/welcome_pinned_at/i.test(msg) && !/author_id/i.test(msg)) {
-            return load(cols + ',author_id', replyCols + ',author_id');
-          }
-          return load(cols, replyCols);
-        }
-        return pair;
-      }).then(function (pair) {
-        var postRes = pair[0];
-        var replyRes = pair[1];
-        var err = (postRes && postRes.error) || (replyRes && replyRes.error);
-        if (err && /welcome_pinned_at|author_id|schema cache|could not find|PGRST204/i.test(String((err && (err.message || err.code)) || ''))) {
-          return load(cols, replyCols);
-        }
-        return pair;
+      var cols = 'id,title,body,created_at,updated_at,activity_at,author_name,author_role,author_verified,author_avatar_path,reply_count,reported,mine,welcome_pinned_at,author_id';
+      var replyCols = 'id,post_id,body,created_at,updated_at,author_name,author_role,author_verified,author_avatar_path,reported,mine,author_id';
+      return db().then(function (c) {
+        return Promise.all([
+          c.from('hub_feed').select(cols).eq('id', id).maybeSingle(),
+          c.from('hub_reply_feed').select(replyCols).eq('post_id', id).order('created_at', { ascending: true })
+        ]);
       }).then(function (pair) {
         var postRes = pair[0], replyRes = pair[1];
         if (postRes.error) throw hubError(postRes.error);
@@ -1968,22 +1836,6 @@
         return out;
       });
     },
-    saveIntended: function (planId) {
-      if (!Mem.canSelectIntended(planId)) throw new Error('A trainer invite is required for Free Client.');
-      return db().then(function (c) {
-        return c.auth.getSession().then(function (res) {
-          if (res.error) throw res.error;
-          var user = userOf(res.data.session);
-          if (!user) throw new Error('Sign in first.');
-          return ensureProfile(c, user).then(function () {
-            return c.from('profiles').update({ intended_plan: planId }).eq('id', user.id).select('id,email,membership,intended_plan').single();
-          });
-        });
-      }).then(function (res) {
-        if (res.error) throw res.error;
-        return res.data;
-      });
-    },
     roster: function () { return rpc('invite_roster'); },
     createInvite: function () { return rpc('invite_create'); },
     cancelInvite: function (code) { return rpc('invite_cancel', { p_code: code }); },
@@ -1993,15 +1845,6 @@
         var args = { p_code: code };
         if (withShare) args.p_share = share;
         return c.rpc('invite_redeem', args).then(function (res) {
-          // The live database may still have invite_redeem(text) until the
-          // sharing migration is applied. Linking must keep working.
-          if (res.error && withShare && shareArgMissing(res.error)) {
-            return c.rpc('invite_redeem', { p_code: code }).then(function (again) {
-              return { res: again, stored: false };
-            }, function (err) {
-              throw inviteError(err, { status: 0, statusText: err && err.message });
-            });
-          }
           return { res: res, stored: withShare && !res.error };
         }, function (err) {
           throw inviteError(err, { status: 0, statusText: err && err.message });
@@ -2063,24 +1906,6 @@
             name: row.name,
             items: Array.isArray(row.items) ? row.items : [],
             updatedAt: row.updated_at
-          };
-        });
-      });
-    },
-    clientSessions: function (clientId) {
-      return db().then(function (c) {
-        return c.from('own_sessions').select('local_id,workout_id,workout_name,started_at,ended_at,results').eq('owner_id', clientId).order('ended_at', { ascending: false });
-      }).then(function (res) {
-        if (res.error) throw shareError(res.error);
-        if (!Array.isArray(res.data)) throw new Error('Could not load workouts.');
-        return res.data.map(function (row) {
-          return {
-            localId: row.local_id,
-            workoutId: row.workout_id || '',
-            workoutName: row.workout_name || '',
-            startedAt: row.started_at,
-            endedAt: row.ended_at,
-            results: Array.isArray(row.results) ? row.results : []
           };
         });
       });
@@ -2749,8 +2574,10 @@
       return db().then(function (c) {
         return c.rpc('circuit_guest_remove', { p_placement: placement });
       }).then(function (res) {
-        if (res && res.error) throw programError(res.error);
+        if (res && res.error) throw circuitGuestRemoveError(res.error);
         return true;
+      }, function (err) {
+        throw circuitGuestRemoveError(err);
       });
     },
     circuitGuestView: function (clientId, placementId) {
@@ -2767,29 +2594,13 @@
     programEntries: function (ownerId) {
       // id is the page key. A single select stops at PostgREST's 1000-row cap,
       // and a short page would look like those calendar rows were deleted.
-      var base = 'id,local_id,owner_id,workout_local_id,workout_name,items,day,presence,updated_at';
-      function load(cols) {
-        return db().then(function (c) {
-          return pagedRows(c, 'program_entries', cols, function (q) {
-            return q.eq('owner_id', ownerId);
-          });
-        }).then(function (page) {
-          if (page && page.error && cols.indexOf('invitees') !== -1 && inviteColumnMissing(page.error)) {
-            return load(cols.replace(',invitees', ''));
-          }
-          return page;
+      var cols = 'id,local_id,owner_id,workout_local_id,workout_name,items,day,presence,updated_at,invitees,starts_at,ends_at';
+      return db().then(function (c) {
+        return pagedRows(c, 'program_entries', cols, function (q) {
+          return q.eq('owner_id', ownerId);
         });
-      }
-      return load(base + ',invitees,starts_at,ends_at').then(function (page) {
-        if (page && page.error && timeColumnMissing(page.error)) {
-          return load(base + ',invitees').then(function (page2) {
-            if (!page2 || page2.error) throw programError(page2 && page2.error);
-            var rows = Array.isArray(page2.data) ? page2.data : [];
-            rows.timesPending = true;
-            return rows;
-          });
-        }
-        if (!page || page.error) throw programError(page && page.error);
+      }).then(function (page) {
+        if (!page || page.error) throw programLoadError(page && page.error);
         return Array.isArray(page.data) ? page.data : [];
       });
     },
@@ -2799,29 +2610,13 @@
     programEntriesFor: function (ownerIds) {
       var ids = uuidList(ownerIds);
       if (!ids.length) return Promise.resolve([]);
-      var base = 'id,local_id,owner_id,workout_local_id,workout_name,items,day,presence,updated_at';
-      function load(cols) {
-        return db().then(function (c) {
-          return pagedRows(c, 'program_entries', cols, function (q) {
-            return q.in('owner_id', ids);
-          });
-        }).then(function (page) {
-          if (page && page.error && cols.indexOf('invitees') !== -1 && inviteColumnMissing(page.error)) {
-            return load(cols.replace(',invitees', ''));
-          }
-          return page;
+      var cols = 'id,local_id,owner_id,workout_local_id,workout_name,items,day,presence,updated_at,invitees,starts_at,ends_at';
+      return db().then(function (c) {
+        return pagedRows(c, 'program_entries', cols, function (q) {
+          return q.in('owner_id', ids);
         });
-      }
-      return load(base + ',invitees,starts_at,ends_at').then(function (page) {
-        if (page && page.error && timeColumnMissing(page.error)) {
-          return load(base + ',invitees').then(function (page2) {
-            if (!page2 || page2.error) throw programError(page2 && page2.error);
-            var rows = Array.isArray(page2.data) ? page2.data : [];
-            rows.timesPending = true;
-            return rows;
-          });
-        }
-        if (!page || page.error) throw programError(page && page.error);
+      }).then(function (page) {
+        if (!page || page.error) throw programLoadError(page && page.error);
         return Array.isArray(page.data) ? page.data : [];
       });
     },
@@ -2851,64 +2646,27 @@
         if (isUuid(id) && inviteIds.indexOf(id) < 0) inviteIds.push(id);
       });
       var sendInvites = !!(entry && Array.isArray(entry.invites));
-      function row(withTimes, withInvites) {
-        var out = {
-          owner_id: entry.ownerId,
-          local_id: entry.id,
-          workout_local_id: entry.workoutId,
-          workout_name: entry.workoutName || 'Workout',
-          items: Array.isArray(entry.items) ? entry.items : [],
-          day: entry.date,
-          presence: entry.presence === 'trainer' ? 'trainer' : 'solo'
-        };
-        if (withTimes && entry.start && entry.end) {
-          out.starts_at = String(entry.start).slice(0, 5);
-          out.ends_at = String(entry.end).slice(0, 5);
-        }
-        if (withInvites) out.invitees = inviteIds;
-        return out;
+      var row = {
+        owner_id: entry.ownerId,
+        local_id: entry.id,
+        workout_local_id: entry.workoutId,
+        workout_name: entry.workoutName || 'Workout',
+        items: Array.isArray(entry.items) ? entry.items : [],
+        day: entry.date,
+        presence: entry.presence === 'trainer' ? 'trainer' : 'solo'
+      };
+      if (entry && entry.start && entry.end) {
+        row.starts_at = String(entry.start).slice(0, 5);
+        row.ends_at = String(entry.end).slice(0, 5);
       }
-      function upsert(withTimes, withInvites) {
-        return db().then(function (c) {
-          return c.from('program_entries').upsert(row(withTimes, withInvites), { onConflict: 'owner_id,local_id' });
-        });
-      }
-      function withoutInvites(res, withTimes) {
-        if (!(res && res.error && inviteColumnMissing(res.error))) return null;
-        if (inviteIds.length) throw new Error('Invites stay on this device until the circuit invite SQL is applied.');
-        return upsert(withTimes, false);
-      }
-      var timed = !!(entry && entry.start && entry.end);
-      return upsert(timed, sendInvites).then(function (res) {
-        var dropped = withoutInvites(res, timed);
-        if (dropped) return dropped.then(function (res2) { return finish(res2, timed, false); });
-        return finish(res, timed, sendInvites);
-      });
-      function timesLocalError() {
-        var err = new Error('Start and end times are saved on this device until the program times SQL is applied.');
-        err.timesLocal = true;
-        return err;
-      }
-      function finish(res, withTimes, withInvites) {
-        if (res.error && withTimes && timeColumnMissing(res.error)) {
-          return upsert(false, withInvites).then(function (res2) {
-            var droppedTimes = withoutInvites(res2, false);
-            if (droppedTimes) {
-              return droppedTimes.then(function (res3) {
-                if (res3.error) return finish(res3, false, false);
-                throw timesLocalError();
-              });
-            }
-            if (res2.error) throw programError(res2.error);
-            throw timesLocalError();
-          });
-        }
-        var dropped = withoutInvites(res, withTimes);
-        if (dropped) return dropped.then(function (res2) { return finish(res2, withTimes, false); });
+      if (sendInvites) row.invitees = inviteIds;
+      return db().then(function (c) {
+        return c.from('program_entries').upsert(row, { onConflict: 'owner_id,local_id' });
+      }).then(function (res) {
         if (res.error) throw programError(res.error);
         kickGoogleCalendar();
         return true;
-      }
+      });
     },
     deleteProgramEntry: function (ownerId, localId) {
       return db().then(function (c) {
@@ -2942,9 +2700,6 @@
     },
     disconnectGoogleCalendar: function () {
       return callGcal('disconnect', {}).then(function () { return { ok: true }; });
-    },
-    syncGoogleCalendar: function () {
-      return kickGoogleCalendar();
     },
     // preferToken is ignored. The database creates the token and discards
     // any value the browser used to send.
@@ -3179,14 +2934,6 @@
       throw new Error((err && err.message) || 'Could not make the calendar link.');
     });
   }
-  function timeColumnMissing(err) {
-    var msg = (err && (err.message || err.details || err.hint)) || '';
-    return /starts_at|ends_at/i.test(msg);
-  }
-  function inviteColumnMissing(err) {
-    var msg = (err && (err.message || err.details || err.hint)) || '';
-    return /invitees/i.test(msg) && /schema cache|could not find|PGRST204|42703|does not exist/i.test(msg);
-  }
   function circuitSaveError(err) {
     var msg = String((err && (err.message || err.details || err.hint)) || '');
     var code = String(err && err.code || '');
@@ -3364,14 +3111,27 @@
     return new Error('Could not use speed drills.');
   }
   function programError(err) {
+    var code = String((err && err.code) || '');
     var msg = (err && (err.message || err.details || err.hint)) || '';
-    if (timeColumnMissing(err)) {
-      return new Error('Start and end times are saved on this device until the program times SQL is applied.');
+    if (code === 'P0001' && msg) {
+      var known = new Error(msg);
+      known.code = 'P0001';
+      return known;
     }
-    if (/schema cache|could not find|does not exist|PGRST202|PGRST205|42P01|program_entries/i.test(msg)) {
-      return new Error('The calendar is not on the server yet. Apply the programs SQL in the Supabase SQL editor.');
+    return new Error('Couldn\'t save to the server. Check your connection and try again.');
+  }
+  function programLoadError() {
+    return new Error('Couldn\'t load the shared calendar. Showing what\'s saved on this device.');
+  }
+  function circuitGuestRemoveError(err) {
+    var code = String((err && err.code) || '');
+    var msg = (err && (err.message || err.details || err.hint)) || '';
+    if (code === 'P0001' && msg) {
+      var known = new Error(msg);
+      known.code = 'P0001';
+      return known;
     }
-    return new Error(msg || 'Could not save the calendar.');
+    return new Error('Couldn\'t remove that circuit. Check your connection and try again.');
   }
   function libraryError(err) {
     var msg = (err && (err.message || err.details || err.hint)) || '';
@@ -3532,10 +3292,6 @@
     }
     if (/invalid input syntax for type uuid/i.test(msg)) return new Error('There is no connection.');
     return new Error(msg || 'Could not use messages');
-  }
-  function shareArgMissing(err) {
-    var msg = (err && (err.message || err.details || err.hint)) || '';
-    return /schema cache|could not find the function|PGRST202/i.test(msg);
   }
   function sharePushAuthError(err) {
     var status = err && (err.status || err.statusCode);

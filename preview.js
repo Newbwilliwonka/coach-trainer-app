@@ -308,12 +308,11 @@
     state.hint = hint || 'Saved on this device.';
   }
   function remoteNote(err) {
+    var code = String(err && err.code || '');
     var msg = String(err && err.message || '');
-    if ((err && err.timesLocal) || /program times SQL|starts_at|ends_at/i.test(msg)) {
-      return 'Saved on this device. Start and end times will be shared after the new program times SQL is applied.';
-    }
-    if (msg.indexOf('Invites stay on this device') === 0 || msg.indexOf('Invite only linked clients.') !== -1) return msg;
-    return 'Saved on this device. The shared calendar waits until the programs SQL is applied.';
+    if (code === 'P0001' && msg) return msg;
+    if (msg === 'Couldn\'t load the shared calendar. Showing what\'s saved on this device.') return msg;
+    return 'Couldn\'t save to the server. Check your connection and try again.';
   }
   var pushEpoch = {};
   function noteDrop(id, ownerId) {
@@ -1776,7 +1775,7 @@
         render();
       }, function (err) {
         if (!state) return;
-        state.remote = (err && err.message) || 'Could not remove that circuit.';
+        state.remote = (err && err.message) || 'Couldn\'t remove that circuit. Check your connection and try again.';
         pullGuestCircuits();
         render();
       });

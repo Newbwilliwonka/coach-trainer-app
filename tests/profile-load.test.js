@@ -1,5 +1,6 @@
-// Profile read uses one profiles query, and falls back to parallel extras
-// when a column is missing. No network.
+// Profile read uses one profiles query. A failed wide read is reported.
+// A missing-column error is not retried. A listing-rule failure shows its
+// real message. No network.
 const assert = require('assert');
 
 global.WBMembership = require('../membership.js');
@@ -78,8 +79,6 @@ const wideRow = {
   assert.strictEqual(row.avatar_path, 'u1/avatar.jpg');
 
   const calls = [];
-  let inflight = 0;
-  let maxInflight = 0;
   global.__wbTestDb = sessionDb(function () {
     return {
       select: function (cols) {
@@ -87,35 +86,10 @@ const wideRow = {
           eq: function () {
             return {
               maybeSingle: function () {
-                inflight += 1;
-                maxInflight = Math.max(maxInflight, inflight);
                 calls.push(cols);
-                return new Promise(function (resolve) {
-                  setTimeout(function () {
-                    inflight -= 1;
-                    if (cols.indexOf('verified_until') !== -1 && cols.indexOf('display_name') !== -1) {
-                      resolve({ data: null, error: { code: '42703', message: 'column verified_until does not exist' } });
-                      return;
-                    }
-                    if (cols.indexOf('display_name') !== -1) {
-                      resolve({
-                        data: {
-                          id: 'u1', email: 'ada@example.com', membership: 'enthusiast', intended_plan: 'enthusiast',
-                          display_name: 'Ada', city: null, state: null, online_only: false, bio: null, avatar_path: null
-                        },
-                        error: null
-                      });
-                      return;
-                    }
-                    const data = {};
-                    cols.split(',').forEach(function (name) {
-                      name = name.trim();
-                      if (name === 'banned_at') data.banned_at = null;
-                      else if (name === 'listed') data.listed = false;
-                      else data[name] = null;
-                    });
-                    resolve({ data: data, error: null });
-                  }, 30);
+                return Promise.resolve({
+                  data: null,
+                  error: { code: '42703', message: 'column verified_until does not exist' }
                 });
               }
             };
@@ -124,16 +98,200 @@ const wideRow = {
       }
     };
   });
-  const fallback = await global.WBAuth.profile();
-  assert.ok(calls.length > 1, 'fallback still reads the row');
+  await assert.rejects(global.WBAuth.profile(), function (err) {
+    assert.strictEqual(err.code, '42703');
+    assert.ok(String(err.message).indexOf('verified_until') !== -1);
+    return true;
+  });
+  assert.strictEqual(calls.length, 1, 'failed wide read is not retried');
   assert.ok(calls[0].indexOf('verified_until') !== -1, 'wide read is tried first');
-  assert.ok(maxInflight >= 4, 'extra profile fields load together, saw ' + maxInflight);
-  assert.strictEqual(fallback.membership, 'enthusiast');
-  assert.strictEqual(fallback.banned_at, null);
-  assert.strictEqual(fallback.full_access, true);
-  assert.strictEqual(fallback.profileReady, true);
+
+  const saveCalls = [];
+  global.__wbTestDb = sessionDb(function () {
+    return {
+      update: function () {
+        return {
+          eq: function () {
+            return {
+              select: function (cols) {
+                return {
+                  single: function () {
+                    saveCalls.push(cols);
+                    return Promise.resolve({
+                      data: null,
+                      error: { code: '42703', message: 'column profiles.banned_at does not exist' }
+                    });
+                  }
+                };
+              }
+            };
+          }
+        };
+      }
+    };
+  });
+  await assert.rejects(global.WBAuth.saveProfile({
+    display_name: 'Ada Coach',
+    online_only: true,
+    bio: 'Hi',
+    listed: true,
+    service_type: 'online'
+  }), function (err) {
+    assert.strictEqual(err.message, 'Couldn\'t save your profile. Check your connection and try again.');
+    return true;
+  });
+  assert.strictEqual(saveCalls.length, 1, 'missing banned_at is not retried');
+  assert.ok(saveCalls[0].indexOf('banned_at') !== -1, 'save still asks for banned_at');
+
+  const listingCalls = [];
+  global.__wbTestDb = sessionDb(function () {
+    return {
+      update: function (payload) {
+        listingCalls.push(payload);
+        return {
+          eq: function () {
+            return {
+              select: function () {
+                return {
+                  single: function () {
+                    return Promise.resolve({
+                      data: null,
+                      error: {
+                        code: '23514',
+                        message: 'new row for relation "profiles" violates check constraint "profiles_listed_service"',
+                        details: 'Failing row contains (listed, service_type).'
+                      }
+                    });
+                  }
+                };
+              }
+            };
+          }
+        };
+      }
+    };
+  });
+  await assert.rejects(global.WBAuth.saveProfile({
+    display_name: 'Ada Coach',
+    online_only: false,
+    bio: 'Hi',
+    listed: true,
+    service_type: null
+  }), function (err) {
+    assert.strictEqual(err.message, 'Choose Online, In person, or In Person and Online.');
+    return true;
+  });
+  assert.strictEqual(listingCalls.length, 1, 'listing-rule failure is not retried');
+  assert.strictEqual(listingCalls[0].listed, true);
+  assert.strictEqual(listingCalls[0].service_type, null);
+
+  global.__wbTestDb = sessionDb(function () {
+    return {
+      update: function () {
+        return {
+          eq: function () {
+            return {
+              select: function () {
+                return {
+                  single: function () {
+                    return Promise.resolve({
+                      data: null,
+                      error: {
+                        code: '23502',
+                        message: 'null value in column "service_type" of relation "profiles" violates not-null constraint'
+                      }
+                    });
+                  }
+                };
+              }
+            };
+          }
+        };
+      }
+    };
+  });
+  await assert.rejects(global.WBAuth.saveProfile({
+    display_name: 'Ada Coach',
+    online_only: false,
+    bio: 'Hi',
+    listed: true,
+    service_type: null
+  }), function (err) {
+    assert.strictEqual(err.message, 'Choose Online, In person, or In Person and Online.');
+    return true;
+  });
+
+  global.__wbTestDb = sessionDb(function () {
+    return {
+      update: function () {
+        return {
+          eq: function () {
+            return {
+              select: function () {
+                return {
+                  single: function () {
+                    return Promise.resolve({
+                      data: null,
+                      error: { message: 'Failed to fetch' }
+                    });
+                  }
+                };
+              }
+            };
+          }
+        };
+      }
+    };
+  });
+  await assert.rejects(global.WBAuth.saveProfile({
+    display_name: 'Ada Coach',
+    online_only: true,
+    bio: 'Hi',
+    listed: true,
+    service_type: 'online'
+  }), function (err) {
+    assert.strictEqual(err.message, 'Failed to fetch');
+    return true;
+  });
+
+  global.__wbTestDb = sessionDb(function () {
+    return {
+      update: function () {
+        return {
+          eq: function () {
+            return {
+              select: function () {
+                return {
+                  single: function () {
+                    return Promise.resolve({
+                      data: null,
+                      error: {
+                        code: '23514',
+                        message: 'new row for relation "profiles" violates check constraint "profiles_bio_len"'
+                      }
+                    });
+                  }
+                };
+              }
+            };
+          }
+        };
+      }
+    };
+  });
+  await assert.rejects(global.WBAuth.saveProfile({
+    display_name: 'Ada Coach',
+    online_only: true,
+    bio: 'Hi',
+    listed: false,
+    service_type: null
+  }), function (err) {
+    assert.strictEqual(err.message, 'new row for relation "profiles" violates check constraint "profiles_bio_len"');
+    return true;
+  });
+
   delete global.__wbTestDb;
-  console.log('profile-load ok', { wideSelects: selects.length, fallbackSelects: calls.length, maxInflight: maxInflight });
+  console.log('profile-load ok', { wideSelects: selects.length, failedSelects: calls.length, saveCalls: saveCalls.length });
 })().catch(function (err) {
   console.error(err);
   process.exit(1);
