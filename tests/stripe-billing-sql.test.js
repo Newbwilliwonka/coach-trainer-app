@@ -206,9 +206,6 @@ begin
      or to_regprocedure('public.beta_reservation_release_expired()') is not null then
     raise exception 'a reservation function is still present';
   end if;
-  if to_regprocedure('public.mark_beta_paid(uuid)') is null then
-    raise exception 'mark_beta_paid was dropped';
-  end if;
   if to_regprocedure('public.billing_write(uuid, text, text, text, text, text, timestamp with time zone, boolean, timestamp with time zone)') is null then
     raise exception 'billing_write is missing';
   end if;

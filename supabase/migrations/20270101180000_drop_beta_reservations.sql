@@ -1,6 +1,6 @@
 -- Nightly #10 cleanup. Drop the unused Beta reservation system.
 -- Apply live only at merge, with William's okay.
--- Does not drop mark_beta_paid, billing_write, lock_beta_if_room,
+-- Does not drop billing_write, lock_beta_if_room,
 -- beta_lock_claims, beta_paid_count, clear_personal_beta_lock,
 -- beta_pricing_status, or beta_mode_enabled.
 -- apply_stripe_membership keeps the same signature, including p_checkout_session_id.
