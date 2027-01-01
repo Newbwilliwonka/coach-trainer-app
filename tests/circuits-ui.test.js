@@ -199,16 +199,24 @@ async function shot(page, name) {
   assert.strictEqual(await trainerOnly.$('#circuit-new'), null);
   const trainerGate = await trainerOnly.evaluate(function () {
     return {
+      hash: location.hash,
+      title: document.getElementById('title') ? document.getElementById('title').textContent : '',
       level: !!document.getElementById('level-note'),
       r5Page: document.body.classList.contains('r5-page'),
       r5Circuits: document.body.classList.contains('r5-circuits'),
+      r5Workouts: document.body.classList.contains('r5-workouts'),
       r5Bg: !!document.getElementById('r5-bg')
     };
   });
   assert.strictEqual(trainerGate.level, true);
-  assert.strictEqual(trainerGate.r5Page, false);
+  // Trainer Circuits tap stays on Workouts and shows the inline upgrade note.
+  // Workouts keeps the Batch 9 r5 background; this is not the Circuits list.
+  assert.strictEqual(trainerGate.hash, '#/workouts');
+  assert.strictEqual(trainerGate.title, 'Workouts');
+  assert.strictEqual(trainerGate.r5Page, true);
   assert.strictEqual(trainerGate.r5Circuits, false);
-  assert.strictEqual(trainerGate.r5Bg, false);
+  assert.strictEqual(trainerGate.r5Workouts, true);
+  assert.strictEqual(trainerGate.r5Bg, true);
   await trainerOnly.click('#level-upgrade');
   await trainerOnly.waitForFunction(function () { return location.hash === '#/subscriptions'; });
   await trainerOnly.goto(URL + '#/circuits/new');
@@ -795,7 +803,7 @@ async function shot(page, name) {
   });
   await page.click('[data-invite="' + ADA + '"]');
   await page.click('[data-invite="' + BEN + '"]');
-  await page.click('#pv-sheet .pv-presence input[value="solo"]');
+  assert.strictEqual(await page.$('#pv-sheet .pv-presence'), null);
   await page.evaluate(function () {
     document.getElementById('pv-start-h').value = '09';
     document.getElementById('pv-start-m').value = '00';
@@ -841,7 +849,7 @@ async function shot(page, name) {
   });
   await page.waitForSelector('[data-invite="' + ADA + '"]');
   await page.click('[data-invite="' + ADA + '"]');
-  await page.click('#pv-sheet .pv-presence input[value="solo"]');
+  assert.strictEqual(await page.$('#pv-sheet .pv-presence'), null);
   await page.evaluate(function () {
     document.getElementById('pv-start-h').value = '09';
     document.getElementById('pv-start-m').value = '00';
@@ -913,7 +921,8 @@ async function shot(page, name) {
   await page.waitForSelector('#pv-day-sheet .pv-day-row');
   await page.click('#pv-day-sheet .pv-day-row');
   await page.waitForSelector('[data-view-wo]');
-  assert.ok(await page.$('#pv-day-sheet .pv-ico.solo'));
+  assert.ok(await page.$('#pv-day-sheet .pv-ico.trainer'));
+  assert.strictEqual(await page.$('#pv-day-sheet .pv-ico.solo'), null);
   await page.evaluate(function () {
     localStorage.setItem('wb.circuit.live', JSON.stringify({
       circuitId: '11111111-1111-4111-8111-111111111111',
@@ -1195,6 +1204,7 @@ async function shot(page, name) {
     }];
     location.hash = '#/workouts';
   });
+  await enthusiast.bringToFront();
   await enthusiast.waitForSelector('#calendar-open');
   await enthusiast.evaluate(function () { location.hash = '#/programs'; });
   await enthusiast.waitForFunction(function () {
@@ -1233,7 +1243,8 @@ async function shot(page, name) {
     var sheet = document.getElementById('pv-day-sheet');
     var text = sheet ? sheet.innerText : '';
     return text.indexOf('Evening class') !== -1 && text.indexOf('Saturday class') === -1 && text.indexOf('6–7 PM') !== -1
-      && sheet.querySelector('[data-view-wo]') && !sheet.querySelector('[data-run], [data-sheet=remove], [data-time]');
+      && sheet.querySelector('[data-view-wo]') && sheet.querySelector('[data-sheet=remove]')
+      && !sheet.querySelector('[data-run], [data-time]');
   });
   await enthusiast.evaluateOnNewDocument(function () {
     var now = new Date();
@@ -1321,7 +1332,7 @@ async function shot(page, name) {
   await enthusiast.evaluate(function () {
     var rows = document.querySelectorAll('#pv-day-sheet .pv-day-row');
     for (var i = 0; i < rows.length; i++) {
-      if (rows[i].querySelector('.pv-ico.solo')) { rows[i].click(); return; }
+      if (rows[i].getAttribute('data-open-entry') === 'pg-circuit') { rows[i].click(); return; }
     }
   });
   await enthusiast.waitForSelector('[data-view-wo]');
