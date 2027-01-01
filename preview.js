@@ -2676,13 +2676,6 @@
         openAdd(state.sheet.date, '', false, true);
         return;
       }
-      if (action === 'add') {
-        var again = entryById(sheetBtn.getAttribute('data-entry'));
-        var addDate = (again && again.date) || state.sheet.date;
-        if (!addDate) { state.sheet = null; render(); return; }
-        openAdd(addDate, '', false, true);
-        return;
-      }
     }
     var loggedBtn = e.target.closest('[data-open-logged]');
     if (loggedBtn && state.sheet && state.sheet.type === 'list') {

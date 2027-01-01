@@ -3,11 +3,16 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const P = require('../places.js');
+const Profile = require('../profile.js');
 
 assert.ok(P.MIN_GAP >= 1000);
 assert.ok(P.REVERSE_WAIT >= 1000);
-assert.strictEqual(P.PRIVACY_NOTE, 'Your exact pin is private. It is only used so clients can find you in the Trainer Hub search. Only your city and state are shown publicly.');
-assert.ok(P.NEAR_NOTE.indexOf('not saved') !== -1);
+assert.strictEqual(P.PRIVACY_NOTE, undefined);
+assert.strictEqual(P.NEAR_NOTE, undefined);
+assert.strictEqual(Profile.PIN_NOTE, 'Your exact pin is private. It is only used so clients can find you in the Trainer Hub search. Only your city and state are shown publicly.');
+assert.ok(Profile.pinHtml({}, {}).indexOf(Profile.PIN_NOTE) !== -1);
+const hubSrc = fs.readFileSync(path.join(__dirname, '..', 'hub.js'), 'utf8');
+assert.ok(hubSrc.indexOf('Your location is used only for this search and is not saved.') !== -1);
 assert.ok(P.NOMINATIM.indexOf('nominatim.openstreetmap.org') !== -1);
 assert.ok(P.TILES.indexOf('tile.openstreetmap.org') !== -1);
 

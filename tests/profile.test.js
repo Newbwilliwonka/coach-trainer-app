@@ -12,11 +12,6 @@ assert.strictEqual(P.needsName({ profileReady: true, display_name: '   ' }), tru
 assert.strictEqual(P.needsName({ profileReady: true, display_name: 'J' }), false);
 assert.strictEqual(P.needsName({ membership: 'trainer', display_name: '' }), false);
 
-assert.strictEqual(P.locationRequired({ membership: 'trainer' }), true);
-assert.strictEqual(P.locationRequired({ membership: 'master_trainer' }), true);
-assert.strictEqual(P.locationRequired({ membership: 'none', intended_plan: 'trainer' }), true);
-assert.strictEqual(P.locationRequired({ membership: 'enthusiast', intended_plan: 'trainer' }), false);
-assert.strictEqual(P.locationRequired({ membership: 'free_client' }), false);
 assert.strictEqual(P.pinRequired({ membership: 'trainer', listed: true, service_type: 'in_person' }), true);
 assert.strictEqual(P.pinRequired({ membership: 'master_trainer', listed: true, service_type: 'both' }), true);
 assert.strictEqual(P.pinRequired({ membership: 'trainer', listed: true, service_type: 'online' }), false);
@@ -25,12 +20,14 @@ assert.strictEqual(P.pinRequired({ membership: 'trainer', listed: true, service_
 assert.strictEqual(P.pinRequired({ membership: 'free_client', listed: true, service_type: 'in_person' }), false);
 assert.strictEqual(P.pinRequired({ membership: 'enthusiast', listed: true, service_type: 'both' }), false);
 assert.strictEqual(P.PLACE_EMPTY, 'Pick a pin on the map');
-assert.strictEqual(P.PIN_NEED, 'Save a location pin before saving your profile.');
+assert.strictEqual(P.PIN_NEED, undefined);
+assert.strictEqual(P.locationRequired, undefined);
 
 const nick = P.validate({ display_name: '  J!  ', membership: 'enthusiast' });
 assert.strictEqual(nick.ok, true);
 assert.strictEqual(nick.fields.display_name, 'J!');
-assert.strictEqual(nick.fields.city, null);
+assert.strictEqual(Object.prototype.hasOwnProperty.call(nick.fields, 'city'), false);
+assert.strictEqual(Object.prototype.hasOwnProperty.call(nick.fields, 'state'), false);
 
 const blank = P.validate({ display_name: '   ', membership: 'free_client' });
 assert.strictEqual(blank.ok, false);
@@ -41,7 +38,7 @@ const trainer = P.validate({ display_name: 'Ace', membership: 'trainer' });
 assert.strictEqual(trainer.ok, true);
 assert.strictEqual(trainer.empty.city, undefined);
 assert.strictEqual(trainer.empty.state, undefined);
-assert.strictEqual(trainer.fields.city, null);
+assert.strictEqual(Object.prototype.hasOwnProperty.call(trainer.fields, 'city'), false);
 assert.strictEqual(trainer.fields.online_only, false);
 assert.strictEqual(trainer.empty.name, undefined);
 
@@ -50,7 +47,7 @@ assert.strictEqual(online.ok, true);
 assert.strictEqual(online.fields.online_only, true);
 assert.strictEqual(online.fields.listed, false);
 assert.strictEqual(online.fields.service_type, 'online');
-assert.strictEqual(online.fields.city, null);
+assert.strictEqual(Object.prototype.hasOwnProperty.call(online.fields, 'city'), false);
 const legacyOnline = P.validate({ display_name: 'Ace', membership: 'master_trainer', online_only: true });
 assert.strictEqual(legacyOnline.ok, true);
 assert.strictEqual(legacyOnline.fields.online_only, false);
@@ -92,14 +89,14 @@ assert.strictEqual(P.serviceLabel('<script>'), '');
 
 const place = P.validate({ display_name: 'Ace', membership: 'trainer', city: ' Austin ', state: 'TX' });
 assert.strictEqual(place.ok, true);
-assert.strictEqual(place.fields.city, 'Austin');
-assert.strictEqual(place.fields.state, 'TX');
+assert.strictEqual(Object.prototype.hasOwnProperty.call(place.fields, 'city'), false);
+assert.strictEqual(Object.prototype.hasOwnProperty.call(place.fields, 'state'), false);
 
 const partial = P.validate({ display_name: 'Ace', membership: 'trainer', city: 'Austin' });
 assert.strictEqual(partial.ok, true);
 assert.strictEqual(partial.empty.city, undefined);
 assert.strictEqual(partial.empty.state, undefined);
-assert.strictEqual(partial.fields.state, null);
+assert.strictEqual(Object.prototype.hasOwnProperty.call(partial.fields, 'state'), false);
 
 assert.strictEqual(P.label({ name: 'Ada', email: 'ada@example.com' }), 'Ada');
 assert.strictEqual(P.label({ email: 'ada@example.com' }), '');
@@ -176,6 +173,8 @@ assert.ok(coachSheet.indexOf('id="pin-title"') < coachSheet.indexOf('id="pin-pla
 assert.ok(coachSheet.indexOf('id="pin-place"') < coachSheet.indexOf('id="pin-query"'));
 assert.ok(coachSheet.indexOf('id="pin-required" hidden') > 0);
 assert.ok(coachSheet.indexOf(P.PIN_HINT) > 0);
+assert.ok(coachSheet.indexOf('id="pin-need"') === -1);
+assert.ok(coachSheet.indexOf('Save a location pin before saving your profile.') === -1);
 assert.ok(coachSheet.indexOf('placeholder="Pick a pin on the map"') > 0);
 assert.ok(coachSheet.indexOf('id="pin-map"') > 0);
 assert.ok(coachSheet.indexOf('class="face-spin"') > 0);
