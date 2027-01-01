@@ -44,8 +44,15 @@ async function openPage(browser, membership, payload) {
   page.__errors = [];
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
   page.on('pageerror', function (err) { page.__errors.push(String(err)); });
+  await page.setRequestInterception(true);
   page.on('request', function (req) {
-    if (/supabase\.co/i.test(req.url())) page.__errors.push('live database request ' + req.url());
+    const url = req.url();
+    if (/supabase\.co/i.test(url)) {
+      page.__errors.push('live database request ' + url);
+      console.log('blocked live database request ' + url);
+      return req.abort('blockedbyclient');
+    }
+    req.continue();
   });
   await require('./allow.js').stubAuth(page, {
     session: { user: { id: 'test-' + membership, email: membership + '@example.com' } },
@@ -66,6 +73,7 @@ async function openPage(browser, membership, payload) {
         value.myHistory = function () {
           return Promise.resolve(window.__wbHistoryPayload || { sets: [], sessions: [], exercises: [] });
         };
+        value.betaPricing = function () { return Promise.resolve(true); };
         value.mySchedule = function () {
           return Promise.resolve(window.__wbSchedulePayload || { entries: [] });
         };
@@ -329,14 +337,14 @@ async function openPage(browser, membership, payload) {
 
   await page.click('#workouts-nav');
   await page.waitForSelector('#tracking-open');
-  assert.ok(/#\/?$/.test(await page.evaluate(function () { return location.hash; })));
+  assert.strictEqual(await page.evaluate(function () { return location.hash; }), '#/workouts');
   await page.click('#tracking-open');
   await page.waitForSelector('#tracking-tab-dashboard');
   await page.click('#tracking-tab-dashboard');
   await page.waitForSelector('#dashboard-sheet');
   await page.click('#workouts-nav');
   await page.waitForSelector('#tracking-open');
-  assert.ok(/#\/?$/.test(await page.evaluate(function () { return location.hash; })));
+  assert.strictEqual(await page.evaluate(function () { return location.hash; }), '#/workouts');
 
   const free = await openPage(browser, 'free_client', { sets: [], sessions: [], exercises: [] });
   await free.goto(URL + '#/tracking/dashboard', { waitUntil: 'domcontentloaded' });
@@ -404,7 +412,7 @@ async function openPage(browser, membership, payload) {
     assert.deepStrictEqual(seen, {
       me: 'My Tracking',
       sheet: true,
-      strength: true,
+      strength: false,
       share: false,
       reset: 'Reset',
       edit: 'Edit',
@@ -418,6 +426,9 @@ async function openPage(browser, membership, payload) {
       badgeText: '',
       lock: false
     });
+    await other.click('#dash-edit');
+    await other.waitForSelector('[data-card-add="strength"]');
+    assert.strictEqual(await other.$eval('[data-card-add="strength"]', function (el) { return el.textContent; }), 'Strength and Capacity');
     await other.click('#tracking-tab-history');
     await other.waitForSelector('#history-empty');
     assert.strictEqual(await other.$eval('#title', function (el) { return el.textContent; }), 'Tracking');
