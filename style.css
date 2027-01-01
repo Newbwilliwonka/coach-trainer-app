@@ -1388,11 +1388,7 @@ body.circuit-on.circuit-run .circuit-phase-bar{height:4px;width:calc(100% - 12px
 body.circuit-on.circuit-run .circuit-phase-bar i{display:block;height:100%;background:#111827;border-radius:999px}
 body.circuit-on.circuit-run .circuit-phase.move .circuit-phase-bar i{background:#047857}
 body.circuit-on.circuit-run .circuit-board{width:100%;margin:0;padding:0;background:none;background-image:none;border:0;border-radius:0;box-shadow:none}
-body.circuit-on.circuit-run .circuit-board.has-preview,
 body.circuit-on.circuit-run .circuit-live[data-track="0"] .circuit-board{padding-top:24px}
-body.circuit-on.circuit-run #pv-not-tracked{position:absolute;left:0;top:0;bottom:auto;z-index:3}
-body.circuit-on.circuit-run .circuit-preview-slot{position:relative;height:24px;margin:0 0 4px}
-body.circuit-on.circuit-run .circuit-preview-slot #pv-not-tracked{top:0}
 body.circuit-on.circuit-run .circuit-live[data-track="0"] .circuit-run-list{margin-top:28px}
 body.circuit-on.circuit-run .wb-grid{width:max-content;max-width:100%;margin:0 auto;column-gap:28px;row-gap:32px}
 body.circuit-on.circuit-run .wb-grid.wb-grid-fit{width:100%}
@@ -1416,7 +1412,6 @@ body.circuit-on.circuit-run .circuit-clients h2{font-size:16px;font-weight:700;l
 body.circuit-on.circuit-run .circuit-clients button.circuit-sm.ghost{margin-left:auto;border-radius:4px;background:#eff6ff;color:#1d4ed8;box-shadow:inset 0 0 0 1px #bfdbfe}
 body.circuit-on.circuit-run .circuit-people-wrap{position:relative}
 body.circuit-on.circuit-run .circuit-clients .circuit-people{display:flex;flex-wrap:wrap;align-content:flex-start;gap:8px 0;margin:8px 0 0;padding:0}
-body.circuit-on.circuit-run .circuit-clients .circuit-people.is-you{grid-template-rows:auto}
 body.circuit-on.circuit-run .circuit-clients .c-person{flex-direction:column;width:calc(100% / 6);min-width:0;min-height:0;gap:2px}
 body.circuit-on.circuit-run .circuit-clients .c-ava{width:36px;height:36px;min-width:36px;min-height:36px;font-size:12px}
 body.circuit-on.circuit-run .circuit-clients .c-name{max-width:50px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
