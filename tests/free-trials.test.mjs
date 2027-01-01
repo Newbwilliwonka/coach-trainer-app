@@ -208,7 +208,6 @@ function makeDb(overrides = {}) {
       if (name === 'set_subscription_cancel') return null
       if (name === 'stripe_event_claim') return 'claimed'
       if (name === 'stripe_event_finish' || name === 'stripe_event_release') return null
-      if (name === 'stripe_event_begin') return true
       return null
     }
   }

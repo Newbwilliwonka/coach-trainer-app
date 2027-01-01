@@ -14,7 +14,7 @@ export function testModeOn(value) {
   return ON.test(String(value == null ? '' : value).trim())
 }
 
-export function keyIsLive(secretKey) {
+function keyIsLive(secretKey) {
   const key = String(secretKey || '')
   return key.startsWith('sk_live_') || key.startsWith('rk_live_')
 }

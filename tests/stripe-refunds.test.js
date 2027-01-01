@@ -51,7 +51,6 @@ function dbMock(setup) {
         return setup.seen === true ? 'done' : 'claimed';
       }
       if (name === 'stripe_event_finish' || name === 'stripe_event_release') return null;
-      if (name === 'stripe_event_begin') return setup.begin === false ? false : true;
       if (name === 'record_refunded_subscription') {
         if (args && args.p_subscription_id) {
           refunded.add(args.p_subscription_id);

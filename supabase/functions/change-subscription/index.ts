@@ -4,7 +4,7 @@
 import { withSupabase } from 'npm:@supabase/server@1'
 import { bridgeServiceRole } from '../_shared/stripe-env.ts'
 import { readStripeEnv, stripeClient } from '../_shared/stripe-client.ts'
-import { BillingError, publicMessage } from '../_shared/billing-guard.mjs'
+import { BillingError, publicMessage, safeLog } from '../_shared/billing-guard.mjs'
 import { changeSubscription } from '../_shared/billing-change.mjs'
 import { planFromBody } from '../_shared/billing-checkout.mjs'
 import { endTrialNowFromBody } from '../_shared/trial-utils.mjs'
@@ -47,6 +47,9 @@ const authed = withSupabase({ auth: 'user', cors: 'disabled' }, async (req, ctx)
         userId: userId,
         plan: planFromBody(body),
         endTrialNow: endTrialNowFromBody(body),
+        log: function (fields: Record<string, string>) {
+          safeLog(function (safe: Record<string, string>) { console.log(JSON.stringify(safe)) }, fields)
+        },
         db: {
           testCoupon: async function (id: string) {
             const { data, error } = await admin.rpc('billing_test_coupon', { p_profile: id })

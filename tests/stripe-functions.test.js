@@ -119,7 +119,6 @@ function dbMock(setup) {
         return setup.seen === true ? 'done' : 'claimed';
       }
       if (name === 'stripe_event_finish' || name === 'stripe_event_release') return null;
-      if (name === 'stripe_event_begin') return setup.begin === false ? false : true;
       if (name === 'claim_plan_end_email') {
         return { kind: args && args.p_kind, claimed: true };
       }
@@ -404,8 +403,7 @@ async function main() {
 
   function eventDb(extra) {
     return dbMock(Object.assign({
-      profiles: { cus_Existing1: USER },
-      begin: true
+      profiles: { cus_Existing1: USER }
     }, extra || {}));
   }
   function paidInvoice() {
@@ -824,8 +822,7 @@ async function main() {
   assert.ok(names(createdSub.calls).indexOf('apply_stripe_membership') === -1);
 
   const kept = dbMock({
-    profiles: {},
-    begin: true
+    profiles: {}
   });
   kept.findProfile = async function () {
     kept.calls.push(['findProfile']);
@@ -2568,6 +2565,8 @@ async function main() {
   assert.ok(changeSrc.indexOf("cors: 'disabled'") !== -1);
   assert.ok(changeSrc.indexOf('planFromBody') !== -1);
   assert.ok(changeSrc.indexOf('stripe_customer_id') !== -1);
+  assert.ok(changeSrc.indexOf('safeLog') !== -1);
+  assert.ok(changeSrc.indexOf('log: function (fields: Record<string, string>)') !== -1);
   assert.ok(!/body\.customer/.test(changeSrc));
   assert.ok(portalSrc.indexOf('STRIPE_PORTAL') === -1);
   assert.ok(portalMjs.indexOf('portalBeta') === -1);
