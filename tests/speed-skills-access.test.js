@@ -15,7 +15,8 @@ assert.ok(/function circuitsAllowed\(profile\) \{[\s\S]*ent\.tier\.id === 'maste
 assert.ok(app.indexOf("if (page === 'drills') {\n          if (!circuitsAllowed(profile) && !drillSessionViewOpen()) return renderLevelNote(profile);") !== -1);
 assert.ok(app.indexOf('if (!circuitsAllowed(profile) && !guestCircuitHash()) return renderLevelNote(profile);') !== -1);
 assert.strictEqual(app.indexOf("page === 'drills') {\n          if (!circuitsAllowed(profile) && !guestCircuitHash()"), -1);
-assert.ok(app.indexOf("return trainerHome && circuitsAllowed(cachedProfile);") !== -1);
+assert.ok(app.indexOf('function drillsOnNow') < 0);
+assert.ok(app.indexOf("if (!circuitsAllowed(cachedProfile)) return renderLevelNote(cachedProfile);") !== -1);
 assert.ok(app.indexOf('<span class="speed-soon">Beta</span>') !== -1);
 assert.strictEqual(app.indexOf('Speed Skills is coming soon'), -1);
 assert.ok(app.indexOf("if (a === 'speed-skills') {\n        if (!circuitsAllowed(cachedProfile)) {\n          levelNoteOn = true;\n          return renderList();\n        }\n        return go('#/drills');") !== -1);
