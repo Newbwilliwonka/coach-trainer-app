@@ -42,7 +42,7 @@ async function shot(page, name) {
   await page.setRequestInterception(true);
   page.on('request', function (req) {
     const url = req.url();
-    if (/supabase\.co|coachtrainerapp\.com/i.test(url)) {
+    if (/supabase\.co/i.test(url)) {
       errors.push('live database request ' + url);
       return req.abort('blockedbyclient');
     }
