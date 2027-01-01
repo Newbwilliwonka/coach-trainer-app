@@ -2,8 +2,28 @@
 // node tests/programs-ui.test.js [url]
 const assert = require('assert');
 const M = require('../model.js');
+const P = require('../programs.js');
 const pp = require('puppeteer-core');
 const URL = process.argv[2] || 'http://127.0.0.1:8787/';
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+// Same labels preview.js writes into #pv-range. Next month is always day 1 so
+// December rolls into January of the next year, and a 29–31st never overflows
+// a short month such as February.
+function monthRangeLabel(date) {
+  return MONTHS[date.getMonth()] + ' ' + date.getFullYear();
+}
+function weekRangeLabel(isoDay) {
+  var start = P.weekStart(isoDay);
+  var end = new Date(start.getTime());
+  end.setDate(start.getDate() + 6);
+  return start.getMonth() === end.getMonth()
+    ? MONTHS[start.getMonth()].slice(0, 3) + ' ' + start.getDate() + ' – ' + end.getDate() + ', ' + start.getFullYear()
+    : MONTHS[start.getMonth()].slice(0, 3) + ' ' + start.getDate() + ' – ' + MONTHS[end.getMonth()].slice(0, 3) + ' ' + end.getDate() + ', ' + end.getFullYear();
+}
+function nextMonthFirst(day) {
+  return new Date(day.getFullYear(), day.getMonth() + 1, 1);
+}
 
 function workout(name) {
   const w = M.newWorkout(name);
@@ -358,15 +378,23 @@ async function stub(page, extra) {
 
   await enthusiast.click('[data-cal=month]');
   await enthusiast.waitForSelector('.pv-cell.is-out');
+  // Dropping onto a day can move the calendar onto that day's month, which is
+  // last month when the current week starts before the 1st. Read the month the
+  // app is showing, then ask for the following month the same way preview.js does.
+  const shownDay = await enthusiast.$eval('.pv-cell:not(.is-out)', function (el) { return el.getAttribute('data-date'); });
+  assert.strictEqual(await enthusiast.$eval('#pv-range', function (el) { return el.textContent; }), monthRangeLabel(P.parseDate(shownDay)));
+  const nextFirst = nextMonthFirst(P.parseDate(shownDay));
+  const nextMonthLabel = monthRangeLabel(nextFirst);
+  const nextWeekLabel = weekRangeLabel(P.iso(nextFirst));
   await enthusiast.click('[data-shift="1"][data-unit="month"]');
-  await enthusiast.waitForFunction(function () {
-    return document.getElementById('pv-range') && document.getElementById('pv-range').textContent.indexOf('December') !== -1;
-  });
+  await enthusiast.waitForFunction(function (want) {
+    return document.getElementById('pv-range') && document.getElementById('pv-range').textContent === want;
+  }, {}, nextMonthLabel);
   await enthusiast.click('[data-cal=week]');
-  await enthusiast.waitForFunction(function () {
+  await enthusiast.waitForFunction(function (want) {
     const label = document.getElementById('pv-range');
-    return label && label.textContent.indexOf('Dec') !== -1;
-  });
+    return label && label.textContent === want;
+  }, {}, nextWeekLabel);
   await enthusiast.click('[data-cal=month]');
   await enthusiast.waitForSelector('.pv-month');
   await enthusiast.click('[data-shift="-1"][data-unit="month"]');
@@ -380,7 +408,7 @@ async function stub(page, extra) {
   assert.deepStrictEqual(fromMonth, fromWeek);
   assert.strictEqual(fromMonth.add, true);
   assert.strictEqual(fromMonth.slots, fromMonth.rows.length);
-  assert.ok(fromMonth.rows[0].indexOf('9:00') !== -1);
+  assert.ok(fromMonth.rows[0].indexOf(P.formatRange('09:00', '10:30')) !== -1);
   await enthusiast.click('#pv-day-sheet .pv-day-row');
   await enthusiast.waitForSelector('#pv-day-sheet .pv-presence');
   const fromMonthEdit = await enthusiast.evaluate(sheetSig);
@@ -625,7 +653,7 @@ async function stub(page, extra) {
   const clientWeek = await client.evaluate(listSig);
   assert.strictEqual(clientWeek.add, false);
   assert.ok(clientWeek.rows[0].indexOf('Morning lift') !== -1);
-  assert.ok(clientWeek.rows[0].indexOf('9:00') !== -1);
+  assert.ok(clientWeek.rows[0].indexOf(P.formatRange('09:00', '10:30')) !== -1);
   assert.ok(await client.$('#pv-day-sheet .pv-day-row .pv-ico.solo'));
   assert.strictEqual(await client.$('#pv-day-sheet .pv-presence'), null);
   assert.strictEqual(await client.$('[data-sheet=remove]'), null);
@@ -633,7 +661,7 @@ async function stub(page, extra) {
   await client.click('#pv-day-sheet .pv-day-row');
   const clientEdit = await client.evaluate(sheetSig);
   assert.deepStrictEqual(clientEdit.buttons, ['View', 'Run']);
-  assert.strictEqual(clientEdit.when.indexOf('9:00') !== -1, true);
+  assert.strictEqual(clientEdit.when.indexOf(P.formatRange('09:00', '10:30')) !== -1, true);
   assert.ok(await client.$('#pv-day-sheet .pv-slot-title .pv-ico.solo'));
   await client.evaluate(function () { return window.WBPreview.back(); });
   await client.waitForSelector('#pv-day-sheet .pv-day-row');
@@ -867,9 +895,10 @@ async function stub(page, extra) {
       data: { stations: [{ name: 'Row' }], clients: [] }
     }]
   });
-  await scrollPage.goto(URL);
+  await scrollPage.goto(URL + '#/workouts');
   await scrollPage.evaluate(function (key, value) { localStorage.setItem(key, value); }, M.STORAGE_KEY, JSON.stringify(scrollData));
   await scrollPage.reload();
+  await scrollPage.waitForSelector('#calendar-open');
   await scrollPage.click('#calendar-open');
   await scrollPage.waitForFunction(function () {
     var rail = document.getElementById('pv-rail');
@@ -1033,22 +1062,30 @@ async function stub(page, extra) {
       if (buttons[i].textContent.indexOf('Saturday class') !== -1) target = buttons[i];
     }
     target.click();
+    // Switching onto a circuit rebuilds the add sheet. Read the new card and
+    // picks list: a trainer should still see the same scroll positions.
+    var nextCard = document.querySelector('#pv-sheet .pv-sheet-card');
+    var nextPicks = document.querySelector('#pv-sheet .pv-picks');
     var chips = document.querySelectorAll('#pv-invites [data-invite]');
+    var on = false;
+    var nextButtons = nextPicks ? nextPicks.querySelectorAll('.pv-pick') : [];
+    for (var j = 0; j < nextButtons.length; j++) {
+      if (nextButtons[j].textContent.indexOf('Saturday class') !== -1) on = nextButtons[j].classList.contains('on');
+    }
     return {
-      sameCard: document.querySelector('#pv-sheet .pv-sheet-card') === card,
-      samePicks: document.querySelector('#pv-sheet .pv-picks') === picks,
-      card: card.scrollTop,
-      picks: picks.scrollTop,
+      open: !!(nextCard && nextCard.getAttribute('aria-label') === 'Add a workout'),
+      card: nextCard ? nextCard.scrollTop : -1,
+      picks: nextPicks ? nextPicks.scrollTop : -1,
       cardTop: cardTop,
       picksTop: picksTop,
-      on: target.classList.contains('on'),
+      on: on,
       chips: Array.prototype.map.call(chips, function (el) { return el.textContent; })
     };
   });
-  assert.strictEqual(circuit.sameCard, true);
-  assert.strictEqual(circuit.samePicks, true);
+  assert.strictEqual(circuit.open, true);
   assert.strictEqual(circuit.card, circuit.cardTop);
   assert.strictEqual(circuit.picks, circuit.picksTop);
+  assert.ok(circuit.cardTop > 0 && circuit.picksTop > 0, 'circuit scroll ' + circuit.cardTop + '/' + circuit.picksTop);
   assert.strictEqual(circuit.on, true);
   assert.deepStrictEqual(circuit.chips, ['Ada Client', 'Ben Client', 'Cia Client', 'Dee Client', 'Eli Client']);
 
