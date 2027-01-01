@@ -13,10 +13,6 @@ const TIERS = [
   { membership: 'master_trainer', name: 'Master Lee', id: '44444444-4444-4444-8444-444444444444' }
 ];
 
-function sleep(ms) {
-  return new Promise(function (resolve) { setTimeout(resolve, ms); });
-}
-
 async function openTier(browser, tier, existing) {
   const page = await browser.newPage();
   const errors = [];

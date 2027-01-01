@@ -395,7 +395,7 @@
   function unlinkGroup(w, groupId) { w.items.forEach(function (it) { if (it.groupId === groupId) it.groupId = null; }); return touch(w); }
   function unlinkExercise(w, id) { var i = findIdx(w, id); if (i >= 0) w.items[i].groupId = null; cleanGroups(w); return touch(w); }
 
-  // For the future player: flatten a workout into an ordered list of steps.
+  // Flatten a workout into an ordered list of steps.
   // Supersets rotate one set at a time: A1 B1 C1 … A2 B2 C2 … (exercises with fewer sets drop out).
   function buildPlayQueue(w) {
     var steps = [];

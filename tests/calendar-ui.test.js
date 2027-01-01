@@ -149,11 +149,6 @@ function assertFeed(url) {
   assert.strictEqual(url.indexOf('webcal'), -1);
 }
 
-function assertOpenHref(href, feed) {
-  assert.strictEqual(href.indexOf('https://calendar.google.com/calendar/r?cid='), 0);
-  assert.strictEqual(decodeURIComponent(href.split('cid=')[1]), feed.replace('https://', 'webcal://'));
-}
-
 async function absent(page, selector) {
   assert.strictEqual(await page.$(selector), null, selector);
 }

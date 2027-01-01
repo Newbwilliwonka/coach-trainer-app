@@ -213,5 +213,4 @@ const URL = process.argv[2] || 'http://127.0.0.1:8787/';
   assert.deepStrictEqual(errs, []);
   console.log('AUTH NAV OK');
   await b.close();
-  function locationHashIsHome(h) { return h === '' || h === '#' || h === '#/workouts'; }
 })().catch(e => { console.error(e); process.exit(1); });

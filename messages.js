@@ -73,7 +73,6 @@
     if (compact.length >= 2) return compact.slice(0, 2).toUpperCase();
     return (raw.charAt(0) || '?').toUpperCase();
   }
-  // The server may put an email in the name field when no display name is saved.
   function daysLabel(n) {
     n = Math.max(0, Math.round(Number(n) || 0));
     if (n === 1) return '1 day left';

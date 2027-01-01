@@ -1,4 +1,4 @@
-// Workouts and the player stay closed until the signed-in account has a designated plan, an invite, or approval.
+// Workouts and the player stay closed until the signed-in account has a designated plan or an invite.
 // node tests/access-lock.test.js [url]
 const assert = require('assert'); const M = require('../model.js'); const pp = require('puppeteer-core');
 const stubAuth = require('./allow.js').stubAuth;
