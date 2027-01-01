@@ -1,4 +1,4 @@
-const assert = require('assert'); const M = require('../model.js');
+const assert = require('assert'); const fs = require('fs'); const M = require('../model.js');
 // ---- model tests ----
 const mem = { s: {}, getItem(k) { return this.s[k] ?? null; }, setItem(k, v) { this.s[k] = String(v); } };
 const d = M.emptyData(), w = M.newWorkout('All modes'); d.workouts.push(w);
@@ -238,6 +238,7 @@ console.log('MODEL OK');
   const after = await p.evaluate(k => JSON.parse(localStorage.getItem(k)).workouts.map(w => w.id), M.STORAGE_KEY);
   assert.strictEqual(after[0], before[1]); assert.strictEqual(after[1], before[0]);
   await p.screenshot({ path: '/workspace/home-reorder.png' });
+  fs.mkdirSync('/tmp/wbtest', { recursive: true });
   await p.screenshot({ path: '/tmp/wbtest/shot.png' });
   assert.deepStrictEqual(errs, []); console.log('UI OK'); await b.close();
 })().catch(e => { console.error(e); process.exit(1); });

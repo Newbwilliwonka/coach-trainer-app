@@ -41,7 +41,8 @@ const SESSION = {
 
 async function open(browser, membership, extra) {
   const page = await browser.newPage();
-  page.on('pageerror', function (err) { page.__err = String(err); });
+  page.__errors = [];
+  page.on('pageerror', function (err) { page.__errors.push(String(err)); });
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
   await page.evaluateOnNewDocument(function (membership, drills, session, extra) {
     var current;
@@ -162,7 +163,7 @@ function circuitEntry() {
     var row = Array.prototype.find.call(document.querySelectorAll('[data-open-entry]'), function (el) {
       return (el.getAttribute('aria-label') || '').indexOf('Boot Camp') !== -1;
     });
-    if (row) row.click();
+    row.click();
   });
   await fan.waitForSelector('#pv-day-sheet');
   const fanCircuit = await fan.$eval('#pv-day-sheet', function (el) { return el.innerText; });
@@ -202,12 +203,11 @@ function circuitEntry() {
   await master.goto(SITE + '#/programs', { waitUntil: 'domcontentloaded' });
   await master.waitForSelector('#pv-root');
   await master.evaluate(function (day) {
-    var add = document.querySelector('[data-day="' + day + '"]');
-    if (add) add.click();
+    document.querySelector('[data-day="' + day + '"]').click();
   }, DAY);
   await master.waitForSelector('[data-sheet="add-day"], #pv-day-sheet');
   const addBtn = await master.$('[data-sheet="add-day"]');
-  if (addBtn) await addBtn.click();
+  await addBtn.click();
   await master.waitForSelector('[data-pick="' + SESSION.id + '"]');
   assert.ok(await master.$('.pv-presence'));
   await master.click('[data-pick="cccccccc-cccc-4ccc-8ccc-cccccccccccc"]');
@@ -264,6 +264,9 @@ function circuitEntry() {
   assert.strictEqual(await single.$('[data-drill-thumb]'), null);
   await single.close();
 
+  assert.deepStrictEqual(fan.__errors, []);
+  assert.deepStrictEqual(master.__errors, []);
+  assert.deepStrictEqual(single.__errors, []);
   await browser.close();
   console.log('SPEED SKILLS R5 UI OK');
 })().catch(function (err) {
