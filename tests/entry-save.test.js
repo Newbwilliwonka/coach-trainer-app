@@ -72,7 +72,7 @@ const URL = process.argv[2] || 'http://127.0.0.1:8787/';
   });
   assert.strictEqual(result.ok, false);
   assert.strictEqual(result.timesLocal, false);
-  assert.ok(result.message.indexOf('program times SQL') === -1);
+  assert.strictEqual(result.message, 'Couldn\'t save to the server. Check your connection and try again.');
   assert.strictEqual(result.calls, 1, 'missing times column is not retried');
   assert.strictEqual(result.timed, true);
   assert.deepStrictEqual(live.filter(function (url) { return /supabase\.co/i.test(url); }), []);

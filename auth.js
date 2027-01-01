@@ -459,8 +459,18 @@
       });
     });
   }
+  function serviceTypeSaveFailure(err) {
+    if (!err) return false;
+    var code = String(err.code || '');
+    if (code !== '23502' && code !== '23514') return false;
+    var msg = String((err.message || '') + ' ' + (err.details || '') + ' ' + (err.hint || ''));
+    return /service_type|profiles_listed_service/i.test(msg);
+  }
   function profileSaveError(err) {
     var msg = (err && (err.message || err.details || err.hint)) || '';
+    if (serviceTypeSaveFailure(err)) {
+      return new Error('Choose Online, In person, or In Person and Online.');
+    }
     if (profileColumnMissing(err) || /bucket not found|Bucket not found|avatars/i.test(msg)) {
       return new Error('Profile details are not available yet. Apply the profile SQL in the Supabase SQL editor.');
     }
@@ -2588,7 +2598,7 @@
           return q.eq('owner_id', ownerId);
         });
       }).then(function (page) {
-        if (!page || page.error) throw programError(page && page.error);
+        if (!page || page.error) throw programLoadError(page && page.error);
         return Array.isArray(page.data) ? page.data : [];
       });
     },
@@ -2604,7 +2614,7 @@
           return q.in('owner_id', ids);
         });
       }).then(function (page) {
-        if (!page || page.error) throw programError(page && page.error);
+        if (!page || page.error) throw programLoadError(page && page.error);
         return Array.isArray(page.data) ? page.data : [];
       });
     },
@@ -3101,9 +3111,13 @@
   function programError(err) {
     var msg = (err && (err.message || err.details || err.hint)) || '';
     if (/schema cache|could not find|does not exist|PGRST202|PGRST205|42P01|program_entries/i.test(msg)) {
-      return new Error('The calendar is not on the server yet. Apply the programs SQL in the Supabase SQL editor.');
+      return new Error('Couldn\'t save to the server. Check your connection and try again.');
     }
     return new Error(msg || 'Could not save the calendar.');
+  }
+  function programLoadError(err) {
+    if (!err) return new Error('Couldn\'t load the calendar. Check your connection and try again.');
+    return new Error('Couldn\'t load the calendar. Check your connection and try again.');
   }
   function libraryError(err) {
     var msg = (err && (err.message || err.details || err.hint)) || '';

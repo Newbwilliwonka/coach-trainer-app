@@ -175,13 +175,117 @@ const wideRow = {
     listed: true,
     service_type: null
   }), function (err) {
-    assert.strictEqual(err.message, 'new row for relation "profiles" violates check constraint "profiles_listed_service"');
-    assert.ok(err.message.indexOf('Apply the profile SQL') === -1);
+    assert.strictEqual(err.message, 'Choose Online, In person, or In Person and Online.');
     return true;
   });
   assert.strictEqual(listingCalls.length, 1, 'listing-rule failure is not retried');
   assert.strictEqual(listingCalls[0].listed, true);
   assert.strictEqual(listingCalls[0].service_type, null);
+
+  global.__wbTestDb = sessionDb(function () {
+    return {
+      update: function () {
+        return {
+          eq: function () {
+            return {
+              select: function () {
+                return {
+                  single: function () {
+                    return Promise.resolve({
+                      data: null,
+                      error: {
+                        code: '23502',
+                        message: 'null value in column "service_type" of relation "profiles" violates not-null constraint'
+                      }
+                    });
+                  }
+                };
+              }
+            };
+          }
+        };
+      }
+    };
+  });
+  await assert.rejects(global.WBAuth.saveProfile({
+    display_name: 'Ada Coach',
+    online_only: false,
+    bio: 'Hi',
+    listed: true,
+    service_type: null
+  }), function (err) {
+    assert.strictEqual(err.message, 'Choose Online, In person, or In Person and Online.');
+    return true;
+  });
+
+  global.__wbTestDb = sessionDb(function () {
+    return {
+      update: function () {
+        return {
+          eq: function () {
+            return {
+              select: function () {
+                return {
+                  single: function () {
+                    return Promise.resolve({
+                      data: null,
+                      error: { message: 'Failed to fetch' }
+                    });
+                  }
+                };
+              }
+            };
+          }
+        };
+      }
+    };
+  });
+  await assert.rejects(global.WBAuth.saveProfile({
+    display_name: 'Ada Coach',
+    online_only: true,
+    bio: 'Hi',
+    listed: true,
+    service_type: 'online'
+  }), function (err) {
+    assert.strictEqual(err.message, 'Failed to fetch');
+    return true;
+  });
+
+  global.__wbTestDb = sessionDb(function () {
+    return {
+      update: function () {
+        return {
+          eq: function () {
+            return {
+              select: function () {
+                return {
+                  single: function () {
+                    return Promise.resolve({
+                      data: null,
+                      error: {
+                        code: '23514',
+                        message: 'new row for relation "profiles" violates check constraint "profiles_bio_len"'
+                      }
+                    });
+                  }
+                };
+              }
+            };
+          }
+        };
+      }
+    };
+  });
+  await assert.rejects(global.WBAuth.saveProfile({
+    display_name: 'Ada Coach',
+    online_only: true,
+    bio: 'Hi',
+    listed: false,
+    service_type: null
+  }), function (err) {
+    assert.strictEqual(err.message, 'new row for relation "profiles" violates check constraint "profiles_bio_len"');
+    return true;
+  });
 
   delete global.__wbTestDb;
   console.log('profile-load ok', { wideSelects: selects.length, failedSelects: calls.length, saveCalls: saveCalls.length });
