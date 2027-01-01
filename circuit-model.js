@@ -198,54 +198,6 @@
     });
     return placed;
   }
-  // Display positions for a finished loop. Does not change the stations it is
-  // given. Null until every station is in the order. Station 1 is the top-left
-  // cell, then across the row, then back the other way on the next row.
-  function displaySnake(stations, order, cols) {
-    var width = columnCount(cols == null ? 3 : cols);
-    if (!loopComplete(stations, order)) return null;
-    var byId = {};
-    (stations || []).forEach(function (s) { if (s && s.id) byId[s.id] = s; });
-    var placed = [];
-    for (var i = 0; i < order.length; i++) {
-      var station = byId[order[i]];
-      if (!station) return null;
-      var row = Math.floor(i / width);
-      var col = i % width;
-      if (row % 2 === 1) col = width - 1 - col;
-      var copy = clone(station);
-      copy.col = col;
-      copy.row = row;
-      placed.push(copy);
-    }
-    return placed;
-  }
-  // Saved positions for that same snake. The station list keeps its order; only
-  // col/row change. Null when the loop is open or the snake would leave the grid.
-  function applySnake(stations, order, cols) {
-    var placed = displaySnake(stations, order, cols == null ? 3 : cols);
-    if (!placed) return null;
-    for (var i = 0; i < placed.length; i++) {
-      if (placed[i].col > COLS - 1 || placed[i].row > ROWS - 1) return null;
-    }
-    var byId = {};
-    placed.forEach(function (s) { byId[s.id] = s; });
-    return (stations || []).map(function (s) {
-      var next = s && byId[s.id];
-      if (!next) return s;
-      var copy = clone(s);
-      copy.col = next.col;
-      copy.row = next.row;
-      return copy;
-    });
-  }
-  // What the live grid draws. A finished loop is the snake, even when the saved
-  // squares are still the order the trainer tapped.
-  function gridLayout(stations, order, cols) {
-    var snake = displaySnake(stations, order, cols == null ? 3 : cols);
-    if (snake) return snake;
-    return fitLayout(stations, cols == null ? 3 : cols);
-  }
   function gapMark(a, b) {
     if (!a || !b) return null;
     if (a.row === b.row && Math.abs(a.col - b.col) === 1) {
@@ -465,18 +417,6 @@
     if (path) row.avatarPath = path;
     return row;
   }
-  function toggleLinked(clients, person) {
-    var row = linkedClient(person);
-    var next = (clients || []).slice();
-    if (!row) return next;
-    var at = -1;
-    for (var i = 0; i < next.length; i++) {
-      if (next[i] && next[i].source === 'linked' && String(next[i].id) === row.id) at = i;
-    }
-    if (at >= 0) next.splice(at, 1);
-    else next.push(row);
-    return next;
-  }
   function addManualClient(clients, name) {
     var shown = clean(name);
     if (!shown || shown.indexOf('@') !== -1) return { ok: false, error: 'Enter a name.' };
@@ -487,12 +427,6 @@
     if (dup) return { ok: false, error: 'That client is already on this circuit.' };
     if ((clients || []).length >= CLIENT_MAX) return { ok: false, error: 'Too many clients.' };
     return { ok: true, clients: (clients || []).concat([{ source: 'manual', name: shown }]) };
-  }
-  function removeManualClient(clients, name) {
-    var shown = clean(name).toLowerCase();
-    return (clients || []).filter(function (c) {
-      return !(c && c.source === 'manual' && String(c.name || '').toLowerCase() === shown);
-    });
   }
   function summary(doc) {
     return {
@@ -1603,9 +1537,6 @@
     visibleRows: visibleRows,
     nextCell: nextCell,
     fitLayout: fitLayout,
-    displaySnake: displaySnake,
-    applySnake: applySnake,
-    gridLayout: gridLayout,
     boardFlow: boardFlow,
     addStation: addStation,
     normalizeExercise: normalizeExercise,
@@ -1624,9 +1555,7 @@
     arrowRoutes: arrowRoutes,
     arrowPerimeterFallback: arrowPerimeterFallback,
     linkedClient: linkedClient,
-    toggleLinked: toggleLinked,
     addManualClient: addManualClient,
-    removeManualClient: removeManualClient,
     summary: summary,
     guard: guard,
     toPayload: toPayload,
