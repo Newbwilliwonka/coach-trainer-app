@@ -56,7 +56,7 @@ assert.ok(S.accountCard(state).includes('share-error'));
 state = S.reduce(S.initialState(), { type: 'load-unavailable', message: S.UNAVAILABLE });
 assert.strictEqual(state.confirmed, null);
 assert.strictEqual(state.phase, 'unavailable');
-assert.ok(S.accountCard(state).includes('Not available yet'));
+assert.ok(S.accountCard(state).includes('Not available right now'));
 assert.ok(!S.accountCard(state).includes('id="share-account"'));
 
 state = S.reduce(S.initialState(), { type: 'load-ok', on: 'yes' });
@@ -107,7 +107,7 @@ assert.strictEqual(saveUnavailable.busy, false);
 assert.strictEqual(saveUnavailable.phase, 'unavailable');
 assert.strictEqual(saveUnavailable.confirmed, true);
 assert.strictEqual(S.shouldPush(saveUnavailable), false);
-assert.ok(S.accountCard(saveUnavailable).includes('Not available yet'));
+assert.ok(S.accountCard(saveUnavailable).includes('Not available right now'));
 assert.ok(!S.accountCard(saveUnavailable).includes('id="share-account"'));
 
 var unknownSave = S.reduce(busy, { type: 'save-ok', on: null });
@@ -144,7 +144,7 @@ assert.ok(link.includes('avoid training conflicts'));
 assert.ok(!S.linkOption(false).includes(' checked'));
 
 assert.strictEqual(typeof S.clientHtml, 'undefined');
-assert.ok(S.unavailableHtml().includes('Not available yet'));
+assert.ok(S.unavailableHtml().includes('Not available right now'));
 assert.ok(S.errorHtml('Could not load this client.').includes('Could not load this client.'));
 
 var data = {

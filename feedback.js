@@ -291,7 +291,7 @@
   function paint(next) {
     if (next == null) {
       rows = [];
-      paintBody('<div class="card" id="feedback-wait"><div class="name">Not available yet</div><p class="mute">Feedback isn\'t available right now. Try again later.</p></div>');
+      paintBody('<div class="card" id="feedback-wait"><div class="name">Not available right now</div><p class="mute">Feedback isn\'t available right now. Try again later.</p></div>');
       return;
     }
     if (next && next.__err) {
@@ -299,7 +299,7 @@
       var msg = (next.__err && next.__err.message) || 'Could not load feedback.';
       var unavailable = /not ready yet|not available yet|(?:isn't|aren't) available right now/i.test(msg);
       if (unavailable) {
-        paintBody('<div class="card" id="feedback-wait"><div class="name">Not available yet</div><p class="mute">' + esc(msg) + '</p></div>');
+        paintBody('<div class="card" id="feedback-wait"><div class="name">Not available right now</div><p class="mute">' + esc(msg) + '</p></div>');
       } else {
         paintBody('<div class="errs" id="feedback-error">' + esc(msg) + '</div>');
       }

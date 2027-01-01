@@ -643,8 +643,8 @@
   }
   function emptyHtml(opts) {
     opts = opts || {};
-    var title = opts.unavailable ? 'History is not available yet' : 'No history yet';
-    var body = opts.unavailable ? 'Saved sessions are not available yet.' : 'Finish a workout and your sets will show up here.';
+    var title = opts.unavailable ? 'History isn\'t available right now. Try again later.' : 'No history yet';
+    var body = opts.unavailable ? 'Saved sessions aren\'t available right now. Try again later.' : 'Finish a workout and your sets will show up here.';
     return '<div class="empty hx-empty" id="history-empty"><div class="name">' + esc(title) + '</div>' + esc(body) + '</div>';
   }
   function rowHtml(row) {

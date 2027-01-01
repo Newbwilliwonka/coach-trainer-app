@@ -1703,11 +1703,11 @@
     },
     betaPricingStatus: function () {
       return db().then(function (c) {
-        if (!c || !c.rpc) throw new Error('Beta pricing is not available yet.');
+        if (!c || !c.rpc) throw new Error('Beta pricing isn\'t available right now. Try again later.');
         return c.rpc('beta_pricing_status');
       }).then(function (res) {
         if (!res || res.error) {
-          var err = new Error((res && res.error && res.error.message) || 'Beta pricing is not available yet.');
+          var err = new Error((res && res.error && res.error.message) || 'Beta pricing isn\'t available right now. Try again later.');
           throw err;
         }
         return res.data || {};
@@ -1941,7 +1941,7 @@
     deleteAccount: function (password, confirmText) {
       var fallback = 'Could not delete the account.';
       return db().then(function (c) {
-        if (!c.functions || !c.functions.invoke) throw new Error('Account deletion is not available yet.');
+        if (!c.functions || !c.functions.invoke) throw new Error('Account deletion isn\'t available right now. Try again later.');
         return c.functions.invoke('delete-account', { body: { password: password, confirm: confirmText } });
       }).then(function (res) {
         if (res && res.data && res.data.ok === true && !res.error) return { ok: true };
@@ -2939,7 +2939,7 @@
     var code = String(err && err.code || '');
     var out;
     if (/schema cache|could not find the function|PGRST202|PGRST205|42883|42P01/i.test(msg + ' ' + code)) {
-      out = new Error('Saving a circuit is not available yet.');
+      out = new Error('Saving a circuit isn\'t available right now. Try again later.');
     } else {
       var line = msg.split('\n')[0];
       out = new Error(line || 'Could not save the circuit.');
@@ -3032,7 +3032,7 @@
     var code = String(err && err.code || '');
     var out;
     if (/schema cache|could not find the function|PGRST202|PGRST205|42883|42P01/i.test(msg + ' ' + code)) {
-      out = new Error('Saving a Speed Skills run is not available yet.');
+      out = new Error('Saving a Speed Skills run isn\'t available right now. Try again later.');
     } else {
       var line = msg.split('\n')[0];
       out = new Error(line || 'Could not save the run.');
@@ -3045,7 +3045,7 @@
     return /schema cache|could not find|PGRST205|PGRST202|42P01|42883/i.test(msg);
   }
   function drillSessionError(err) {
-    if (drillSessionMissing(err)) return new Error('Saved sessions are not available yet.');
+    if (drillSessionMissing(err)) return new Error('Saved sessions aren\'t available right now. Try again later.');
     var msg = String((err && (err.message || err.details || err.hint || err.code)) || '');
     var known = [
       'Name this session.',
@@ -3072,7 +3072,7 @@
   function drillError(err) {
     var msg = String((err && (err.message || err.details || err.hint || err.code)) || '');
     if (/schema cache|could not find|PGRST205|PGRST202|42P01/i.test(msg)) {
-      return new Error('Saved drills are not available yet.');
+      return new Error('Saved drills aren\'t available right now. Try again later.');
     }
     var known = [
       'Speed drills are part of Master Trainer.',
@@ -3137,7 +3137,7 @@
     var msg = (err && (err.message || err.details || err.hint)) || '';
     try { console.error(err); } catch (e) {}
     if (/schema cache|could not find the function|does not exist|PGRST202|PGRST205/i.test(msg)) {
-      return new Error('The exercise library is not ready yet.');
+      return new Error('The exercise library isn\'t available right now. Try again later.');
     }
     if (/JWT|not authenticated|permission denied|42501/i.test(msg)) {
       return new Error('Sign in to search the exercise library.');

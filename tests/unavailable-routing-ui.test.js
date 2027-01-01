@@ -140,7 +140,7 @@ async function open(browser, opts) {
   await sends.page.waitForFunction(function () {
     return document.body.innerText.indexOf("Sending workouts isn't available right now. Try again later.") !== -1;
   });
-  assert.ok(await sends.page.evaluate(function () { return document.body.innerText.indexOf('Not available yet') !== -1; }));
+  assert.ok(await sends.page.evaluate(function () { return document.body.innerText.indexOf('Not available right now') !== -1; }));
   await sends.page.close();
 
   var share = await open(browser, Object.assign({}, enthusiast, {

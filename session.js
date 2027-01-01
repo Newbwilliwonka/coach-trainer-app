@@ -1370,7 +1370,7 @@
     markPage();
     ctx.backBtn.hidden = false;
     document.addEventListener('visibilitychange', onVis);
-    if (!root.WBCircuit || !root.WBClock) return showError('Group circuits are not available yet.');
+    if (!root.WBCircuit || !root.WBClock) return showError('Group circuits aren\'t available right now. Try again later.');
     var parts = hashParts();
     if (parts[0] !== 'circuits' || !parts[1]) return showError('That circuit was not found.');
     if (parts[2] === 'prepare') {

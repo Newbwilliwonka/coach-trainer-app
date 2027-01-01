@@ -221,7 +221,7 @@
     var search = root.WBAuth && root.WBAuth.searchExercises;
     if (!search) {
       libRows = [];
-      libStatus = 'The exercise library is not ready yet.';
+      libStatus = 'The exercise library isn\'t available right now. Try again later.';
       libError = true;
       paintLib();
       return;
@@ -1010,7 +1010,7 @@
     ctx.backBtn.hidden = false;
     if (!root.WBCircuit || !root.WBGrid) {
       ctx.titleEl.textContent = 'Group Circuit Training';
-      ctx.app.innerHTML = '<div class="card" id="circuit-wait"><div class="name">Not available yet</div><p class="mute">Group circuits are not available yet.</p></div>';
+      ctx.app.innerHTML = '<div class="card" id="circuit-wait"><div class="name">Not available right now</div><p class="mute">Group circuits aren\'t available right now. Try again later.</p></div>';
       return;
     }
     var parts = hashParts();

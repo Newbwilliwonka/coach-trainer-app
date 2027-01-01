@@ -441,7 +441,7 @@ function install(page, who) {
   await closed.goto(URL + '#/messages');
   await closed.reload();
   await closed.waitForSelector('#messages-wait');
-  assert.ok((await closed.evaluate(function () { return document.body.innerText; })).includes('Not available yet'));
+  assert.ok((await closed.evaluate(function () { return document.body.innerText; })).includes('Not available right now'));
   assert.ok((await closed.evaluate(function () { return document.body.innerText; })).includes("Messages aren't available right now. Try again later."));
   assert.strictEqual(await closed.$('[data-a=new], .pl-screen, #msg-send'), null);
   await closed.evaluate(function () { location.hash = '#/subscriptions'; });

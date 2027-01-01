@@ -191,7 +191,7 @@ assert.ok(own.indexOf('pass rate') < 0);
 assert.ok(own.indexOf('<button') < 0);
 
 assert.ok(!/Coach Lee|Ada Client|Example data|sampleSets/.test(dashSrc + shareSrc + appSrc));
-assert.ok(/Sharing is not available yet/.test(appSrc));
+assert.ok(/Sharing isn\\'t available right now/.test(appSrc));
 assert.ok(/shareTableMissing/.test(authSrc));
 assert.ok(/shared_dashboards/.test(authSrc));
 assert.ok(/clientTracking/.test(authSrc));

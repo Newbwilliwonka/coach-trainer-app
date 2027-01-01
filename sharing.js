@@ -187,7 +187,7 @@
   function accountCard(state, opts) {
     if (!state || state.phase === 'unavailable') {
       var detail = (state && state.message) || UNAVAILABLE;
-      return '<div class="card" id="share-card"><div id="share-wait"><div class="name">Not available yet</div><p class="mute">' + esc(detail) + '</p></div></div>';
+      return '<div class="card" id="share-card"><div id="share-wait"><div class="name">Not available right now</div><p class="mute">' + esc(detail) + '</p></div></div>';
     }
     if (!showSwitch(state)) {
       if (state.phase === 'error') {
@@ -205,7 +205,7 @@
       '<p class="mute" style="margin:4px 0 0">' + esc(NOTE) + '</p></div></div></div>';
   }
   function unavailableHtml(message) {
-    return '<div class="card" id="client-wait"><div class="name">Not available yet</div><p class="mute">' + esc(message || UNAVAILABLE) + '</p></div>';
+    return '<div class="card" id="client-wait"><div class="name">Not available right now</div><p class="mute">' + esc(message || UNAVAILABLE) + '</p></div>';
   }
   function errorHtml(message) {
     return '<div class="card" id="client-error"><div class="name">Could not load this client</div><p class="mute">' + esc(message || 'Could not load this client.') + '</p></div>';

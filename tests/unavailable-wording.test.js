@@ -93,7 +93,7 @@ assert.strictEqual(src('hub.js').split(sourceForm("Requests aren't available rig
 assert.strictEqual(src('places.js').split(sourceForm("Location isn't available right now. Try again later.")).length - 1, 2);
 assert.strictEqual(src('places.js').split(sourceForm("Service location isn't available right now. Try again later.")).length - 1, 2);
 assert.strictEqual(src('feedback.js').split(sourceForm("Feedback isn't available right now. Try again later.")).length - 1, 2);
-assert.strictEqual(src('circuits.js').split(sourceForm("Group circuits aren't available right now. Try again later.")).length - 1, 2);
+assert.strictEqual(src('circuits.js').split(sourceForm("Group circuits aren't available right now. Try again later.")).length - 1, 3);
 assert.strictEqual(src('app.js').split(sourceForm("Verification isn't available right now. Try again later.")).length - 1, 3);
 assert.strictEqual(src('app.js').split(sourceForm("Trainer Hub isn't available right now. Try again later.")).length - 1, 2);
 
@@ -114,7 +114,7 @@ assert.ok(src('app.js').indexOf("/not available yet|(?:isn't|aren't) available r
 assert.ok(src('sends.js').indexOf("/not available yet|not ready|(?:isn't|aren't) available right now/i") !== -1);
 assert.ok(src('messages.js').indexOf("/not available yet|not ready|(?:isn't|aren't) available right now/i") !== -1);
 assert.ok(src('sharing.js').indexOf("(?:isn't|aren't) available right now") !== -1);
-assert.ok(src('app.js').indexOf("/not available|isn't available right now|schema cache|could not find|PGRST/i") !== -1);
+assert.ok(src('app.js').indexOf("/not available|(?:isn't|aren't) available right now|schema cache|could not find|PGRST/i") !== -1);
 
 assert.strictEqual(Sends.isUnavailable(new Error('Sending workouts is not available yet.')), true);
 assert.strictEqual(Sends.isUnavailable(new Error(newSend)), true);
@@ -152,7 +152,7 @@ assert.strictEqual(messageCheck.test('Messages are not available yet. Apply the 
 assert.strictEqual(messageCheck.test(newMessages), true);
 assert.strictEqual(messageCheck.test('Could not use messages'), false);
 
-const betaCheck = /not available|isn't available right now|schema cache|could not find|PGRST/i;
+const betaCheck = /not available|(?:isn't|aren't) available right now|schema cache|could not find|PGRST/i;
 assert.strictEqual(betaCheck.test('Beta pricing is not available yet.'), true);
 assert.strictEqual(betaCheck.test(newBeta), true);
 assert.strictEqual(betaCheck.test('Could not load Beta pricing.'), false);

@@ -378,7 +378,7 @@
     ctx.titleEl.textContent = 'Messages';
     ctx.backBtn.hidden = true;
     var detail = (err && err.message) || 'Messages aren\'t available right now. Try again later.';
-    ctx.app.innerHTML = '<div class="card" id="messages-wait"><div class="name">Not available yet</div><p class="mute">' + esc(detail) + '</p></div>';
+    ctx.app.innerHTML = '<div class="card" id="messages-wait"><div class="name">Not available right now</div><p class="mute">' + esc(detail) + '</p></div>';
     ctx.app.onclick = null;
   }
   function showClosed() {

@@ -783,7 +783,7 @@ function armSlow() {
   await closed.goto(URL + '#/workouts');
   await closed.waitForSelector('[data-a=new]');
   await closed.goto(URL + '#/send');
-  await closed.waitForFunction(function () { return document.body.innerText.indexOf('Not available yet') !== -1; });
+  await closed.waitForFunction(function () { return document.body.innerText.indexOf('Not available right now') !== -1; });
   assert.ok(await closed.$('#feature-wait'));
   await closed.goto(URL + '#/workouts');
   await closed.waitForSelector('[data-a=new]');

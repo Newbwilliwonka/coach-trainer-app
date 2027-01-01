@@ -282,7 +282,7 @@
     ctx.titleEl.textContent = pageName() === 'send' ? 'Send workout' : 'Workouts';
     ctx.backBtn.hidden = false;
     var detail = (err && err.message) || 'Sending workouts isn\'t available right now. Try again later.';
-    ctx.app.innerHTML = '<div class="card" id="feature-wait"><div class="name">Not available yet</div><p class="mute">' + esc(detail) + '</p></div>';
+    ctx.app.innerHTML = '<div class="card" id="feature-wait"><div class="name">Not available right now</div><p class="mute">' + esc(detail) + '</p></div>';
     ctx.app.onclick = null;
   }
   function showOnlyTrainer() {
@@ -812,7 +812,7 @@
     if (sessionKeyInFlight(key) || (sessionInflight && sessionInflight.key === key)) return;
     var auth = root.WBAuth;
     if (!auth || !auth.sendDrillSession) {
-      sessionError = 'Send sessions is not available yet.';
+      sessionError = 'Send sessions isn\'t available right now. Try again later.';
       return drawSendSessions();
     }
     sessionError = '';
@@ -896,7 +896,7 @@
     var myGen = gen;
     var auth = root.WBAuth;
     if (!auth || !auth.roster || !auth.sendDrillSession) {
-      ctx.app.innerHTML = '<p class="mute">Send sessions is not available yet.</p>';
+      ctx.app.innerHTML = '<p class="mute">Send sessions isn\'t available right now. Try again later.</p>';
       return;
     }
     Promise.all([

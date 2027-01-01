@@ -165,7 +165,7 @@
     }
     if (!auth || !auth.circuitSaveRun) {
       remember(id, payload);
-      return Promise.reject(new Error('Saving a circuit is not available yet.'));
+      return Promise.reject(new Error('Saving a circuit isn\'t available right now. Try again later.'));
     }
     return Promise.resolve().then(function () { return auth.circuitSaveRun(payload); }).then(function () {
       forget(id, payload.runId);

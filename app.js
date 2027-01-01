@@ -7637,7 +7637,7 @@
       return;
     }
     if (!WBAuth.deleteAccount) {
-      showDeleteError('Account deletion is not available yet.');
+      showDeleteError('Account deletion isn\'t available right now. Try again later.');
       return;
     }
     deleteBusy = true;
@@ -8343,7 +8343,7 @@
   }
   function runModerationSearch() {
     if (!WBAuth.adminModerationMembers) {
-      modState.error = 'Moderation is not available yet.';
+      modState.error = 'Moderation isn\'t available right now. Try again later.';
       paintModeration();
       return;
     }
@@ -8688,7 +8688,7 @@
     h += '<section id="beta-pricing-section"><div class="sec">Beta pricing</div><div id="beta-pricing-body"><p class="mute" id="beta-pricing-loading">Loading…</p></div></section>';
     h += '<section id="verifications-section"><div class="sec">Verifications</div>';
     if (!WBAuth.verificationQueue || queue == null) {
-      h += '<div class="card" id="verify-wait"><div class="name">Not available yet</div><p class="mute">Verification isn\'t available right now. Try again later.</p></div>';
+      h += '<div class="card" id="verify-wait"><div class="name">Not available right now</div><p class="mute">Verification isn\'t available right now. Try again later.</p></div>';
     } else if (queue && queue.__err) {
       h += '<div class="errs" id="verify-admin-error">' + esc((queue.__err && queue.__err.message) || 'Could not load verification requests.') + '</div>';
     } else {
@@ -8760,7 +8760,7 @@
   function paintBetaUnavailable() {
     var body = document.getElementById('beta-pricing-body');
     if (!body) return;
-    body.innerHTML = '<div class="card" id="beta-pricing-wait"><div class="name">Not available yet</div><p class="mute">Beta pricing isn\'t available right now. Try again later.</p></div>';
+    body.innerHTML = '<div class="card" id="beta-pricing-wait"><div class="name">Not available right now</div><p class="mute">Beta pricing isn\'t available right now. Try again later.</p></div>';
   }
   function paintBetaCard(status) {
     var body = document.getElementById('beta-pricing-body');
@@ -8787,7 +8787,7 @@
       paintBetaCard(status || {});
     }, function (err) {
       if (hashPage() !== 'admin') return;
-      var missing = err && /not available|isn't available right now|schema cache|could not find|PGRST/i.test((err && err.message) || '');
+      var missing = err && /not available|(?:isn't|aren't) available right now|schema cache|could not find|PGRST/i.test((err && err.message) || '');
       if (missing) return paintBetaUnavailable();
       var body = document.getElementById('beta-pricing-body');
       if (!body) return;
@@ -8853,14 +8853,14 @@
     if (!body) return;
     if (reports == null) {
       paintHubCount(0);
-      body.innerHTML = '<div class="card" id="hub-reports-wait"><div class="name">Not available yet</div><p class="mute">Trainer Hub isn\'t available right now. Try again later.</p></div>';
+      body.innerHTML = '<div class="card" id="hub-reports-wait"><div class="name">Not available right now</div><p class="mute">Trainer Hub isn\'t available right now. Try again later.</p></div>';
       return;
     }
     if (reports.__err) {
       paintHubCount(0);
       var unavailable = reports.__err && /not available yet|(?:isn't|aren't) available right now/i.test(reports.__err.message || '');
       if (unavailable) {
-        body.innerHTML = '<div class="card" id="hub-reports-wait"><div class="name">Not available yet</div><p class="mute">' + esc(reports.__err.message) + '</p></div>';
+        body.innerHTML = '<div class="card" id="hub-reports-wait"><div class="name">Not available right now</div><p class="mute">' + esc(reports.__err.message) + '</p></div>';
       } else {
         body.innerHTML = '<div class="errs" id="hub-reports-error">' + esc((reports.__err && reports.__err.message) || 'Could not load reports.') + '</div>';
       }
@@ -9057,7 +9057,7 @@
       if (!session) return goSignedOutHome();
       if (!window.WBHub) {
         titleEl.textContent = 'Trainer Hub';
-        app.innerHTML = '<div class="card" id="hub-wait"><div class="name">Not available yet</div><p class="mute">Trainer Hub isn\'t available right now. Try again later.</p></div>';
+        app.innerHTML = '<div class="card" id="hub-wait"><div class="name">Not available right now</div><p class="mute">Trainer Hub isn\'t available right now. Try again later.</p></div>';
         return;
       }
       WBHub.mount({
@@ -9092,7 +9092,7 @@
     if (parts[0] === 'circuits' && (parts[2] === 'run' || parts[2] === 'view' || parts[2] === 'prepare') && parts[1] && parts[1] !== 'new') {
       if (!window.WBCircuitSession) {
         titleEl.textContent = 'Group Circuit Training';
-        app.innerHTML = '<div class="card" id="circuit-wait"><div class="name">Not available yet</div><p class="mute">Group circuits are not available yet.</p></div>';
+        app.innerHTML = '<div class="card" id="circuit-wait"><div class="name">Not available right now</div><p class="mute">Group circuits aren\'t available right now. Try again later.</p></div>';
         return;
       }
       WBCircuitSession.mount({ app: app, titleEl: titleEl, backBtn: backBtn, go: go, toast: toast, onRendered: function () { syncChrome(); } });
@@ -9101,7 +9101,7 @@
     }
     if (!window.WBCircuits) {
       titleEl.textContent = 'Group Circuit Training';
-      app.innerHTML = '<div class="card" id="circuit-wait"><div class="name">Not available yet</div><p class="mute">Group circuits are not available yet.</p></div>';
+      app.innerHTML = '<div class="card" id="circuit-wait"><div class="name">Not available right now</div><p class="mute">Group circuits aren\'t available right now. Try again later.</p></div>';
       return;
     }
     WBCircuits.mount({ app: app, titleEl: titleEl, backBtn: backBtn, go: go, toast: toast, onRendered: function () { syncChrome(); } });
@@ -10179,7 +10179,7 @@
       } catch (e) { pending = Promise.resolve({ ok: false }); }
       return Promise.resolve(pending).then(function (res) {
         if (res && res.ok) return;
-        toast(res && res.unavailable ? 'Saving your layout is not available yet.' : 'Could not save your dashboard.');
+        toast(res && res.unavailable ? 'Saving your layout isn\'t available right now. Try again later.' : 'Could not save your dashboard.');
       }, function () {
         toast('Could not save your dashboard.');
       });
@@ -10236,7 +10236,7 @@
       } catch (e) { pending = Promise.resolve({ ok: false }); }
       return Promise.resolve(pending).then(function (res) {
         if (res && res.ok) { toast('Dashboard reset.'); return; }
-        toast(res && res.unavailable ? 'Saving your layout is not available yet.' : 'Could not reset your dashboard.');
+        toast(res && res.unavailable ? 'Saving your layout isn\'t available right now. Try again later.' : 'Could not reset your dashboard.');
       }, function () {
         toast('Could not reset your dashboard.');
       });
@@ -10264,7 +10264,7 @@
     Promise.resolve(pending).then(function (res) {
       if (btn) btn.disabled = !order.length;
       if (res && res.ok) { toast('Dashboard shared.'); return; }
-      toast(res && res.unavailable ? 'Sharing is not available yet.' : 'Could not share that dashboard.');
+      toast(res && res.unavailable ? 'Sharing isn\'t available right now. Try again later.' : 'Could not share that dashboard.');
     }, function () {
       if (btn) btn.disabled = false;
       toast('Could not share that dashboard.');
@@ -10631,7 +10631,7 @@
       return renderFreeDashboard(token);
     }
     if (!window.WBDashboard) {
-      paintTracking('dashboard', '<div class="empty db-empty" id="dashboard-unavailable"><div class="name">Saved sessions are not available yet.</div></div>', true);
+      paintTracking('dashboard', '<div class="empty db-empty" id="dashboard-unavailable"><div class="name">Saved sessions aren\'t available right now. Try again later.</div></div>', true);
       return;
     }
     if (tail.kind === 'client' && dashboardTrainer()) return renderClientDashboard(token, tail.id);
@@ -10727,10 +10727,10 @@
     historySets = sets || [];
     historyUnavailable = !!unavailable;
     if (!window.WBHistory) {
-      if (!key) paintTracking('history', '<div class="empty">History is not available yet.</div>', true);
+      if (!key) paintTracking('history', '<div class="empty">History isn\'t available right now. Try again later.</div>', true);
       else {
         titleEl.textContent = 'History';
-        app.innerHTML = '<div class="empty">History is not available yet.</div>';
+        app.innerHTML = '<div class="empty">History isn\'t available right now. Try again later.</div>';
       }
       return;
     }
@@ -10788,10 +10788,10 @@
     backBtn.hidden = !key && !trackingClientFromHash();
     if (!key && !showingHistoryList()) return;
     if (!window.WBHistory) {
-      if (!key) paintTracking('history', '<div class="empty">History is not available yet.</div>', true);
+      if (!key) paintTracking('history', '<div class="empty">History isn\'t available right now. Try again later.</div>', true);
       else {
         titleEl.textContent = 'History';
-        app.innerHTML = '<div class="empty">History is not available yet.</div>';
+        app.innerHTML = '<div class="empty">History isn\'t available right now. Try again later.</div>';
       }
       return;
     }
@@ -11129,7 +11129,7 @@
     app.onchange = null;
     if (!window.WBDrills) {
       titleEl.textContent = creating ? 'New drill' : 'Drill';
-      app.innerHTML = '<p class="mute" id="drill-setup" data-drill-mode="setup">Drill setup is not available yet.</p>';
+      app.innerHTML = '<p class="mute" id="drill-setup" data-drill-mode="setup">Drill setup isn\'t available right now. Try again later.</p>';
       syncChrome();
       return;
     }
@@ -11141,7 +11141,7 @@
       row: creating ? null : drillById(id),
       id: creating ? '' : id,
       saveDrill: function (payload) {
-        if (!window.WBAuth || !WBAuth.saveDrill) return Promise.reject(new Error('Saved drills are not available yet.'));
+        if (!window.WBAuth || !WBAuth.saveDrill) return Promise.reject(new Error('Saved drills aren\'t available right now. Try again later.'));
         return WBAuth.saveDrill(payload);
       },
       onSaved: function (saved) {
@@ -11189,7 +11189,7 @@
     app.onchange = null;
     if (!window.WBDrills) {
       titleEl.textContent = 'Drill';
-      app.innerHTML = '<p class="mute" id="drill-setup" data-drill-mode="view">Drill view is not available yet.</p>';
+      app.innerHTML = '<p class="mute" id="drill-setup" data-drill-mode="view">Drill view isn\'t available right now. Try again later.</p>';
       syncChrome();
       return;
     }
@@ -11207,7 +11207,7 @@
     app.onchange = null;
     if (!window.WBDrillRun) {
       titleEl.textContent = 'Drill';
-      app.innerHTML = '<p class="mute" id="drill-run" data-drill-mode="run">Drill run is not available yet.</p>';
+      app.innerHTML = '<p class="mute" id="drill-run" data-drill-mode="run">Drill run isn\'t available right now. Try again later.</p>';
       syncChrome();
       return;
     }
@@ -11229,7 +11229,7 @@
         return WBAuth.roster ? WBAuth.roster() : Promise.resolve({ clients: [] });
       },
       saveDrillRun: function (payload) {
-        if (!window.WBAuth || !WBAuth.saveDrillRun) return Promise.reject(new Error('Saving a Speed Skills run is not available yet.'));
+        if (!window.WBAuth || !WBAuth.saveDrillRun) return Promise.reject(new Error('Saving a Speed Skills run isn\'t available right now. Try again later.'));
         return WBAuth.saveDrillRun(payload);
       },
       onRendered: function () { syncChrome(); }
@@ -11258,7 +11258,7 @@
     });
     drillRows = next;
     runDrillOp('Saving order', function () {
-      if (!window.WBAuth || !WBAuth.reorderDrills) return Promise.reject(new Error('Saved drills are not available yet.'));
+      if (!window.WBAuth || !WBAuth.reorderDrills) return Promise.reject(new Error('Saved drills aren\'t available right now. Try again later.'));
       return WBAuth.reorderDrills(ids);
     }, true);
   }
@@ -11270,7 +11270,7 @@
     if (!confirm('Delete “' + row.name + '”? This cannot be undone.')) return;
     drillRows = drillRows.filter(function (item) { return item !== row; });
     runDrillOp('Deleting', function () {
-      if (!window.WBAuth || !WBAuth.deleteDrill) return Promise.reject(new Error('Saved drills are not available yet.'));
+      if (!window.WBAuth || !WBAuth.deleteDrill) return Promise.reject(new Error('Saved drills aren\'t available right now. Try again later.'));
       return WBAuth.deleteDrill(row.id);
     }, true);
   }
@@ -11304,7 +11304,7 @@
       sessionLoadError = '';
       return true;
     }, function (err) {
-      if (err && /not available yet/i.test(String(err.message || ''))) {
+      if (err && /not available yet|(?:isn't|aren't) available right now/i.test(String(err.message || ''))) {
         sessionRows = [];
         sessionLoadError = '';
         return true;
@@ -11468,7 +11468,7 @@
     next[j] = moved;
     sessionRows = next;
     runDrillOp('Saving order', function () {
-      if (!window.WBAuth || !WBAuth.reorderDrillSessions) return Promise.reject(new Error('Saved sessions are not available yet.'));
+      if (!window.WBAuth || !WBAuth.reorderDrillSessions) return Promise.reject(new Error('Saved sessions aren\'t available right now. Try again later.'));
       return WBAuth.reorderDrillSessions(next.map(function (row) { return row.id; }));
     }, true, 'Could not reorder sessions.');
   }
@@ -11479,7 +11479,7 @@
     if (!confirm('Delete “' + row.name + '”? This cannot be undone.')) return;
     sessionRows = sessionRows.filter(function (item) { return item !== row; });
     runDrillOp('Deleting', function () {
-      if (!window.WBAuth || !WBAuth.deleteDrillSession) return Promise.reject(new Error('Saved sessions are not available yet.'));
+      if (!window.WBAuth || !WBAuth.deleteDrillSession) return Promise.reject(new Error('Saved sessions aren\'t available right now. Try again later.'));
       return WBAuth.deleteDrillSession(row.id);
     }, true, 'Could not delete that session.');
   }
@@ -11625,7 +11625,7 @@
     var saveBtn = document.getElementById('session-save');
     if (saveBtn) saveBtn.disabled = true;
     Promise.resolve().then(function () {
-      if (!window.WBAuth || !WBAuth.saveDrillSession) return Promise.reject(new Error('Saved sessions are not available yet.'));
+      if (!window.WBAuth || !WBAuth.saveDrillSession) return Promise.reject(new Error('Saved sessions aren\'t available right now. Try again later.'));
       return WBAuth.saveDrillSession(payload);
     }).then(function () {
       sessionSaveBusy = false;
@@ -11796,7 +11796,7 @@
     if (drills.length === 1) {
       if (!window.WBDrills) {
         titleEl.textContent = name;
-        app.innerHTML = '<p class="mute">Drill view is not available yet.</p>';
+        app.innerHTML = '<p class="mute">Drill view isn\'t available right now. Try again later.</p>';
         return;
       }
       WBDrills.mount({
@@ -11905,7 +11905,7 @@
         },
         loadRoster: function () { return WBAuth.roster ? WBAuth.roster() : Promise.resolve({ clients: [] }); },
         saveDrillRun: function (payload) {
-          if (!window.WBAuth || !WBAuth.saveDrillRun) return Promise.reject(new Error('Saving a Speed Skills run is not available yet.'));
+          if (!window.WBAuth || !WBAuth.saveDrillRun) return Promise.reject(new Error('Saving a Speed Skills run isn\'t available right now. Try again later.'));
           return WBAuth.saveDrillRun(payload);
         },
         onRendered: function () { syncChrome(); }
@@ -11937,7 +11937,7 @@
         },
         loadRoster: function () { return WBAuth.roster ? WBAuth.roster() : Promise.resolve({ clients: [] }); },
         saveDrillRun: function (payload) {
-          if (!window.WBAuth || !WBAuth.saveDrillRun) return Promise.reject(new Error('Saving a Speed Skills run is not available yet.'));
+          if (!window.WBAuth || !WBAuth.saveDrillRun) return Promise.reject(new Error('Saving a Speed Skills run isn\'t available right now. Try again later.'));
           return WBAuth.saveDrillRun(payload);
         },
         onRendered: function () { syncChrome(); }
@@ -11970,7 +11970,7 @@
         loadDrill: function (drillId) { return Promise.resolve(drillById(drillId)); },
         loadRoster: function () { return WBAuth.roster ? WBAuth.roster() : Promise.resolve({ clients: [] }); },
         saveDrillRun: function (payload) {
-          if (!window.WBAuth || !WBAuth.saveDrillRun) return Promise.reject(new Error('Saving a Speed Skills run is not available yet.'));
+          if (!window.WBAuth || !WBAuth.saveDrillRun) return Promise.reject(new Error('Saving a Speed Skills run isn\'t available right now. Try again later.'));
           return WBAuth.saveDrillRun(payload);
         },
         onRendered: function () { syncChrome(); }
@@ -11989,7 +11989,7 @@
     backBtn.hidden = false;
     if (!window.WBSends || !WBSends.mountSessions) {
       titleEl.textContent = 'Send sessions';
-      app.innerHTML = '<p class="mute">Send sessions is not available yet.</p>';
+      app.innerHTML = '<p class="mute">Send sessions isn\'t available right now. Try again later.</p>';
       return;
     }
     WBSends.mountSessions({
@@ -12785,7 +12785,7 @@
       d.libRows = []; d.libBoosted = []; d.libServerOffset = 0; d.libMore = false; d.libStatus = ''; d.libError = false; d.libBusy = false; paintLib(); return;
     }
     var search = window.WBAuth && WBAuth.searchExercises;
-    if (!search) { d.libStatus = 'The exercise library is not ready yet.'; d.libError = true; d.libBusy = false; paintLib(); return; }
+    if (!search) { d.libStatus = 'The exercise library isn\'t available right now. Try again later.'; d.libError = true; d.libBusy = false; paintLib(); return; }
     d.libBusy = true;
     if (!append) { d.libStatus = 'Searching\u2026'; d.libError = false; }
     paintLib();

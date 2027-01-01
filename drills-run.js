@@ -1017,7 +1017,7 @@
     var token = life;
     var runId = state.runId;
     var savingState = state;
-    Promise.resolve(save ? save(state.pendingPayload) : Promise.reject(new Error('Saving a Speed Skills run is not available yet.'))).then(function () {
+    Promise.resolve(save ? save(state.pendingPayload) : Promise.reject(new Error('Saving a Speed Skills run isn\'t available right now. Try again later.'))).then(function () {
       if (token !== life || !state || state !== savingState || state.runId !== runId) return;
       state.saving = false;
       state.saveError = false;

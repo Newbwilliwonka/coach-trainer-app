@@ -365,7 +365,7 @@ const E = '33333333-3333-4333-8333-333333333333';
 
   await boot({ who: 'enthusiast', linked: true, mode: 'unavailable', on: true }, '#/account');
   await page.waitForSelector('#share-wait');
-  assert.ok((await page.$eval('#share-wait', function (el) { return el.textContent; })).includes('Not available yet'));
+  assert.ok((await page.$eval('#share-wait', function (el) { return el.textContent; })).includes('Not available right now'));
   assert.strictEqual(await page.$('#share-account'), null);
 
   await boot({ who: 'out', linked: true, mode: 'ok', on: true }, '#/workouts', ownData());
@@ -584,7 +584,7 @@ const E = '33333333-3333-4333-8333-333333333333';
   await page.click('#share-account');
   await page.waitForSelector('#share-wait');
   assert.strictEqual(await page.$('#share-account'), null);
-  assert.ok((await page.$eval('#share-wait', function (el) { return el.textContent; })).includes('Not available yet'));
+  assert.ok((await page.$eval('#share-wait', function (el) { return el.textContent; })).includes('Not available right now'));
   assert.strictEqual(await page.evaluate(function () { return window.__pushes.length; }), 1);
   await page.evaluate(function () { location.hash = '#/subscriptions'; });
   await page.waitForFunction(function () { return document.body.innerText.indexOf('Choose how you want to train') !== -1 && !document.getElementById('invite-code'); });
