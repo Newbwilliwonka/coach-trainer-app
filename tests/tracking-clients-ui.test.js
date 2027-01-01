@@ -457,7 +457,15 @@ async function shot(page, name) {
 
   await trainer.click('#tracking-tab-dashboard');
   await trainer.waitForFunction(function (id) {
+    var dash = document.getElementById('tracking-tab-dashboard');
+    var hist = document.getElementById('tracking-tab-history');
+    var pick = document.getElementById('client-pick');
+    // Hash changes before route() replaces History. The private note is already
+    // on History, so wait until Dashboard is the selected tab and its button is live.
     return location.hash === '#/tracking/dashboard/client/' + id &&
+      dash && dash.classList.contains('on') &&
+      hist && !hist.classList.contains('on') && hist.isConnected &&
+      pick && pick.value === id &&
       document.getElementById('tracking-private') &&
       !document.getElementById('dashboard-sheet') &&
       !document.getElementById('dashboard-strength');
