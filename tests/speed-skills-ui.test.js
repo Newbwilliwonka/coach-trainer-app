@@ -21,15 +21,55 @@ function profile(membership, extra) {
   }, extra || {});
 }
 
+function isLiveHost(url) {
+  if (!/^https?:/i.test(url)) return false;
+  return !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(url);
+}
+
+function assertNoLiveDatabase(page) {
+  const live = (page.__errors || []).filter(function (line) {
+    return String(line).indexOf('live database request ') === 0;
+  });
+  assert.deepStrictEqual(live, [], 'no live database request happened');
+}
+
 async function openTier(browser, membership, extra) {
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', function (err) { errors.push(String(err)); });
   page.on('dialog', function (dialog) { dialog.dismiss(); });
   await page.setViewport({ width: 412, height: 915, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
+  await page.setRequestInterception(true);
+  page.on('request', function (req) {
+    const url = req.url();
+    if (/supabase\.co/i.test(url) || isLiveHost(url)) {
+      errors.push('live database request ' + url);
+      console.log('blocked live request ' + url);
+      return req.abort('blockedbyclient');
+    }
+    req.continue();
+  });
   await require('./allow.js').stubAuth(page, {
     profile: profile(membership, extra),
     session: { user: { id: 'allow-test', email: (extra && extra.email) || 'coach@example.com' } }
+  });
+  await page.evaluateOnNewDocument(function () {
+    var desc = Object.getOwnPropertyDescriptor(window, 'WBAuth');
+    if (!desc || !desc.set) return;
+    var prev = desc.set;
+    Object.defineProperty(window, 'WBAuth', {
+      configurable: true,
+      enumerable: true,
+      get: desc.get,
+      set: function (value) {
+        prev(value);
+        if (!value) return;
+        value.betaPricing = function () { return Promise.resolve(true); };
+        ['workoutCopies', 'accountPull', 'accountPush', 'accountImport', 'saveWorkoutCopy', 'deleteWorkoutCopy', 'freshSession', 'myConnection', 'roster', 'shareSetting', 'myShares'].forEach(function (name) {
+          value[name] = function () { return Promise.resolve(null); };
+        });
+      }
+    });
   });
   const seeded = M.emptyData();
   const lift = M.newWorkout('Morning lift');
@@ -144,7 +184,7 @@ async function layout(page) {
   assert.ok(freeBox.neu.width < freeBox.actions.width - 40, 'New workout stays a link, not full width');
   assert.ok(freeBox.neu.height >= 44);
   assert.strictEqual(freeBox.neu.color, 'rgb(17, 24, 39)');
-  assert.strictEqual(freeBox.neu.background, 'rgb(219, 234, 254)');
+  assert.strictEqual(freeBox.neu.background, 'rgb(255, 255, 255)');
   assert.ok(freeBox.workoutsTop < freeBox.cardTop);
   assert.strictEqual(freeBox.titleSelect, 'none');
   assert.strictEqual(freeBox.navSelect, 'none');
@@ -152,6 +192,7 @@ async function layout(page) {
   await free.click('[data-a=new]');
   await free.waitForSelector('#level-note');
   assert.ok((await free.$eval('#level-note', function (el) { return el.textContent; })).indexOf('Your plan can:') !== -1);
+  assertNoLiveDatabase(free);
   await free.close();
 
   const enthusiast = await openTier(browser, 'enthusiast');
@@ -166,8 +207,9 @@ async function layout(page) {
   assert.strictEqual(fan.workouts, 'Saved workouts');
   assert.ok(fan.neu.width < fan.actions.width - 40);
   assert.ok(fan.neu.height >= 44);
-  assert.strictEqual(fan.neu.background, 'rgb(219, 234, 254)');
+  assert.strictEqual(fan.neu.background, 'rgb(255, 255, 255)');
   await enthusiast.screenshot({ path: path.join(OUT, 'workouts-enthusiast-412.png') });
+  assertNoLiveDatabase(enthusiast);
   await enthusiast.close();
 
   const trainer = await openTier(browser, 'trainer');
@@ -193,9 +235,9 @@ async function layout(page) {
   assert.strictEqual(coach.sendMark, plane);
   assert.ok(coach.send.left >= coach.neu.right - 1, 'Send workout sits to the right of New workout');
   assert.ok(Math.abs(coach.send.top - coach.neu.top) < 2);
-  assert.strictEqual(coach.neu.background, 'rgb(219, 234, 254)');
+  assert.strictEqual(coach.neu.background, 'rgb(255, 255, 255)');
   assert.strictEqual(coach.neu.color, 'rgb(17, 24, 39)');
-  assert.strictEqual(coach.send.background, 'rgb(219, 234, 254)');
+  assert.strictEqual(coach.send.background, 'rgb(255, 255, 255)');
   assert.strictEqual(coach.send.color, 'rgb(17, 24, 39)');
   assert.ok(coach.neu.height >= 44 && coach.send.height >= 44);
   assert.strictEqual(coach.speed.color, 'rgb(17, 24, 39)');
@@ -257,6 +299,7 @@ async function layout(page) {
   await trainer.click('#circuits-open');
   await trainer.waitForSelector('#level-note');
   assert.strictEqual(await trainer.$('#circuit-new'), null);
+  assertNoLiveDatabase(trainer);
   await trainer.close();
 
   const master = await openTier(browser, 'master_trainer');
@@ -286,8 +329,8 @@ async function layout(page) {
   await master.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]);
   const dark = await layout(master);
   assert.strictEqual(dark.speed.color, 'rgb(17, 24, 39)');
-  assert.strictEqual(dark.send.background, 'rgb(219, 234, 254)');
-  assert.strictEqual(dark.neu.background, 'rgb(219, 234, 254)');
+  assert.strictEqual(dark.send.background, 'rgb(255, 255, 255)');
+  assert.strictEqual(dark.neu.background, 'rgb(255, 255, 255)');
   assert.strictEqual(dark.send.color, 'rgb(17, 24, 39)');
   assert.strictEqual(dark.titleSelect, 'none');
   await master.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'light' }]);
@@ -300,6 +343,7 @@ async function layout(page) {
   await master.click('#circuits-open');
   await master.waitForFunction(function () { return location.hash.indexOf('#/circuits') === 0; });
   assert.strictEqual(master.__errors.length, 0, master.__errors.join('\n'));
+  assertNoLiveDatabase(master);
   await master.close();
 
   const owner = await openTier(browser, 'master_trainer', { email: '  KinisiAthletics@gmail.com  ' });
@@ -326,15 +370,21 @@ async function layout(page) {
   assert.ok(await owner.$('#drill-save'));
   await owner.screenshot({ path: path.join(OUT, 'workouts-owner-setup-412.png') });
   await owner.click('#back');
-  await owner.waitForSelector('#circuits-open');
+  await owner.waitForSelector('#saved-drills-label');
+  assert.strictEqual(await owner.evaluate(function () { return location.hash; }), '#/drills');
+  assert.ok(await owner.$('#drill-new'));
   await owner.evaluate(function () { location.hash = '#/drills/dddddddd-dddd-4ddd-8ddd-000000000099/setup'; });
   await owner.waitForFunction(function () { return location.hash.indexOf('/setup') !== -1 && !!document.getElementById('drill-setup'); });
   assert.strictEqual(await owner.evaluate(function () { return location.hash; }), '#/drills/dddddddd-dddd-4ddd-8ddd-000000000099/setup');
   await owner.click('#back');
   await owner.waitForSelector('#saved-drills-label');
+  assert.strictEqual(await owner.evaluate(function () { return location.hash; }), '#/drills');
+  await owner.click('#back');
+  await owner.waitForSelector('#circuits-open');
   await owner.click('#circuits-open');
   await owner.waitForFunction(function () { return location.hash.indexOf('#/circuits') === 0; });
   assert.strictEqual(owner.__errors.length, 0, owner.__errors.join('\n'));
+  assertNoLiveDatabase(owner);
   await owner.close();
 
   await browser.close();
