@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Page not found | Coach Trainer App</title>
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<style>
+*{box-sizing:border-box}
+html{background:#c5d4e6;min-height:100%}
+body{position:relative;isolation:isolate;margin:0;min-height:100vh;min-height:100dvh;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#111827;-webkit-font-smoothing:antialiased;--r5-o:160px}
+#r5-bg{position:absolute;inset:0;z-index:-1;pointer-events:none;overflow:hidden}
+#r5-bg .r5-tile{position:absolute;left:0;right:0;background-color:#c5d4e6;background-image:linear-gradient(180deg,rgba(197,212,230,.25) 0%,rgba(197,212,230,.12) 48%,#c5d4e6 100%),image-set(url("/assets/bg/app-bg-phone.webp") type("image/webp"),url("/assets/bg/app-bg-phone.jpg") type("image/jpeg"));background-repeat:no-repeat;background-size:100% calc(1120 / 936 * 100%),135% auto;background-position:center top,center top}
+#r5-bg .r5-tile.flip{transform:scaleY(-1)}
+#r5-bg .r5-tile.fade{-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 var(--r5-o),#000 100%);mask-image:linear-gradient(to bottom,transparent 0,#000 var(--r5-o),#000 100%)}
+#r5-bg .r5-tile.flip.fade{-webkit-mask-image:linear-gradient(to bottom,#000 0,#000 calc(100% - var(--r5-o)),transparent 100%);mask-image:linear-gradient(to bottom,#000 0,#000 calc(100% - var(--r5-o)),transparent 100%)}
+.landing-bar{position:sticky;top:0;z-index:6;background:#111827;color:#fff;font-size:15px;line-height:1.4}
+.landing-shell{box-sizing:border-box;width:100%;max-width:1100px;margin-left:auto;margin-right:auto;padding-left:16px;padding-right:16px}
+.landing-bar .landing-shell{display:flex;align-items:center;gap:8px;min-height:52px;padding:0 12px 0 16px}
+.landing-brand{flex:1 1 0%;min-width:0;font-size:17px;font-weight:800;letter-spacing:.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#fff}
+.landing-brand b{color:#60a5fa;font-weight:800}
+.landing-bar a{flex:0 0 auto;color:#fff;font-size:14px;font-weight:600;text-decoration:none;padding:6px 0 6px 8px;white-space:nowrap}
+main{padding-top:96px;padding-bottom:96px}
+h1{margin:0 0 16px;font-size:32px;line-height:38px;font-weight:800;letter-spacing:-.025em;color:#111827}
+p{margin:0 0 32px;max-width:560px;font-size:17px;line-height:26px;font-weight:400;color:#374151}
+.home-link,.home-link:visited{display:inline-flex;align-items:center;justify-content:center;width:auto;height:48px;padding:0 24px;border:0;border-radius:4px;background:#2563eb;color:#fff;font-family:inherit;font-size:16px;line-height:20px;font-weight:700;text-decoration:none;white-space:nowrap;box-shadow:0 1px 0 rgba(255,255,255,.25) inset,0 1px 2px rgba(17,24,39,.16)}
+.home-link:hover,.home-link:active{background:#1d4ed8}
+a:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+@media (min-width:900px){
+ #r5-bg .r5-tile{background-image:linear-gradient(180deg,rgba(197,212,230,.25) 0%,rgba(197,212,230,.12) 42%,rgba(197,212,230,.2) 100%),image-set(url("/assets/bg/app-bg-wide.webp") type("image/webp"),url("/assets/bg/app-bg-wide.jpg") type("image/jpeg"));background-size:100% 100%,cover;background-position:center top,center top}
+ .landing-brand{font-size:19px}
+ .landing-bar a{font-size:16px}
+ main{padding-top:160px;padding-bottom:120px}
+ h1{font-size:48px;line-height:54px;margin-bottom:20px}
+ p{font-size:20px;line-height:30px;margin-bottom:40px;max-width:720px}
+}
+</style>
+<noscript><style>body{background:url("/assets/bg/app-bg-phone.jpg") center top/cover no-repeat} @media(min-width:900px){body{background-image:url("/assets/bg/app-bg-wide.jpg")}}</style></noscript>
+</head>
+<body>
+<div id="r5-bg" aria-hidden="true"></div>
+<header class="landing-bar" role="banner"><div class="landing-shell"><div class="landing-brand">Coach Trainer <b>App</b></div><a href="/#/signin">Sign up / Sign in</a></div></header>
+<main class="landing-shell">
+ <h1>Page not found</h1>
+ <p>The address may be mistyped, or the page may have moved.</p>
+ <a class="home-link" href="/">Back to Home</a>
+</main>
+<script>
+(function(){
+ var host=document.getElementById('r5-bg');
+ function paint(){
+  var w=document.documentElement.clientWidth||window.innerWidth||390;
+  var H=window.matchMedia('(min-width:900px)').matches?Math.max(window.innerHeight||800,720):1280*(w*1.35)/720;
+  var step=H-160;
+  var pageH=Math.max(document.body.scrollHeight,document.documentElement.clientHeight,window.innerHeight);
+  host.textContent='';
+  for(var k=0;k*step<pageH;k++){
+   var t=document.createElement('div');
+   t.className='r5-tile'+(k%2?' flip':'')+(k>0?' fade':'');
+   t.style.top=(k*step)+'px';
+   t.style.height=H+'px';
+   host.appendChild(t);
+  }
+ }
+ paint();
+ window.addEventListener('resize',paint);
+})();
+</script>
+</body>
+</html>
