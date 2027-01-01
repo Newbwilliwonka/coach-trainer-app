@@ -18,6 +18,12 @@ const workout = M.newWorkout('Morning');
 workout.items = [mk({ name: 'Curl', sets: 1, weight: { unit: 'lb', value: 20 }, mode: 'reps', modeConfig: { repsType: 'number', count: 8, restSec: 0 } })];
 const data = M.emptyData();
 data.workouts.push(workout);
+// dayLabel adds the year only when the stamp's year is not the local current year.
+// Keep the November fixtures in this year so the list still shows "Nov 25" with no year
+// on any calendar day, including 1 Jan and 31 Dec, in any time zone.
+const YEAR = new Date().getFullYear();
+const OLD_AT = YEAR + '-11-20T15:00:00.000Z';
+const NEW_AT = YEAR + '-11-25T18:04:00.000Z';
 
 assert.strictEqual(FB.canSend('', 'hello'), false);
 assert.strictEqual(FB.canSend('bug', '   '), false);
@@ -43,7 +49,7 @@ assert.ok(html.indexOf('id="feedback-open" hidden') !== -1);
   const errs = [];
   p.on('pageerror', function (e) { errs.push(String(e)); });
   await p.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
-  await p.evaluateOnNewDocument(function (stored, userId) {
+  await p.evaluateOnNewDocument(function (stored, userId, oldAt, newAt) {
     localStorage.setItem('wb.data.v1', stored);
     window.__mode = 'out';
     window.__sent = [];
@@ -59,7 +65,7 @@ assert.ok(html.indexOf('id="feedback-open" hidden') !== -1);
         type: 'idea',
         message: 'A way to copy last week.',
         status: 'new',
-        createdAt: '2026-11-20T15:00:00.000Z'
+        createdAt: oldAt
       },
       {
         id: 'fb-new',
@@ -69,7 +75,7 @@ assert.ok(html.indexOf('id="feedback-open" hidden') !== -1);
         type: 'bug',
         message: 'The rest timer skips ahead.',
         status: 'new',
-        createdAt: '2026-11-25T18:04:00.000Z'
+        createdAt: newAt
       }
     ];
     var current;
@@ -140,7 +146,7 @@ assert.ok(html.indexOf('id="feedback-open" hidden') !== -1);
       get: function () { return current; },
       set: function (v) { current = patch(v); }
     });
-  }, JSON.stringify(data), USER);
+  }, JSON.stringify(data), USER, OLD_AT, NEW_AT);
 
   await p.goto(URL, { waitUntil: 'networkidle0' });
   await p.waitForFunction(function () {
