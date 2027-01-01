@@ -7,7 +7,31 @@ const URL = process.argv[2] || 'http://127.0.0.1:8787/';
 (async () => {
   const browser = await pp.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--disable-dev-shm-usage'] });
   const page = await browser.newPage();
-  await page.goto(URL);
+  const live = [];
+  await page.setRequestInterception(true);
+  page.on('request', function (req) {
+    const url = req.url();
+    if (!/^https?:\/\/(127\.0\.0\.1|localhost)([/:?]|$)/i.test(url) && url.indexOf('data:') !== 0 && url.indexOf('blob:') !== 0) {
+      live.push(url);
+      console.error('blocked live request ' + url);
+      return req.abort('blockedbyclient');
+    }
+    req.continue();
+  });
+  await page.evaluateOnNewDocument(function () {
+    var current;
+    Object.defineProperty(window, 'WBAuth', {
+      configurable: true,
+      enumerable: true,
+      get: function () { return current; },
+      set: function (value) {
+        current = value;
+        if (!value) return;
+        value.betaPricing = function () { return Promise.resolve(true); };
+      }
+    });
+  });
+  await page.goto(URL.replace(/\/?$/, '/') + '#/signin');
   await page.waitForFunction(function () { return window.WBAuth && window.WBAuth.saveProgramEntry; });
   const result = await page.evaluate(function () {
     var calls = [];
@@ -44,6 +68,7 @@ const URL = process.argv[2] || 'http://127.0.0.1:8787/';
   assert.strictEqual(result.timesLocal, true);
   assert.ok(result.message.indexOf('program times SQL') !== -1);
   assert.ok(result.calls >= 3);
+  assert.deepStrictEqual(live.filter(function (url) { return /supabase\.co/i.test(url); }), []);
   await browser.close();
   console.log('ENTRY SAVE OK');
 })().catch(function (err) {
