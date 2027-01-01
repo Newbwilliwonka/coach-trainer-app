@@ -655,12 +655,9 @@ assert.deepStrictEqual(bests.holds.map(function (row) { return [row.name, row.va
   ['Wall sit', '1:30', '2026-10-28', 'Oct 28'],
   ['Dead hang', '0:20', '2025-11-01', 'Nov 1, 2025']
 ]);
-assert.deepStrictEqual(bests.stopwatch.map(function (row) { return [row.name, row.value, row.date, row.dateLabel]; }), [
-  ['Shuttle', '00:40.00', '2026-11-15', 'Nov 15'],
-  ['Sprint', '01:12.40', '2026-11-07', 'Nov 7']
-]);
+assert.strictEqual(bests.stopwatch, undefined);
+assert.strictEqual(bests.pass, undefined);
 assert.ok(!bests.holds.some(function (row) { return row.name === 'Skipped hold' || row.name === 'Zero hold' || row.name === 'Removed hold' || row.name === 'Squat'; }));
-assert.ok(!bests.stopwatch.some(function (row) { return row.name === 'Skipped sprint' || row.name === 'Zero sprint' || row.value === '00:05.00'; }));
 const bestsHtml = D.html(bests);
 assert.ok(bestsHtml.indexOf('No holds yet.') < 0);
 assert.ok(bestsHtml.indexOf('id="dashboard-holds"') < 0);
@@ -677,17 +674,18 @@ assert.ok(pickedTimes.indexOf('id="dashboard-stopwatch"') < 0);
 assert.ok(pickedTimes.indexOf('id="dashboard-pass"') < 0);
 const quietTimes = model([set()], [session('s1', '2026-11-10')]);
 assert.deepStrictEqual(quietTimes.holds, []);
-assert.deepStrictEqual(quietTimes.stopwatch, []);
+assert.strictEqual(quietTimes.stopwatch, undefined);
+assert.strictEqual(quietTimes.pass, undefined);
 assert.strictEqual((D.html(quietTimes).match(/No holds yet\./g) || []).length, 0);
 assert.strictEqual((D.editorHtml(quietTimes, ['holds'], { self: true, membership: 'trainer' }).match(/No holds yet\./g) || []).length, 1);
 assert.strictEqual((D.html(quietTimes).match(/No times yet\./g) || []).length, 0);
 assert.strictEqual(D.editorHtml(quietTimes, ['stopwatch', 'pass'], { self: true }).indexOf('id="dashboard-stopwatch"'), -1);
 assert.strictEqual(D.editorHtml(quietTimes, ['stopwatch', 'pass'], { self: true }).indexOf('id="dashboard-pass"'), -1);
 assert.deepStrictEqual(fixture.holds.map(function (row) { return [row.name, row.value, row.dateLabel]; }), [['Plank', '1:15', 'Nov 5']]);
-assert.deepStrictEqual(fixture.stopwatch.map(function (row) { return [row.name, row.value, row.dateLabel]; }), [['Court sprint', '01:12.40', 'Nov 14']]);
+assert.strictEqual(fixture.stopwatch, undefined);
+assert.strictEqual(fixture.pass, undefined);
 const frozenBests = D.freeze(bests, ['holds', 'stopwatch'], { asOf: '2026-11-16', trainerName: 'coach@example.com' });
 bests.holds = [];
-bests.stopwatch = [];
 assert.strictEqual(frozenBests.trainerName, 'Trainer');
 assert.strictEqual(frozenBests.cards.length, 1);
 assert.strictEqual(frozenBests.cards[0].type, 'holds');
@@ -729,7 +727,7 @@ assert.ok(/workouts: pair\[2\] \|\| \[\]/.test(appSrc));
 assert.ok(/function clientDashboardWorkouts\(/.test(appSrc));
 assert.ok(/clientAccountWorkouts/.test(appSrc));
 assert.ok(/actual_hold_sec/.test(dashSrc));
-assert.ok(!/plannedWorkSec/.test(dashSrc.slice(dashSrc.indexOf('function holdSeconds'), dashSrc.indexOf('function speedSeconds'))), 'a missing logged time is not filled in from the plan');
+assert.ok(!/plannedWorkSec/.test(dashSrc.slice(dashSrc.indexOf('function holdSeconds'), dashSrc.indexOf('function holdsBlock'))), 'a missing logged time is not filled in from the plan');
 
 function timed(over) {
   return set(Object.assign({
@@ -786,7 +784,8 @@ assert.deepStrictEqual(handstandDay.strength, { weight: [], reps: [] });
 assert.deepStrictEqual(handstandDay.records.map(function (row) { return [row.name, row.badge, row.value]; }), [
   ['Plank', 'Longest hold', '1:15 hold']
 ]);
-assert.deepStrictEqual(handstandDay.stopwatch, []);
+assert.strictEqual(handstandDay.stopwatch, undefined);
+assert.strictEqual(handstandDay.pass, undefined);
 assert.strictEqual(handstandDay.volume.weekKg, 0);
 assert.strictEqual(handstandDay.plan.total, 11);
 assert.strictEqual(handstandDay.plan.hits, 4, 'the plan still scores work time, and a time-only timer still counts');
