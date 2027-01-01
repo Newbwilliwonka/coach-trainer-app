@@ -1,4 +1,4 @@
-// First-login name gate, trainer pin, and the city/state field.
+// First-login name gate, trainer pin, and the map pin.
 // Live hosts are blocked here; badge, welcome, beta, and map calls are stubbed in this file.
 // node tests/name-gate-ui.test.js [url]
 const assert = require('assert');

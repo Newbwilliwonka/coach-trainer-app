@@ -1,4 +1,4 @@
-/* Shared snap grid. Stations, and later cone drills, drag on the same cells.
+/* Shared snap grid. Circuit stations drag on the same cells.
    Pointer drag matches the calendar: 8px before a drag starts, pointer capture,
    a ghost, and elementFromPoint to find the cell underneath.
    touch-action: none belongs on the tiles only, so the page can still scroll. */
