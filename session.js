@@ -34,7 +34,6 @@
   var drag = null;
   var played = false;
   var plusKey = '';
-  var viewerKey = '';
   var guest = false;
   var formError = '';
   var placeSeq = 1;
@@ -430,13 +429,11 @@
   function clientsHtml() {
     if (mode !== 'place') return '';
     var pending = views().filter(function (person) { return !person.stationId && !person.benched; });
-    var you = !!guest;
-    var h = '<div class="circuit-rule"></div><div class="circuit-clients" id="circuit-clients"><div class="circuit-section"><h2>' + (you ? 'You' : 'Clients') + '</h2>';
-    if (you) h += '<p class="circuit-hint" id="circuit-hint">Drag your face to your station.</p>';
-    if (!you) h += '<button type="button" class="circuit-sm ghost" data-act="manual-open">+ Manual client</button>';
+    var h = '<div class="circuit-rule"></div><div class="circuit-clients" id="circuit-clients"><div class="circuit-section"><h2>Clients</h2>';
+    h += '<button type="button" class="circuit-sm ghost" data-act="manual-open">+ Manual client</button>';
     h += '</div>';
     if (formError) h += '<p class="errs" id="circuit-err">' + esc(formError) + '</p>';
-    h += '<div class="circuit-people-wrap"><div class="circuit-people' + (you ? ' is-you' : '') + '">';
+    h += '<div class="circuit-people-wrap"><div class="circuit-people">';
     pending.forEach(function (person) { h += personButton(person, selected === person.key, false); });
     return h + '</div></div></div>';
   }
@@ -914,11 +911,8 @@
     summaryStatus = early ? 'ended_early' : 'completed';
     showSummary();
   }
-  function ownFaceOnly(key) {
-    return !tracking && viewerKey && key !== viewerKey;
-  }
   function placeKey(key, stationId) {
-    if (mode !== 'place' || !stationId || ownFaceOnly(key)) return;
+    if (mode !== 'place' || !stationId) return;
     var prev = assigned[key] || {};
     assigned[key] = { stationId: stationId, at: prev.at || placeSeq++ };
     selected = '';
@@ -927,7 +921,7 @@
     paint();
   }
   function unplaceKey(key) {
-    if (mode !== 'place' || ownFaceOnly(key)) return;
+    if (mode !== 'place') return;
     delete assigned[key];
     selected = '';
     persist();
@@ -1082,7 +1076,6 @@
     if (!chip || !ctx || !ctx.app.contains(chip)) return;
     if (drag) return;
     var key = chip.getAttribute('data-person');
-    if (ownFaceOnly(key)) return;
     var pointerId = e.pointerId;
     var startX = e.clientX;
     var startY = e.clientY;
@@ -1199,7 +1192,6 @@
     ownerId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(snap.ownerId || '')) ? String(snap.ownerId) : '';
     selected = '';
     guest = false;
-    viewerKey = '';
     if (snap.mode === 'live' && snap.state) {
       var extra = snap.running ? Math.max(0, wall() - (snap.wallAt || wall())) : 0;
       state = model().advanceSession(snap.state, (snap.state.elapsedMs || 0) + extra);
@@ -1287,20 +1279,10 @@
       return out;
     }, function () { return []; });
   }
-  function viewerFrom(userId, profile) {
-    if (!userId) return null;
-    var name = profile && (profile.display_name || profile.name) || '';
-    return model().linkedClient({
-      id: userId,
-      name: name,
-      avatarPath: profile && (profile.avatar_path || profile.avatarPath) || ''
-    });
-  }
-  function beginPlace(opened, clients, viewer) {
+  function beginPlace(opened, clients) {
     failedFacePaths = {};
     doc = opened.value;
     doc.clients = clients || [];
-    viewerKey = viewer ? model().personKey(viewer) : '';
     assigned = {};
     state = null;
     mode = 'place';
@@ -1327,22 +1309,13 @@
     var auth = root.WBAuth;
     var viewFn = auth && auth.circuitGuestView;
     if (!viewFn) return showError('That circuit is not available.');
-    Promise.all([
-      ensureRunner(),
-      readProfile()
-    ]).then(function (pair) {
+    ensureRunner().then(function (userId) {
       if (token !== loadToken || !ctx) return null;
-      var clientId = queryValue('client') || pair[0];
-      var other = !!(clientId && pair[0] && String(clientId) !== String(pair[0]));
-      return Promise.all([
-        Promise.resolve().then(function () { return viewFn(clientId, placement); }),
-        other ? readRoster() : Promise.resolve([])
-      ]).then(function (got) {
-        return { rows: got[0], userId: pair[0], profile: pair[1], clientId: clientId, roster: got[1], other: other };
-      });
-    }).then(function (pack) {
-      if (!pack || token !== loadToken || !ctx) return;
-      var row = pack.rows && pack.rows[0];
+      var clientId = queryValue('client') || userId;
+      return Promise.resolve().then(function () { return viewFn(clientId, placement); });
+    }).then(function (rows) {
+      if (!rows || token !== loadToken || !ctx) return;
+      var row = rows && rows[0];
       var data = guestData(row);
       if (!row || !data) return showError('That circuit is not available.');
       var opened = model().fromRow({
@@ -1351,17 +1324,7 @@
         data: data
       });
       if (!opened.ok) return showError('That circuit is not available.');
-      var person = null;
-      if (pack.other) {
-        var found = null;
-        (pack.roster || []).forEach(function (item) {
-          if (item && String(item.id) === String(pack.clientId)) found = item;
-        });
-        person = found || model().linkedClient({ id: pack.clientId, name: '' });
-      } else {
-        person = viewerFrom(pack.userId, pack.profile);
-      }
-      beginPlace(opened, person ? [person] : [], person);
+      beginPlace(opened, []);
     }, function () {
       if (token !== loadToken || !ctx) return;
       showError('That circuit is not available.');
@@ -1396,7 +1359,7 @@
       if (!row) return showError('That circuit was not found.');
       var opened = model().fromRow(row);
       if (!opened.ok) return showError(opened.errors && opened.errors[0] || 'That circuit could not be opened.');
-      beginPlace(opened, pair[2], null);
+      beginPlace(opened, pair[2]);
     }, function (err) {
       if (token !== loadToken || !ctx) return;
       showError(unavailable(err));
@@ -1528,7 +1491,6 @@
     running = false;
     played = false;
     plusKey = '';
-    viewerKey = '';
     guest = false;
     formError = '';
     drag = null;
